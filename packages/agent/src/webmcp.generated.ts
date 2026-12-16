@@ -425,7 +425,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-switch",
-    "description": "A toggle switch component for boolean on/off states.\nParticipates in native form submission via ElementInternals API.",
+    "description": "A toggle switch component for boolean on/off states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the switch role and receives focus itself.\nAn enabled switch sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
     "slots": [
       {
         "name": "",

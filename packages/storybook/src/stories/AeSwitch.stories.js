@@ -1,5 +1,5 @@
 import { html } from 'lit';
-import { expect, within, userEvent } from 'storybook/test';
+import { expect, userEvent } from 'storybook/test';
 
 export default {
   title: 'Components/Switch',
@@ -54,26 +54,21 @@ export const Default = {
     </ae-switch>
   `,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-
-    // Get the ae-switch element and access its shadow DOM
     const aeSwitch = canvasElement.querySelector('ae-switch');
     expect(aeSwitch).toBeInTheDocument();
-
-    // Get the input element from shadow DOM
-    const input = aeSwitch.shadowRoot.querySelector('input[type="checkbox"]');
-    expect(input).toBeTruthy();
+    await aeSwitch.updateComplete;
 
     // Initially unchecked
-    expect(input.checked).toBe(false);
+    expect(aeSwitch.checked).toBe(false);
 
-    // Click to toggle
-    await userEvent.click(input);
-    expect(input.checked).toBe(true);
+    // Click to toggle; the host takes focus
+    await userEvent.click(aeSwitch);
+    expect(aeSwitch.checked).toBe(true);
+    expect(document.activeElement).toBe(aeSwitch);
 
-    // Click again to toggle back
-    await userEvent.click(input);
-    expect(input.checked).toBe(false);
+    // Space toggles back
+    await userEvent.keyboard(' ');
+    expect(aeSwitch.checked).toBe(false);
   },
 };
 

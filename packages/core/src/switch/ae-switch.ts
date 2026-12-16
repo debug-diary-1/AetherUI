@@ -1,4 +1,4 @@
-import { LitElement, html, nothing } from 'lit';
+import { LitElement, html } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
 import { switchStyles } from './styles';
@@ -6,6 +6,10 @@ import { switchStyles } from './styles';
 /**
  * A toggle switch component for boolean on/off states.
  * Participates in native form submission via ElementInternals API.
+ *
+ * Keyboard and focus: the host carries the switch role and receives focus itself.
+ * An enabled switch sets `tabindex="0"` unless one is provided and has none while
+ * disabled. Space or Enter toggles it.
  *
  * @element ae-switch
  *
@@ -22,8 +26,8 @@ import { switchStyles } from './styles';
  *
  * @slot - The switch label content
  *
- * @csspart base - The component's base wrapper (label element)
- * @csspart input - The native checkbox input element
+ * @csspart base - The component's base wrapper
+ * @csspart input - The hidden native checkbox input (inert; mirrors state for styling)
  * @csspart control - The switch control container
  * @csspart thumb - The switch thumb element
  * @csspart label - The label text container
@@ -39,7 +43,6 @@ import { switchStyles } from './styles';
 export class AeSwitch extends LitElement {
   static styles = switchStyles;
   static formAssociated = true;
-  static shadowRootOptions = { ...LitElement.shadowRootOptions, delegatesFocus: true };
 
   @property({ type: Boolean, reflect: true })
   accessor checked = false;
@@ -74,6 +77,8 @@ export class AeSwitch extends LitElement {
   constructor() {
     super();
     this._internals = this.attachInternals();
+    this.addEventListener('click', this._handleClick);
+    this.addEventListener('keydown', this._handleKeyDown);
   }
 
   connectedCallback() {
@@ -94,6 +99,7 @@ export class AeSwitch extends LitElement {
     if (this.ariaLabel) {
       this._internals.ariaLabel = this.ariaLabel;
     }
+    this._syncTabStop();
   }
 
   updated(changedProperties: Map<string, unknown>) {
@@ -107,6 +113,7 @@ export class AeSwitch extends LitElement {
 
     if (changedProperties.has('disabled')) {
       this._internals.ariaDisabled = String(this.disabled);
+      this._syncTabStop();
     }
 
     if (changedProperties.has('required')) {
@@ -116,6 +123,19 @@ export class AeSwitch extends LitElement {
 
     if (changedProperties.has('ariaLabel')) {
       this._internals.ariaLabel = this.ariaLabel || null;
+    }
+  }
+
+  // The host is the tab stop unless the consumer set a tabindex or it is disabled.
+  private _ownsTabStop = false;
+
+  private _syncTabStop() {
+    if (this.disabled) {
+      if (this._ownsTabStop) this.removeAttribute('tabindex');
+      this._ownsTabStop = false;
+    } else if (!this.hasAttribute('tabindex')) {
+      this.setAttribute('tabindex', '0');
+      this._ownsTabStop = true;
     }
   }
 
@@ -133,18 +153,16 @@ export class AeSwitch extends LitElement {
 
     // Check required validation
     if (this.required && !this.checked) {
-      const input = this.shadowRoot?.querySelector('input');
+      const anchor = this.shadowRoot?.querySelector<HTMLElement>('[part="control"]');
       this._internals.setValidity(
         { valueMissing: true },
         'Please toggle this switch if you want to proceed.',
-        input || undefined,
+        anchor || undefined,
       );
     }
   }
 
-  private handleChange(event: Event) {
-    event.preventDefault();
-
+  private _toggle() {
     if (this.disabled) return;
 
     // Mark as no longer pristine
@@ -163,12 +181,14 @@ export class AeSwitch extends LitElement {
     );
   }
 
-  private handleKeyDown(event: KeyboardEvent) {
+  private _handleClick = () => this._toggle();
+
+  private _handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
-      this.handleChange(event);
+      this._toggle();
     }
-  }
+  };
 
   // Form-associated callbacks
   formDisabledCallback(disabled: boolean) {
@@ -199,19 +219,17 @@ export class AeSwitch extends LitElement {
 
   render() {
     return html`
-      <label part="base" class="switch-label" ?aria-disabled="${this.disabled}">
+      <div part="base" class="switch-label">
         <input
           part="input"
           type="checkbox"
           class="switch-input"
-          role="switch"
           .checked="${this.checked}"
           ?disabled="${this.disabled}"
           ?required="${this.required}"
-          @change="${this.handleChange}"
-          @keydown="${this.handleKeyDown}"
-          tabindex="${this.disabled ? '-1' : '0'}"
-          aria-label="${this.ariaLabel || nothing}"
+          tabindex="-1"
+          aria-hidden="true"
+          inert
         />
 
         <span part="control" class="switch-control" aria-hidden="true">
@@ -221,7 +239,7 @@ export class AeSwitch extends LitElement {
         <span part="label" class="switch-label-text">
           <slot></slot>
         </span>
-      </label>
+      </div>
     `;
   }
 }

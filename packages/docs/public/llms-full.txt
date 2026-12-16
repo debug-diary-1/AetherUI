@@ -695,6 +695,10 @@ CSS parts:
 A toggle switch component for boolean on/off states.
 Participates in native form submission via ElementInternals API.
 
+Keyboard and focus: the host carries the switch role and receives focus itself.
+An enabled switch sets `tabindex="0"` unless one is provided and has none while
+disabled. Space or Enter toggles it.
+
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the switch (used when no visible label)
 - `checked` (boolean, default false): Whether the switch is checked
@@ -712,9 +716,9 @@ Slots:
 - `default`: The switch label content
 
 CSS parts:
-- `base`: The component's base wrapper (label element)
+- `base`: The component's base wrapper
 - `control`: The switch control container
-- `input`: The native checkbox input element
+- `input`: The hidden native checkbox input (inert; mirrors state for styling)
 - `label`: The label text container
 - `thumb`: The switch thumb element
 

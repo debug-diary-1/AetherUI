@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `ae-switch` takes focus on its host, which carries the switch role, and no longer delegates focus to its inner input. The inner `input` part is inert and only mirrors state for styling. An enabled switch sets `tabindex="0"` unless one is provided.
 - `ae-checkbox` takes focus on its host, which carries the checkbox role, and no longer delegates focus to its inner input. `document.activeElement` is the `ae-checkbox`; the inner `input` part is inert and only mirrors state for styling. An enabled checkbox sets `tabindex="0"` unless one is provided.
 
 ### Fixed
+- `ae-switch` no longer exposes two nested switch controls (host and inner input), which failed the axe `nested-interactive` rule.
 - `ae-checkbox` no longer exposes a focusable `aria-hidden` input, which failed the axe `aria-hidden-focus` and `nested-interactive` rules.
 
 ## [0.2.0] - 2026-12-15
