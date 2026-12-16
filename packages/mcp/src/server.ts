@@ -16,7 +16,7 @@ export function createAetherUiMcpServer(): McpServer {
   const server = new McpServer(
     {
       name: 'aetherui',
-      version: '0.1.0',
+      version: '0.2.0',
       websiteUrl: 'https://github.com/debug-diary-1/AetherUI',
     },
     {
