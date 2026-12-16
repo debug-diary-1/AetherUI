@@ -112,8 +112,10 @@ The Radio component provides a set of mutually exclusive options for selection.
 The radio component follows WAI-ARIA guidelines:
 
 - Uses proper ARIA roles (`radiogroup`, `radio`)
-- Implements keyboard navigation (arrow keys to navigate, Space/Enter to select)
-- Maintains proper focus management
+- A group is a single tab stop: Tab focuses the checked radio, or the first enabled radio when none is checked
+- Arrow Down/Right and Arrow Up/Left select and focus the next or previous enabled radio, wrapping at the ends; Home and End select the first and last
+- Space or Enter selects the focused radio; disabled radios are skipped and a disabled group cannot be tabbed into
+- The group manages the `tabindex` attribute of its `ae-radio` children (roving tabindex); a standalone `ae-radio` sets `tabindex="0"` unless you provide one
 - Includes proper ARIA attributes (`aria-checked`, `aria-disabled`) 
 
 ## Styling
