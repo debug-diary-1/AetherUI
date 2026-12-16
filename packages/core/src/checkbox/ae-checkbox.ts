@@ -7,6 +7,10 @@ import { checkboxStyles } from './styles';
  * A checkbox input component with support for checked, unchecked, and indeterminate states.
  * Participates in native form submission via ElementInternals API.
  *
+ * Keyboard and focus: the host carries the checkbox role and receives focus itself.
+ * An enabled checkbox sets `tabindex="0"` unless one is provided and has none while
+ * disabled. Space or Enter toggles it.
+ *
  * @element ae-checkbox
  *
  * @property {boolean} checked - Whether the checkbox is checked
@@ -21,8 +25,8 @@ import { checkboxStyles } from './styles';
  *
  * @slot - The checkbox label content
  *
- * @csspart base - The component's base wrapper (label element)
- * @csspart input - The native checkbox input element
+ * @csspart base - The component's base wrapper
+ * @csspart input - The hidden native checkbox input (inert; mirrors state for styling)
  * @csspart control - The custom checkbox control container
  * @csspart icon - The checkmark icon
  * @csspart indeterminate-icon - The indeterminate state icon
@@ -50,7 +54,6 @@ import { checkboxStyles } from './styles';
 export class AeCheckbox extends LitElement {
   static styles = checkboxStyles;
   static formAssociated = true;
-  static shadowRootOptions = { ...LitElement.shadowRootOptions, delegatesFocus: true };
 
   @property({ type: Boolean, reflect: true })
   accessor checked = false;
@@ -82,6 +85,8 @@ export class AeCheckbox extends LitElement {
   constructor() {
     super();
     this._internals = this.attachInternals();
+    this.addEventListener('click', this._handleClick);
+    this.addEventListener('keydown', this._handleKeyDown);
   }
 
   connectedCallback() {
@@ -99,6 +104,7 @@ export class AeCheckbox extends LitElement {
     // Set ARIA role
     this._internals.role = 'checkbox';
     this._internals.ariaChecked = String(this.checked);
+    this._syncTabStop();
   }
 
   updated(changedProperties: Map<string, unknown>) {
@@ -112,11 +118,25 @@ export class AeCheckbox extends LitElement {
 
     if (changedProperties.has('disabled')) {
       this._internals.ariaDisabled = String(this.disabled);
+      this._syncTabStop();
     }
 
     if (changedProperties.has('required')) {
       this._internals.ariaRequired = String(this.required);
       this._updateValidity();
+    }
+  }
+
+  // The host is the tab stop unless the consumer set a tabindex or it is disabled.
+  private _ownsTabStop = false;
+
+  private _syncTabStop() {
+    if (this.disabled) {
+      if (this._ownsTabStop) this.removeAttribute('tabindex');
+      this._ownsTabStop = false;
+    } else if (!this.hasAttribute('tabindex')) {
+      this.setAttribute('tabindex', '0');
+      this._ownsTabStop = true;
     }
   }
 
@@ -142,9 +162,7 @@ export class AeCheckbox extends LitElement {
     }
   }
 
-  private handleChange(event: Event) {
-    event.preventDefault(); // Prevent native checkbox behavior
-
+  private _toggle() {
     if (this.disabled) return;
 
     // Mark as no longer pristine
@@ -152,7 +170,7 @@ export class AeCheckbox extends LitElement {
 
     // Toggle checked state
     this.checked = !this.checked;
-    this.indeterminate = false; // Clicking clears the indeterminate state
+    this.indeterminate = false; // Toggling clears the indeterminate state
 
     // Dispatch change event
     this.dispatchEvent(
@@ -167,12 +185,14 @@ export class AeCheckbox extends LitElement {
     );
   }
 
-  private handleKeyDown(event: KeyboardEvent) {
+  private _handleClick = () => this._toggle();
+
+  private _handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
-      this.handleChange(event);
+      this._toggle();
     }
-  }
+  };
 
   // Form-associated callbacks
   formDisabledCallback(disabled: boolean) {
@@ -205,7 +225,7 @@ export class AeCheckbox extends LitElement {
 
   render() {
     return html`
-      <label part="base" class="checkbox-label" ?aria-disabled="${this.disabled}">
+      <div part="base" class="checkbox-label">
         <input
           part="input"
           type="checkbox"
@@ -214,9 +234,9 @@ export class AeCheckbox extends LitElement {
           .indeterminate="${this.indeterminate}"
           ?disabled="${this.disabled}"
           ?required="${this.required}"
-          @change="${this.handleChange}"
-          @keydown="${this.handleKeyDown}"
+          tabindex="-1"
           aria-hidden="true"
+          inert
         />
 
         <span part="control" class="checkbox-control">
@@ -247,7 +267,7 @@ export class AeCheckbox extends LitElement {
         <span part="label" class="checkbox-label-text">
           <slot></slot>
         </span>
-      </label>
+      </div>
     `;
   }
 }

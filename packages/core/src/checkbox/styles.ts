@@ -67,7 +67,11 @@ export const checkboxStyles = css`
   }
 
   /* Focus state */
-  .checkbox-input:focus-visible + .checkbox-control {
+  :host(:focus-visible) {
+    outline: none;
+  }
+
+  :host(:focus-visible) .checkbox-control {
     outline: 2px solid var(--ae-checkbox-focus-ring-color);
     outline-offset: 2px;
   }

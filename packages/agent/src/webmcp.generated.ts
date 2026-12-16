@@ -243,7 +243,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-checkbox",
-    "description": "A checkbox input component with support for checked, unchecked, and indeterminate states.\nParticipates in native form submission via ElementInternals API.",
+    "description": "A checkbox input component with support for checked, unchecked, and indeterminate states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the checkbox role and receives focus itself.\nAn enabled checkbox sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
     "slots": [
       {
         "name": "",

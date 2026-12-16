@@ -388,6 +388,12 @@ The checkbox emits an `ae-change` event when its state changes.
 </div>`}
 />
 
+## Accessibility
+
+- The host carries `role="checkbox"` with `aria-checked` (`mixed` while indeterminate) and receives focus itself
+- An enabled checkbox is a tab stop: it sets `tabindex="0"` unless you provide one, and has none while disabled
+- Space or Enter toggles the focused checkbox
+
 ## Props
 
 | Name | Type | Default | Description |
@@ -407,7 +413,7 @@ The checkbox emits an `ae-change` event when its state changes.
 
 | Name | Description |
 |------|-------------|
-| `base` | The label container wrapping the checkbox |
+| `base` | The container wrapping the checkbox and its label |
 | `control` | The checkbox control (box that contains the checkmark) |
 | `icon` | The checkmark icon when checked |
 | `indeterminate-icon` | The dash icon when in indeterminate state |

@@ -83,3 +83,38 @@ test('radio group is one tab stop with arrow-key selection', async ({ page }) =>
   );
   expect(events.toSorted()).toEqual(['ae-radio-change', 'ae-radio-group-change']);
 });
+
+test('checkbox is a tab stop that toggles with Space and click', async ({ page }) => {
+  await page.goto('/iframe.html?id=components-checkbox--default&viewMode=story');
+  const checkbox = page.locator('ae-checkbox');
+  await expect(checkbox).toBeVisible();
+  const checked = () =>
+    checkbox.evaluate((element) => (element as HTMLElement & { checked: boolean }).checked);
+  // The story's play function leaves it checked; start from a known state.
+  await checkbox.evaluate((element) => {
+    (element as HTMLElement & { checked: boolean }).checked = false;
+    const counter = window as unknown as { checkboxChanges: number };
+    counter.checkboxChanges = 0;
+    element.addEventListener('ae-checkbox-change', () => counter.checkboxChanges++);
+  });
+
+  await page.getByTestId('before').focus();
+  await page.keyboard.press('Tab');
+  await expect(checkbox).toBeFocused();
+
+  await page.keyboard.press('Space');
+  expect(await checked()).toBe(true);
+
+  // Clicking the label text toggles exactly once.
+  await checkbox.click();
+  expect(await checked()).toBe(false);
+  await expect(checkbox).toBeFocused();
+  expect(
+    await page.evaluate(() => (window as unknown as { checkboxChanges: number }).checkboxChanges),
+  ).toBe(2);
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('after')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(checkbox).toBeFocused();
+});
