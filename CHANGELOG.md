@@ -7,11 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Releases `@aetherui-kit/core`, `@aetherui-kit/accordion`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.2.0; `@aetherui-kit/tokens` and `@aetherui-kit/datatable` are unchanged at their published versions.
+
 ### Added
+- `ae-radio-group` implements the WAI-ARIA radio group keyboard pattern. The group is a single tab stop on the checked radio, or the first enabled radio when none is checked. Arrow keys, Home, and End move focus and selection, wrap at the ends, and skip disabled radios.
 - Experimental `@aetherui-kit/agent/webmcp` subpath: `registerAgentUiTools` registers WebMCP tools that let an in-browser agent list the allowed components and render validated documents into a host surface. Documents that fail validation leave the surface unchanged and return their issues. With `shareState` and `shareActions`, hosts can let the agent read component values and wait for user actions.
 
+### Changed
+- `ae-radio` takes focus on its host, which carries the radio role, and no longer delegates focus to its inner input. `document.activeElement` is the `ae-radio`; the inner `input` part is inert and only mirrors state for styling. Style the focus ring from the host instead of `::part(input)`.
+- A standalone enabled `ae-radio` sets `tabindex="0"` unless one is provided. Inside a group, `ae-radio-group` manages the `tabindex` of its radios and overrides any value set there.
+- `@aetherui-kit/accordion` and `@aetherui-kit/agent` require `@aetherui-kit/core` `^0.2.0`.
+
 ### Fixed
+- Setting `value`, `name`, or `disabled` on `ae-radio-group` from script updates its radios.
+- A radio disabled on its own stays disabled inside an enabled `ae-radio-group`.
 - `ae-alert` documents its default and `icon` slots, so the component catalog, `llms-full.txt`, and agent tools describe where alert content goes.
+- `registerAgentUiTools` reports WebMCP registration only when tools were registered.
+
+### Security
+- `@aetherui-kit/mcp` depends on `@modelcontextprotocol/server` 2.3.1 and `zod` `^4.6.6`, clearing high-severity advisories in the earlier versions.
 
 ## [0.1.1] - 2026-09-26
 
@@ -112,5 +128,7 @@ Releases `@aetherui-kit/tokens@0.1.1` only; the other packages are unchanged at 
 - `Security` in case of vulnerabilities
 
 ### Version History Links
-[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/debug-diary-1/AetherUI/releases/tag/v0.1.0

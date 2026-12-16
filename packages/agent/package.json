@@ -1,6 +1,6 @@
 {
   "name": "@aetherui-kit/agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Validated, safe runtime rendering for agent-generated AetherUI documents",
   "keywords": [
     "aetherui",
@@ -67,7 +67,7 @@
     "typescript": "catalog:"
   },
   "peerDependencies": {
-    "@aetherui-kit/core": "workspace:^0.1.0"
+    "@aetherui-kit/core": "workspace:^0.2.0"
   },
   "peerDependenciesMeta": {
     "@aetherui-kit/core": {
