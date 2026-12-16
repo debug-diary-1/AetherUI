@@ -32,3 +32,54 @@ test('alert exposes its close behavior through the published Storybook surface',
     .poll(() => alert.evaluate((element) => (element as HTMLElement & { open: boolean }).open))
     .toBe(false);
 });
+
+test('radio group is one tab stop with arrow-key selection', async ({ page }) => {
+  await page.goto('/iframe.html?id=components-radio--none-selected&viewMode=story');
+  const group = page.locator('ae-radio-group');
+  const radios = page.locator('ae-radio');
+  await expect(radios).toHaveCount(3);
+  await page.evaluate(() => {
+    const events: string[] = [];
+    (window as unknown as { radioEvents: string[] }).radioEvents = events;
+    for (const type of ['ae-radio-change', 'ae-radio-group-change']) {
+      document.addEventListener(type, () => events.push(type));
+    }
+  });
+  const value = () =>
+    group.evaluate((element) => (element as HTMLElement & { value: string }).value);
+
+  // Tab enters on the first radio without selecting it.
+  await page.getByTestId('before').focus();
+  await page.keyboard.press('Tab');
+  await expect(radios.nth(0)).toBeFocused();
+  expect(await value()).toBe('');
+
+  // Arrows move focus and selection, wrapping at the ends.
+  await page.keyboard.press('ArrowDown');
+  await expect(radios.nth(1)).toBeFocused();
+  expect(await value()).toBe('b');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(radios.nth(2)).toBeFocused();
+  expect(await value()).toBe('c');
+
+  // Tab and Shift+Tab leave the group; coming back lands on the checked radio.
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('after')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(radios.nth(2)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('before')).toBeFocused();
+
+  // A pointer click selects once and takes focus.
+  await page.evaluate(
+    () => ((window as unknown as { radioEvents: string[] }).radioEvents.length = 0),
+  );
+  await radios.nth(0).click();
+  await expect(radios.nth(0)).toBeFocused();
+  expect(await value()).toBe('a');
+  const events = await page.evaluate(
+    () => (window as unknown as { radioEvents: string[] }).radioEvents,
+  );
+  expect(events.toSorted()).toEqual(['ae-radio-change', 'ae-radio-group-change']);
+});

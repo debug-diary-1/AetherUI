@@ -28,6 +28,7 @@ const config = {
     '../src/stories/AeDrawer.stories.js',
     '../src/stories/AePopover.stories.js',
     '../src/stories/AeMenu.stories.js',
+    '../src/stories/AeRadio.stories.js',
     // Exclude data table stories temporarily as they had dependency issues
     // '../src/stories/AeDataTable.stories.js',
     // '../src/stories/AeDataTableComplete.stories.js',

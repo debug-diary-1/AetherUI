@@ -7,6 +7,11 @@ import { radioStyles } from './styles';
  * A radio button input component that participates in native form submission.
  * Should be used within an ae-radio-group for proper grouping.
  *
+ * Keyboard and focus: the host carries the radio role and receives focus itself.
+ * A standalone enabled radio sets `tabindex="0"` unless one is provided, and Space
+ * or Enter selects it. Inside an ae-radio-group the group owns the host `tabindex`
+ * (roving tab stop) and arrow-key navigation.
+ *
  * @element ae-radio
  *
  * @property {boolean} checked - Whether the radio is checked
@@ -19,7 +24,7 @@ import { radioStyles } from './styles';
  * @slot - The radio label content
  *
  * @csspart base - The component's base wrapper (label element)
- * @csspart input - The native radio input element
+ * @csspart input - The hidden native radio input (inert; mirrors state for styling)
  * @csspart control - The custom radio control container
  * @csspart dot - The radio dot indicator
  * @csspart label - The label text container
@@ -45,7 +50,6 @@ import { radioStyles } from './styles';
 export class AeRadio extends LitElement {
   static styles = radioStyles;
   static formAssociated = true;
-  static shadowRootOptions = { ...LitElement.shadowRootOptions, delegatesFocus: true };
 
   @property({ type: Boolean, reflect: true })
   accessor checked = false;
@@ -67,6 +71,8 @@ export class AeRadio extends LitElement {
   constructor() {
     super();
     this._internals = this.attachInternals();
+    this.addEventListener('click', this._handleClick);
+    this.addEventListener('keydown', this._handleKeyDown);
   }
 
   connectedCallback() {
@@ -78,6 +84,7 @@ export class AeRadio extends LitElement {
     // Set ARIA role
     this._internals.role = 'radio';
     this._internals.ariaChecked = String(this.checked);
+    this._syncStandaloneTabStop();
   }
 
   updated(changedProperties: Map<string, unknown>) {
@@ -95,6 +102,24 @@ export class AeRadio extends LitElement {
 
     if (changedProperties.has('disabled')) {
       this._internals.ariaDisabled = String(this.disabled);
+      this._syncStandaloneTabStop();
+    }
+  }
+
+  // Outside a group the radio is its own tab stop; inside one the group decides.
+  private _ownsTabStop = false;
+
+  private _syncStandaloneTabStop() {
+    if (this.closest('ae-radio-group')) {
+      this._ownsTabStop = false;
+      return;
+    }
+    if (this.disabled) {
+      if (this._ownsTabStop) this.removeAttribute('tabindex');
+      this._ownsTabStop = false;
+    } else if (!this.hasAttribute('tabindex')) {
+      this.setAttribute('tabindex', '0');
+      this._ownsTabStop = true;
     }
   }
 
@@ -123,9 +148,7 @@ export class AeRadio extends LitElement {
     });
   }
 
-  private handleChange(event: Event) {
-    event.preventDefault(); // Prevent native radio behavior
-
+  private _select() {
     if (this.disabled || this.checked) return;
 
     // Set this radio as checked
@@ -144,12 +167,14 @@ export class AeRadio extends LitElement {
     );
   }
 
-  private handleKeyDown(event: KeyboardEvent) {
+  private _handleClick = () => this._select();
+
+  private _handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
-      this.handleChange(event);
+      this._select();
     }
-  }
+  };
 
   // Form-associated callbacks
   formDisabledCallback(disabled: boolean) {
@@ -176,10 +201,9 @@ export class AeRadio extends LitElement {
           ?disabled="${this.disabled}"
           .name="${this.name}"
           .value="${this.value}"
-          @change="${this.handleChange}"
-          @keydown="${this.handleKeyDown}"
           tabindex="-1"
           aria-hidden="true"
+          inert
         />
 
         <span part="control" class="control">

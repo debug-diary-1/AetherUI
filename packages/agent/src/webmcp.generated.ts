@@ -390,7 +390,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-radio",
-    "description": "A radio button input component that participates in native form submission.\nShould be used within an ae-radio-group for proper grouping.",
+    "description": "A radio button input component that participates in native form submission.\nShould be used within an ae-radio-group for proper grouping.\n\nKeyboard and focus: the host carries the radio role and receives focus itself.\nA standalone enabled radio sets `tabindex=\"0\"` unless one is provided, and Space\nor Enter selects it. Inside an ae-radio-group the group owns the host `tabindex`\n(roving tab stop) and arrow-key navigation.",
     "slots": [
       {
         "name": "",
@@ -400,7 +400,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-radio-group",
-    "description": "A container component that manages a group of radio buttons and their selection state.",
+    "description": "A container component that manages a group of radio buttons and their selection state.\n\nKeyboard and focus (WAI-ARIA radio group pattern):\n- The group is a single tab stop. Tab focuses the checked radio, or the first\n  enabled radio when none is checked, without selecting it. A disabled group\n  has no tab stop.\n- ArrowDown/ArrowRight select and focus the next enabled radio, ArrowUp/ArrowLeft\n  the previous one, wrapping at the ends. Home and End select the first and last.\n- Space selects the focused radio.\n- The group manages the `tabindex` attribute of its `ae-radio` children.",
     "slots": [
       {
         "name": "",

@@ -7,6 +7,15 @@ import { AeRadio } from './ae-radio';
 /**
  * A container component that manages a group of radio buttons and their selection state.
  *
+ * Keyboard and focus (WAI-ARIA radio group pattern):
+ * - The group is a single tab stop. Tab focuses the checked radio, or the first
+ *   enabled radio when none is checked, without selecting it. A disabled group
+ *   has no tab stop.
+ * - ArrowDown/ArrowRight select and focus the next enabled radio, ArrowUp/ArrowLeft
+ *   the previous one, wrapping at the ends. Home and End select the first and last.
+ * - Space selects the focused radio.
+ * - The group manages the `tabindex` attribute of its `ae-radio` children.
+ *
  * @element ae-radio-group
  *
  * @property {string} name - The name attribute for all radio buttons in the group
@@ -44,35 +53,88 @@ export class AeRadioGroup extends LitElement {
   @property({ type: Boolean, reflect: true })
   accessor disabled = false;
 
-  private _previousRadios: Set<AeRadio> = new Set();
+  private _radios: Set<AeRadio> = new Set();
+  private _disabledByGroup: WeakSet<AeRadio> = new WeakSet();
   private _handleRadioChange = this.handleRadioChange.bind(this);
+  private _handleKeyDown = this.handleKeyDown.bind(this);
+  // A radio disabled or enabled after connect changes which radio is the tab stop.
+  private _disabledObserver = new MutationObserver(() => this.updateRadios());
 
   connectedCallback() {
     super.connectedCallback();
+    this.addEventListener('keydown', this._handleKeyDown);
+    this._disabledObserver.observe(this, {
+      attributes: true,
+      attributeFilter: ['disabled'],
+      subtree: true,
+    });
     this.updateRadios();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    this._removeOldListeners();
+    this.removeEventListener('keydown', this._handleKeyDown);
+    this._disabledObserver.disconnect();
+    this._radios.forEach((radio) => this._release(radio));
+    this._radios.clear();
   }
 
-  private _removeOldListeners() {
-    this._previousRadios.forEach((radio) => {
-      radio.removeEventListener('ae-radio-change', this._handleRadioChange);
-    });
-    this._previousRadios.clear();
+  updated(changedProperties: Map<string, unknown>) {
+    super.updated(changedProperties);
+    if (
+      changedProperties.has('value') ||
+      changedProperties.has('name') ||
+      changedProperties.has('disabled')
+    ) {
+      this.updateRadios();
+    }
+  }
+
+  /** Hands a radio that left the group back in the state the consumer gave it. */
+  private _release(radio: AeRadio) {
+    radio.removeEventListener('ae-radio-change', this._handleRadioChange);
+    if (this._disabledByGroup.delete(radio)) {
+      radio.disabled = false;
+    }
+    // On its own again, an enabled radio is a tab stop.
+    if (radio.disabled) radio.removeAttribute('tabindex');
+    else radio.setAttribute('tabindex', '0');
+  }
+
+  private _ownRadios() {
+    return Array.from(this.querySelectorAll<AeRadio>('ae-radio')).filter(
+      (radio) => radio.closest('ae-radio-group') === this,
+    );
   }
 
   private updateRadios() {
-    this._removeOldListeners();
-    const radios = this.querySelectorAll<AeRadio>('ae-radio');
+    const radios = this._ownRadios();
+    const current = new Set(radios);
+    this._radios.forEach((radio) => {
+      if (!current.has(radio)) this._release(radio);
+    });
+
     radios.forEach((radio) => {
       radio.name = this.name;
-      radio.disabled = this.disabled;
+      // Only force-disable; a radio disabled on its own stays disabled.
+      if (this.disabled && !radio.disabled) {
+        radio.disabled = true;
+        this._disabledByGroup.add(radio);
+      } else if (!this.disabled && this._disabledByGroup.delete(radio)) {
+        radio.disabled = false;
+      }
       radio.checked = radio.value === this.value;
-      radio.addEventListener('ae-radio-change', this._handleRadioChange);
-      this._previousRadios.add(radio);
+      if (!this._radios.has(radio)) {
+        radio.addEventListener('ae-radio-change', this._handleRadioChange);
+      }
+    });
+    this._radios = current;
+
+    // Roving tabindex: one tab stop, on the checked radio or the first enabled one.
+    const enabled = radios.filter((radio) => !radio.disabled);
+    const tabStop = enabled.find((radio) => radio.checked) ?? enabled[0];
+    radios.forEach((radio) => {
+      radio.setAttribute('tabindex', radio === tabStop ? '0' : '-1');
     });
   }
 
@@ -89,6 +151,43 @@ export class AeRadioGroup extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  private handleKeyDown(event: KeyboardEvent) {
+    if (this.disabled || event.altKey || event.ctrlKey || event.metaKey) return;
+
+    const current = (event.target as Element).closest?.('ae-radio') as AeRadio | null;
+    if (!current || !this._radios.has(current)) return;
+
+    const enabled = this._ownRadios().filter((radio) => !radio.disabled);
+    const index = enabled.indexOf(current);
+    if (index === -1) return;
+
+    let next: AeRadio;
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowRight':
+        next = enabled[(index + 1) % enabled.length];
+        break;
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        next = enabled[(index - 1 + enabled.length) % enabled.length];
+        break;
+      case 'Home':
+        next = enabled[0];
+        break;
+      case 'End':
+        next = enabled[enabled.length - 1];
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    next.focus();
+    // A click makes the radio report ae-radio-change, which this group turns
+    // into ae-radio-group-change, exactly as pointer selection does.
+    next.click();
   }
 
   render() {

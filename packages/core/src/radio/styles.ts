@@ -47,7 +47,11 @@ export const radioStyles = css`
     background: var(--ae-radio-checked-bg);
   }
 
-  input:focus-visible + .control {
+  :host(:focus-visible) {
+    outline: none;
+  }
+
+  :host(:focus-visible) .control {
     outline: 2px solid var(--ae-radio-focus-ring-color);
     outline-offset: 2px;
   }
