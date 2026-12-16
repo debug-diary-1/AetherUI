@@ -209,6 +209,10 @@ CSS parts:
 A checkbox input component with support for checked, unchecked, and indeterminate states.
 Participates in native form submission via ElementInternals API.
 
+Keyboard and focus: the host carries the checkbox role and receives focus itself.
+An enabled checkbox sets `tabindex="0"` unless one is provided and has none while
+disabled. Space or Enter toggles it.
+
 Properties:
 - `checked` (boolean, default false): Whether the checkbox is checked
 - `defaultChecked` (boolean, default false): Initial checked state for uncontrolled usage
@@ -225,11 +229,11 @@ Slots:
 - `default`: The checkbox label content
 
 CSS parts:
-- `base`: The component's base wrapper (label element)
+- `base`: The component's base wrapper
 - `control`: The custom checkbox control container
 - `icon`: The checkmark icon
 - `indeterminate-icon`: The indeterminate state icon
-- `input`: The native checkbox input element
+- `input`: The hidden native checkbox input (inert; mirrors state for styling)
 - `label`: The label text container
 
 ## `<ae-combo>`

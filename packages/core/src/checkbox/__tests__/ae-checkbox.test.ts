@@ -21,29 +21,109 @@ describe('ae-checkbox', () => {
   });
 
   describe('keyboard accessibility', () => {
-    it('attaches its shadow root with delegatesFocus', async () => {
-      const el = await fixture<AeCheckbox>(html`<ae-checkbox></ae-checkbox>`);
-      expect(el.shadowRoot!.delegatesFocus).to.be.true;
+    const press = (el: Element, key: string) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(event);
+      return event;
+    };
+
+    it('is registered', () => {
+      expect(customElements.get('ae-checkbox')).to.exist;
     });
 
-    it('inner input is in the focus order (no tabindex="-1")', async () => {
-      const el = await fixture<AeCheckbox>(html`<ae-checkbox></ae-checkbox>`);
-      const inner = el.shadowRoot!.querySelector('input[type="checkbox"]') as HTMLInputElement;
-      expect(inner).to.exist;
-      expect(inner.hasAttribute('tabindex')).to.be.false;
+    it('is accessible in each state', async () => {
+      for (const template of [
+        html`<ae-checkbox>Accept</ae-checkbox>`,
+        html`<ae-checkbox checked>Accept</ae-checkbox>`,
+        html`<ae-checkbox indeterminate>Accept</ae-checkbox>`,
+        html`<ae-checkbox disabled>Accept</ae-checkbox>`,
+      ]) {
+        const el = await fixture<AeCheckbox>(template);
+        await expect(el).to.be.accessible();
+      }
     });
 
-    it('focusing the host moves focus to the inner input', async () => {
-      const el = await fixture<AeCheckbox>(html`<ae-checkbox></ae-checkbox>`);
+    it('is a tab stop and takes focus on the host, which carries the role', async () => {
+      const el = await fixture<AeCheckbox>(html`<ae-checkbox>Accept</ae-checkbox>`);
+
+      expect(el.getAttribute('tabindex')).to.equal('0');
       el.focus();
-      const inner = el.shadowRoot!.querySelector('input[type="checkbox"]') as HTMLInputElement;
-      expect(el.shadowRoot!.activeElement).to.equal(inner);
+      expect(document.activeElement).to.equal(el);
+      expect(el.shadowRoot!.activeElement).to.equal(null);
     });
 
-    it('inner input remains aria-hidden so the host carries the semantics', async () => {
+    it('keeps a provided tabindex', async () => {
+      const el = await fixture<AeCheckbox>(html`<ae-checkbox tabindex="-1">Accept</ae-checkbox>`);
+      expect(el.getAttribute('tabindex')).to.equal('-1');
+    });
+
+    it('is not a tab stop while disabled', async () => {
+      const el = await fixture<AeCheckbox>(html`<ae-checkbox disabled>Accept</ae-checkbox>`);
+      expect(el.hasAttribute('tabindex')).to.be.false;
+
+      el.disabled = false;
+      await el.updateComplete;
+      expect(el.getAttribute('tabindex')).to.equal('0');
+
+      el.disabled = true;
+      await el.updateComplete;
+      expect(el.hasAttribute('tabindex')).to.be.false;
+    });
+
+    it('keeps the native input out of focus order and the accessibility tree', async () => {
       const el = await fixture<AeCheckbox>(html`<ae-checkbox></ae-checkbox>`);
       const inner = el.shadowRoot!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+
+      expect(inner.inert).to.be.true;
       expect(inner.getAttribute('aria-hidden')).to.equal('true');
+    });
+
+    it('toggles with Space and reports the change once', async () => {
+      const el = await fixture<AeCheckbox>(html`<ae-checkbox>Accept</ae-checkbox>`);
+      const details: unknown[] = [];
+      el.addEventListener('ae-checkbox-change', (e) => details.push((e as CustomEvent).detail));
+
+      const event = press(el, ' ');
+      await el.updateComplete;
+
+      expect(event.defaultPrevented).to.be.true;
+      expect(el.checked).to.be.true;
+      expect(details).to.deep.equal([{ checked: true, indeterminate: false }]);
+
+      press(el, ' ');
+      await el.updateComplete;
+      expect(el.checked).to.be.false;
+    });
+
+    it('toggles on click and clears indeterminate', async () => {
+      const el = await fixture<AeCheckbox>(html`<ae-checkbox indeterminate>All</ae-checkbox>`);
+      const details: unknown[] = [];
+      el.addEventListener('ae-checkbox-change', (e) => details.push((e as CustomEvent).detail));
+
+      el.click();
+      await el.updateComplete;
+
+      expect(el.checked).to.be.true;
+      expect(el.indeterminate).to.be.false;
+      expect(details).to.have.lengthOf(1);
+      const inner = el.shadowRoot!.querySelector('input')!;
+      expect(inner.checked).to.be.true;
+    });
+
+    it('ignores click and keys while disabled, and leaves other keys alone', async () => {
+      const disabled = await fixture<AeCheckbox>(html`<ae-checkbox disabled>A</ae-checkbox>`);
+      disabled.click();
+      press(disabled, ' ');
+      expect(disabled.checked).to.be.false;
+
+      const el = await fixture<AeCheckbox>(html`<ae-checkbox>A</ae-checkbox>`);
+      expect(press(el, 'Tab').defaultPrevented).to.be.false;
+      expect(el.checked).to.be.false;
     });
   });
 });

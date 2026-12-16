@@ -706,7 +706,7 @@
       "tagName": "ae-checkbox",
       "className": "AeCheckbox",
       "module": "src/checkbox/ae-checkbox.ts",
-      "description": "A checkbox input component with support for checked, unchecked, and indeterminate states.\nParticipates in native form submission via ElementInternals API.",
+      "description": "A checkbox input component with support for checked, unchecked, and indeterminate states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the checkbox role and receives focus itself.\nAn enabled checkbox sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
       "properties": [
         {
           "name": "checked",
@@ -774,7 +774,7 @@
       "cssParts": [
         {
           "name": "base",
-          "description": "The component's base wrapper (label element)"
+          "description": "The component's base wrapper"
         },
         {
           "name": "control",
@@ -790,7 +790,7 @@
         },
         {
           "name": "input",
-          "description": "The native checkbox input element"
+          "description": "The hidden native checkbox input (inert; mirrors state for styling)"
         },
         {
           "name": "label",

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `ae-checkbox` takes focus on its host, which carries the checkbox role, and no longer delegates focus to its inner input. `document.activeElement` is the `ae-checkbox`; the inner `input` part is inert and only mirrors state for styling. An enabled checkbox sets `tabindex="0"` unless one is provided.
+
+### Fixed
+- `ae-checkbox` no longer exposes a focusable `aria-hidden` input, which failed the axe `aria-hidden-focus` and `nested-interactive` rules.
+
 ## [0.2.0] - 2026-12-15
 
 Releases `@aetherui-kit/core`, `@aetherui-kit/accordion`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.2.0; `@aetherui-kit/tokens` and `@aetherui-kit/datatable` are unchanged at their published versions.
