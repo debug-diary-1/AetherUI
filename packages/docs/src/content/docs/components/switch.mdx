@@ -136,6 +136,7 @@ defineAeSwitch();
 
 ## Accessibility
 
-- Uses `role="switch"` with `aria-checked`
-- Keyboard toggling with Space/Enter
+- The host carries `role="switch"` with `aria-checked` and receives focus itself
+- An enabled switch is a tab stop: it sets `tabindex="0"` unless you provide one, and has none while disabled
+- Space or Enter toggles the focused switch
 - Associated label for screen readers

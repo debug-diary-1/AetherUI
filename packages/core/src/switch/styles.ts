@@ -92,7 +92,11 @@ export const switchStyles = css`
   }
 
   /* Focus state */
-  .switch-input:focus-visible + .switch-control {
+  :host(:focus-visible) {
+    outline: none;
+  }
+
+  :host(:focus-visible) .switch-control {
     outline: 2px solid var(--ae-switch-focus-ring);
     outline-offset: 2px;
   }

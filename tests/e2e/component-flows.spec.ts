@@ -118,3 +118,38 @@ test('checkbox is a tab stop that toggles with Space and click', async ({ page }
   await page.keyboard.press('Shift+Tab');
   await expect(checkbox).toBeFocused();
 });
+
+test('switch is a tab stop that toggles with Space, Enter and click', async ({ page }) => {
+  await page.goto('/iframe.html?id=components-switch--default&viewMode=story');
+  const toggle = page.locator('ae-switch');
+  await expect(toggle).toBeVisible();
+  const checked = () =>
+    toggle.evaluate((element) => (element as HTMLElement & { checked: boolean }).checked);
+  await toggle.evaluate((element) => {
+    (element as HTMLElement & { checked: boolean }).checked = false;
+    const counter = window as unknown as { switchChanges: number };
+    counter.switchChanges = 0;
+    element.addEventListener('ae-switch-change', () => counter.switchChanges++);
+    // A known starting point for Tab, placed just before the switch.
+    const before = document.createElement('input');
+    before.setAttribute('aria-label', 'Before');
+    before.dataset.testid = 'before';
+    element.before(before);
+  });
+
+  await page.getByTestId('before').focus();
+  await page.keyboard.press('Tab');
+  await expect(toggle).toBeFocused();
+
+  await page.keyboard.press('Space');
+  expect(await checked()).toBe(true);
+  await page.keyboard.press('Enter');
+  expect(await checked()).toBe(false);
+
+  // Clicking the label text toggles exactly once.
+  await toggle.click();
+  expect(await checked()).toBe(true);
+  expect(
+    await page.evaluate(() => (window as unknown as { switchChanges: number }).switchChanges),
+  ).toBe(3);
+});

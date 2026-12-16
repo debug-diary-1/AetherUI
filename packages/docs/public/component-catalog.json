@@ -2317,7 +2317,7 @@
       "tagName": "ae-switch",
       "className": "AeSwitch",
       "module": "src/switch/ae-switch.ts",
-      "description": "A toggle switch component for boolean on/off states.\nParticipates in native form submission via ElementInternals API.",
+      "description": "A toggle switch component for boolean on/off states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the switch role and receives focus itself.\nAn enabled switch sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
       "properties": [
         {
           "name": "ariaLabel",
@@ -2392,7 +2392,7 @@
       "cssParts": [
         {
           "name": "base",
-          "description": "The component's base wrapper (label element)"
+          "description": "The component's base wrapper"
         },
         {
           "name": "control",
@@ -2400,7 +2400,7 @@
         },
         {
           "name": "input",
-          "description": "The native checkbox input element"
+          "description": "The hidden native checkbox input (inert; mirrors state for styling)"
         },
         {
           "name": "label",
