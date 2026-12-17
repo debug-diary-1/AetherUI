@@ -210,8 +210,8 @@ catalogs:
       specifier: 1.1.2
       version: 1.1.2
     vite:
-      specifier: 8.4.2
-      version: 8.4.2
+      specifier: 8.4.3
+      version: 8.4.3
 
 overrides:
   minimatch@<3.1.4: 3.1.4
@@ -283,10 +283,10 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       unplugin-dts:
         specifier: 'catalog:'
-        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/accordion:
     dependencies:
@@ -308,10 +308,10 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       unplugin-dts:
         specifier: 'catalog:'
-        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/agent:
     dependencies:
@@ -391,10 +391,10 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       unplugin-dts:
         specifier: 'catalog:'
-        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/datatable:
     dependencies:
@@ -416,10 +416,10 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       unplugin-dts:
         specifier: 'catalog:'
-        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/docs:
     dependencies:
@@ -447,7 +447,7 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/landing:
     dependencies:
@@ -469,7 +469,7 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/mcp:
     dependencies:
@@ -528,7 +528,7 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/storybook:
     dependencies:
@@ -556,7 +556,7 @@ importers:
         version: 11.0.5(@types/react@19.3.4)(react@19.3.1)(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))
       '@storybook/web-components-vite':
         specifier: 'catalog:'
-        version: 11.0.5(@typescript/typescript6@6.0.2)(lit@3.3.3)(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+        version: 11.0.5(@typescript/typescript6@6.0.2)(lit@3.3.3)(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       eslint-plugin-storybook:
         specifier: 'catalog:'
         version: 11.0.5(@typescript/typescript6@6.0.2)(eslint@8.57.1(supports-color@10.2.2))(supports-color@10.2.2)
@@ -574,7 +574,7 @@ importers:
         version: 11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1)
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   packages/tokens:
     devDependencies:
@@ -592,10 +592,10 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       unplugin-dts:
         specifier: 'catalog:'
-        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+        version: 1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+        version: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
 packages:
 
@@ -7413,49 +7413,6 @@ packages:
   vfile@6.0.3:
     resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
 
-  vite@8.4.2:
-    resolution: {integrity: sha512-d4dCHvfwICKgIMhjM/z7jeDck0b8i/Wx+gXXKNPeJ/kWiwssd8b0euHVSV1AXPJfnT/WcTIaxsueWBemexUpzw==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    hasBin: true
-    peerDependencies:
-      '@types/node': ^20.19.0 || >=22.12.0
-      '@vitejs/devtools': ^0.7.1 || ^0.8.0 || ^0.9.0
-      esbuild: ^0.27.0 || ^0.28.0
-      jiti: '>=1.21.0'
-      less: ^4.0.0
-      sass: ^1.70.0
-      sass-embedded: ^1.70.0
-      stylus: '>=0.54.8'
-      sugarss: ^5.0.0
-      terser: ^5.16.0
-      tsx: ^4.8.1
-      yaml: ^2.4.2
-    peerDependenciesMeta:
-      '@types/node':
-        optional: true
-      '@vitejs/devtools':
-        optional: true
-      esbuild:
-        optional: true
-      jiti:
-        optional: true
-      less:
-        optional: true
-      sass:
-        optional: true
-      sass-embedded:
-        optional: true
-      stylus:
-        optional: true
-      sugarss:
-        optional: true
-      terser:
-        optional: true
-      tsx:
-        optional: true
-      yaml:
-        optional: true
-
   vite@8.4.3:
     resolution: {integrity: sha512-mnTcDbQ162pSk9n/6RODI/jK0pz5CbqL23sIqwq6QUB3yseRLQZQX0lzrKP73vccwiE0aKCcI/WDQVX2dlp2Yg==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -9801,10 +9758,10 @@ snapshots:
       '@types/react': 19.3.4
       react: 19.3.1
 
-  '@storybook/builder-vite@11.0.5(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))':
+  '@storybook/builder-vite@11.0.5(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))':
     dependencies:
       storybook: 11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1)
-      vite: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+      vite: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
 
   '@storybook/global@5.0.0': {}
 
@@ -9846,13 +9803,13 @@ snapshots:
       - supports-color
       - ts-node
 
-  '@storybook/web-components-vite@11.0.5(@typescript/typescript6@6.0.2)(lit@3.3.3)(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))':
+  '@storybook/web-components-vite@11.0.5(@typescript/typescript6@6.0.2)(lit@3.3.3)(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))':
     dependencies:
-      '@storybook/builder-vite': 11.0.5(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
+      '@storybook/builder-vite': 11.0.5(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
       '@storybook/web-components': 11.0.5(@typescript/typescript6@6.0.2)(lit@3.3.3)(storybook@11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1))
       storybook: 11.0.5(@types/react@19.3.4)(prettier@3.6.2)(react@19.3.1)
       typescript: '@typescript/typescript6@6.0.2'
-      vite: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+      vite: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
     transitivePeerDependencies:
       - lit
 
@@ -14638,7 +14595,7 @@ snapshots:
 
   unpipe@1.0.0: {}
 
-  unplugin-dts@1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)):
+  unplugin-dts@1.1.2(@microsoft/api-extractor@7.52.8(@types/node@24.13.3))(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.63.1)(supports-color@10.2.2)(vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)):
     dependencies:
       '@rollup/pluginutils': 5.4.0(rollup@4.63.1)
       '@volar/typescript': 2.4.28(@typescript/typescript6@6.0.2)
@@ -14655,7 +14612,7 @@ snapshots:
       esbuild: 0.28.2
       rolldown: 1.2.7
       rollup: 4.63.1
-      vite: 8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
+      vite: 8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -14745,22 +14702,6 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
-
-  vite@8.4.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1):
-    dependencies:
-      lightningcss: 1.33.0
-      picomatch: 4.0.7
-      postcss: 8.5.35
-      rolldown: 1.4.0
-      tinyglobby: 0.2.17
-    optionalDependencies:
-      '@types/node': 24.13.3
-      esbuild: 0.28.2
-      fsevents: 2.3.3
-      jiti: 2.4.2
-      napi-windows-process-start-time: 0.1.0
-      tsx: 4.19.4
-      yaml: 2.9.1
 
   vite@8.4.3(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1):
     dependencies:
