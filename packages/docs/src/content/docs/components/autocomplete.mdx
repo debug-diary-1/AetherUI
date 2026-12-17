@@ -151,6 +151,8 @@ autocomplete.addEventListener('ae-autocomplete-select', (e) => {
 | `--ae-autocomplete-text-color` | Text color of the input |
 | `--ae-autocomplete-border-radius` | Corner radius for input and dropdown |
 | `--ae-autocomplete-highlight-background` | Background for highlighted options |
+| `--ae-autocomplete-highlight-text-color` | Text color for highlighted options |
+| `--ae-autocomplete-match-text-color` | Text color for the matched part of an option |
 | `--ae-autocomplete-selected-background` | Background for selected option |
 | `--ae-autocomplete-dropdown-shadow` | Shadow for the dropdown |
 | `--ae-autocomplete-match-text-color` | Text color for matching characters |
@@ -251,7 +253,8 @@ The autocomplete component follows ARIA best practices:
 
 - Uses `role="combobox"` for the input
 - Uses `role="listbox"` for the dropdown
-- Uses `role="option"` for individual options
+- Uses `role="option"` for individual options and `role="group"` for option groups
+- Keeps focus on the input and exposes the highlighted option through `aria-activedescendant`
 - Supports keyboard navigation:
   - `ArrowDown`: Open dropdown or navigate to the next option
   - `ArrowUp`: Navigate to the previous option
