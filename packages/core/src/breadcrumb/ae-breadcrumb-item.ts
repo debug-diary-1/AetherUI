@@ -4,7 +4,8 @@ import { customElement } from '../internal/custom-element';
 import { breadcrumbItemStyles } from './item-styles';
 
 /**
- * A breadcrumb item component to be used within ae-breadcrumb.
+ * A breadcrumb item component to be used within ae-breadcrumb. The host carries the
+ * listitem role.
  *
  * @element ae-breadcrumb-item
  *
@@ -14,7 +15,7 @@ import { breadcrumbItemStyles } from './item-styles';
  *
  * @slot - The breadcrumb item content
  *
- * @csspart base - The component's base wrapper (list item)
+ * @csspart base - The component's base wrapper
  * @csspart link - The link element
  * @csspart separator - The separator element
  *
@@ -40,6 +41,7 @@ export class AeBreadcrumbItem extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    if (!this.hasAttribute('role')) this.setAttribute('role', 'listitem');
   }
 
   render() {
@@ -48,7 +50,7 @@ export class AeBreadcrumbItem extends LitElement {
     const separator = parent?.getAttribute('separator') || '/';
 
     return html`
-      <li part="base" class="breadcrumb-item" aria-current="${this.current ? 'page' : nothing}">
+      <span part="base" class="breadcrumb-item">
         ${
           this.href && !this.current
             ? html`
@@ -62,7 +64,12 @@ export class AeBreadcrumbItem extends LitElement {
                 </a>
               `
             : html`
-                <span part="link" class="breadcrumb-text" aria-label="${this.ariaLabel || nothing}">
+                <span
+                  part="link"
+                  class="breadcrumb-text"
+                  aria-current="${this.current ? 'page' : nothing}"
+                  aria-label="${this.ariaLabel || nothing}"
+                >
                   <slot></slot>
                 </span>
               `
@@ -76,7 +83,7 @@ export class AeBreadcrumbItem extends LitElement {
               `
             : ''
         }
-      </li>
+      </span>
     `;
   }
 }

@@ -37,9 +37,9 @@ export class AeBreadcrumb extends LitElement {
   render() {
     return html`
       <nav part="base" class="breadcrumb-base" aria-label="${this.ariaLabel}">
-        <ol part="list" class="breadcrumb-list">
+        <div part="list" class="breadcrumb-list" role="list">
           <slot></slot>
-        </ol>
+        </div>
       </nav>
     `;
   }

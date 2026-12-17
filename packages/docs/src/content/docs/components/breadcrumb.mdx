@@ -101,12 +101,12 @@ defineAeBreadcrumbItem();
 | Name | Description |
 |------|-------------|
 | `base` | Container element |
-| `list` | The `<ol>` list |
+| `list` | List container |
 
 ### ae-breadcrumb-item
 | Name | Description |
 |------|-------------|
-| `base` | List item |
+| `base` | Item wrapper |
 | `link` | Anchor element |
 | `separator` | Separator element |
 
@@ -114,4 +114,4 @@ defineAeBreadcrumbItem();
 
 - Uses `<nav>` with `aria-label="Breadcrumb"`
 - Current page marked with `aria-current="page"`
-- Uses semantic `<ol>` list structure
+- Exposes a list whose items are the `ae-breadcrumb-item` hosts

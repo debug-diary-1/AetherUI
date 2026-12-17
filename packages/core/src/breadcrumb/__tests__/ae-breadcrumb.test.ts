@@ -53,6 +53,23 @@ describe('ae-breadcrumb', () => {
   });
 });
 
+describe('breadcrumb accessibility', () => {
+  it('passes axe and exposes a list of items', async () => {
+    const el = await fixture<AeBreadcrumb>(html`
+      <ae-breadcrumb>
+        <ae-breadcrumb-item href="/">Home</ae-breadcrumb-item>
+        <ae-breadcrumb-item href="/products" aria-label="All products">Products</ae-breadcrumb-item>
+        <ae-breadcrumb-item current>Details</ae-breadcrumb-item>
+      </ae-breadcrumb>
+    `);
+    expect(el.shadowRoot!.querySelector('[part="list"]')!.getAttribute('role')).to.equal('list');
+    for (const item of el.querySelectorAll('ae-breadcrumb-item')) {
+      expect(item.getAttribute('role')).to.equal('listitem');
+    }
+    await expect(el).to.be.accessible();
+  });
+});
+
 describe('ae-breadcrumb-item', () => {
   it('has correct default properties', async () => {
     const el = await fixture<AeBreadcrumbItem>(html`
@@ -96,8 +113,8 @@ describe('ae-breadcrumb-item', () => {
       <ae-breadcrumb-item current>Current</ae-breadcrumb-item>
     `);
 
-    const li = el.shadowRoot!.querySelector('li')!;
-    expect(li.getAttribute('aria-current')).to.equal('page');
+    const link = el.shadowRoot!.querySelector('[part="link"]')!;
+    expect(link.getAttribute('aria-current')).to.equal('page');
   });
 
   it('does not set aria-current when current is false', async () => {
@@ -105,8 +122,7 @@ describe('ae-breadcrumb-item', () => {
       <ae-breadcrumb-item href="/home">Home</ae-breadcrumb-item>
     `);
 
-    const li = el.shadowRoot!.querySelector('li')!;
-    expect(li.hasAttribute('aria-current')).to.be.false;
+    expect(el.shadowRoot!.querySelector('[aria-current]')).to.not.exist;
   });
 
   it('renders slot content', async () => {
