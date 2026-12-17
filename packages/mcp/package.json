@@ -55,11 +55,11 @@
   },
   "dependencies": {
     "@aetherui-kit/agent": "workspace:^",
-    "@modelcontextprotocol/server": "2.3.1",
+    "@modelcontextprotocol/server": "2.5.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
     "rimraf": "catalog:",
