@@ -587,6 +587,13 @@
           "description": "Accessible name of the button, exposed on the inner button. Required when it has only an icon"
         },
         {
+          "name": "ariaLabelledBy",
+          "attribute": "aria-labelledby",
+          "type": "string | null",
+          "default": "null",
+          "description": "Ids of elements that name the button, resolved next to the host. Takes precedence over aria-label"
+        },
+        {
           "name": "disabled",
           "attribute": "disabled",
           "type": "boolean",
