@@ -122,12 +122,40 @@ export class AeButton extends LitElement {
   @property({ type: String, reflect: true, attribute: 'aria-label' })
   accessor ariaLabel: string | null = null;
 
+  /**
+   * Ids of elements that name the button, resolved next to the host. Takes precedence over aria-label
+   */
+  @property({ type: String, attribute: 'aria-labelledby' })
+  accessor ariaLabelledBy: string | null = null;
+
+  /** Referenced elements, looked up here because ids do not resolve inside the shadow root. */
+  private get _labels(): Element[] {
+    const root = this.getRootNode() as Document | ShadowRoot;
+    return (this.ariaLabelledBy ?? '')
+      .split(/\s+/)
+      .map((id) => (id ? root.getElementById?.(id) : null))
+      .filter((label): label is HTMLElement => !!label);
+  }
+
+  updated() {
+    // The live reference follows later label changes; aria-label covers browsers without it.
+    const labels = this._labels;
+    const button = this.shadowRoot!.querySelector('button')!;
+    if ('ariaLabelledByElements' in button) {
+      button.ariaLabelledByElements = labels.length ? labels : null;
+    }
+  }
+
   render() {
+    const labelText = this._labels
+      .map((label) => label.getAttribute('aria-label') ?? label.textContent?.trim())
+      .filter(Boolean)
+      .join(' ');
     return html`
       <button
         part="base"
         ?disabled=${this.disabled}
-        aria-label=${this.ariaLabel ?? nothing}
+        aria-label=${labelText || (this.ariaLabel ?? nothing)}
         aria-expanded=${this.ariaExpanded ?? nothing}
         aria-haspopup=${this.ariaHasPopup ?? nothing}
         @click=${this._handleClick}
@@ -159,6 +187,8 @@ export class AeButton extends LitElement {
   /** @internal */
   connectedCallback() {
     super.connectedCallback();
+    // Ids may resolve differently in a new position.
+    if (this.hasUpdated && this.ariaLabelledBy) this.requestUpdate();
     // Check if we have an icon slot but no default slot
     this.updateComplete.then(() => {
       const hasIcon = this.querySelector('[slot="icon"]') !== null;
