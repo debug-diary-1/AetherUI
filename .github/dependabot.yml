@@ -17,6 +17,10 @@ updates:
       prefix: 'chore(deps)'
       include: 'scope'
     versioning-strategy: increase
+    ignore:
+      # Typings stay on the Node 24 LTS line, matching CI and the runtime pin.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     # Group development dependencies together
     groups:
       development-dependencies:
