@@ -32,6 +32,12 @@ updates:
           - 'typescript'
           - 'vite*'
           - 'husky'
+      # Storybook core, addons and framework must move to the same version together.
+      storybook:
+        patterns:
+          - 'storybook'
+          - '@storybook/*'
+          - 'eslint-plugin-storybook'
       lit-ecosystem:
         patterns:
           - 'lit*'
