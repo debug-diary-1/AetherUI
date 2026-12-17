@@ -33,4 +33,31 @@ describe('ae-button', () => {
 
     expect(actions).to.equal(0);
   });
+
+  it('names the inner button from the host aria-label', async () => {
+    const element = await fixture<AeButton>(html`
+      <ae-button aria-label="Settings"><svg slot="icon" aria-hidden="true"></svg></ae-button>
+    `);
+    const inner = element.shadowRoot!.querySelector('button')!;
+
+    expect(inner.getAttribute('aria-label')).to.equal('Settings');
+    await expect(element).to.be.accessible();
+
+    element.setAttribute('aria-label', 'Preferences');
+    await element.updateComplete;
+    expect(inner.getAttribute('aria-label')).to.equal('Preferences');
+
+    element.removeAttribute('aria-label');
+    await element.updateComplete;
+    expect(inner.hasAttribute('aria-label')).to.be.false;
+  });
+
+  it('reflects an ariaLabel property onto the host', async () => {
+    const element = document.createElement('ae-button') as AeButton;
+    element.ariaLabel = 'Close';
+    await fixture(html`${element}`);
+    await element.updateComplete;
+
+    expect(element.getAttribute('aria-label')).to.equal('Close');
+  });
 });

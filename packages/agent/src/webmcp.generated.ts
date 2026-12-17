@@ -371,7 +371,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-popover",
-    "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself.",
+    "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself. Escape closes an open\npopover and, when focus is in its content, returns focus to the trigger.",
     "slots": [
       {
         "name": "",
