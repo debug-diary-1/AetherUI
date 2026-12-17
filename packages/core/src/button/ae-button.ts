@@ -1,5 +1,5 @@
 import { customElement } from '../internal/custom-element';
-import { LitElement, html } from 'lit';
+import { LitElement, html, nothing } from 'lit';
 import { property } from 'lit/decorators.js';
 import { buttonStyles } from './styles';
 // Icons are available for use if needed
@@ -104,9 +104,27 @@ export class AeButton extends LitElement {
   @property({ type: Boolean, reflect: true })
   accessor unstyled = false;
 
+  /**
+   * Expanded state of the popup this button controls, exposed on the inner button
+   */
+  @property({ type: String, attribute: 'aria-expanded' })
+  accessor ariaExpanded: string | null = null;
+
+  /**
+   * Type of popup this button opens, exposed on the inner button
+   */
+  @property({ type: String, attribute: 'aria-haspopup' })
+  accessor ariaHasPopup: string | null = null;
+
   render() {
     return html`
-      <button part="base" ?disabled=${this.disabled} @click=${this._handleClick}>
+      <button
+        part="base"
+        ?disabled=${this.disabled}
+        aria-expanded=${this.ariaExpanded ?? nothing}
+        aria-haspopup=${this.ariaHasPopup ?? nothing}
+        @click=${this._handleClick}
+      >
         <slot name="icon" part="icon"></slot>
         <span part="label"><slot></slot></span>
       </button>

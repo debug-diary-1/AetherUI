@@ -6,6 +6,11 @@ import { popoverStyles } from './styles';
 /**
  * A popover component for displaying floating content relative to a trigger element.
  *
+ * Keyboard and focus: the slotted trigger is the tab stop and carries the popup state
+ * (`aria-expanded`, and `aria-haspopup` unless `trigger="hover"`). A plain trigger that
+ * cannot receive focus, such as a `span`, becomes a button that Enter or Space
+ * activates; a custom element trigger must be focusable itself.
+ *
  * @element ae-popover
  *
  * @property {boolean} open - Whether the popover is open
@@ -14,6 +19,7 @@ import { popoverStyles } from './styles';
  * @property {boolean} arrow - Whether to show an arrow pointing to the trigger
  * @property {number} offset - Distance in pixels from the trigger
  * @property {boolean} closeOnClickOutside - Whether to close when clicking outside
+ * @property {string} ariaLabel - Accessible name for the popover content (defaults to the trigger text)
  *
  * @fires {CustomEvent<void>} ae-popover-open - Fired when the popover opens
  * @fires {CustomEvent<void>} ae-popover-close - Fired when the popover closes
@@ -67,6 +73,9 @@ export class AePopover extends LitElement {
   @property({ type: Boolean, attribute: 'close-on-click-outside' })
   accessor closeOnClickOutside = true;
 
+  @property({ type: String, attribute: 'aria-label' })
+  accessor ariaLabel = '';
+
   @query('[part="trigger"]')
   private accessor triggerElement!: HTMLElement;
 
@@ -78,6 +87,8 @@ export class AePopover extends LitElement {
 
   private _handleDocumentClick = this.handleDocumentClick.bind(this);
   private _hoverTimeout?: number;
+  private _slottedTrigger: HTMLElement | null = null;
+  private _addedTriggerAttributes: string[] = [];
 
   connectedCallback() {
     super.connectedCallback();
@@ -96,12 +107,67 @@ export class AePopover extends LitElement {
 
   updated(changedProperties: Map<string, unknown>) {
     super.updated(changedProperties);
+    this._syncTrigger();
 
     if (changedProperties.has('open') && this.open) {
       // Defer positioning to ensure DOM is fully rendered
       requestAnimationFrame(() => {
         this.updatePosition();
       });
+    }
+  }
+
+  /** Mirror popup state onto the slotted trigger, which is what users focus. */
+  private _syncTrigger = () => {
+    const slot = this.shadowRoot?.querySelector<HTMLSlotElement>('slot[name="trigger"]');
+    const trigger = (slot?.assignedElements({ flatten: true })[0] as HTMLElement) ?? null;
+
+    if (trigger !== this._slottedTrigger) {
+      for (const name of this._addedTriggerAttributes) this._slottedTrigger?.removeAttribute(name);
+      this._addedTriggerAttributes = ['aria-expanded', 'aria-haspopup'];
+      this._slottedTrigger = trigger;
+
+      // Custom elements manage their own focus, so only plain elements are adapted.
+      if (trigger && !trigger.localName.includes('-') && !this._isFocusable(trigger)) {
+        for (const [name, value] of [
+          ['tabindex', '0'],
+          ['role', 'button'],
+        ]) {
+          if (trigger.hasAttribute(name)) continue;
+          trigger.setAttribute(name, value);
+          this._addedTriggerAttributes.push(name);
+        }
+      }
+    }
+
+    if (!trigger) return;
+    trigger.setAttribute('aria-expanded', String(this.open));
+    if (this.trigger === 'hover') {
+      trigger.removeAttribute('aria-haspopup');
+    } else {
+      trigger.setAttribute('aria-haspopup', 'dialog');
+    }
+  };
+
+  private get _triggerText() {
+    return this.querySelector(':scope > [slot="trigger"]')?.textContent?.trim();
+  }
+
+  private _isFocusable(element: HTMLElement) {
+    return (
+      element.tabIndex >= 0 ||
+      element.querySelector('a[href], button, input, select, textarea, [tabindex]') !== null
+    );
+  }
+
+  private handleTriggerKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+
+    // Native buttons and custom elements already turn these keys into clicks.
+    const trigger = this._slottedTrigger;
+    if (trigger && event.target === trigger && this._addedTriggerAttributes.includes('role')) {
+      event.preventDefault();
+      trigger.click();
     }
   }
 
@@ -242,14 +308,12 @@ export class AePopover extends LitElement {
       <div
         part="trigger"
         class="popover-trigger"
-        aria-haspopup="${this.trigger === 'hover' ? 'true' : 'dialog'}"
-        aria-expanded="${this.open}"
-        tabindex="0"
         @click="${this.handleTriggerClick}"
+        @keydown="${this.handleTriggerKeyDown}"
         @mouseenter="${this.handleTriggerMouseEnter}"
         @mouseleave="${this.handleTriggerMouseLeave}"
       >
-        <slot name="trigger"></slot>
+        <slot name="trigger" @slotchange="${this._syncTrigger}"></slot>
       </div>
 
       ${
@@ -259,6 +323,7 @@ export class AePopover extends LitElement {
                 part="popover"
                 class="popover-content"
                 role="${this.trigger === 'hover' ? 'tooltip' : 'dialog'}"
+                aria-label="${this.ariaLabel || this._triggerText || 'Popover'}"
                 style="${this.popoverStyles}"
                 @mouseenter="${this.handlePopoverMouseEnter}"
                 @mouseleave="${this.handlePopoverMouseLeave}"
