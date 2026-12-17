@@ -3,8 +3,15 @@ import { property } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
 
 /**
+ * Content panel for use with ae-tabs. The host carries the tabpanel role and is
+ * focusable; ae-tabs labels it with its tab.
+ *
  * @element ae-tab-panel
  * @summary Panel component for tab content
+ *
+ * @slot - The panel content
+ *
+ * @csspart panel - The panel content container
  */
 @customElement('ae-tab-panel')
 export class AeTabPanel extends LitElement {
@@ -13,7 +20,11 @@ export class AeTabPanel extends LitElement {
       display: block;
     }
 
-    section {
+    :host([hidden]) {
+      display: none;
+    }
+
+    .panel {
       padding: var(--ae-tabs-panel-padding, 1rem);
     }
   `;
@@ -36,18 +47,14 @@ export class AeTabPanel extends LitElement {
   @property({ type: Boolean, reflect: true })
   accessor hidden: boolean = false;
 
+  connectedCallback() {
+    super.connectedCallback();
+    if (!this.hasAttribute('role')) this.setAttribute('role', 'tabpanel');
+    if (!this.hasAttribute('tabindex')) this.setAttribute('tabindex', '0');
+  }
+
   render() {
-    return html`
-      <section
-        role="tabpanel"
-        part="panel"
-        aria-labelledby="${this.ariaLabelledby}"
-        ?hidden="${this.hidden}"
-        tabindex="0"
-      >
-        <slot></slot>
-      </section>
-    `;
+    return html`<div class="panel" part="panel"><slot></slot></div>`;
   }
 }
 

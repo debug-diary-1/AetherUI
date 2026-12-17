@@ -254,7 +254,7 @@ The tabs system consists of three components:
 | Part         | Description                |
 | ------------ | -------------------------- |
 | `tablist`    | The tab container          |
-| `tab`        | Each tab button (from ae-tab) |
+| `tab`        | Each tab label container (from ae-tab) |
 | `panel`      | Each panel (from ae-tab-panel) |
 
 ## CSS Custom Properties
@@ -273,6 +273,8 @@ The tabs component follows WAI-ARIA guidelines:
 - Implements the [WAI-ARIA Tabs Pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)
 - Proper keyboard navigation with arrow keys
 - Auto-focus with tab selection or manual mode available
+- The `ae-tab` and `ae-tab-panel` hosts carry the `tab` and `tabpanel` roles. The selected `ae-tab` is the tab stop and receives focus itself
+- Keys pressed inside a panel are left to its content
 - Proper ARIA attributes for screen readers
 
 ## JavaScript Events

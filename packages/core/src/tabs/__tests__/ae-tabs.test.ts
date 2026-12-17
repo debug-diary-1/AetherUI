@@ -6,6 +6,26 @@ import '../ae-tabs.js';
 import '../ae-tab.js';
 import '../ae-tab-panel.js';
 
+const tabsTemplate = ({
+  orientation = 'horizontal',
+  activation = 'auto',
+}: Partial<Pick<AeTabs, 'orientation' | 'activation'>> = {}) => html`
+  <ae-tabs label="Settings" orientation=${orientation} activation=${activation}>
+    <ae-tab slot="tab">One</ae-tab>
+    <ae-tab slot="tab">Two</ae-tab>
+    <ae-tab slot="tab">Three</ae-tab>
+    <ae-tab-panel slot="panel"><input aria-label="Name" /></ae-tab-panel>
+    <ae-tab-panel slot="panel">Panel two</ae-tab-panel>
+    <ae-tab-panel slot="panel">Panel three</ae-tab-panel>
+  </ae-tabs>
+`;
+
+const tabsFixture = async (options?: Parameters<typeof tabsTemplate>[0]) => {
+  const el = await fixture<AeTabs>(tabsTemplate(options));
+  await el.updateComplete;
+  return el;
+};
+
 describe('ae-tabs', () => {
   describe('Basic Functionality', () => {
     it('has correct default properties', async () => {
@@ -74,10 +94,7 @@ describe('ae-tabs', () => {
 
       const tabs = el.querySelectorAll('ae-tab');
       const secondTab = tabs[1] as AeTab;
-      const secondTabButton = secondTab.shadowRoot?.querySelector('button');
-
-      expect(secondTabButton).to.exist;
-      secondTabButton!.click();
+      secondTab.click();
 
       await el.updateComplete;
 
@@ -107,9 +124,7 @@ describe('ae-tabs', () => {
 
       const tabs = el.querySelectorAll('ae-tab');
       const secondTab = tabs[1] as AeTab;
-      const secondTabButton = secondTab.shadowRoot?.querySelector('button');
-
-      secondTabButton!.click();
+      secondTab.click();
 
       await waitUntil(() => eventFired, 'Tab change event was not fired');
 
@@ -186,15 +201,96 @@ describe('ae-tabs', () => {
       const firstTab = tabs[0] as AeTab;
       const secondTab = tabs[1] as AeTab;
 
-      // Only selected tab should be tabbable (check inner button's tabindex)
-      const firstButton = firstTab.shadowRoot?.querySelector('button');
-      const secondButton = secondTab.shadowRoot?.querySelector('button');
-      expect(firstButton?.getAttribute('tabindex')).to.equal('0');
-      expect(secondButton?.getAttribute('tabindex')).to.equal('-1');
+      // Only the selected tab is tabbable
+      expect(firstTab.getAttribute('tabindex')).to.equal('0');
+      expect(secondTab.getAttribute('tabindex')).to.equal('-1');
+    });
+
+    for (const orientation of ['horizontal', 'vertical'] as const) {
+      it(`passes axe (${orientation})`, async () => {
+        const el = await tabsFixture({ orientation });
+        await expect(el).to.be.accessible();
+      });
+    }
+
+    it('exposes tab and tabpanel roles on the hosts and links them', async () => {
+      const el = await tabsFixture();
+      const tab = el.querySelector('ae-tab')!;
+      const panel = el.querySelector('ae-tab-panel')!;
+      expect(tab.getAttribute('role')).to.equal('tab');
+      expect(panel.getAttribute('role')).to.equal('tabpanel');
+      expect(document.getElementById(tab.getAttribute('aria-controls')!)).to.equal(panel);
+      expect(document.getElementById(panel.getAttribute('aria-labelledby')!)).to.equal(tab);
+    });
+
+    it('links each tab to its own panel when several tab sets share a page', async () => {
+      const wrapper = await fixture(html`<div>${tabsTemplate()}${tabsTemplate()}</div>`);
+      const sets = [...wrapper.querySelectorAll<AeTabs>('ae-tabs')];
+      await Promise.all(sets.map((set) => set.updateComplete));
+      for (const set of sets) {
+        for (const [index, tab] of [...set.querySelectorAll('ae-tab')].entries()) {
+          const panel = document.getElementById(tab.getAttribute('aria-controls')!);
+          expect(panel).to.equal(set.querySelectorAll('ae-tab-panel')[index]);
+        }
+      }
+    });
+
+    it('moves focus to the ae-tab host', async () => {
+      const el = await tabsFixture();
+      const tab = el.querySelector('ae-tab')!;
+      tab.focus();
+      expect(document.activeElement).to.equal(tab);
     });
   });
 
   describe('Keyboard Navigation', () => {
+    const press = (target: Element, key: string) =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }),
+      );
+
+    it('manual activation moves focus with arrows and selects with Enter or Space', async () => {
+      const el = await tabsFixture({ activation: 'manual' });
+      const [first, second, third] = el.querySelectorAll('ae-tab');
+      first.focus();
+      press(first, 'ArrowRight');
+      press(second, 'ArrowRight');
+      expect(document.activeElement).to.equal(third);
+      expect(el.value).to.equal(first.id);
+
+      press(third, 'Enter');
+      await el.updateComplete;
+      expect(el.value).to.equal(third.id);
+
+      press(third, 'ArrowLeft');
+      press(second, ' ');
+      await el.updateComplete;
+      expect(el.value).to.equal(second.id);
+    });
+
+    it('ignores keys pressed inside a panel', async () => {
+      const el = await tabsFixture();
+      const before = el.value;
+      const input = el.querySelector('input')!;
+      for (const key of ['ArrowRight', 'End', ' ', 'Enter']) {
+        expect(press(input, key), key).to.be.true;
+      }
+      expect(el.value).to.equal(before);
+    });
+
+    it('keeps working after being moved in the document', async () => {
+      const el = await tabsFixture();
+      const parent = el.parentElement!;
+      el.remove();
+      parent.append(el);
+      await el.updateComplete;
+      const [first, second, third] = el.querySelectorAll('ae-tab');
+      press(first, 'ArrowRight');
+      expect(el.value).to.equal(second.id);
+      third.click();
+      expect(el.value).to.equal(third.id);
+    });
+
     it('navigates to next tab with ArrowRight', async () => {
       const el = await fixture<AeTabs>(html`
         <ae-tabs>
@@ -334,7 +430,7 @@ describe('ae-tabs', () => {
       await el.updateComplete;
 
       const tab = el.querySelector('ae-tab') as AeTab;
-      const button = tab.shadowRoot?.querySelector('button');
+      const button = tab.shadowRoot?.querySelector('[part="tab"]');
       const indicator = tab.shadowRoot?.querySelector('.indicator');
 
       // Get computed styles

@@ -6,6 +6,10 @@ import { tabStyles } from './styles';
 /**
  * A tabbed interface component with keyboard navigation and ARIA compliant behavior.
  *
+ * Keyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.
+ * Arrow keys, Home, and End move between tabs. With `activation="manual"`, Enter or
+ * Space selects the focused tab.
+ *
  * @element ae-tabs
  *
  * @property {string} value - The ID of the currently active tab
@@ -78,29 +82,17 @@ export class AeTabs extends LitElement {
 
   private tabs: HTMLElement[] = [];
   private panels: HTMLElement[] = [];
-  private _tabClickHandlers = new WeakMap<HTMLElement, EventListener>();
 
   constructor() {
     super();
     this.addEventListener('keydown', this._handleKeyDown);
+    this.addEventListener('click', this._handleClick);
   }
 
   connectedCallback() {
     super.connectedCallback();
     // Always enforce orientation attribute to match property
     this.setAttribute('orientation', this.orientation);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    this.removeEventListener('keydown', this._handleKeyDown);
-    this.tabs.forEach((tab) => {
-      const handler = this._tabClickHandlers.get(tab);
-      if (handler) {
-        tab.removeEventListener('click', handler);
-        this._tabClickHandlers.delete(tab);
-      }
-    });
   }
 
   firstUpdated() {
@@ -147,8 +139,8 @@ export class AeTabs extends LitElement {
       if (!tab || !panel) return;
 
       // Generate IDs if needed
-      const tabId = tab.id || `tab-${index}`;
-      const panelId = panel.id || `panel-${index}`;
+      const tabId = tab.id || this._uniqueId(`tab-${index}`);
+      const panelId = panel.id || this._uniqueId(`panel-${index}`);
 
       // Set IDs and ARIA attributes
       tab.id = tabId;
@@ -161,13 +153,6 @@ export class AeTabs extends LitElement {
         tab.setAttribute('data-vertical-tab', '');
       } else {
         tab.removeAttribute('data-vertical-tab');
-      }
-
-      // Add click handler (skip if already registered)
-      if (!this._tabClickHandlers.has(tab)) {
-        const handler = () => this._activateTab(tab.id);
-        tab.addEventListener('click', handler);
-        this._tabClickHandlers.set(tab, handler);
       }
     });
 
@@ -184,8 +169,7 @@ export class AeTabs extends LitElement {
     this.tabs.forEach((tab) => {
       const isSelected = tab.id === this.value;
       tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-      // Use data-tabindex attribute to set internal tab index (avoids nested interactive elements)
-      tab.setAttribute('data-tabindex', isSelected ? '0' : '-1');
+      tab.setAttribute('tabindex', isSelected ? '0' : '-1');
     });
 
     // Show/hide panels
@@ -193,6 +177,23 @@ export class AeTabs extends LitElement {
       panel.hidden = panel.getAttribute('aria-labelledby') !== this.value;
     });
   }
+
+  /** Keep generated ids unique when several tab sets share a document or shadow root. */
+  private _uniqueId(base: string) {
+    const root = this.getRootNode() as Document | ShadowRoot;
+    let id = base;
+    for (let suffix = 2; root.querySelector(`#${id}`); suffix++) id = `${base}-${suffix}`;
+    return id;
+  }
+
+  private _tabFromEvent(event: Event) {
+    return this.tabs.find((tab) => tab.contains(event.target as Node));
+  }
+
+  private _handleClick = (event: Event) => {
+    const tab = this._tabFromEvent(event);
+    if (tab) this._activateTab(tab.id);
+  };
 
   private _activateTab(tabId: string) {
     if (tabId !== this.value) {
@@ -208,10 +209,20 @@ export class AeTabs extends LitElement {
   }
 
   private _handleKeyDown = (e: KeyboardEvent) => {
-    if (this.tabs.length === 0) return;
+    // Leave keys pressed inside a panel to its content.
+    const focusedTab = this._tabFromEvent(e);
+    if (this.tabs.length === 0 || (!focusedTab && e.target !== this)) return;
 
-    // Find current tab index
-    const currentIndex = this.tabs.findIndex((tab) => tab.id === this.value);
+    if (focusedTab && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      this._activateTab(focusedTab.id);
+      return;
+    }
+
+    // Move from the focused tab, which differs from the selected one in manual mode
+    const currentIndex = focusedTab
+      ? this.tabs.indexOf(focusedTab)
+      : this.tabs.findIndex((tab) => tab.id === this.value);
     if (currentIndex === -1) return;
 
     const isHorizontal = this.orientation !== 'vertical';
