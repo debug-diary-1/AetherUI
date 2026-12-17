@@ -225,6 +225,16 @@ export const componentCatalog = [
     "tagName": "ae-button",
     "properties": [
       {
+        "name": "ariaExpanded",
+        "attribute": "aria-expanded",
+        "type": "string | null"
+      },
+      {
+        "name": "ariaHasPopup",
+        "attribute": "aria-haspopup",
+        "type": "string | null"
+      },
+      {
         "name": "disabled",
         "attribute": "disabled",
         "type": "boolean"
@@ -733,6 +743,11 @@ export const componentCatalog = [
     "tagName": "ae-popover",
     "properties": [
       {
+        "name": "ariaLabel",
+        "attribute": "aria-label",
+        "type": "string"
+      },
+      {
         "name": "arrow",
         "attribute": "arrow",
         "type": "boolean"
@@ -1052,11 +1067,6 @@ export const componentCatalog = [
         "name": "id",
         "attribute": "id",
         "type": "string"
-      },
-      {
-        "name": "internalTabIndex",
-        "attribute": "data-tabindex",
-        "type": "number"
       }
     ],
     "events": []

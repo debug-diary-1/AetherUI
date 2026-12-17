@@ -90,6 +90,10 @@ Aether UI Autocomplete Component
 A text input with dropdown suggestions as users type, helping them quickly
 find and select from a list of options.
 
+Keyboard and focus: the input keeps focus while the list is open and exposes the
+highlighted option through `aria-activedescendant`. Arrow keys move the highlight,
+Enter selects it, and Escape closes the list.
+
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the input (falls back to placeholder)
 - `disabled` (boolean, default false): Whether the input is disabled
@@ -162,7 +166,8 @@ CSS parts:
 
 ## `<ae-breadcrumb-item>`
 
-A breadcrumb item component to be used within ae-breadcrumb.
+A breadcrumb item component to be used within ae-breadcrumb. The host carries the
+listitem role.
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the breadcrumb item link
@@ -176,7 +181,7 @@ Slots:
 - `default`: The breadcrumb item content
 
 CSS parts:
-- `base`: The component's base wrapper (list item)
+- `base`: The component's base wrapper
 - `link`: The link element
 - `separator`: The separator element
 
@@ -185,6 +190,8 @@ CSS parts:
 Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).
 
 Properties:
+- `ariaExpanded` (string | null, default null): Expanded state of the popup this button controls, exposed on the inner button
+- `ariaHasPopup` (string | null, default null): Type of popup this button opens, exposed on the inner button
 - `disabled` (boolean, default false): Whether the button is disabled and cannot be interacted with
 - `iconOnly` (boolean, default false): Whether the button contains only an icon (auto-detected, but can be set manually)
 - `iconPosition` ('start' | 'end', default 'start'): Position of the icon relative to the label (defaults to 'start')
@@ -531,7 +538,13 @@ CSS parts:
 
 A popover component for displaying floating content relative to a trigger element.
 
+Keyboard and focus: the slotted trigger is the tab stop and carries the popup state
+(`aria-expanded`, and `aria-haspopup` unless `trigger="hover"`). A plain trigger that
+cannot receive focus, such as a `span`, becomes a button that Enter or Space
+activates; a custom element trigger must be focusable itself.
+
 Properties:
+- `ariaLabel` (string, default ''): Accessible name for the popover content (defaults to the trigger text)
 - `arrow` (boolean, default true): Whether to show an arrow pointing to the trigger
 - `closeOnClickOutside` (boolean, default true): Whether to close when clicking outside
 - `offset` (number, default 8): Distance in pixels from the trigger
@@ -724,26 +737,28 @@ CSS parts:
 
 ## `<ae-tab>`
 
-AeTab custom element.
+Individual tab for use with ae-tabs. The host carries the tab role and receives
+focus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.
 
 Properties:
 - `ariaControls` (string, default ''): ID of the panel this tab controls
 - `ariaSelected` (string, default 'false'): Whether tab is selected
 - `id` (string, default ''): ID of the tab
-- `internalTabIndex` (number, default -1): Tab index for keyboard navigation (internal property, uses data attribute to avoid nested interactive elements)
 
 Events:
 - None documented
 
 Slots:
-- None documented
+- `default`: The tab label
 
 CSS parts:
-- None documented
+- `indicator`: The selected-tab indicator
+- `tab`: The tab label container
 
 ## `<ae-tab-panel>`
 
-AeTabPanel custom element.
+Content panel for use with ae-tabs. The host carries the tabpanel role and is
+focusable; ae-tabs labels it with its tab.
 
 Properties:
 - `ariaLabelledby` (string, default ''): ID of the tab that controls this panel
@@ -754,14 +769,18 @@ Events:
 - None documented
 
 Slots:
-- None documented
+- `default`: The panel content
 
 CSS parts:
-- None documented
+- `panel`: The panel content container
 
 ## `<ae-tabs>`
 
 A tabbed interface component with keyboard navigation and ARIA compliant behavior.
+
+Keyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.
+Arrow keys, Home, and End move between tabs. With `activation="manual"`, Enter or
+Space selects the focused tab.
 
 Properties:
 - `activation` ('auto' | 'manual', default 'auto'): How tab selection works with keyboard navigation (auto: selects on focus, manual: selects on Enter/Space)
