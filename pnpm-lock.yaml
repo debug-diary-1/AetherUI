@@ -316,7 +316,7 @@ importers:
   packages/agent:
     dependencies:
       '@aetherui-kit/core':
-        specifier: workspace:^0.4.0
+        specifier: workspace:^0.4.1
         version: link:../core
     devDependencies:
       '@open-wc/testing':
