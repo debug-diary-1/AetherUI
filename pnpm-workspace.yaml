@@ -25,7 +25,7 @@ catalog:
   '@storybook/addon-links': 11.0.5
   '@storybook/test-runner': 0.26.1
   '@storybook/web-components-vite': 11.0.5
-  '@types/node': 24.13.3
+  '@types/node': 24.19.5
   '@types/prismjs': 1.26.6
   '@web/dev-server-esbuild': 2.0.1
   '@web/test-runner': 1.0.1
