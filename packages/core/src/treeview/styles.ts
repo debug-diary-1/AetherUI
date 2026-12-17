@@ -18,7 +18,8 @@ export const treeviewStyles = css`
   }
 
   /* Tree container */
-  [role='tree'] {
+  .tree-data-mode,
+  .tree-slot-mode {
     display: block;
     padding: 4px;
     outline: none;
