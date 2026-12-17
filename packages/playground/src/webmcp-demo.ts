@@ -11,7 +11,7 @@ interface RegisteredTool {
 }
 interface ModelContext {
   getTools(): Promise<RegisteredTool[]>;
-  executeTool(tool: RegisteredTool, input: string): Promise<string>;
+  executeTool(tool: RegisteredTool, input: string | object): Promise<string>;
 }
 
 interface WaitOutcome {
@@ -81,9 +81,18 @@ async function runSampleAgent(modelContext: ModelContext): Promise<void> {
   const tools = new Map(
     (await modelContext.getTools()).map((tool) => [tool.name.replace(`${TOOL_PREFIX}_`, ''), tool]),
   );
-  // Chrome 149–154 takes tool input as JSON text.
-  const call = async <T>(name: string, input: unknown = {}): Promise<T> =>
-    JSON.parse(await modelContext.executeTool(tools.get(name)!, JSON.stringify(input))) as T;
+  // Early origin-trial builds take tool input as JSON text; Chrome 160 takes an
+  // object and rejects text with a TypeError before the tool runs.
+  const execute = async (tool: RegisteredTool, input: object): Promise<string> => {
+    try {
+      return await modelContext.executeTool(tool, JSON.stringify(input));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      return modelContext.executeTool(tool, input);
+    }
+  };
+  const call = async <T>(name: string, input: object = {}): Promise<T> =>
+    JSON.parse(await execute(tools.get(name)!, input)) as T;
 
   const components = await call<Array<{ tagName: string }>>('list_components');
   record(

@@ -482,7 +482,8 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
 
 /**
  * Runs against the browser's own WebMCP implementation (the test runner enables
- * Chromium's WebMCPTesting feature). Agents call executeTool with JSON-encoded input.
+ * Chromium's WebMCP feature, named WebMCPTesting before Chrome 160). Agents call
+ * executeTool with an input object and receive JSON text.
  */
 describe('@aetherui-kit/agent/webmcp in Chromium', () => {
   interface RegisteredTool {
@@ -491,7 +492,7 @@ describe('@aetherui-kit/agent/webmcp in Chromium', () => {
   }
   interface NativeModelContext {
     getTools(): Promise<RegisteredTool[]>;
-    executeTool(tool: RegisteredTool, input: string): Promise<string>;
+    executeTool(tool: RegisteredTool, input: object): Promise<string>;
   }
   const modelContext = (): NativeModelContext =>
     (document as unknown as { modelContext: NativeModelContext }).modelContext;
@@ -519,16 +520,11 @@ describe('@aetherui-kit/agent/webmcp in Chromium', () => {
     expect((await tool('native_list_components'))?.annotations?.readOnlyHint).to.equal(true);
     const render = (await tool('native_render_ui'))!;
     const rejected = JSON.parse(
-      await modelContext().executeTool(
-        render,
-        JSON.stringify({ version: '1', root: { component: 'script' } }),
-      ),
+      await modelContext().executeTool(render, { version: '1', root: { component: 'script' } }),
     );
     expect(rejected.ok).to.equal(false);
 
-    const rendered = JSON.parse(
-      await modelContext().executeTool(render, JSON.stringify(saveDocument)),
-    );
+    const rendered = JSON.parse(await modelContext().executeTool(render, saveDocument));
     expect(rendered).to.deep.equal({ ok: true, nodeCount: 2 });
     surface.querySelector('ae-button')!.dispatchEvent(new CustomEvent('ae-button-click'));
     expect(actions).to.deep.equal(['save-profile']);
@@ -543,23 +539,19 @@ describe('@aetherui-kit/agent/webmcp in Chromium', () => {
       shareActions: true,
       signal: registration.signal,
     });
-    await modelContext().executeTool(
-      (await tool('native_two_way_render_ui'))!,
-      JSON.stringify({
-        version: '1',
-        root: {
-          component: 'ae-button',
-          id: 'confirm',
-          children: ['Confirm'],
-          actions: { 'ae-button-click': 'confirm' },
-        },
-      }),
-    );
+    await modelContext().executeTool((await tool('native_two_way_render_ui'))!, {
+      version: '1',
+      root: {
+        component: 'ae-button',
+        id: 'confirm',
+        children: ['Confirm'],
+        actions: { 'ae-button-click': 'confirm' },
+      },
+    });
 
-    const pending = modelContext().executeTool(
-      (await tool('native_two_way_wait_for_action'))!,
-      JSON.stringify({ timeoutSeconds: 5 }),
-    );
+    const pending = modelContext().executeTool((await tool('native_two_way_wait_for_action'))!, {
+      timeoutSeconds: 5,
+    });
     surface.querySelector('#confirm')!.dispatchEvent(new CustomEvent('ae-button-click'));
 
     const result = JSON.parse(await pending);
