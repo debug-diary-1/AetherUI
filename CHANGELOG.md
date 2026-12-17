@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
+Releases `@aetherui-kit/core`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.4.1; `@aetherui-kit/accordion`, `@aetherui-kit/tokens`, and `@aetherui-kit/datatable` are unchanged at their published versions.
+
 ### Changed
+- `@aetherui-kit/agent` requires `@aetherui-kit/core` `^0.4.1`.
 - `@aetherui-kit/mcp` depends on `@modelcontextprotocol/server` 2.5.0.
 
 ### Fixed
@@ -170,7 +175,8 @@ Releases `@aetherui-kit/tokens@0.1.1` only; the other packages are unchanged at 
 - `Security` in case of vulnerabilities
 
 ### Version History Links
-[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.0...HEAD
+[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.1...v0.2.0
