@@ -23,7 +23,7 @@ catalog:
   '@storybook/addon-a11y': 10.6.2
   '@storybook/addon-docs': 10.6.2
   '@storybook/addon-links': 10.6.2
-  '@storybook/test-runner': 0.26.0
+  '@storybook/test-runner': 0.26.1
   '@storybook/web-components-vite': 10.6.2
   '@types/node': 24.13.3
   '@types/prismjs': 1.26.6
@@ -31,7 +31,7 @@ catalog:
   '@web/test-runner': 1.0.0
   '@web/test-runner-playwright': 1.0.0
   astro: 7.4.14
-  chromatic: 18.10.1
+  chromatic: 18.19.1
   concurrently: 10.0.5
   eslint-plugin-storybook: 10.6.2
   http-server: 14.1.1
@@ -48,7 +48,7 @@ catalog:
   turbo: 2.11.6
   typescript: npm:@typescript/typescript6@6.0.2
   vite: 8.2.6
-  unplugin-dts: 1.1.1
+  unplugin-dts: 1.1.2
   '@typescript/native': npm:typescript@7.0.2
 
 overrides:
