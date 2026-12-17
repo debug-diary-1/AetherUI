@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+Releases `@aetherui-kit/core`, `@aetherui-kit/accordion`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.4.0 and `@aetherui-kit/tokens` at 0.2.0; `@aetherui-kit/datatable` is unchanged at its published version.
+
 ### Added
 - `@aetherui-kit/tokens` light and dark themes define the `--ae-autocomplete-*` tokens.
 - `ae-button` passes `aria-expanded` and `aria-haspopup` from its host to its inner button.
@@ -17,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ae-popover` sets `aria-expanded` and `aria-haspopup` on the slotted trigger, and its `trigger` part is no longer a tab stop. A plain trigger that cannot receive focus becomes a button that Enter or Space activates; a custom element trigger must be focusable itself.
 - `ae-breadcrumb-item` carries the `listitem` role on its host, and `aria-current` moved from the `base` part to the `link` part. The `list` and `base` parts are no longer `ol` and `li` elements.
 - Badge `success`, `warning`, `danger`, `error`, and `info` colors in both themes, the matching light outline colors, the dark `primary` badge, and the dark active pagination page are darker to reach a 4.5:1 text contrast.
+- `@aetherui-kit/accordion` and `@aetherui-kit/agent` require `@aetherui-kit/core` `^0.4.0`.
 
 ### Fixed
 - `ae-autocomplete` text is readable in the dark theme.
@@ -158,7 +163,8 @@ Releases `@aetherui-kit/tokens@0.1.1` only; the other packages are unchanged at 
 - `Security` in case of vulnerabilities
 
 ### Version History Links
-[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.3.0...HEAD
+[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.0...v0.1.1
