@@ -2,6 +2,9 @@ import { html, fixture, expect, oneEvent, waitUntil } from '@open-wc/testing';
 import { AePopover } from '../ae-popover.js';
 import '../ae-popover.js';
 import '../../button/ae-button.js';
+import { type AeModal, defineAeModal } from '../../modal/index.js';
+
+defineAeModal();
 
 describe('ae-popover', () => {
   it('has correct default properties', async () => {
@@ -315,6 +318,129 @@ describe('ae-popover', () => {
       await waitUntil(() => next.hasAttribute('aria-expanded'));
       expect(old.hasAttribute('aria-expanded')).to.be.false;
       expect(old.hasAttribute('aria-haspopup')).to.be.false;
+    });
+  });
+
+  describe('Escape', () => {
+    const press = (target: EventTarget, key = 'Escape') => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+    const trigger = (el: AePopover) => el.querySelector<HTMLElement>('[slot="trigger"]')!;
+
+    for (const mode of ['click', 'hover', 'manual'] as const) {
+      it(`closes once wherever focus is (${mode})`, async () => {
+        const el = await fixture<AePopover>(html`
+          <ae-popover trigger=${mode}><button slot="trigger">Details</button>Content</ae-popover>
+        `);
+        let closed = 0;
+        el.addEventListener('ae-popover-close', () => closed++);
+        for (const target of [trigger(el), document.body]) {
+          el.show();
+          await el.updateComplete;
+          press(target);
+          expect(el.open).to.be.false;
+        }
+        expect(closed).to.equal(2);
+      });
+    }
+
+    it('leaves Escape alone while closed, and other keys while open', async () => {
+      const el = await fixture<AePopover>(html`
+        <ae-popover><button slot="trigger">Details</button>Content</ae-popover>
+      `);
+      expect(press(trigger(el)).defaultPrevented).to.be.false;
+      el.show();
+      expect(press(trigger(el), 'a').defaultPrevented).to.be.false;
+      expect(el.open).to.be.true;
+    });
+
+    it('returns focus from the content to the trigger', async () => {
+      const el = await fixture<AePopover>(html`
+        <ae-popover open>
+          <button slot="trigger">Details</button>
+          <input aria-label="Name" />
+        </ae-popover>
+      `);
+      const input = el.querySelector('input')!;
+      input.focus();
+      press(input);
+      expect(document.activeElement === trigger(el)).to.be.true;
+    });
+
+    it('returns focus to the inner button of an ae-button trigger', async () => {
+      const el = await fixture<AePopover>(html`
+        <ae-popover open>
+          <ae-button slot="trigger">Details</ae-button>
+          <input aria-label="Name" />
+        </ae-popover>
+      `);
+      const input = el.querySelector('input')!;
+      input.focus();
+      press(input);
+      expect(document.activeElement === trigger(el)).to.be.true;
+    });
+
+    it('does not move focus that is outside the popover', async () => {
+      const root = await fixture(html`
+        <div>
+          <input aria-label="Outside" />
+          <ae-popover open><button slot="trigger">Details</button>Content</ae-popover>
+        </div>
+      `);
+      const input = root.querySelector('input')!;
+      input.focus();
+      press(input);
+      expect(root.querySelector<AePopover>('ae-popover')!.open).to.be.false;
+      expect(document.activeElement === input).to.be.true;
+    });
+
+    it('closes only the innermost popover', async () => {
+      const outer = await fixture<AePopover>(html`
+        <ae-popover open>
+          <button slot="trigger">Outer</button>
+          <ae-popover open id="inner"><button slot="trigger">Inner</button>Content</ae-popover>
+        </ae-popover>
+      `);
+      const inner = outer.querySelector<AePopover>('#inner')!;
+      press(trigger(inner));
+      expect(inner.open).to.be.false;
+      expect(outer.open).to.be.true;
+      press(trigger(inner));
+      expect(outer.open).to.be.false;
+    });
+
+    it('closes before the modal that contains it', async () => {
+      const modal = await fixture<AeModal>(html`
+        <ae-modal open>
+          <div slot="body">
+            <ae-popover open><button slot="trigger">Details</button>Content</ae-popover>
+          </div>
+        </ae-modal>
+      `);
+      const el = modal.querySelector<AePopover>('ae-popover')!;
+      press(trigger(el));
+      expect(el.open).to.be.false;
+      expect(modal.open).to.be.true;
+      press(trigger(el));
+      expect(modal.open).to.be.false;
+    });
+
+    it('yields to content that already handled Escape', async () => {
+      const el = await fixture<AePopover>(html`
+        <ae-popover open>
+          <button slot="trigger">Details</button>
+          <input aria-label="Name" @keydown=${(event: Event) => event.preventDefault()} />
+        </ae-popover>
+      `);
+      press(el.querySelector('input')!);
+      expect(el.open).to.be.true;
     });
   });
 });

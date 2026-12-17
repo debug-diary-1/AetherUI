@@ -580,6 +580,13 @@
           "description": "Type of popup this button opens, exposed on the inner button"
         },
         {
+          "name": "ariaLabel",
+          "attribute": "aria-label",
+          "type": "string | null",
+          "default": "null",
+          "description": "Accessible name of the button, exposed on the inner button. Required when it has only an icon"
+        },
+        {
           "name": "disabled",
           "attribute": "disabled",
           "type": "boolean",
@@ -1801,7 +1808,7 @@
       "tagName": "ae-popover",
       "className": "AePopover",
       "module": "src/popover/ae-popover.ts",
-      "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself.",
+      "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself. Escape closes an open\npopover and, when focus is in its content, returns focus to the trigger.",
       "properties": [
         {
           "name": "ariaLabel",

@@ -9,7 +9,8 @@ import { popoverStyles } from './styles';
  * Keyboard and focus: the slotted trigger is the tab stop and carries the popup state
  * (`aria-expanded`, and `aria-haspopup` unless `trigger="hover"`). A plain trigger that
  * cannot receive focus, such as a `span`, becomes a button that Enter or Space
- * activates; a custom element trigger must be focusable itself.
+ * activates; a custom element trigger must be focusable itself. Escape closes an open
+ * popover and, when focus is in its content, returns focus to the trigger.
  *
  * @element ae-popover
  *
@@ -92,6 +93,9 @@ export class AePopover extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    // The host sees Escape before containers such as a modal; the document covers focus elsewhere.
+    this.addEventListener('keydown', this._handleEscape);
+    document.addEventListener('keydown', this._handleEscape);
     if (this.closeOnClickOutside) {
       document.addEventListener('click', this._handleDocumentClick);
     }
@@ -99,6 +103,7 @@ export class AePopover extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    document.removeEventListener('keydown', this._handleEscape);
     document.removeEventListener('click', this._handleDocumentClick);
     if (this._hoverTimeout) {
       clearTimeout(this._hoverTimeout);
@@ -168,6 +173,31 @@ export class AePopover extends LitElement {
     if (trigger && event.target === trigger && this._addedTriggerAttributes.includes('role')) {
       event.preventDefault();
       trigger.click();
+    }
+  }
+
+  private _handleEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !this.open || event.defaultPrevented || event.isComposing) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    const focusWithin = this.popoverElement?.matches(':focus-within');
+    this.hide();
+    if (focusWithin) this._focusTrigger();
+  };
+
+  /** Focus the trigger, or the first control inside a trigger that is only a wrapper. */
+  private _focusTrigger() {
+    const trigger = this._slottedTrigger;
+    if (!trigger) return;
+    const controls = 'a[href], button, input, select, textarea, [tabindex]';
+    for (const target of [
+      trigger,
+      ...trigger.querySelectorAll<HTMLElement>(controls),
+      ...(trigger.shadowRoot?.querySelectorAll<HTMLElement>(controls) ?? []),
+    ]) {
+      target.focus();
+      if (trigger.matches(':focus-within')) return;
     }
   }
 

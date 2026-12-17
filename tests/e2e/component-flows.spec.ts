@@ -206,3 +206,25 @@ test('popover trigger is one tab stop that reports its expanded state', async ({
   await page.keyboard.press('Shift+Tab');
   await expect(page.getByRole('textbox', { name: 'Before' })).toBeFocused();
 });
+
+test('Escape closes a popover and returns focus from its content to the trigger', async ({
+  page,
+}) => {
+  await page.goto('/iframe.html?id=components-popover--without-arrow&viewMode=story');
+  const popover = page.locator('ae-popover');
+  const trigger = popover.getByRole('button');
+  await popover.evaluate((element) => {
+    const name = document.createElement('input');
+    name.setAttribute('aria-label', 'Name');
+    element.append(name);
+  });
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const name = page.getByRole('textbox', { name: 'Name' });
+  await name.focus();
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});

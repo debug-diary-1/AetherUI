@@ -235,6 +235,11 @@ export const componentCatalog = [
         "type": "string | null"
       },
       {
+        "name": "ariaLabel",
+        "attribute": "aria-label",
+        "type": "string | null"
+      },
+      {
         "name": "disabled",
         "attribute": "disabled",
         "type": "boolean"

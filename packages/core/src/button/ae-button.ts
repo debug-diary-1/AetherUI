@@ -116,11 +116,18 @@ export class AeButton extends LitElement {
   @property({ type: String, attribute: 'aria-haspopup' })
   accessor ariaHasPopup: string | null = null;
 
+  /**
+   * Accessible name of the button, exposed on the inner button. Required when it has only an icon
+   */
+  @property({ type: String, attribute: 'aria-label' })
+  accessor ariaLabel: string | null = null;
+
   render() {
     return html`
       <button
         part="base"
         ?disabled=${this.disabled}
+        aria-label=${this.ariaLabel ?? nothing}
         aria-expanded=${this.ariaExpanded ?? nothing}
         aria-haspopup=${this.ariaHasPopup ?? nothing}
         @click=${this._handleClick}
