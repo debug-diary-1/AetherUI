@@ -38,6 +38,12 @@ updates:
           - 'storybook'
           - '@storybook/*'
           - 'eslint-plugin-storybook'
+      # React throws when react and react-dom versions differ.
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react*'
       lit-ecosystem:
         patterns:
           - 'lit*'
