@@ -49,3 +49,64 @@ test('the package exports both supported full themes', async () => {
   assert.equal(manifest.exports['./light.css'].import, './dist/light.css');
   assert.equal(manifest.exports['./dark.css'].import, './dist/dark.css');
 });
+
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5]
+    .map((start) => Number.parseInt(hex.slice(start, start + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const contrast = (a, b) => {
+  const [light, dark] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+};
+
+const readTheme = async (name) => {
+  const values = {};
+  for (const file of ['minimal.css', name]) {
+    const css = await readFile(new URL(`src/${file}`, packageRoot), 'utf8');
+    for (const [, key, value] of css.matchAll(/^\s*(--ae-[\w-]+):\s*([^;]+);/gm)) {
+      values[key] = value.trim();
+    }
+  }
+  const resolve = (key) => {
+    const value = values[key];
+    assert.ok(value, `${key} is not defined in ${name}`);
+    const reference = value.match(/^var\((--ae-[\w-]+)\)$/);
+    if (reference) return resolve(reference[1]);
+    return value === 'white' ? '#ffffff' : value;
+  };
+  return resolve;
+};
+
+for (const theme of ['light.css', 'dark.css']) {
+  test(`${theme} text tokens meet a 4.5:1 contrast ratio`, async () => {
+    const token = await readTheme(theme);
+    const badges = ['primary', 'secondary', 'success', 'warning', 'danger', 'error', 'info'];
+    const pairs = [
+      ...badges.map((name) => [`--ae-badge-color-${name}`, `--ae-badge-bg-${name}`]),
+      ...badges
+        .filter((name) => name !== 'danger')
+        .map((name) => [`--ae-badge-color-${name}-outline`, '--ae-bg-primary']),
+      ['--ae-pagination-color-active', '--ae-pagination-bg-active'],
+      ['--ae-autocomplete-text-color', '--ae-autocomplete-background'],
+      ['--ae-autocomplete-dropdown-text-color', '--ae-autocomplete-dropdown-background'],
+      ['--ae-autocomplete-highlight-text-color', '--ae-autocomplete-highlight-background'],
+      ['--ae-autocomplete-match-text-color', '--ae-autocomplete-dropdown-background'],
+      ['--ae-autocomplete-match-text-color', '--ae-autocomplete-highlight-background'],
+      ['--ae-autocomplete-group-text-color', '--ae-autocomplete-group-background'],
+      ['--ae-autocomplete-empty-text-color', '--ae-autocomplete-dropdown-background'],
+    ];
+    const failures = [];
+    for (const [foreground, background] of pairs) {
+      try {
+        const ratio = contrast(token(foreground), token(background));
+        if (ratio < 4.5) failures.push(`${foreground} on ${background}: ${ratio.toFixed(2)}`);
+      } catch (error) {
+        failures.push(error.message);
+      }
+    }
+    assert.deepEqual(failures, []);
+  });
+}

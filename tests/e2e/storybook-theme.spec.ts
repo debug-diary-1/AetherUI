@@ -7,7 +7,7 @@ for (const theme of ['light', 'dark']) {
     );
     await expect(page.locator('ae-badge [part="base"]')).toHaveCSS(
       'background-color',
-      theme === 'dark' ? 'rgb(99, 102, 241)' : 'rgb(79, 70, 229)',
+      theme === 'dark' ? 'rgb(85, 88, 232)' : 'rgb(79, 70, 229)',
     );
     for (const name of ['input', 'select', 'textarea']) {
       await page.goto(
@@ -35,7 +35,7 @@ test('toolbar switches the active component theme in place', async ({ page }) =>
     .getByRole('button', { name: 'Global theme for components Light Theme', exact: true })
     .click();
   await page.getByText('Dark Theme', { exact: true }).last().click();
-  await expect(badge).toHaveCSS('background-color', 'rgb(99, 102, 241)');
+  await expect(badge).toHaveCSS('background-color', 'rgb(85, 88, 232)');
   await page
     .getByRole('button', { name: 'Global theme for components Dark Theme', exact: true })
     .click();
