@@ -30,7 +30,7 @@ catalog:
   '@web/dev-server-esbuild': 2.0.1
   '@web/test-runner': 1.0.1
   '@web/test-runner-playwright': 1.0.2
-  astro: 7.4.14
+  astro: 7.5.1
   chromatic: 18.19.1
   concurrently: 10.1.0
   eslint-plugin-storybook: 11.0.5
