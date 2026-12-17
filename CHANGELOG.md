@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Releases `@aetherui-kit/core`, `@aetherui-kit/accordion`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.3.0; `@aetherui-kit/tokens` and `@aetherui-kit/datatable` are unchanged at their published versions.
+
 ### Changed
 - `ae-switch` takes focus on its host, which carries the switch role, and no longer delegates focus to its inner input. The inner `input` part is inert and only mirrors state for styling. An enabled switch sets `tabindex="0"` unless one is provided.
 - `ae-checkbox` takes focus on its host, which carries the checkbox role, and no longer delegates focus to its inner input. `document.activeElement` is the `ae-checkbox`; the inner `input` part is inert and only mirrors state for styling. An enabled checkbox sets `tabindex="0"` unless one is provided.
+- `@aetherui-kit/accordion` and `@aetherui-kit/agent` require `@aetherui-kit/core` `^0.3.0`.
 
 ### Fixed
 - `ae-switch` no longer exposes two nested switch controls (host and inner input), which failed the axe `nested-interactive` rule.
@@ -136,7 +141,8 @@ Releases `@aetherui-kit/tokens@0.1.1` only; the other packages are unchanged at 
 - `Security` in case of vulnerabilities
 
 ### Version History Links
-[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.2.0...HEAD
+[unreleased]: https://github.com/debug-diary-1/AetherUI/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/debug-diary-1/AetherUI/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/debug-diary-1/AetherUI/releases/tag/v0.1.0
