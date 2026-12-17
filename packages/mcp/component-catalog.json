@@ -250,7 +250,7 @@
       "tagName": "ae-autocomplete",
       "className": "AeAutocomplete",
       "module": "src/autocomplete/ae-autocomplete.ts",
-      "description": "Aether UI Autocomplete Component\n\nA text input with dropdown suggestions as users type, helping them quickly\nfind and select from a list of options.",
+      "description": "Aether UI Autocomplete Component\n\nA text input with dropdown suggestions as users type, helping them quickly\nfind and select from a list of options.\n\nKeyboard and focus: the input keeps focus while the list is open and exposes the\nhighlighted option through `aria-activedescendant`. Arrow keys move the highlight,\nEnter selects it, and Escape closes the list.",
       "properties": [
         {
           "name": "ariaLabel",
@@ -512,7 +512,7 @@
       "tagName": "ae-breadcrumb-item",
       "className": "AeBreadcrumbItem",
       "module": "src/breadcrumb/ae-breadcrumb-item.ts",
-      "description": "A breadcrumb item component to be used within ae-breadcrumb.",
+      "description": "A breadcrumb item component to be used within ae-breadcrumb. The host carries the\nlistitem role.",
       "properties": [
         {
           "name": "ariaLabel",
@@ -546,7 +546,7 @@
       "cssParts": [
         {
           "name": "base",
-          "description": "The component's base wrapper (list item)"
+          "description": "The component's base wrapper"
         },
         {
           "name": "link",
@@ -565,6 +565,20 @@
       "module": "src/button/ae-button.ts",
       "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).",
       "properties": [
+        {
+          "name": "ariaExpanded",
+          "attribute": "aria-expanded",
+          "type": "string | null",
+          "default": "null",
+          "description": "Expanded state of the popup this button controls, exposed on the inner button"
+        },
+        {
+          "name": "ariaHasPopup",
+          "attribute": "aria-haspopup",
+          "type": "string | null",
+          "default": "null",
+          "description": "Type of popup this button opens, exposed on the inner button"
+        },
         {
           "name": "disabled",
           "attribute": "disabled",
@@ -1787,8 +1801,15 @@
       "tagName": "ae-popover",
       "className": "AePopover",
       "module": "src/popover/ae-popover.ts",
-      "description": "A popover component for displaying floating content relative to a trigger element.",
+      "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself.",
       "properties": [
+        {
+          "name": "ariaLabel",
+          "attribute": "aria-label",
+          "type": "string",
+          "default": "''",
+          "description": "Accessible name for the popover content (defaults to the trigger text)"
+        },
         {
           "name": "arrow",
           "attribute": "arrow",
@@ -2417,7 +2438,7 @@
       "tagName": "ae-tab",
       "className": "AeTab",
       "module": "src/tabs/ae-tab.ts",
-      "description": "",
+      "description": "Individual tab for use with ae-tabs. The host carries the tab role and receives\nfocus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.",
       "properties": [
         {
           "name": "ariaControls",
@@ -2439,25 +2460,32 @@
           "type": "string",
           "default": "''",
           "description": "ID of the tab"
-        },
-        {
-          "name": "internalTabIndex",
-          "attribute": "data-tabindex",
-          "type": "number",
-          "default": "-1",
-          "description": "Tab index for keyboard navigation (internal property, uses data attribute to avoid nested interactive elements)"
         }
       ],
       "events": [],
-      "slots": [],
-      "cssParts": [],
+      "slots": [
+        {
+          "name": "",
+          "description": "The tab label"
+        }
+      ],
+      "cssParts": [
+        {
+          "name": "indicator",
+          "description": "The selected-tab indicator"
+        },
+        {
+          "name": "tab",
+          "description": "The tab label container"
+        }
+      ],
       "cssProperties": []
     },
     {
       "tagName": "ae-tab-panel",
       "className": "AeTabPanel",
       "module": "src/tabs/ae-tab-panel.ts",
-      "description": "",
+      "description": "Content panel for use with ae-tabs. The host carries the tabpanel role and is\nfocusable; ae-tabs labels it with its tab.",
       "properties": [
         {
           "name": "ariaLabelledby",
@@ -2482,15 +2510,25 @@
         }
       ],
       "events": [],
-      "slots": [],
-      "cssParts": [],
+      "slots": [
+        {
+          "name": "",
+          "description": "The panel content"
+        }
+      ],
+      "cssParts": [
+        {
+          "name": "panel",
+          "description": "The panel content container"
+        }
+      ],
       "cssProperties": []
     },
     {
       "tagName": "ae-tabs",
       "className": "AeTabs",
       "module": "src/tabs/ae-tabs.ts",
-      "description": "A tabbed interface component with keyboard navigation and ARIA compliant behavior.",
+      "description": "A tabbed interface component with keyboard navigation and ARIA compliant behavior.\n\nKeyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.\nArrow keys, Home, and End move between tabs. With `activation=\"manual\"`, Enter or\nSpace selects the focused tab.",
       "properties": [
         {
           "name": "activation",

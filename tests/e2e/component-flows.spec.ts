@@ -153,3 +153,56 @@ test('switch is a tab stop that toggles with Space, Enter and click', async ({ p
     await page.evaluate(() => (window as unknown as { switchChanges: number }).switchChanges),
   ).toBe(3);
 });
+
+test('manual tabs are one tab stop with arrow-key focus and Enter selection', async ({ page }) => {
+  await page.goto('/iframe.html?id=components-tabs--manual-activation&viewMode=story');
+  const group = page.locator('ae-tabs');
+  const tabs = page.getByRole('tab');
+  await expect(tabs).toHaveCount(3);
+  await group.evaluate((element) => {
+    const before = document.createElement('input');
+    before.setAttribute('aria-label', 'Before');
+    element.before(before);
+  });
+
+  await page.getByRole('textbox', { name: 'Before' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(tabs.nth(0)).toBeFocused();
+
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.nth(2)).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'First Tab' })).toBeVisible();
+
+  await page.keyboard.press('Enter');
+  const panel = page.getByRole('tabpanel', { name: 'Third Tab' });
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(panel).toBeFocused();
+
+  await tabs.nth(1).click();
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+});
+
+test('popover trigger is one tab stop that reports its expanded state', async ({ page }) => {
+  await page.goto('/iframe.html?id=components-popover--without-arrow&viewMode=story');
+  const popover = page.locator('ae-popover');
+  const trigger = popover.getByRole('button');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await popover.evaluate((element) => {
+    const before = document.createElement('input');
+    before.setAttribute('aria-label', 'Before');
+    element.before(before);
+  });
+
+  // No extra wrapper stop: one Shift+Tab leaves the trigger.
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('textbox', { name: 'Before' })).toBeFocused();
+});

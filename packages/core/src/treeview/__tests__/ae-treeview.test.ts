@@ -36,6 +36,18 @@ describe('ae-treeview', () => {
     expect(emptyState?.textContent).to.include('No items');
   });
 
+  for (const [state, template] of [
+    ['empty', html`<ae-treeview label="Files"></ae-treeview>`],
+    ['loading', html`<ae-treeview label="Files" loading></ae-treeview>`],
+  ] as const) {
+    it(`is accessible and labelled without a tree role when ${state}`, async () => {
+      const el = await fixture<AeTreeView>(template);
+      expect(el.shadowRoot!.querySelector('[role="tree"]')).to.not.exist;
+      expect(el.shadowRoot!.querySelector('[aria-label="Files"]')).to.exist;
+      await expect(el).to.be.accessible();
+    });
+  }
+
   it('should render nodes when provided', async () => {
     treeView.data = simpleNodes;
     await elementUpdated(treeView);

@@ -278,6 +278,29 @@
   --ae-combo-highlight-bg: #fef3c7;
   --ae-combo-highlight-weight: 600;
 
+  /* Variables used by ae-autocomplete component styles */
+  --ae-autocomplete-background: white;
+  --ae-autocomplete-text-color: #111827;
+  --ae-autocomplete-border-color: #d1d5db;
+  --ae-autocomplete-focus-border-color: var(--ae-color-primary);
+  --ae-autocomplete-focus-shadow-color: rgba(79, 70, 229, 0.3);
+  --ae-autocomplete-disabled-background: #f3f4f6;
+  --ae-autocomplete-disabled-text-color: #6b7280;
+  --ae-autocomplete-dropdown-background: white;
+  --ae-autocomplete-dropdown-text-color: #111827;
+  --ae-autocomplete-dropdown-border-color: #e5e7eb;
+  --ae-autocomplete-dropdown-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  --ae-autocomplete-highlight-background: #eff6ff;
+  --ae-autocomplete-highlight-text-color: var(--ae-color-primary);
+  --ae-autocomplete-match-text-color: var(--ae-color-primary);
+  --ae-autocomplete-group-background: #f9fafb;
+  --ae-autocomplete-group-text-color: #4b5563;
+  --ae-autocomplete-group-border-color: #e5e7eb;
+  --ae-autocomplete-empty-text-color: #6b7280;
+  --ae-autocomplete-clear-color: #6b7280;
+  --ae-autocomplete-clear-hover-color: #111827;
+  --ae-autocomplete-arrow-color: #6b7280;
+
   /* ===== Switch Component ===== */
 
   --ae-switch-bg: #d1d5db;
@@ -379,15 +402,15 @@
   --ae-badge-color-primary: white;
   --ae-badge-bg-secondary: #6b7280;
   --ae-badge-color-secondary: white;
-  --ae-badge-bg-success: #10b981;
+  --ae-badge-bg-success: #047857;
   --ae-badge-color-success: white;
-  --ae-badge-bg-danger: #ef4444;
+  --ae-badge-bg-danger: #dc2626;
   --ae-badge-color-danger: white;
-  --ae-badge-bg-error: #ef4444; /* Alias for danger */
+  --ae-badge-bg-error: #dc2626; /* Alias for danger */
   --ae-badge-color-error: white;
-  --ae-badge-bg-warning: #f59e0b;
+  --ae-badge-bg-warning: #b45309;
   --ae-badge-color-warning: white;
-  --ae-badge-bg-info: #3b82f6;
+  --ae-badge-bg-info: #2563eb;
   --ae-badge-color-info: white;
 
   /* Badge outline variants */
@@ -395,14 +418,14 @@
   --ae-badge-border-primary-outline: #4f46e5;
   --ae-badge-color-secondary-outline: #6b7280;
   --ae-badge-border-secondary-outline: #6b7280;
-  --ae-badge-color-success-outline: #10b981;
-  --ae-badge-border-success-outline: #10b981;
-  --ae-badge-color-error-outline: #ef4444;
-  --ae-badge-border-error-outline: #ef4444;
-  --ae-badge-color-warning-outline: #f59e0b;
-  --ae-badge-border-warning-outline: #f59e0b;
-  --ae-badge-color-info-outline: #3b82f6;
-  --ae-badge-border-info-outline: #3b82f6;
+  --ae-badge-color-success-outline: #047857;
+  --ae-badge-border-success-outline: #047857;
+  --ae-badge-color-error-outline: #dc2626;
+  --ae-badge-border-error-outline: #dc2626;
+  --ae-badge-color-warning-outline: #b45309;
+  --ae-badge-border-warning-outline: #b45309;
+  --ae-badge-color-info-outline: #2563eb;
+  --ae-badge-border-info-outline: #2563eb;
 
   /* ===== Breadcrumb Component ===== */
 

@@ -1,5 +1,5 @@
 import { customElement } from '../internal/custom-element';
-import { html, LitElement } from 'lit';
+import { html, LitElement, nothing } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { AutocompleteController } from './controller';
 import type { AutocompleteOption, AutocompleteFilterFunction } from './types';
@@ -10,6 +10,10 @@ import { autocompleteStyles } from './styles';
  *
  * A text input with dropdown suggestions as users type, helping them quickly
  * find and select from a list of options.
+ *
+ * Keyboard and focus: the input keeps focus while the list is open and exposes the
+ * highlighted option through `aria-activedescendant`. Arrow keys move the highlight,
+ * Enter selects it, and Escape closes the list.
  *
  * @element ae-autocomplete
  *
@@ -405,71 +409,59 @@ export class AeAutocomplete extends LitElement {
       groupedOptions[group].push(option);
     });
 
-    if (!hasGroups) {
-      // Render simple option list
+    const renderOption = (option: AutocompleteOption) => {
+      const index = filteredOptions.indexOf(option);
+      const highlighted = index === highlightedIndex;
       return html`
-        <ul class="autocomplete-options" role="listbox" part="options">
-          ${filteredOptions.map(
-            (option, index) => html`
-              <li
-                class=${this._getClasses({
-                  'autocomplete-option': true,
-                  highlighted: index === highlightedIndex,
-                  disabled: !!option.disabled,
-                })}
-                role="option"
-                aria-selected=${index === highlightedIndex ? 'true' : 'false'}
-                part="option"
-                @click=${() => this._handleOptionClick(option)}
-              >
-                <slot name="option" .option=${option}>
-                  ${this._renderHighlightedText(option.text)}
-                </slot>
-              </li>
-            `,
-          )}
-        </ul>
+        <div
+          id=${`option-${index}`}
+          class=${this._getClasses({
+            'autocomplete-option': true,
+            highlighted,
+            disabled: !!option.disabled,
+          })}
+          role="option"
+          aria-selected=${highlighted ? 'true' : 'false'}
+          aria-disabled=${option.disabled ? 'true' : nothing}
+          part="option"
+          @click=${() => this._handleOptionClick(option)}
+        >
+          <slot name="option" .option=${option}>${this._renderHighlightedText(option.text)}</slot>
+        </div>
       `;
-    } else {
-      // Render grouped options
-      return html`
-        <ul class="autocomplete-options" role="listbox" part="options">
-          ${Object.entries(groupedOptions).map(
-            ([group, options]) => html`
-              ${
+    };
+
+    return html`
+      <div
+        id="listbox"
+        class="autocomplete-options"
+        role="listbox"
+        aria-label=${this._accessibleName}
+        part="options"
+      >
+        ${
+          hasGroups
+            ? Object.entries(groupedOptions).map(([group, options], index) =>
                 group
                   ? html`
-                      <li class="autocomplete-group-heading" part="group-heading">${group}</li>
+                      <div role="group" aria-labelledby=${`group-${index}`}>
+                        <div
+                          id=${`group-${index}`}
+                          class="autocomplete-group-heading"
+                          role="presentation"
+                          part="group-heading"
+                        >
+                          ${group}
+                        </div>
+                        ${options.map(renderOption)}
+                      </div>
                     `
-                  : ''
-              }
-              ${options.map((option, _index) => {
-                // Calculate the overall index in the flat list
-                const flatIndex = filteredOptions.findIndex((o) => o.id === option.id);
-
-                return html`
-                  <li
-                    class=${this._getClasses({
-                      'autocomplete-option': true,
-                      highlighted: flatIndex === highlightedIndex,
-                      disabled: !!option.disabled,
-                    })}
-                    role="option"
-                    aria-selected=${flatIndex === highlightedIndex ? 'true' : 'false'}
-                    part="option"
-                    @click=${() => this._handleOptionClick(option)}
-                  >
-                    <slot name="option" .option=${option}>
-                      ${this._renderHighlightedText(option.text)}
-                    </slot>
-                  </li>
-                `;
-              })}
-            `,
-          )}
-        </ul>
-      `;
-    }
+                  : options.map(renderOption),
+              )
+            : filteredOptions.map(renderOption)
+        }
+      </div>
+    `;
   }
 
   /**
@@ -510,7 +502,14 @@ export class AeAutocomplete extends LitElement {
     `;
   }
 
+  private get _accessibleName() {
+    return this.ariaLabel || this.placeholder || 'Autocomplete';
+  }
+
   render() {
+    const { isOpen, highlightedIndex } = this._controller;
+    const hasOptions = this._controller.filteredOptions.length > 0;
+
     return html`
       <div class="autocomplete-container">
         <input
@@ -528,7 +527,11 @@ export class AeAutocomplete extends LitElement {
           role="combobox"
           aria-autocomplete="list"
           aria-expanded=${this._controller.isOpen ? 'true' : 'false'}
-          aria-label=${this.ariaLabel || this.placeholder || 'Autocomplete'}
+          aria-controls=${hasOptions ? 'listbox' : nothing}
+          aria-activedescendant=${
+            isOpen && highlightedIndex >= 0 ? `option-${highlightedIndex}` : nothing
+          }
+          aria-label=${this._accessibleName}
           autocomplete="off"
         />
 

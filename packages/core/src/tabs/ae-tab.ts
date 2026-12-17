@@ -1,10 +1,18 @@
 import { LitElement, html, css } from 'lit';
-import { property, query } from 'lit/decorators.js';
+import { property } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
 
 /**
+ * Individual tab for use with ae-tabs. The host carries the tab role and receives
+ * focus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.
+ *
  * @element ae-tab
  * @summary Individual tab component for use with ae-tabs
+ *
+ * @slot - The tab label
+ *
+ * @csspart tab - The tab label container
+ * @csspart indicator - The selected-tab indicator
  */
 @customElement('ae-tab')
 export class AeTab extends LitElement {
@@ -14,36 +22,40 @@ export class AeTab extends LitElement {
       box-sizing: border-box;
       position: relative;
       padding-bottom: 2px; /* Space for the indicator */
+      cursor: pointer;
+      user-select: none;
     }
 
-    button {
+    :host(:focus-visible) {
+      outline: none;
+    }
+
+    .tab {
       display: flex;
       align-items: center;
       justify-content: center;
+      box-sizing: border-box;
       width: 100%;
       padding: var(--ae-tabs-padding, 0.75rem 1rem);
-      background: transparent;
-      border: none;
-      font: inherit;
       color: var(--ae-tabs-inactive-color, inherit);
-      cursor: pointer;
+      text-align: center;
       transition:
         color 0.2s ease,
         background-color 0.2s ease;
     }
 
-    button:hover {
+    .tab:hover {
       background-color: var(--ae-tabs-hover-bg, transparent);
     }
 
-    :host([aria-selected='true']) button {
+    :host([aria-selected='true']) .tab {
       color: var(--ae-tabs-active-color);
       font-weight: var(--ae-tabs-selected-weight, 500);
       background-color: transparent;
     }
 
     /* Remove hover background from selected tabs */
-    :host([aria-selected='true']) button:hover {
+    :host([aria-selected='true']) .tab:hover {
       background-color: transparent;
     }
 
@@ -73,7 +85,7 @@ export class AeTab extends LitElement {
       background-color: var(--ae-tabs-active-color);
     }
 
-    button:focus-visible {
+    :host(:focus-visible) .tab {
       outline: 2px solid var(--ae-tabs-active-color);
       outline-offset: -2px;
     }
@@ -97,33 +109,16 @@ export class AeTab extends LitElement {
   @property({ type: String, reflect: true, attribute: 'aria-controls' })
   accessor ariaControls: string = '';
 
-  /**
-   * Tab index for keyboard navigation (internal property, uses data attribute to avoid nested interactive elements)
-   */
-  @property({ type: Number, attribute: 'data-tabindex' })
-  accessor internalTabIndex: number = -1;
-
-  @query('button')
-  private buttonEl!: HTMLButtonElement;
-
-  /**
-   * Focus the tab button
-   */
-  override focus(options?: FocusOptions) {
-    this.buttonEl?.focus(options);
+  connectedCallback() {
+    super.connectedCallback();
+    if (!this.hasAttribute('role')) this.setAttribute('role', 'tab');
+    // ae-tabs gives the selected tab tabindex="0".
+    if (!this.hasAttribute('tabindex')) this.setAttribute('tabindex', '-1');
   }
 
   render() {
     return html`
-      <button
-        role="tab"
-        part="tab"
-        aria-selected="${this.ariaSelected}"
-        aria-controls="${this.ariaControls}"
-        tabindex="${this.internalTabIndex}"
-      >
-        <slot></slot>
-      </button>
+      <div class="tab" part="tab"><slot></slot></div>
       <div class="indicator" part="indicator"></div>
     `;
   }

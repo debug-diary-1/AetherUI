@@ -249,7 +249,7 @@ export class AeTreeView extends LitElement {
     if (this.loading) {
       return html`
         <div
-          role="tree"
+          role="group"
           aria-label="${this.label || 'Tree'}"
           aria-busy="true"
           class="tree-data-mode"
@@ -277,7 +277,7 @@ export class AeTreeView extends LitElement {
     // Data-driven mode: render from data property
     if (!this.data.length) {
       return html`
-        <div role="tree" aria-label="${this.label || 'Tree'}" class="tree-data-mode">
+        <div role="group" aria-label="${this.label || 'Tree'}" class="tree-data-mode">
           <slot @slotchange="${this.handleSlotChange}"></slot>
           ${renderEmptyState(this.emptyMessage)}
         </div>

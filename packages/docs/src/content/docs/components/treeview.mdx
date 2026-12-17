@@ -236,7 +236,7 @@ The TreeView supports comprehensive keyboard navigation:
 
 The TreeView component follows WAI-ARIA best practices:
 
-- The tree container has `role="tree"` 
+- The tree container has `role="tree"`, or `role="group"` while the tree is empty or loading
 - Each node has `role="treeitem"` with appropriate `aria-level` and `aria-expanded` attributes
 - Implements roving tabindex pattern for keyboard navigation
 - Type-ahead search lets users quickly navigate by typing the first few characters

@@ -160,16 +160,13 @@ export const Default = {
 
     // Click on the second tab
     const secondTab = tabs[1];
-    const secondTabButton = secondTab.shadowRoot.querySelector('[role="tab"]');
-    expect(secondTabButton).toBeTruthy();
-
-    await userEvent.click(secondTabButton);
+    await userEvent.click(secondTab);
 
     // Verify active tab changed
     expect(aeTabs.value).toBe('tab2');
 
     // Verify aria-selected attributes
-    expect(secondTabButton.getAttribute('aria-selected')).toBe('true');
+    expect(secondTab.getAttribute('aria-selected')).toBe('true');
   },
 };
 
@@ -363,24 +360,24 @@ export const Both = {
           <h2>Default/Horizontal Tabs</h2>
           <div style="max-width: 600px;">
             <!-- Not specifying orientation to verify default is horizontal -->
-            <ae-tabs value="tab1">
-              <ae-tab slot="tab" id="tab1">First Tab</ae-tab>
-              <ae-tab slot="tab" id="tab2">Second Tab</ae-tab>
-              <ae-tab slot="tab" id="tab3">Third Tab</ae-tab>
+            <ae-tabs value="first-tab1">
+              <ae-tab slot="tab" id="first-tab1">First Tab</ae-tab>
+              <ae-tab slot="tab" id="first-tab2">Second Tab</ae-tab>
+              <ae-tab slot="tab" id="first-tab3">Third Tab</ae-tab>
 
-              <ae-tab-panel slot="panel" id="panel1">
+              <ae-tab-panel slot="panel" id="first-panel1">
                 <h3>Default Horizontal Tabs</h3>
                 <p>
                   This is using the default orientation which should be horizontal (tabs in a row).
                 </p>
               </ae-tab-panel>
 
-              <ae-tab-panel slot="panel" id="panel2">
+              <ae-tab-panel slot="panel" id="first-panel2">
                 <h3>Second Tab Content</h3>
                 <p>Content for the second tab in horizontal orientation.</p>
               </ae-tab-panel>
 
-              <ae-tab-panel slot="panel" id="panel3">
+              <ae-tab-panel slot="panel" id="first-panel3">
                 <h3>Third Tab Content</h3>
                 <p>Content for the third tab in horizontal orientation.</p>
               </ae-tab-panel>
@@ -391,22 +388,22 @@ export const Both = {
         <section>
           <h2>Explicit Horizontal Tabs</h2>
           <div style="max-width: 600px;">
-            <ae-tabs orientation="horizontal" value="tab1">
-              <ae-tab slot="tab" id="tab1">First Tab</ae-tab>
-              <ae-tab slot="tab" id="tab2">Second Tab</ae-tab>
-              <ae-tab slot="tab" id="tab3">Third Tab</ae-tab>
+            <ae-tabs orientation="horizontal" value="horizontal-tab1">
+              <ae-tab slot="tab" id="horizontal-tab1">First Tab</ae-tab>
+              <ae-tab slot="tab" id="horizontal-tab2">Second Tab</ae-tab>
+              <ae-tab slot="tab" id="horizontal-tab3">Third Tab</ae-tab>
 
-              <ae-tab-panel slot="panel" id="panel1">
+              <ae-tab-panel slot="panel" id="horizontal-panel1">
                 <h3>Explicit Horizontal Tabs</h3>
                 <p>These tabs have orientation="horizontal" explicitly set.</p>
               </ae-tab-panel>
 
-              <ae-tab-panel slot="panel" id="panel2">
+              <ae-tab-panel slot="panel" id="horizontal-panel2">
                 <h3>Second Tab Content</h3>
                 <p>Content for the second tab in horizontal orientation.</p>
               </ae-tab-panel>
 
-              <ae-tab-panel slot="panel" id="panel3">
+              <ae-tab-panel slot="panel" id="horizontal-panel3">
                 <h3>Third Tab Content</h3>
                 <p>Content for the third tab in horizontal orientation.</p>
               </ae-tab-panel>
@@ -417,22 +414,22 @@ export const Both = {
         <section>
           <h2>Vertical Tabs</h2>
           <div style="max-width: 700px;">
-            <ae-tabs orientation="vertical" value="tab1">
-              <ae-tab slot="tab" id="tab1">First Tab</ae-tab>
-              <ae-tab slot="tab" id="tab2">Second Tab</ae-tab>
-              <ae-tab slot="tab" id="tab3">Third Tab</ae-tab>
+            <ae-tabs orientation="vertical" value="vertical-tab1">
+              <ae-tab slot="tab" id="vertical-tab1">First Tab</ae-tab>
+              <ae-tab slot="tab" id="vertical-tab2">Second Tab</ae-tab>
+              <ae-tab slot="tab" id="vertical-tab3">Third Tab</ae-tab>
 
-              <ae-tab-panel slot="panel" id="panel1">
+              <ae-tab-panel slot="panel" id="vertical-panel1">
                 <h3>Vertical Tabs Example</h3>
                 <p>This is a vertical tabs layout with tabs arranged in a column.</p>
               </ae-tab-panel>
 
-              <ae-tab-panel slot="panel" id="panel2">
+              <ae-tab-panel slot="panel" id="vertical-panel2">
                 <h3>Second Tab Content</h3>
                 <p>Content for the second tab in vertical orientation.</p>
               </ae-tab-panel>
 
-              <ae-tab-panel slot="panel" id="panel3">
+              <ae-tab-panel slot="panel" id="vertical-panel3">
                 <h3>Third Tab Content</h3>
                 <p>Content for the third tab in vertical orientation.</p>
               </ae-tab-panel>

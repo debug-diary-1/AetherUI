@@ -17,8 +17,5 @@ export const breadcrumbStyles = css`
     flex-wrap: wrap;
     align-items: center;
     gap: var(--ae-breadcrumb-gap, 0.5rem);
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
 `;

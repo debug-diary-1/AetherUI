@@ -173,7 +173,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-autocomplete",
-    "description": "Aether UI Autocomplete Component\n\nA text input with dropdown suggestions as users type, helping them quickly\nfind and select from a list of options.",
+    "description": "Aether UI Autocomplete Component\n\nA text input with dropdown suggestions as users type, helping them quickly\nfind and select from a list of options.\n\nKeyboard and focus: the input keeps focus while the list is open and exposes the\nhighlighted option through `aria-activedescendant`. Arrow keys move the highlight,\nEnter selects it, and Escape closes the list.",
     "slots": [
       {
         "name": "arrow",
@@ -219,7 +219,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-breadcrumb-item",
-    "description": "A breadcrumb item component to be used within ae-breadcrumb.",
+    "description": "A breadcrumb item component to be used within ae-breadcrumb. The host carries the\nlistitem role.",
     "slots": [
       {
         "name": "",
@@ -371,7 +371,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-popover",
-    "description": "A popover component for displaying floating content relative to a trigger element.",
+    "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself.",
     "slots": [
       {
         "name": "",
@@ -435,17 +435,27 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-tab",
-    "description": "",
-    "slots": []
+    "description": "Individual tab for use with ae-tabs. The host carries the tab role and receives\nfocus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.",
+    "slots": [
+      {
+        "name": "",
+        "description": "The tab label"
+      }
+    ]
   },
   {
     "tagName": "ae-tab-panel",
-    "description": "",
-    "slots": []
+    "description": "Content panel for use with ae-tabs. The host carries the tabpanel role and is\nfocusable; ae-tabs labels it with its tab.",
+    "slots": [
+      {
+        "name": "",
+        "description": "The panel content"
+      }
+    ]
   },
   {
     "tagName": "ae-tabs",
-    "description": "A tabbed interface component with keyboard navigation and ARIA compliant behavior.",
+    "description": "A tabbed interface component with keyboard navigation and ARIA compliant behavior.\n\nKeyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.\nArrow keys, Home, and End move between tabs. With `activation=\"manual\"`, Enter or\nSpace selects the focused tab.",
     "slots": [
       {
         "name": "panel",
