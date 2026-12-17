@@ -51,4 +51,13 @@ describe('ae-button', () => {
     await element.updateComplete;
     expect(inner.hasAttribute('aria-label')).to.be.false;
   });
+
+  it('reflects an ariaLabel property onto the host', async () => {
+    const element = document.createElement('ae-button') as AeButton;
+    element.ariaLabel = 'Close';
+    await fixture(html`${element}`);
+    await element.updateComplete;
+
+    expect(element.getAttribute('aria-label')).to.equal('Close');
+  });
 });

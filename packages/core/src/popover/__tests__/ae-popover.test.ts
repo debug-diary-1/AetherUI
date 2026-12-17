@@ -2,8 +2,10 @@ import { html, fixture, expect, oneEvent, waitUntil } from '@open-wc/testing';
 import { AePopover } from '../ae-popover.js';
 import '../ae-popover.js';
 import '../../button/ae-button.js';
+import { type AeDrawer, defineAeDrawer } from '../../drawer/index.js';
 import { type AeModal, defineAeModal } from '../../modal/index.js';
 
+defineAeDrawer();
 defineAeModal();
 
 describe('ae-popover', () => {
@@ -430,6 +432,53 @@ describe('ae-popover', () => {
       expect(modal.open).to.be.true;
       press(trigger(el));
       expect(modal.open).to.be.false;
+    });
+
+    it('closes the innermost popover when focus is on the outer trigger', async () => {
+      const outer = await fixture<AePopover>(html`
+        <ae-popover open>
+          <button slot="trigger">Outer</button>
+          <ae-popover open id="inner"><button slot="trigger">Inner</button>Content</ae-popover>
+        </ae-popover>
+      `);
+      const inner = outer.querySelector<AePopover>('#inner')!;
+      press(trigger(outer));
+      expect(inner.open).to.be.false;
+      expect(outer.open).to.be.true;
+      press(trigger(outer));
+      expect(outer.open).to.be.false;
+    });
+
+    it('closes before a modal or drawer when focus is elsewhere in it', async () => {
+      const modal = await fixture<AeModal>(html`
+        <ae-modal open>
+          <div slot="body">
+            <input aria-label="Other" />
+            <ae-popover open><button slot="trigger">Details</button>Content</ae-popover>
+          </div>
+        </ae-modal>
+      `);
+      const drawer = await fixture<AeDrawer>(html`
+        <ae-drawer open>
+          <input aria-label="Other" />
+          <ae-popover open><button slot="trigger">Details</button>Content</ae-popover>
+        </ae-drawer>
+      `);
+      // Keep the two containers independent: both popovers also listen on the document.
+      for (const [container, other] of [
+        [modal, drawer],
+        [drawer, modal],
+      ]) {
+        other.querySelector<AePopover>('ae-popover')!.open = false;
+        const el = container.querySelector<AePopover>('ae-popover')!;
+        el.open = true;
+        const input = container.querySelector('input')!;
+        press(input);
+        expect(el.open).to.be.false;
+        expect(container.open).to.be.true;
+        press(input);
+        expect(container.open).to.be.false;
+      }
     });
 
     it('yields to content that already handled Escape', async () => {

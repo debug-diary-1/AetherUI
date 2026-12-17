@@ -1,6 +1,7 @@
 import { LitElement, html } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
+import { containsOpenPopover } from '../internal/open-popover';
 import { popoverStyles } from './styles';
 
 /**
@@ -178,6 +179,7 @@ export class AePopover extends LitElement {
 
   private _handleEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !this.open || event.defaultPrevented || event.isComposing) return;
+    if (containsOpenPopover(this)) return;
 
     event.preventDefault();
     event.stopPropagation();

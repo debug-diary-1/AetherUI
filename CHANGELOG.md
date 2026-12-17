@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- `ae-popover` closes on Escape, as documented, and returns focus to the trigger when focus was in its content. Inside a modal or another popover, only the innermost one closes.
+- `ae-popover` closes on Escape, as documented, and returns focus to the trigger when focus was in its content. Inside a modal, drawer, or another popover, only the innermost one closes.
 - `ae-button` passes `aria-label` from its host to its inner button, so icon-only buttons have an accessible name.
 
 ## [0.4.0] - 2026-12-16

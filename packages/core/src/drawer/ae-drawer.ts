@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
+import { containsOpenPopover } from '../internal/open-popover';
 import { drawerStyles } from './styles';
 
 /**
@@ -167,7 +168,7 @@ export class AeDrawer extends LitElement {
   private handleKeyDown(event: KeyboardEvent) {
     if (!this.open) return;
 
-    if (event.key === 'Escape' && this.closable) {
+    if (event.key === 'Escape' && this.closable && !containsOpenPopover(this)) {
       event.preventDefault();
       this.close();
     }

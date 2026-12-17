@@ -119,7 +119,7 @@ export class AeButton extends LitElement {
   /**
    * Accessible name of the button, exposed on the inner button. Required when it has only an icon
    */
-  @property({ type: String, attribute: 'aria-label' })
+  @property({ type: String, reflect: true, attribute: 'aria-label' })
   accessor ariaLabel: string | null = null;
 
   render() {

@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
+import { containsOpenPopover } from '../internal/open-popover';
 import { modalStyles } from './styles';
 
 /**
@@ -176,7 +177,7 @@ export class AeModal extends LitElement {
 
     switch (event.key) {
       case 'Escape':
-        if (this.closable) {
+        if (this.closable && !containsOpenPopover(this)) {
           event.preventDefault();
           event.stopPropagation();
           this.open = false;
