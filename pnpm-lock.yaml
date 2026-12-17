@@ -108,8 +108,8 @@ settings:
 catalogs:
   default:
     '@astrojs/starlight':
-      specifier: 0.42.11
-      version: 0.42.11
+      specifier: 0.43.3
+      version: 0.43.3
     '@custom-elements-manifest/analyzer':
       specifier: 0.11.0
       version: 0.11.0
@@ -431,7 +431,7 @@ importers:
         version: link:../tokens
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.42.11(@typescript/typescript6@6.0.2)(astro@7.5.2(@types/node@24.13.3)(@typescript-eslint/types@8.70.0)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))(supports-color@10.2.2)
+        version: 0.43.3(@typescript/typescript6@6.0.2)(astro@7.5.2(@types/node@24.13.3)(@typescript-eslint/types@8.70.0)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))(supports-color@10.2.2)
       astro:
         specifier: 'catalog:'
         version: 7.5.2(@types/node@24.13.3)(@typescript-eslint/types@8.70.0)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1)
@@ -706,8 +706,8 @@ packages:
   '@astrojs/sitemap@3.7.4':
     resolution: {integrity: sha512-LbKNC24bdUWcQf/pThB6qLlSqHojxGjZDURIzFocY8rlWnAn2t74nnhnK6S5x0NHriHoAduLEpVjRykmeGiVvA==}
 
-  '@astrojs/starlight@0.42.11':
-    resolution: {integrity: sha512-z5kNKF7HR5Ma0DQkRNgv/6vmcodL/d5LTUTFfuoYRLgSnoozsRoudBlmTrkd+/GzqBwsIStPcSqtpK9GZfSUwA==}
+  '@astrojs/starlight@0.43.3':
+    resolution: {integrity: sha512-/VsF4gyWoJeoVvjWe40xHrL6b7SOWX72UPbvaVb8jeMso9GVWn9zY2OxjLWZLHr899D2fy+l9szFGsti3mfFvA==}
     peerDependencies:
       '@astrojs/markdown-remark': ^7.3.0
       astro: ^7.2.10
@@ -5388,8 +5388,9 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  i18next@26.4.2:
-    resolution: {integrity: sha512-RX+R0VLg13IbvRuJSxnqykUFS9vQZTl8wYpWPCIUDWVrSGjsQywB5Y+pjzrkboxGAuYfJZVH1InFTdgBdxq6ug==}
+  i18next@27.2.12:
+    resolution: {integrity: sha512-4jpNA4vesbGXIvhT4Y6DjdjhrqLFGIzFdFbg5KiOtkFk33dHRcllrfb5bJHLSK2ZSOFIhfqAYZtBZJ2MaEQrnw==}
+    engines: {node: '>=22'}
     peerDependencies:
       typescript: ^5 || ^6 || ^7
     peerDependenciesMeta:
@@ -7800,7 +7801,7 @@ snapshots:
       sitemap: 9.0.1
       zod: 4.6.7
 
-  '@astrojs/starlight@0.42.11(@typescript/typescript6@6.0.2)(astro@7.5.2(@types/node@24.13.3)(@typescript-eslint/types@8.70.0)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))(supports-color@10.2.2)':
+  '@astrojs/starlight@0.43.3(@typescript/typescript6@6.0.2)(astro@7.5.2(@types/node@24.13.3)(@typescript-eslint/types@8.70.0)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))(supports-color@10.2.2)':
     dependencies:
       '@astrojs/markdown-satteri': 0.4.10
       '@astrojs/mdx': 8.1.6(@astrojs/markdown-satteri@0.4.10)(astro@7.5.2(@types/node@24.13.3)(@typescript-eslint/types@8.70.0)(esbuild@0.28.2)(jiti@2.4.2)(tsx@4.19.4)(yaml@2.9.1))
@@ -7816,7 +7817,7 @@ snapshots:
       hast-util-to-html: 9.0.7
       hast-util-to-string: 3.0.1
       hastscript: 9.0.1
-      i18next: 26.4.2(@typescript/typescript6@6.0.2)
+      i18next: 27.2.12(@typescript/typescript6@6.0.2)
       klona: 2.0.6
       magic-string: 1.4.5
       mdast-util-directive: 3.1.0(supports-color@10.2.2)
@@ -7825,7 +7826,6 @@ snapshots:
       pagefind: 1.5.2
       remark-directive: 4.0.0(supports-color@10.2.2)
       satteri: 0.10.5
-      ultrahtml: 1.7.0
       unified: 11.0.5
       unist-util-visit: 5.1.0
       vfile: 6.0.3
@@ -12216,7 +12216,7 @@ snapshots:
 
   husky@9.1.7: {}
 
-  i18next@26.4.2(@typescript/typescript6@6.0.2):
+  i18next@27.2.12(@typescript/typescript6@6.0.2):
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
