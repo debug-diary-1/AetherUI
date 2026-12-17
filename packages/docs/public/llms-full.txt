@@ -193,6 +193,7 @@ Properties:
 - `ariaExpanded` (string | null, default null): Expanded state of the popup this button controls, exposed on the inner button
 - `ariaHasPopup` (string | null, default null): Type of popup this button opens, exposed on the inner button
 - `ariaLabel` (string | null, default null): Accessible name of the button, exposed on the inner button. Required when it has only an icon
+- `ariaLabelledBy` (string | null, default null): Ids of elements that name the button, resolved next to the host. Takes precedence over aria-label
 - `disabled` (boolean, default false): Whether the button is disabled and cannot be interacted with
 - `iconOnly` (boolean, default false): Whether the button contains only an icon (auto-detected, but can be set manually)
 - `iconPosition` ('start' | 'end', default 'start'): Position of the icon relative to the label (defaults to 'start')

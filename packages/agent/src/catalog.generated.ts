@@ -240,6 +240,11 @@ export const componentCatalog = [
         "type": "string | null"
       },
       {
+        "name": "ariaLabelledBy",
+        "attribute": "aria-labelledby",
+        "type": "string | null"
+      },
+      {
         "name": "disabled",
         "attribute": "disabled",
         "type": "boolean"
