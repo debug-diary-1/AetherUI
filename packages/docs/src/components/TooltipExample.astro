@@ -8,19 +8,19 @@
         <button>Basic Tooltip</button>
       </ae-tooltip>
     </div>
-    
+
     <div class="tooltip-wrapper">
       <ae-tooltip text="This tooltip appears on the right" placement="right">
         <button>Right Placement</button>
       </ae-tooltip>
     </div>
-    
+
     <div class="tooltip-wrapper">
       <ae-tooltip text="This tooltip has a scale animation" animation="scale">
         <button>Scale Animation</button>
       </ae-tooltip>
     </div>
-    
+
     <div class="tooltip-wrapper">
       <ae-tooltip text="This tooltip takes longer to appear" hover-delay="1000">
         <button>Long Delay</button>
@@ -33,7 +33,7 @@
   .demo-container {
     padding: 2rem;
   }
-  
+
   .button-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -41,39 +41,37 @@
     justify-items: center;
     align-items: center;
   }
-  
+
   .tooltip-wrapper {
     position: relative;
     display: inline-block;
   }
-  
-  
+
   button {
     padding: 0.5rem 1rem;
     border-radius: 0.25rem;
-    border: 1px solid #4b5563;  /* Darker border for better contrast */
-    background: #f3f4f6;        /* Light gray background */
-    color: #111827;             /* Dark text for high contrast */
+    border: 1px solid #4b5563; /* Darker border for better contrast */
+    background: #f3f4f6; /* Light gray background */
+    color: #111827; /* Dark text for high contrast */
     cursor: pointer;
     transition: all 0.2s;
     font-weight: 500;
     font-size: 0.875rem;
   }
-  
+
   button:hover {
     background-color: #e5e7eb;
     border-color: #374151;
   }
-  
+
   button:focus {
     outline: 2px solid #0066cc;
     outline-offset: 2px;
   }
-  
+
   button:active {
     background-color: #d1d5db;
   }
 </style>
 
 <!-- Components are registered globally via Head.astro -->
-

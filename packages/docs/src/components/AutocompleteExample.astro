@@ -15,11 +15,11 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
 <div class="autocomplete-example" id={exampleId}>
   {title && <h3 class="example-title">{title}</h3>}
   {description && <p class="example-description">{description}</p>}
-  
+
   <div class="preview">
     {preview ? <div set:html={preview} /> : code ? <div set:html={code} /> : <slot />}
   </div>
-  
+
   {code && (
     <div class="code-preview">
       <Code code={code} lang="html" />
@@ -32,21 +32,21 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
   // Set up event listeners for initializing the examples
   document.addEventListener('DOMContentLoaded', initializeExamples);
   document.addEventListener('astro:page-load', initializeExamples);
-  
+
   function initializeExamples() {
     // Get all autocomplete examples in the page
     const examples = document.querySelectorAll('.autocomplete-example');
-    
+
     examples.forEach((example) => {
       const id = example.id;
-      
+
       // Get autocomplete elements in this example
       const autocompletes = example.querySelectorAll('ae-autocomplete');
-      
+
       // Initialize each autocomplete with data if it has a data-options attribute
       autocompletes.forEach((autocomplete, index) => {
         const dataOptions = autocomplete.getAttribute('data-options');
-        
+
         if (dataOptions) {
           try {
             // Parse the options as JSON
@@ -56,7 +56,7 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
             console.error('Error parsing autocomplete options:', e);
           }
         }
-        
+
         // Add selection event listener for demo purposes
         autocomplete.addEventListener('ae-autocomplete-select', (e) => {
           console.log(`Selected: ${e.detail.value}`, e.detail.option);
@@ -83,7 +83,7 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
     margin: 0;
     color: var(--sl-color-gray-9);
   }
-  
+
   .example-description {
     font-size: 0.9rem;
     color: var(--sl-color-text-light);
@@ -102,15 +102,15 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
   }
 
   /* Dark mode styles */
-  :global([data-theme="dark"] .preview) {
+  :global([data-theme='dark'] .preview) {
     background: var(--sl-color-gray-6);
   }
 
-  :global([data-theme="dark"] .example-title) {
+  :global([data-theme='dark'] .example-title) {
     color: var(--sl-color-gray-1);
   }
-  
-  :global([data-theme="dark"] .example-description) {
+
+  :global([data-theme='dark'] .example-description) {
     color: var(--sl-color-text-light);
   }
 
@@ -144,7 +144,7 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
   }
 
   /* Dark mode autocomplete */
-  :global([data-theme="dark"] .preview ae-autocomplete) {
+  :global([data-theme='dark'] .preview ae-autocomplete) {
     /* Input field */
     --ae-autocomplete-background: #1e293b;
     --ae-autocomplete-text-color: #f1f5f9;
@@ -164,7 +164,7 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
     --ae-autocomplete-clear-hover-color: #f1f5f9;
     --ae-autocomplete-arrow-color: #94a3b8;
   }
-  
+
   :global(.label) {
     display: block;
     font-size: 0.9rem;
@@ -172,23 +172,23 @@ const exampleId = `autocomplete-example-${Math.random().toString(36).slice(2, 10
     margin-bottom: 0.5rem;
     color: var(--sl-color-gray-8);
   }
-  
-  :global([data-theme="dark"] .label) {
+
+  :global([data-theme='dark'] .label) {
     color: var(--sl-color-gray-2);
   }
-  
+
   :global(.option-group) {
     margin-bottom: 2rem;
   }
-  
+
   :global(.option-group-title) {
     font-size: 1rem;
     font-weight: 600;
     margin: 0 0 1rem 0;
     color: var(--sl-color-gray-9);
   }
-  
-  :global([data-theme="dark"] .option-group-title) {
+
+  :global([data-theme='dark'] .option-group-title) {
     color: var(--sl-color-gray-1);
   }
 </style>

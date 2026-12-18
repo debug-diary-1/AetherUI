@@ -22,10 +22,10 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
   // Wait for DOM to be loaded and hydrated
   document.addEventListener('DOMContentLoaded', initDocument);
   document.addEventListener('astro:page-load', initDocument);
-  
+
   // Keep track of initialized examples
   const initializedExamples = new Set();
-  
+
   function initDocument() {
     try {
       // Initialize modal examples after a short delay to ensure DOM is ready
@@ -36,41 +36,43 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
       console.error('Error in modal initialization:', error);
     }
   }
-  
+
   function initializeModalExamples() {
-    document.querySelectorAll('.modal-example').forEach(example => {
+    document.querySelectorAll('.modal-example').forEach((example) => {
       const exampleId = example.id;
-      
+
       // Skip if already initialized
       if (initializedExamples.has(exampleId)) {
         return;
       }
-      
+
       console.log(`Initializing modal example ${exampleId}`);
-      
+
       // Get components within this example
       const modal = example.querySelector('ae-modal');
       const openBtns = example.querySelectorAll('[data-open-modal]');
       const closeBtns = example.querySelectorAll('[data-close-modal]');
-      
+
       if (!modal) {
         console.warn(`No modal found in example ${exampleId}`);
         return;
       }
-      
-      console.log(`Found modal and ${openBtns.length} open buttons, ${closeBtns.length} close buttons in ${exampleId}`);
-      
+
+      console.log(
+        `Found modal and ${openBtns.length} open buttons, ${closeBtns.length} close buttons in ${exampleId}`,
+      );
+
       // Apply some direct styling to buttons
-      openBtns.forEach(btn => {
+      openBtns.forEach((btn) => {
         if (btn.tagName.toLowerCase() === 'ae-button') {
           btn.setAttribute('variant', 'primary');
         }
-        
+
         // Add click handler
         btn.addEventListener('click', (e) => {
           e.preventDefault();
           console.log(`Open button clicked in ${exampleId}`);
-          
+
           try {
             modal.setAttribute('open', '');
             if ('open' in modal) {
@@ -82,13 +84,13 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
           }
         });
       });
-      
+
       // Add click handlers to close buttons
-      closeBtns.forEach(btn => {
+      closeBtns.forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
           console.log(`Close button clicked in ${exampleId}`);
-          
+
           try {
             modal.removeAttribute('open');
             if ('open' in modal) {
@@ -100,16 +102,16 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
           }
         });
       });
-      
+
       // Log modal events
       modal.addEventListener('ae-open', () => {
         console.log(`Modal opened in ${exampleId}`);
       });
-      
+
       modal.addEventListener('ae-close', () => {
         console.log(`Modal closed in ${exampleId}`);
       });
-      
+
       // Mark this example as initialized
       initializedExamples.add(exampleId);
     });
@@ -136,7 +138,7 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   /* Dark mode styles */
-  :global([data-theme="dark"] .preview) {
+  :global([data-theme='dark'] .preview) {
     background: var(--sl-color-gray-6);
     color: var(--sl-color-white);
   }
@@ -169,7 +171,7 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   /* Dark mode modal styling */
-  :global([data-theme="dark"] .preview ae-modal) {
+  :global([data-theme='dark'] .preview ae-modal) {
     --ae-modal-background: var(--sl-color-gray-6);
     --ae-modal-text-color: var(--sl-color-white);
     --ae-color-text: var(--sl-color-white);
@@ -228,13 +230,12 @@ const exampleId = `modal-example-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   /* Dark mode close button */
-  :global([data-theme="dark"] .preview ae-modal button[data-close-modal]) {
+  :global([data-theme='dark'] .preview ae-modal button[data-close-modal]) {
     background: var(--sl-color-gray-4);
     color: var(--sl-color-white);
   }
 
-  :global([data-theme="dark"] .preview ae-modal button[data-close-modal]:hover) {
+  :global([data-theme='dark'] .preview ae-modal button[data-close-modal]:hover) {
     background: var(--sl-color-gray-3);
   }
 </style>
-

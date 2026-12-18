@@ -50,10 +50,7 @@ export const Default = {
               --ae-alert-radius: 8px;
               --ae-alert-padding: 16px;
               --ae-space-3: 12px;
-              font-family:
-                system-ui,
-                -apple-system,
-                sans-serif;
+              font-family: system-ui, -apple-system, sans-serif;
             }
 
             .custom-alert::part(base) {
