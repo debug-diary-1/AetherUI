@@ -148,9 +148,6 @@ export class AeSelect extends LitElement {
   @query('select')
   private accessor selectElement!: HTMLSelectElement;
 
-  @query('slot')
-  private accessor slotElement!: HTMLSlotElement;
-
   private _internals: ElementInternals;
   private _defaultValue = '';
   private _optionObserver: MutationObserver | null = null;
