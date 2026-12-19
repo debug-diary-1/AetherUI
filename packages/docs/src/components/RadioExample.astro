@@ -13,9 +13,7 @@ const sanitizedPreview = preview?.replace(/\${/g, '\\${');
 ---
 
 <div class="radio-example">
-  <div class="preview">
-    {sanitizedPreview ? <div set:html={sanitizedPreview} /> : <slot />}
-  </div>
+  <div class="preview">{sanitizedPreview ? <div set:html={sanitizedPreview} /> : <slot />}</div>
   {code && (
     <div class="code-preview">
       <Code code={code} lang="html" />
@@ -24,7 +22,6 @@ const sanitizedPreview = preview?.replace(/\${/g, '\\${');
 </div>
 
 <!-- Components are registered globally via Head.astro -->
-
 
 <style>
   .radio-example {
@@ -55,7 +52,7 @@ const sanitizedPreview = preview?.replace(/\${/g, '\\${');
   }
 
   /* Horizontal orientation styles */
-  :global(.preview ae-radio-group[orientation="horizontal"]) {
+  :global(.preview ae-radio-group[orientation='horizontal']) {
     flex-direction: row;
     align-items: center;
     justify-content: flex-start;
@@ -105,11 +102,11 @@ const sanitizedPreview = preview?.replace(/\${/g, '\\${');
   }
 
   /* Dark mode styles */
-  :global([data-theme="dark"] .preview) {
+  :global([data-theme='dark'] .preview) {
     background: #1e293b;
   }
 
-  :global([data-theme="dark"] .preview ae-radio) {
+  :global([data-theme='dark'] .preview ae-radio) {
     --ae-radio-border-color: #64748b;
     --ae-radio-bg: #334155;
     --ae-radio-checked-border-color: #60a5fa;
@@ -117,15 +114,15 @@ const sanitizedPreview = preview?.replace(/\${/g, '\\${');
     --ae-radio-text-color: #f1f5f9;
   }
 
-  :global([data-theme="dark"] .preview ae-radio::part(label)) {
+  :global([data-theme='dark'] .preview ae-radio::part(label)) {
     color: #f1f5f9;
   }
 
-  :global([data-theme="dark"] .preview ae-radio::part(indicator)) {
+  :global([data-theme='dark'] .preview ae-radio::part(indicator)) {
     background: #60a5fa;
   }
 
-  :global([data-theme="dark"] .preview ae-radio:hover::part(control)) {
+  :global([data-theme='dark'] .preview ae-radio:hover::part(control)) {
     border-color: #60a5fa;
   }
-</style> 
+</style>

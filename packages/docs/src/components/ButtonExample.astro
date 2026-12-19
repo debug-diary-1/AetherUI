@@ -15,11 +15,11 @@ const exampleId = `button-example-${Math.random().toString(36).slice(2, 10)}`;
 <div class="button-example" id={exampleId}>
   {title && <h3 class="example-title">{title}</h3>}
   {description && <p class="example-description">{description}</p>}
-  
+
   <div class="preview">
     {preview ? <div set:html={preview} /> : code ? <div set:html={code} /> : <slot />}
   </div>
-  
+
   {code && (
     <div class="code-preview">
       <Code code={code} lang="html" />
@@ -32,7 +32,7 @@ const exampleId = `button-example-${Math.random().toString(36).slice(2, 10)}`;
   // Set up event listeners for initializing the layout
   document.addEventListener('DOMContentLoaded', applyLayoutStyles);
   document.addEventListener('astro:page-load', applyLayoutStyles);
-  
+
   function applyLayoutStyles() {
     // Only apply layout styles, not component styles
     const styleEl = document.createElement('style');
@@ -72,7 +72,7 @@ const exampleId = `button-example-${Math.random().toString(36).slice(2, 10)}`;
     margin: 0;
     color: var(--sl-color-gray-9);
   }
-  
+
   .example-description {
     font-size: 0.9rem;
     color: var(--sl-color-text-light);
@@ -92,15 +92,15 @@ const exampleId = `button-example-${Math.random().toString(36).slice(2, 10)}`;
   }
 
   /* Dark mode styles */
-  :global([data-theme="dark"] .preview) {
+  :global([data-theme='dark'] .preview) {
     background: var(--sl-color-gray-6);
   }
 
-  :global([data-theme="dark"] .example-title) {
+  :global([data-theme='dark'] .example-title) {
     color: var(--sl-color-gray-1);
   }
-  
-  :global([data-theme="dark"] .example-description) {
+
+  :global([data-theme='dark'] .example-description) {
     color: var(--sl-color-text-light);
   }
 
@@ -118,11 +118,11 @@ const exampleId = `button-example-${Math.random().toString(36).slice(2, 10)}`;
     align-items: flex-start;
     gap: 1rem;
   }
-  
+
   :global(.button-group--vertical .button-group) {
     margin-bottom: 1rem;
   }
-  
+
   :global(.variant-description) {
     margin-top: 1rem;
     padding: 1rem;
@@ -130,8 +130,8 @@ const exampleId = `button-example-${Math.random().toString(36).slice(2, 10)}`;
     border-left: 3px solid var(--sl-color-accent);
     border-radius: 0.25rem;
   }
-  
-  :global([data-theme="dark"] .variant-description) {
+
+  :global([data-theme='dark'] .variant-description) {
     background-color: var(--sl-color-gray-5);
   }
 </style>

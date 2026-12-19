@@ -69,12 +69,12 @@ const { code, preview, title, description } = Astro.props;
   :global(.dark) .preview {
     background: var(--sl-color-black);
   }
-   
+
   /* Basic styling for example container */
   .preview {
     contain: content;
   }
-  
+
   /* Just margin for the tabs component */
   .preview ae-tabs {
     margin-bottom: 1rem;
@@ -88,10 +88,10 @@ const { code, preview, title, description } = Astro.props;
     // Wait for components to be defined and attached
     setTimeout(() => {
       // For each ae-tabs element...
-      document.querySelectorAll('ae-tabs').forEach(tabElement => {
+      document.querySelectorAll('ae-tabs').forEach((tabElement) => {
         // Ensure orientation attribute is explicitly set
         const isVertical = tabElement.getAttribute('orientation') === 'vertical';
-        
+
         if (isVertical) {
           tabElement.setAttribute('orientation', 'vertical');
         } else {

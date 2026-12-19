@@ -48,14 +48,14 @@
       const toast = createToastHelpers();
 
       // Add click handlers to all toast demo buttons
-      document.querySelectorAll('.toast-demo-button').forEach(button => {
+      document.querySelectorAll('.toast-demo-button').forEach((button) => {
         button.addEventListener('click', () => {
           const variant = button.getAttribute('data-variant') || 'info';
           const message = button.getAttribute('data-message') || 'Toast notification';
           const duration = Number(button.getAttribute('data-duration') || 5000);
           const placement = button.getAttribute('data-placement') || 'bottom-right';
           const pauseOnHover = button.getAttribute('data-pause-on-hover') !== 'false';
-          
+
           // Show the toast with the specified options
           switch (variant) {
             case 'info':
@@ -90,9 +90,9 @@
       }
     }
   }
-  
+
   waitAndInit();
-  
+
   // Re-initialize after page navigation
   document.addEventListener('astro:page-load', () => {
     waitAndInit();

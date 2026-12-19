@@ -40,7 +40,7 @@ const previewContent = preview || code;
   // Inject HTML after components are ready
   function injectPreviews() {
     const previews = document.querySelectorAll('[data-preview]');
-    previews.forEach(preview => {
+    previews.forEach((preview) => {
       const html = preview.getAttribute('data-preview');
       if (html) {
         preview.innerHTML = html;
@@ -48,13 +48,38 @@ const previewContent = preview || code;
       }
     });
   }
-  
+
   // Wait for components to be ready
   const checkAndInject = () => {
     // Check if at least one custom element is defined
-    const isDefined = ['ae-accordion', 'ae-button', 'ae-checkbox', 'ae-radio', 'ae-treeview', 'ae-toast', 'ae-tooltip', 'ae-combo', 'ae-autocomplete', 'ae-input', 'ae-select', 'ae-textarea', 'ae-switch', 'ae-spinner', 'ae-progress', 'ae-badge', 'ae-alert', 'ae-tabs', 'ae-modal', 'ae-dropdown', 'ae-menu', 'ae-drawer', 'ae-popover', 'ae-breadcrumb', 'ae-pagination']
-      .some(tag => window.customElements.get(tag) !== undefined);
-    
+    const isDefined = [
+      'ae-accordion',
+      'ae-button',
+      'ae-checkbox',
+      'ae-radio',
+      'ae-treeview',
+      'ae-toast',
+      'ae-tooltip',
+      'ae-combo',
+      'ae-autocomplete',
+      'ae-input',
+      'ae-select',
+      'ae-textarea',
+      'ae-switch',
+      'ae-spinner',
+      'ae-progress',
+      'ae-badge',
+      'ae-alert',
+      'ae-tabs',
+      'ae-modal',
+      'ae-dropdown',
+      'ae-menu',
+      'ae-drawer',
+      'ae-popover',
+      'ae-breadcrumb',
+      'ae-pagination',
+    ].some((tag) => window.customElements.get(tag) !== undefined);
+
     if (isDefined) {
       injectPreviews();
     } else {
@@ -62,9 +87,9 @@ const previewContent = preview || code;
       setTimeout(checkAndInject, 50);
     }
   };
-  
+
   checkAndInject();
-  
+
   // Re-inject on page navigation
   document.addEventListener('astro:page-load', () => {
     setTimeout(injectPreviews, 50);
@@ -108,11 +133,11 @@ const previewContent = preview || code;
   }
 
   /* Dark mode styles */
-  :global([data-theme="dark"]) .preview {
+  :global([data-theme='dark']) .preview {
     background: var(--sl-color-gray-6);
   }
 
-  :global([data-theme="dark"]) .example-title {
+  :global([data-theme='dark']) .example-title {
     color: var(--sl-color-gray-1);
   }
 

@@ -10,9 +10,7 @@ const { code, preview } = Astro.props;
 ---
 
 <div class="checkbox-example">
-  <div class="preview">
-    {preview ? <div set:html={preview} /> : <slot />}
-  </div>
+  <div class="preview">{preview ? <div set:html={preview} /> : <slot />}</div>
   {code && (
     <div class="code-preview">
       <Code code={code} lang="html" />
@@ -69,11 +67,11 @@ const { code, preview } = Astro.props;
   }
 
   /* Dark mode styles */
-  :global([data-theme="dark"] .preview) {
+  :global([data-theme='dark'] .preview) {
     background: #1e293b;
   }
 
-  :global([data-theme="dark"] .preview ae-checkbox) {
+  :global([data-theme='dark'] .preview ae-checkbox) {
     --ae-checkbox-border-color: #64748b;
     --ae-checkbox-bg: #334155;
     --ae-checkbox-checked-border-color: #60a5fa;
@@ -86,7 +84,7 @@ const { code, preview } = Astro.props;
     --ae-checkbox-disabled-bg: #1e293b;
   }
 
-  :global([data-theme="dark"] .preview ae-checkbox::part(label)) {
+  :global([data-theme='dark'] .preview ae-checkbox::part(label)) {
     color: #f1f5f9;
   }
-</style> 
+</style>

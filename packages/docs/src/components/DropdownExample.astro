@@ -55,8 +55,8 @@ const { code, preview, title, description } = Astro.props;
     gap: 1rem;
     background: var(--sl-color-bg-subtle);
     min-height: 150px; /* Increase height for dropdown to open */
-    position: relative;  /* Needed for proper dropdown positioning */
-    z-index: 10;  /* Ensure dropdowns appear above other elements */
+    position: relative; /* Needed for proper dropdown positioning */
+    z-index: 10; /* Ensure dropdowns appear above other elements */
     overflow: visible !important; /* Allow dropdown to overflow */
   }
 
@@ -83,7 +83,7 @@ const { code, preview, title, description } = Astro.props;
     position: relative;
     display: inline-block;
   }
-  
+
   /* Button styling for consistency */
   :global(button) {
     padding: 0.5rem 1rem;
@@ -114,10 +114,11 @@ const { code, preview, title, description } = Astro.props;
   // Initialize open dropdowns after components are ready
   window.addEventListener('load', () => {
     setTimeout(() => {
-      document.querySelectorAll('ae-dropdown[default-open], ae-dropdown[open]').forEach(dropdown => {
-        dropdown.setAttribute('open', '');
-      });
+      document
+        .querySelectorAll('ae-dropdown[default-open], ae-dropdown[open]')
+        .forEach((dropdown) => {
+          dropdown.setAttribute('open', '');
+        });
     }, 100);
   });
 </script>
-
