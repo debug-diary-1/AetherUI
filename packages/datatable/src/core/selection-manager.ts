@@ -4,11 +4,6 @@
 export type SelectionMode = 'none' | 'single' | 'multiple';
 
 /**
- * Selection types
- */
-export type SelectionTrigger = 'row' | 'checkbox' | 'both';
-
-/**
  * The SelectionManager class is responsible for handling row selection
  * @template T The type of data being selected
  */
@@ -77,7 +72,6 @@ export class SelectionManager<T> {
     return this.toggleRowSelection(id, selected);
   }
   private _selectionMode: SelectionMode = 'none';
-  private _selectionTrigger: SelectionTrigger = 'checkbox';
   private _selectedRows: Record<string, boolean> = {};
 
   /**
@@ -89,14 +83,12 @@ export class SelectionManager<T> {
     selectedRows: Record<string, boolean> = {},
     options?: {
       selectionMode?: SelectionMode;
-      selectionTrigger?: SelectionTrigger;
     },
   ): void {
     this._selectedRows = { ...selectedRows };
 
     if (options) {
       this._selectionMode = options.selectionMode ?? 'none';
-      this._selectionTrigger = options.selectionTrigger ?? 'checkbox';
     }
   }
 

@@ -5,7 +5,6 @@ import { ReactiveController, ReactiveElement } from 'lit';
  * for dropdown and menu components
  */
 export class KeyboardController implements ReactiveController {
-  private host: ReactiveElement;
   private menuElement: HTMLElement | null = null;
   private items: HTMLElement[] = [];
   private activeIndex: number = -1;
@@ -13,7 +12,6 @@ export class KeyboardController implements ReactiveController {
   private typeaheadTimeout: number | null = null;
 
   constructor(host: ReactiveElement) {
-    this.host = host;
     host.addController(this);
   }
 

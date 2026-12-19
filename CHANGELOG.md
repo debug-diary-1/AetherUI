@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `@aetherui-kit/mcp` depends on `@modelcontextprotocol/server` 2.6.0.
+
 ## [0.4.1] - 2026-12-17
 
 Releases `@aetherui-kit/core`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.4.1; `@aetherui-kit/accordion`, `@aetherui-kit/tokens`, and `@aetherui-kit/datatable` are unchanged at their published versions.

@@ -1,5 +1,5 @@
 import { LitElement, html } from 'lit';
-import { property, query } from 'lit/decorators.js';
+import { property } from 'lit/decorators.js';
 import { customElement } from '../internal/custom-element';
 import { radioStyles } from './styles';
 
@@ -62,9 +62,6 @@ export class AeRadio extends LitElement {
 
   @property({ type: String })
   accessor value = '';
-
-  @query('[part="control"]')
-  private control?: HTMLElement;
 
   private _internals: ElementInternals;
 
