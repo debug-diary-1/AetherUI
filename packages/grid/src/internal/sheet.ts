@@ -4,22 +4,28 @@
  * staged cells after a paint, the renderers act on single keys of widget cells). Each part lives
  * in its own module; this file only forwards. See INTERNALS.md.
  */
+import { createBatch } from './batch.js';
+import type { BatchPart } from './batch.js';
 import type { CellRef, GridHost, GridLayer, RenderWindow } from './contracts.js';
 import { createFill } from './fill.js';
 import type { FillPart } from './fill.js';
 
 export interface SheetLayer extends GridLayer {
   readonly fill: FillPart;
+  readonly batch: BatchPart;
 }
 
 export function sheetLayer(): SheetLayer {
   const fill = createFill();
+  const batch = createBatch();
   return {
     name: 'sheet',
     fill,
+    batch,
 
     connect(host: GridHost): void {
       fill.connect(host);
+      batch.connect(host);
     },
 
     keydown(event: KeyboardEvent, active: CellRef | null): boolean {
@@ -31,12 +37,14 @@ export function sheetLayer(): SheetLayer {
       return false;
     },
 
-    afterPaint(_window: RenderWindow): void {
+    afterPaint(window: RenderWindow): void {
+      batch.afterPaint(window);
       fill.afterPaint();
     },
 
     disconnect(): void {
       fill.disconnect();
+      batch.disconnect();
     },
   };
 }

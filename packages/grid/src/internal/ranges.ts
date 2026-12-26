@@ -794,14 +794,15 @@ export function rangesLayer(): GridLayer & RangesApi {
     const groupLines = groupHeaders
       ? (block: Block) => groupHeaderLines(block.cols, h.columnGroupPath)
       : undefined;
-    if (!groupRows) return { blocks, view, source: h.source, format, groupLines };
+    // Batch editing slice: a copy or export holds what the cells show, staged values included.
+    if (!groupRows) return { blocks, view, source: h.shownSource, format, groupLines };
     let label = '';
     let labelCol: Col | undefined;
     let aggregates: Record<string, unknown> = {};
     return {
       blocks,
       view,
-      source: h.source,
+      source: h.shownSource,
       format,
       groupLines,
       summary(viewIndex, block) {

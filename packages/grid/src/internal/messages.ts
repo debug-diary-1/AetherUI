@@ -231,6 +231,12 @@ export const DEFAULT_MESSAGES = {
   fillSkipped: '{count} cells cannot be filled',
   'fillSkipped#one': '{count} cell cannot be filled',
   fillLimited: 'Only the first {count} cells were filled',
+  // ---- batch editing
+  pendingCell: 'Pending change',
+  batchFull: 'No more than {max} cells can be pending; commit or discard the pending changes first',
+  batchCommitted: '{cells} committed',
+  batchCommittedRefused: '{cells} committed; {count} could not be written and are still pending',
+  batchDiscarded: 'Pending changes discarded: {cells}',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;

@@ -811,6 +811,54 @@ export interface AeGridApplyEditsResult {
   rejected: AeGridRejectedEdit[];
 }
 
+// ---------------------------------------------------------------- batch editing slice
+
+/** One staged cell of `grid.pendingEdits` and of `ae-grid-edits-commit`. */
+export interface AeGridPendingEdit {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The value `data` holds for the cell now. */
+  oldValue: unknown;
+  /** The staged value, validated and in the form it is stored. */
+  value: unknown;
+}
+
+/** Detail of `ae-grid-pending-change`. */
+export interface AeGridPendingChangeEventDetail {
+  /** Number of staged cells afterwards. */
+  count: number;
+  /**
+   * `stage`: the user changed, undid or redid something. `commit` / `discard`: `commitEdits()` or
+   * `discardEdits()`. `data`: `data` was replaced and staged cells whose rows are gone were dropped.
+   */
+  reason: 'stage' | 'commit' | 'discard' | 'data';
+}
+
+/** Detail of `ae-grid-edits-commit`. Cancelable: a canceled commit leaves the edits staged. */
+export interface AeGridEditsCommitEventDetail {
+  /** Every staged cell, at most 100,000. */
+  edits: AeGridPendingEdit[];
+  count: number;
+}
+
+/** A staged cell `commitEdits()` could not write; it stays staged. */
+export interface AeGridRejectedPending {
+  rowId: AeGridRowId;
+  columnId: string;
+  value: unknown;
+  reason: 'read-only' | 'invalid';
+  message: string;
+}
+
+export interface AeGridCommitResult {
+  /** `editMode="apply"`: cells written into `data`. `"request"`: staged cells handed to the event. */
+  committed: number;
+  /** Cells that became read-only or invalid after they were staged (`editMode="apply"`). */
+  rejected: AeGridRejectedPending[];
+  /** The commit did not happen: the event was canceled, or an open editor holds an invalid value. */
+  canceled: boolean;
+}
+
 // ---------------------------------------------------------------- fill slice
 
 /** One cell a fill changes. */

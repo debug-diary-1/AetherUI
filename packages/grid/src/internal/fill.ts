@@ -732,11 +732,9 @@ export function createFill(): FillPart {
     },
 
     disconnect(): void {
+      // Only what must not outlive the document: the drag and its listeners on `window`. The
+      // handle is the grid's own element and stays (`connect` runs once).
       endDrag();
-      handle?.remove();
-      handle = null;
-      preview?.remove();
-      preview = null;
     },
 
     keydown(event: KeyboardEvent, active: CellRef | null): boolean {

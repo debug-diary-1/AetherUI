@@ -1332,6 +1332,42 @@ export const gridStyles = css`
     border: 2px solid var(--_bg);
   }
 
+  /* --------------------------------------------------------------- batch editing slice */
+
+  /* A staged cell: a corner mark and slanted text, so the cue is shape as well as colour. */
+  .cell[data-pending] {
+    font-style: italic;
+    background-color: color-mix(
+      in srgb,
+      var(--ae-grid-pending-color, var(--ae-color-warning, #b54708))
+        var(--ae-grid-pending-strength, 10%),
+      transparent
+    );
+  }
+
+  .cell[data-pending]::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    border: 4px solid var(--ae-grid-pending-color, var(--ae-color-warning, #b54708));
+    border-block-end-color: transparent;
+    border-inline-start-color: transparent;
+    pointer-events: none;
+  }
+
+  @media (forced-colors: active) {
+    .cell[data-pending] {
+      background-color: transparent;
+    }
+
+    .cell[data-pending]::after {
+      forced-color-adjust: none;
+      border-block-start-color: Highlight;
+      border-inline-end-color: Highlight;
+    }
+  }
+
   /* ------------------------------------------------------------------------ fill slice */
 
   /* The fill handle: a small square on the end corner of the selected cells. */

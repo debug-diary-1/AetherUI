@@ -673,6 +673,42 @@ describe('ae-grid fill handle', () => {
     });
   });
 
+  describe('leaving and entering the document', () => {
+    it('keeps working after the grid was removed and inserted again', async () => {
+      const { grid, data } = await mountItems(20);
+      const seen = fills(grid);
+      grid.focusCell(0, 'name');
+      await grid.whenIdle();
+      fillTo(grid, 2, 2);
+      await grid.whenIdle();
+      expect(seen.length).to.equal(1);
+      const parent = grid.parentElement as HTMLElement;
+      // Removed in the middle of a drag: the drag ends with the document.
+      const [x, y] = centre(cell(grid, 5, 2) as HTMLElement);
+      dragTo(grid, x, y);
+      grid.remove();
+      pointer(window, 'pointerup', x, y);
+      expect(seen.length).to.equal(1);
+      parent.append(grid);
+      await grid.whenIdle();
+      expect(root(grid).querySelectorAll('[part="fill-handle"]').length).to.equal(1);
+      expect(preview(grid)).to.equal(null);
+      select(grid, 6, 6, 'name');
+      await grid.whenIdle();
+      expect(shown(handle(grid))).to.equal(true);
+      fillTo(grid, 8, 2);
+      await grid.whenIdle();
+      expect(seen.length).to.equal(2);
+      expect(data.slice(6, 9).map((row) => row.name)).to.deep.equal(Array(3).fill('Name 6'));
+      select(grid, 10, 12, 'name');
+      await grid.whenIdle();
+      press(grid, 'd', { ctrlKey: true });
+      await grid.whenIdle();
+      expect(seen.length).to.equal(3);
+      expect(data[12].name).to.equal('Name 10');
+    });
+  });
+
   describe('accessibility', () => {
     it('passes the accessibility check with the handle shown', async () => {
       const { grid } = await mountItems(20);

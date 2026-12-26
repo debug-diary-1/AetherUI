@@ -373,7 +373,10 @@ export interface GridHost {
   readonly active: CellRef | null;
   /** Formatted text of a cell, as rendered. */
   text(sourceIndex: number, col: Col): string;
-  /** Raw value of a cell. */
+  /**
+   * Value of a cell as it is shown: the stored value, or (batch editing) the staged one while a
+   * change of the cell is pending. `source.value` is always the stored value.
+   */
   value(sourceIndex: number, col: Col): unknown;
   /** Rendered element of a cell (row -1 is the header), or null outside the rendered window. */
   cellElement(row: number, colId: string): HTMLElement | null;
@@ -528,6 +531,13 @@ export interface GridHost {
    * otherwise what changed, in the shape of the edit history, with staged values read back.
    */
   stageEdits(items: readonly StageItem[]): StagedChange[] | null;
+  /** Batch editing: forget the undo and redo steps (they described staged values that are gone). */
+  resetEditHistory(): void;
+  /**
+   * The rows as the cells show them: `source`, with staged values over stored ones while batch
+   * editing has any. For reading what the user sees (copy, export); never for writing.
+   */
+  readonly shownSource: RowSource;
   /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
   setCellWidget(widget: CellWidget | null): void;
 }

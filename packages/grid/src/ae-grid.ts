@@ -53,6 +53,8 @@ import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
 import type {
   AeGridApplyEditsResult,
+  AeGridCommitResult,
+  AeGridPendingEdit,
   AeGridCellClickEventDetail,
   AeGridCellFocusEventDetail,
   AeGridCellPosition,
@@ -168,6 +170,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
  * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
  * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
+ * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -190,6 +193,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
+ * @fires {CustomEvent<AeGridPendingChangeEventDetail>} ae-grid-pending-change - The staged edits of batch editing changed; `detail.count` is how many cells are staged
+ * @fires {CustomEvent<AeGridEditsCommitEventDetail>} ae-grid-edits-commit - `commitEdits()` is about to commit the staged edits in `detail.edits`; cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise persist them yourself
  * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
@@ -251,6 +256,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
  * @csspart busy-label - Text of the busy indicator
  * @csspart range-handle - Handle at a corner of a cell range on touch screens
+ * @csspart cell-pending - A body cell with a staged change (batch editing), in addition to `cell`
  * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
  * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
  *
@@ -389,6 +395,7 @@ export class AeGrid extends LitElement {
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
     // Fill, batch editing, richer editors and cell renderers slice
     fillHandle: { type: Boolean, attribute: 'fill-handle', noAccessor: true },
+    editBatch: { type: Boolean, attribute: 'edit-batch', noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
   };
@@ -910,6 +917,48 @@ export class AeGrid extends LitElement {
     const old = this._sheet.fill.enabled;
     this._sheet.fill.enabled = !!value;
     this.requestUpdate('fillHandle', old);
+  }
+
+  /**
+   * Batch editing. While `true`, what the user changes (editor commits, pastes, fills, Delete,
+   * and undo and redo of those) is staged instead of written or left to the application: staged
+   * cells show the pending value and a mark, sorting, filtering and grouping keep using the
+   * committed values, and `commitEdits()` or `discardEdits()` ends the batch. Turning it off
+   * discards staged edits. Default `false`.
+   */
+  get editBatch(): boolean {
+    return this._sheet.batch.on;
+  }
+
+  set editBatch(value: boolean) {
+    const old = this._sheet.batch.on;
+    this._sheet.batch.on = !!value;
+    this.requestUpdate('editBatch', old);
+  }
+
+  /** The staged cells of batch editing as `{ rowId, columnId, oldValue, value }`, at most 100,000. */
+  get pendingEdits(): AeGridPendingEdit[] {
+    return this._sheet.batch.pending();
+  }
+
+  /** Number of staged cells (batch editing). */
+  get pendingCount(): number {
+    return this._sheet.batch.count;
+  }
+
+  /**
+   * Commit the staged edits of batch editing. Fires one cancelable `ae-grid-edits-commit` with
+   * all of them. Unless it is canceled: with `editMode="apply"` they are written into `data` as
+   * one undo step; with `"request"` they are handed over to the listener and no longer staged.
+   * Returns `{ committed, rejected, canceled }`.
+   */
+  commitEdits(): AeGridCommitResult {
+    return this._sheet.batch.commit();
+  }
+
+  /** Drop the staged edits of batch editing; the cells show the data again. Returns how many were dropped. */
+  discardEdits(): number {
+    return this._sheet.batch.discard();
   }
 
   // ---------------------------------------------------------------- row features slice
@@ -2288,7 +2337,8 @@ export class AeGrid extends LitElement {
         return grid._activeRef();
       },
       text: grid._text,
-      value: (sourceIndex, col) => grid._source.value(sourceIndex, col),
+      // Batch editing slice: the staged value while one is pending.
+      value: (sourceIndex, col) => grid._sheet.batch.value(sourceIndex, col, grid._source),
       cellElement: (row, colId) => renderer.cellElement(row, colId),
       setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
@@ -2367,7 +2417,8 @@ export class AeGrid extends LitElement {
       },
       // --- cell editing (it also uses `column` above)
       applyUserEdits: (edits, options) =>
-        grid._editing && grid._editMode === 'apply'
+        // Batch editing slice: staged edits are taken in either edit mode.
+        grid._editing && (grid._editMode === 'apply' || grid._sheet.batch.on)
           ? grid._editing.applyUser(edits, options)
           : null,
       suspendKeys: (suspended) => {
@@ -2410,8 +2461,14 @@ export class AeGrid extends LitElement {
       // Fill, batch editing, richer editors and cell renderers slice
       checkUserEdit: (edit) =>
         grid._editing ? grid._editing.check(edit) : { ok: false, reason: 'read-only', message: '' },
-      staging: false,
-      stageEdits: () => null,
+      get staging() {
+        return grid._sheet.batch.on;
+      },
+      stageEdits: (items) => grid._sheet.batch.stage(items),
+      resetEditHistory: () => grid._editing?.forget(),
+      get shownSource() {
+        return grid._shownSource();
+      },
       setCellWidget: (widget) => {
         grid._cellWidget = widget;
       },
@@ -2419,7 +2476,25 @@ export class AeGrid extends LitElement {
   }
 
   private _text = (sourceIndex: number, col: Col): string =>
-    this._formatter.text(this._source.value(sourceIndex, col), col);
+    // Batch editing slice: a staged value is what the cell shows.
+    this._formatter.text(this._sheet.batch.value(sourceIndex, col, this._source), col);
+
+  /** Batch editing slice: the rows with staged values over stored ones, for copy and export. */
+  private _shown: { base: RowSource; view: RowSource } | null = null;
+
+  private _shownSource(): RowSource {
+    const base = this._source;
+    if (this._sheet.batch.count === 0) return base;
+    if (!this._shown || this._shown.base !== base) {
+      const batch = this._sheet.batch;
+      const view = Object.create(base) as RowSource;
+      Object.defineProperty(view, 'value', {
+        value: (sourceIndex: number, col: Col) => batch.value(sourceIndex, col, base),
+      });
+      this._shown = { base, view };
+    }
+    return this._shown.view;
+  }
 
   private _isSelected = (sourceIndex: number): boolean => this._selection.has(sourceIndex);
 

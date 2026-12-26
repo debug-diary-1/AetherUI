@@ -33,6 +33,7 @@ src/
     row-features.ts     layer: row drag handles and row moves, conditional formatting, cell tooltips
     touch.ts            layer: long-press cell ranges and range handles for touch input
     sheet.ts            layer: forwards to the fill handle, batch editing marks and cell renderers
+    batch.ts            batch editing: the store of staged cells, commit and discard, the mark on staged cells
     fill.ts             fill handle, preview, Ctrl+D / Ctrl+R and the fill as user edits
     fill-series.ts      what a filled source continues with: copy, linear series, pattern
     busy.ts             layer: the visible busy indicator while the pipeline works
@@ -523,6 +524,20 @@ One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it
 - **One undo step across chunks.** `applyUser(edits, { join: true })` adds its changes to the step the previous call recorded (`openStep` in `editing.ts`), if that step is still the latest.
 - **Slicing.** Above 5,000 cells both the computation and the writes yield through a `Slicer` (8 ms slices). `stale()` ends the fill when the source or the view was replaced while it waited.
 - **Series values** go through `checkUserEdit` like any value, so an editor's `step`, `min` and `max` apply; numbers are rounded to the decimals of the source values and of the step; a month step keeps the day of the month by clamping.
+
+### Batch editing
+
+`batch.ts` is a store, not a layer of its own: `Map<source index, Map<column id, { value, rowId, field }>>` plus a count. The element owns it through the sheet layer and puts it behind three seams:
+
+- **Reading.** `GridHost.value()` (and the element's `_text`, which the renderer and `host.text()` use) return `batch.value(sourceIndex, col, source)`: the staged value while one is pending, else `source.value`. With nothing staged that is one comparison. `GridHost.source` stays the stored data, so the pipeline, the grouping layer (which reads `GroupData.source`) and everything that compares sources by identity are untouched. `GridHost.shownSource` is `Object.create(source)` with `value` overridden, built only while something is staged; `ranges.ts` hands it to the snapshot of a copy or export.
+- **Writing.** `write()` in `editing.ts`, the single write path, starts with `h.stageEdits(items)`: non-null while the batch is on, and then nothing is written and `cellsChanged` is not called (which is what keeps sort, filter and aggregates on committed values). The staged changes come back in the shape of the history (`before`/`after` are staged-or-stored values), so `record()`, undo and redo work on staged values with no further code. `applyEdits()` and a commit pass `direct` and bypass it. The places that asked `editMode === 'apply'` before writing a user change (`request()`, `clearCells()`, the host's `applyUserEdits`) also accept `h.staging`.
+- **Reads inside editing** that decide what the user sees or changes (`begin`, `resolve`, `replay`, `validated`, `clearCells`) use `h.value()`; with the batch off that is `source.value()`, as before. `readOnlyField` flags are read from the stored data.
+
+Re-staging the stored value removes the entry. `commit()` asks the open editor to stop, fires `ae-grid-edits-commit`, calls `GridHost.resetEditHistory()` (`EditingLayer.forget`), and in apply mode clears the store and writes through `applyUserEdits(list, { direct: true })`: validated again like a paste, one undo step; refused cells are put back into the store.
+
+The mark is not a renderer hook: `afterPaint` sweeps the rendered rows (the render window plus the active row), looks each row's source index up in the store, and marks or unmarks the cells through `host.cellElement()`. A `Set` of marked elements makes recycled cells lose the mark in the same paint. `aria-describedby` is shared with the conditional tones of `row-features.ts`: the sweep adds and removes only its own id and re-adds it when the other layer rewrote the attribute.
+
+`rebase()` runs when `host.source` is no longer the source the entries were staged against (in `stage`, `pending`, `commit`, `afterPaint`): by row id when the element has `rowId`, otherwise the entries are dropped.
 
 Contract additions of the fill: `GridHost.checkUserEdit`, the `options` of `GridHost.applyUserEdits` (`join`), `EditingLayer.check`.
 
