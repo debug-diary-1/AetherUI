@@ -3568,9 +3568,12 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
     ];
     await grid.whenIdle();
     const numbers: number[] = [];
+    // The cells of the date column are dates: counted, with the earliest and the latest.
+    const joined: number[] = [];
     for (let i = 2; i <= first; i++) {
-      const value = (grid.getRow(i) as { data: Person }).data.amount;
-      if (typeof value === 'number') numbers.push(value);
+      const person = (grid.getRow(i) as { data: Person }).data;
+      if (typeof person.amount === 'number') numbers.push(person.amount);
+      if (person.joined !== null) joined.push(Date.parse(person.joined));
     }
     const sum = numbers.reduce((a, b) => a + b, 0);
     const want = {
@@ -3581,6 +3584,7 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
       min: Math.min(...numbers),
       max: Math.max(...numbers),
       truncated: false,
+      dates: { count: joined.length, earliest: Math.min(...joined), latest: Math.max(...joined) },
     };
     await until(
       () => status.length > 0 && status[status.length - 1].range?.cellCount === want.cellCount,
