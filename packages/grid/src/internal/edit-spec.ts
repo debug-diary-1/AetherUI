@@ -6,6 +6,7 @@
 import { defaultMsg, type Msg } from './messages.js';
 import type { AeGridColumnType, AeGridEditorKind } from '../types.js';
 import { toEpoch } from './format.js';
+import { patternCost } from './pattern-cost.js';
 import { describe, warn } from './warn.js';
 import type { EditorExtra } from './editors-spec.js';
 
@@ -16,8 +17,10 @@ const MAX_PATTERN = 256;
 export const MAX_PATTERN_INPUT = 256;
 const DEFAULT_MAX_LENGTH = 10_000;
 const MAX_MAX_LENGTH = 100_000;
-/** Combinations of repetition lengths and alternatives a pattern may have (see `isSafePattern`). */
+/** Combinations of repetition lengths and alternatives a pattern may have (see `withinPatternCount`). */
 const MAX_PATTERN_WAYS = 2 ** 20;
+/** The work the closer analysis of `pattern-cost.ts` may estimate for a pattern. */
+const MAX_PATTERN_COST = 2 ** 15;
 /** What an open-ended or wide repetition counts as: text checked against a pattern is short. */
 const WIDE_REPETITION = 64;
 
@@ -120,7 +123,8 @@ function quantifierAt(source: string, at: number): Quantifier | null | false {
 }
 
 /**
- * Whether a pattern can be matched in bounded time. The pattern is read as the `u` flag reads it
+ * The simple count: whether a pattern can be matched in bounded time, judged without looking
+ * at which characters its parts take. The pattern is read as the `u` flag reads it
  * (`compilePattern` only accepts patterns that compile with it, so a brace is always a
  * quantifier and `\u{…}`, `\p{…}` always an escape). A backtracking matcher can try every
  * combination of the lengths its optional and repeated parts may take, so the check multiplies
@@ -137,9 +141,10 @@ function quantifierAt(source: string, at: number): Quantifier | null | false {
  *   not recognise.
  *
  * Three open-ended repetitions pass, four do not; twenty optional parts pass, twenty-one do not.
- * The check is conservative: it also refuses some harmless patterns.
+ * The count is conservative: it also refuses harmless patterns, which `isSafePattern` then
+ * looks at more closely.
  */
-export function isSafePattern(source: string): boolean {
+export function withinPatternCount(source: string): boolean {
   if (source.length > MAX_PATTERN) return false;
   /** Per open group: does it contain something of variable length, and how many alternatives? */
   const groups: Array<{ variable: boolean; alternatives: number }> = [
@@ -218,6 +223,17 @@ export function isSafePattern(source: string): boolean {
     }
   }
   return groups.length === 1 && ways * groups[0].alternatives <= MAX_PATTERN_WAYS;
+}
+
+/**
+ * Whether a pattern is kept: the simple count passes it, or the closer analysis does. That
+ * analysis looks at the characters: a repetition whose next character says whether it goes on
+ * costs nothing, so `[a-z0-9]+(-[a-z0-9]+)*`, `\d{1,3}(\.\d{1,3}){3}` and a lookahead at the
+ * start pass although the count refuses them. Both read the pattern as the `u` flag does.
+ */
+export function isSafePattern(source: string): boolean {
+  if (source.length > MAX_PATTERN) return false;
+  return withinPatternCount(source) || patternCost(source) <= MAX_PATTERN_COST;
 }
 
 function compilePattern(value: unknown, what: string): RegExp | null {

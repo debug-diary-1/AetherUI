@@ -73,8 +73,8 @@ describe('ae-grid fixes: the screen for editor.pattern', () => {
       // Backreferences and lookarounds.
       '(a)\\1{1,}$',
       '(?<n>a)\\k<n>+$',
-      '(?=a+)a+$',
-      '(?!a+b)\\w+$',
+      'a(?=a+)a+$',
+      '(?=(a+)+b)a+$',
       '(?<=a+)b+$',
       '(?<!a+)b+$',
     ];
@@ -121,6 +121,15 @@ describe('ae-grid fixes: the screen for editor.pattern', () => {
       ['(?<area>\\d{3})-(?<line>\\d{4})', '555-0100', '5550100'],
       ['\\u{1F600}|ok', 'ok', 'no'],
       ['[\\w.+-]+@[\\w-]+\\.[\\w.]+', 'a.b+c@d-e.org', 'a b@c.org'],
+      // What the simple count refuses and the closer look at the characters keeps: a group
+      // may repeat when its first character cannot belong to what came before, and a
+      // lookahead at the start is read once.
+      ['[a-z0-9]+(-[a-z0-9]+)*', 'a-b-c', 'a--b'],
+      ['\\d{1,3}(\\.\\d{1,3}){3}', '10.0.0.1', '10.0.0'],
+      ['[a-z]+(\\.[a-z]+)*@[a-z]+(\\.[a-z]+)+', 'ada.l@example.org', 'ada@example'],
+      ['(?=.*\\d)(?=.*[a-z])(?=.*[A-Z]).{8,}', 'Abcdef12', 'abcdefgh'],
+      ['(?=a+)a+$', 'aaa', 'aab'],
+      ['(?!a+b)\\w+$', 'xyz', 'aab'],
     ];
     const { grid, data, warnings } = await mountPatterns(cases.map(([pattern]) => pattern));
     expect(warnings.filter((line) => line.includes('pattern'))).to.deep.equal([]);

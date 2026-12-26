@@ -297,9 +297,7 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
         run,
         path,
         'unsafe-pattern',
-        use === 'grid'
-          ? 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that can trade characters with what follows them.'
-          : 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookbehind or named groups, and one that cannot take long to match: no repeated group whose passes can share characters, as in (a+)+ or (a|ab)*, and at most two open-ended repetitions that can trade characters with what follows them.',
+        'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookbehind or named groups, and one that cannot take long to match: no repeated group whose passes can share characters, as in (a+)+ or (a|ab)*, and at most two open-ended repetitions that can trade characters with what follows them.',
       );
     }
   } else if (run.names) {

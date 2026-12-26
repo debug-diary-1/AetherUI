@@ -8,7 +8,7 @@
  * that can start one way and the characters that can start the other have nothing in common.
  * A choice that is decided this way costs nothing, because the wrong way fails on its first
  * character. A choice that is not decided multiplies the number of ways the matcher may have
- * to try, as in the simpler count of `pattern-screen.ts`.
+ * to try, as in the simpler count that is tried first.
  *
  * A group may repeat when one pass through it has exactly one way to match and cannot match
  * nothing: `(-[a-z0-9]+)*` qualifies, because the hyphen that starts a pass cannot be taken
@@ -17,6 +17,10 @@
  *
  * What is not understood (backreferences, lookbehind, named groups, modifiers, a lookahead
  * anywhere but at the start, a class that the `v` flag reads differently) gives no estimate.
+ *
+ * This file exists twice, word for word: in `packages/agent/src` for the validator of agent
+ * documents and in `packages/grid/src/internal` for the grid's editors, which must not depend
+ * on each other. `scripts/agent-artifacts.test.mjs` fails when the two differ.
  */
 
 const LAST_CODE_POINT = 0x10ffff;
@@ -508,7 +512,7 @@ function reach(node: Node): number {
 }
 
 /**
- * The work of matching `source` against short text, in the units of `pattern-screen.ts`
+ * The work of matching `source` against short text, in the units of the simpler count
  * (an open-ended repetition that can trade characters with what follows counts 64), or
  * `Infinity` when the pattern is not read or its work is not bounded by this analysis.
  *

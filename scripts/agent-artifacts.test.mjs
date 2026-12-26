@@ -436,12 +436,26 @@ test('the validator screens regular expressions at least as strictly as the grid
     );
   const constants = (text, names) =>
     names.map((name) => text.match(new RegExp(`^const ${name} = .*$`, 'm'))[0]).join('\n');
+  const countEnd = grid.indexOf('/**\n * Whether a pattern is kept');
+  assert.ok(countEnd > 0, "the grid's simple count has moved; update this test");
   const gridScreen = await load(
     `${constants(grid, ['MAX_PATTERN', 'MAX_PATTERN_WAYS', 'WIDE_REPETITION'])}\n${grid.slice(
       grid.indexOf('interface Quantifier'),
-      grid.indexOf('function compilePattern'),
+      countEnd,
     )}`,
   );
+  // The closer analysis is one text in two packages, with one threshold.
+  assert.equal(
+    await read('../packages/grid/src/internal/pattern-cost.ts'),
+    await read('../packages/agent/src/pattern-cost.ts'),
+    'packages/grid/src/internal/pattern-cost.ts and packages/agent/src/pattern-cost.ts differ',
+  );
+  assert.equal(number(grid, 'MAX_PATTERN_COST'), number(agent, 'MAX_PATTERN_WAYS'));
+  assert.match(
+    grid,
+    /return withinPatternCount\(source\) \|\| patternCost\(source\) <= MAX_PATTERN_COST;/,
+  );
+  assert.match(agent, /return gridKeeps\(source\) \|\| patternCost\(source\) <= MAX_PATTERN_WAYS;/);
   const start = agent.indexOf('interface GridQuantifier');
   const end = agent.indexOf(
     '// ---------------------------------------------------------------- the screen',
@@ -486,7 +500,7 @@ test('the validator screens regular expressions at least as strictly as the grid
   }
   let kept = 0;
   for (const source of corpus) {
-    const expected = gridScreen.isSafePattern(source);
+    const expected = gridScreen.withinPatternCount(source);
     assert.equal(copy.gridKeeps(source), expected, source.slice(0, 60));
     if (expected) kept += 1;
   }
