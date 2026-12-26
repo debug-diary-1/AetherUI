@@ -27,6 +27,8 @@ interface CellRec {
   sel: boolean | null;
   /** Cell editing: whether the element carries `aria-readonly="true"`. */
   readOnly: boolean;
+  /** Cell renderers slice: a widget shows the cell's value instead of the text node. */
+  widget: boolean;
 }
 
 interface RowRec {
@@ -148,6 +150,7 @@ export class Renderer {
         indicator: null,
         sel: null,
         readOnly: false,
+        widget: false,
       };
       if (special === 'select') {
         const check = document.createElement('span');
@@ -313,9 +316,17 @@ export class Renderer {
           : col.special
             ? state.specialText(row.viewIndex, col)
             : state.text(source, col);
-      if (text !== rec.shown) {
-        rec.text.data = text;
-        rec.shown = text;
+      // Cell renderers slice: while a widget shows the value, the cell's own text node is empty.
+      // The renderer writes that itself so the `shown` cache stays true for recycled cells.
+      const own =
+        state.cellWidget !== null &&
+        (col.cell || rec.widget) &&
+        (rec.widget = state.cellWidget(rec.el, row.viewIndex, source, col, text))
+          ? ''
+          : text;
+      if (own !== rec.shown) {
+        rec.text.data = own;
+        rec.shown = own;
       }
       // Row features slice: tone, tooltip target and drag handle of the cell.
       if (state.cellDecor) state.cellDecor(rec.el, row.viewIndex, source, col, text);

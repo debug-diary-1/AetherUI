@@ -6,6 +6,7 @@ import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
 import { rowFeaturesLayer } from './row-features.js';
+import { sheetLayer } from './sheet.js';
 import { touchLayer } from './touch.js';
 
 /**
@@ -60,6 +61,13 @@ import { touchLayer } from './touch.js';
  * `busyLayer` has no hooks besides `connect` and `disconnect` (it watches `aria-busy`), so its
  * place does not matter; it is last.
  *
+ * `sheetLayer` (fill handle, batch editing marks, cell renderers) is after `rangesLayer` and
+ * `touchLayer`: the fill handle is placed from the ranges resolved in the same paint, and its key
+ * claims are ones no layer before it answers: Ctrl/⌘+D and Ctrl/⌘+R on a data cell while
+ * `fillHandle` is on (editing returns false for every Ctrl chord but Z and Y, ranges for every one
+ * but A), and Enter or Space on a cell whose column shows a link or a button and that editing did
+ * not take (the column is not editable). The handle takes its own presses.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
@@ -73,4 +81,5 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
   touchLayer, // long-press cell ranges and range handles for touch
   busyLayer, // the visible busy indicator while the pipeline works
+  sheetLayer, // fill handle, batch editing marks, cell renderers
 ];

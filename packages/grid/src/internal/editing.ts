@@ -19,6 +19,9 @@ import type {
   RowSource,
   UserEdit,
   UserEditRejection,
+  // Fill and batch slice
+  UserEditCheck,
+  UserEditOptions,
 } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 import {
@@ -54,7 +57,15 @@ export interface EditingLayer extends GridLayer {
    * Write values the user gave many cells at once (a paste), under the rules of each cell's
    * editor, as one undo step. Nothing is dispatched: the caller has asked already.
    */
-  applyUser(edits: readonly UserEdit[]): { applied: number; rejected: UserEditRejection[] };
+  applyUser(
+    edits: readonly UserEdit[],
+    // Fill and batch slice: join the previous call's undo step, or write while edits are staged.
+    options?: UserEditOptions,
+  ): { applied: number; rejected: UserEditRejection[] };
+  /** Fill slice: what `applyUser` would do with one value, without writing. */
+  check(edit: UserEdit): UserEditCheck;
+  /** Batch slice: forget the undo and redo steps (the staged edits they describe are gone). */
+  forget(): void;
   undo(fromKeyboard: boolean): boolean;
   redo(fromKeyboard: boolean): boolean;
   start(rowIndex: unknown, columnId: unknown): boolean;
@@ -141,6 +152,8 @@ export function editingLayer(): EditingLayer {
   let historyCells = 0;
   let historySource: RowSource | null = null;
   let replaying = false;
+  /** Fill slice: the step the latest `applyUser` call recorded; a `join` call adds to it. */
+  let openStep: Change[] | null = null;
 
   // "Is any visible column editable", cached per layout, and the value rows were last painted with.
   let editableVersion = -1;
@@ -367,7 +380,8 @@ export function editingLayer(): EditingLayer {
     if (!cell) return false;
 
     const col = laid.col;
-    const value = h.source.value(source, col);
+    // Batch slice: `h.value` is the staged value while one is pending, else the stored one.
+    const value = h.value(source, col);
     const control: Control = col.editor.kind === 'select' ? select : input;
     if (control === select) setUpSelect(col.editor, value);
     else setUpInput(h, col.editor, value);
@@ -438,7 +452,7 @@ export function editingLayer(): EditingLayer {
       return false;
     }
     if (raw === e.initial || !canEdit(h, e.source, e.col)) return null;
-    const old = h.source.value(e.source, e.col);
+    const old = h.value(e.source, e.col);
     const parsed = parseEdit(e.col.editor, raw, {
       locale: locale(h),
       storage: storageOf(h.source.column?.(e.col.field)),
@@ -462,13 +476,15 @@ export function editingLayer(): EditingLayer {
       newValue,
       source: 'user',
     };
+    // Batch slice: the change will be staged, not written.
+    if (h.staging) detail.staged = true;
     if (!h.emit('ae-grid-cell-edit', detail, true)) return;
     // A listener may have replaced the data; the source index then means another row.
-    if (props(h).editMode !== 'apply' || h.source !== e.data) return;
+    if ((props(h).editMode !== 'apply' && !h.staging) || h.source !== e.data) return;
     syncHistory(h);
     const done = write(h, [{ source: e.source, col: e.col, value: newValue }]);
     if (done.length) record(done);
-    else if (!sameValue(h.source.value(e.source, e.col), newValue)) {
+    else if (!sameValue(h.value(e.source, e.col), newValue)) {
       announce(h.msg('editNotChanged', { column: e.col.header }));
     }
   }
@@ -606,7 +622,16 @@ export function editingLayer(): EditingLayer {
    * Write values into the data and tell the grid. Values equal to the current ones are skipped.
    * Returns what changed, with the values as they read back from the data.
    */
-  function write(h: GridHost, items: readonly Item[], failed?: (item: Item) => void): Change[] {
+  function write(
+    h: GridHost,
+    items: readonly Item[],
+    failed?: (item: Item) => void,
+    direct = false,
+  ): Change[] {
+    // Batch slice: while edits are staged nothing is written; the staged value is what a cell
+    // reads as (`h.value`), so the history, undo and redo work on staged values unchanged.
+    const staged = direct ? null : h.stageEdits(items);
+    if (staged) return staged;
     const done: Change[] = [];
     const touched = new Map<Col, number[]>();
     const source = h.source;
@@ -632,9 +657,16 @@ export function editingLayer(): EditingLayer {
     return done;
   }
 
-  function record(step: Change[]): void {
+  function record(step: Change[], join = false): void {
     // Writes made from an undo or redo event handler belong to that step, not to a new one.
     if (replaying || step.length === 0) return;
+    // Fill slice: a write made in slices is one step.
+    if (join && openStep && undoStack[undoStack.length - 1] === openStep) {
+      for (const change of step) openStep.push(change);
+      historyCells += step.length;
+      return;
+    }
+    openStep = step;
     undoStack.push(step);
     redoStack = [];
     historyCells += step.length;
@@ -686,7 +718,7 @@ export function editingLayer(): EditingLayer {
         const col = h.column(change.colId);
         if (!col || col.field !== change.field || change.source >= h.source.rowCount) continue;
         const target = kind === 'undo' ? change.before : change.after;
-        const current = h.source.value(change.source, col);
+        const current = h.value(change.source, col);
         if (sameValue(current, target)) continue;
         const detail: AeGridCellEditEventDetail = {
           rowId: h.source.rowId(change.source),
@@ -783,10 +815,16 @@ export function editingLayer(): EditingLayer {
       items.push(item);
       origin.set(item, { rowId, columnId });
     }
-    const done = write(h, items, (item) => {
-      const from = origin.get(item);
-      if (from) reject(from.rowId, from.columnId, 'not-writable');
-    });
+    // Batch slice: `applyEdits()` is the application's own write and is never staged.
+    const done = write(
+      h,
+      items,
+      (item) => {
+        const from = origin.get(item);
+        if (from) reject(from.rowId, from.columnId, 'not-writable');
+      },
+      true,
+    );
     record(done);
     result.applied = done.length;
     return result;
@@ -835,12 +873,25 @@ export function editingLayer(): EditingLayer {
     return parseEdit(col.editor, raw, {
       locale: locale(h),
       storage: storageOf(h.source.column?.(col.field)),
-      oldValue: h.source.value(source, col),
+      oldValue: h.value(source, col),
       msg: h.msg,
     });
   }
 
-  function applyUser(edits: readonly UserEdit[]): {
+  /** Fill slice: one value against the rules `applyUser` holds it to. */
+  function check(entry: UserEdit): UserEditCheck {
+    const h = host;
+    if (!h || !canEdit(h, entry.source, entry.col)) {
+      return { ok: false, reason: 'read-only', message: h ? h.msg('editReadOnly') : '' };
+    }
+    const parsed = validated(h, entry.source, entry.col, entry.value, entry.text);
+    return parsed.ok ? parsed : { ok: false, reason: 'invalid', message: parsed.message };
+  }
+
+  function applyUser(
+    edits: readonly UserEdit[],
+    options?: UserEditOptions,
+  ): {
     applied: number;
     rejected: UserEditRejection[];
   } {
@@ -865,17 +916,22 @@ export function editingLayer(): EditingLayer {
       items.push(item);
       origin.set(item, entry);
     }
-    const done = write(h, items, (item) => {
-      const from = origin.get(item);
-      if (from) {
-        rejected.push({
-          edit: from,
-          reason: 'read-only',
-          message: h.msg('editNotStored'),
-        });
-      }
-    });
-    record(done);
+    const done = write(
+      h,
+      items,
+      (item) => {
+        const from = origin.get(item);
+        if (from) {
+          rejected.push({
+            edit: from,
+            reason: 'read-only',
+            message: h.msg('editNotStored'),
+          });
+        }
+      },
+      options?.direct === true,
+    );
+    record(done, options?.join === true);
     return { applied: done.length, rejected };
   }
 
@@ -920,7 +976,8 @@ export function editingLayer(): EditingLayer {
       return true;
     }
     const data = h.source;
-    const applies = props(h).editMode === 'apply';
+    // Batch slice: staged edits are "applied" to the batch in either edit mode.
+    const applies = props(h).editMode === 'apply' || h.staging;
     const items: Item[] = [];
     let refused = 0;
     for (const [row, col] of cells) {
@@ -928,7 +985,7 @@ export function editingLayer(): EditingLayer {
       const source = h.view.kindAt(row) === ROW_DATA ? h.view.sourceAt(row) : -1;
       if (source < 0 || col.special || !h.source.isLoaded(source)) continue;
       if (!canEdit(h, source, col) || col.editor.kind === 'boolean') continue;
-      const old = h.source.value(source, col);
+      const old = h.value(source, col);
       const parsed = validated(h, source, col, null, '');
       if (!parsed.ok) {
         refused++;
@@ -943,6 +1000,7 @@ export function editingLayer(): EditingLayer {
         newValue: parsed.value,
         source: 'user',
       };
+      if (h.staging) detail.staged = true;
       if (!h.emit('ae-grid-cell-edit', detail, true)) continue;
       items.push({ source, col, value: parsed.value });
     }
@@ -1222,6 +1280,13 @@ export function editingLayer(): EditingLayer {
 
     apply,
     applyUser,
+    check,
+    forget(): void {
+      undoStack = [];
+      redoStack = [];
+      historyCells = 0;
+      openStep = null;
+    },
     undo: (fromKeyboard) => replay('undo', fromKeyboard),
     redo: (fromKeyboard) => replay('redo', fromKeyboard),
     start: (rowIndex, columnId) => begin(rowIndex, columnId, 'all'),

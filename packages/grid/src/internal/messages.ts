@@ -224,6 +224,13 @@ export const DEFAULT_MESSAGES = {
   toneMuted: 'muted',
   // ---- touch
   touchSelectionStarted: 'Selection started; drag to extend',
+  // ---- fill
+  filled: 'Filled {cells}',
+  filledSkipped:
+    'Filled {cells}; {count} skipped because they are read-only or the value is not allowed',
+  fillSkipped: '{count} cells cannot be filled',
+  'fillSkipped#one': '{count} cell cannot be filled',
+  fillLimited: 'Only the first {count} cells were filled',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;

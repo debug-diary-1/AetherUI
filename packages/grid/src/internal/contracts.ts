@@ -3,6 +3,7 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { ColumnState } from './columns.js';
+import type { CellSpec } from './cell-spec.js';
 import type { ConditionalRule } from './conditional.js';
 import type { EditorSpec } from './edit-spec.js';
 import type { Msg } from './messages.js';
@@ -59,6 +60,12 @@ export interface Col {
   readonly conditional: readonly ConditionalRule[];
   /** Show the full text of a truncated cell in a tooltip on hover and on focus. */
   readonly tooltip: boolean;
+  // --- cell renderers slice
+  /**
+   * How the cell shows its value (`column.cell`); absent or null for plain text. Optional so that
+   * columns made elsewhere (stand-ins, generated columns) need not name it.
+   */
+  readonly cell?: CellSpec | null;
 }
 
 export const REGION_LEFT = 0;
@@ -300,6 +307,9 @@ export interface RenderState {
   specialText(viewIndex: number, col: Col): string;
   /** Called for a data cell whenever it is (re)filled, after its text was written; null for none. */
   readonly cellDecor: CellDecor | null;
+  // ---- cell renderers slice
+  /** Shows a data cell's value as a widget; true when it does (the cell's text node stays empty). */
+  readonly cellWidget: CellWidget | null;
 }
 
 /**
@@ -469,6 +479,8 @@ export interface GridHost {
    */
   applyUserEdits(
     edits: readonly UserEdit[],
+    // Fill and batch slice: join the previous call's undo step, or bypass staging.
+    options?: UserEditOptions,
   ): { applied: number; rejected: UserEditRejection[] } | null;
 
   // ---- column groups, row features, touch, localisation and busy slice
@@ -502,7 +514,64 @@ export interface GridHost {
    * `grid.ranges`, and report the change with `source`.
    */
   setCellRanges(ranges: AeGridRange[], source: AeGridChangeSource): void;
+
+  // ---- fill, batch editing, richer editors and cell renderers slice
+  /**
+   * What `applyUserEdits` would do with one value, without writing: the value as it would be
+   * stored, or why the cell refuses it (read-only, the editor's rules).
+   */
+  checkUserEdit(edit: UserEdit): UserEditCheck;
+  /** Batch editing is on: user edits are staged instead of written (`grid.editBatch`). */
+  readonly staging: boolean;
+  /**
+   * Stage writes instead of making them. Null when batch editing is off (the caller then writes);
+   * otherwise what changed, in the shape of the edit history, with staged values read back.
+   */
+  stageEdits(items: readonly StageItem[]): StagedChange[] | null;
+  /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
+  setCellWidget(widget: CellWidget | null): void;
 }
+
+// ---- fill, batch editing, richer editors and cell renderers slice
+
+export type UserEditCheck =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: 'read-only' | 'invalid'; message: string };
+
+/** How `applyUserEdits` treats one call. */
+export interface UserEditOptions {
+  /** The call continues the previous one: its changes join that undo step (a write made in slices). */
+  join?: boolean;
+  /** Write into the data even while batch editing stages edits (committing the batch). */
+  direct?: boolean;
+}
+
+export interface StageItem {
+  source: number;
+  col: Col;
+  value: unknown;
+}
+
+export interface StagedChange {
+  source: number;
+  colId: string;
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+/**
+ * Cell renderers: show the value of a data cell as a widget inside the cell. Called whenever a
+ * cell is (re)filled, also for recycled elements. Returns true while a widget shows the value;
+ * the renderer then leaves the cell's own text node empty.
+ */
+export type CellWidget = (
+  cell: HTMLElement,
+  viewIndex: number,
+  sourceIndex: number,
+  col: Col,
+  text: string,
+) => boolean;
 
 /** Column groups slice: one ancestor group of a column. */
 export interface ColumnGroupRef {

@@ -13,6 +13,7 @@ import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
   CellDecor,
+  CellWidget,
   CellRef,
   CellSelectedTest,
   Col,
@@ -34,6 +35,7 @@ import { layerFactories } from './internal/layers.js';
 import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
+import type { SheetLayer } from './internal/sheet.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
@@ -165,6 +167,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
  * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
+ * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -187,6 +190,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
+ * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -247,6 +251,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
  * @csspart busy-label - Text of the busy indicator
  * @csspart range-handle - Handle at a corner of a cell range on touch screens
+ * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
+ * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -381,6 +387,8 @@ export class AeGrid extends LitElement {
     // Row features slice
     rowNumbers: { type: Boolean, attribute: 'row-numbers', noAccessor: true },
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
+    // Fill, batch editing, richer editors and cell renderers slice
+    fillHandle: { type: Boolean, attribute: 'fill-handle', noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
   };
@@ -497,6 +505,9 @@ export class AeGrid extends LitElement {
   private _rowNumbers = false;
   private _rowDrag = false;
   private _cellDecor: CellDecor | null = null;
+  // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
+  private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
+  private _cellWidget: CellWidget | null = null;
 
   constructor() {
     super();
@@ -882,6 +893,24 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end column groups slice
+
+  // ------------------------------------------- fill, batch editing, editors and renderers slice
+
+  /**
+   * Show a fill handle at the end corner of the selected cells (the last cell range, else the
+   * active cell) and enable Ctrl/⌘+D (fill down) and Ctrl/⌘+R (fill right). Dragging the handle
+   * along rows or columns fills the cells it passes from the selected ones; every filled cell is
+   * a user edit. Fires a cancelable `ae-grid-fill`. Default `false`.
+   */
+  get fillHandle(): boolean {
+    return this._sheet.fill.enabled;
+  }
+
+  set fillHandle(value: boolean) {
+    const old = this._sheet.fill.enabled;
+    this._sheet.fill.enabled = !!value;
+    this.requestUpdate('fillHandle', old);
+  }
 
   // ---------------------------------------------------------------- row features slice
 
@@ -2337,8 +2366,10 @@ export class AeGrid extends LitElement {
         grid.requestUpdate();
       },
       // --- cell editing (it also uses `column` above)
-      applyUserEdits: (edits) =>
-        grid._editing && grid._editMode === 'apply' ? grid._editing.applyUser(edits) : null,
+      applyUserEdits: (edits, options) =>
+        grid._editing && grid._editMode === 'apply'
+          ? grid._editing.applyUser(edits, options)
+          : null,
       suspendKeys: (suspended) => {
         grid._keysSuspended = suspended;
       },
@@ -2376,6 +2407,14 @@ export class AeGrid extends LitElement {
       },
       moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
       setCellRanges: (ranges, source) => grid._ranges.setRanges(ranges, source),
+      // Fill, batch editing, richer editors and cell renderers slice
+      checkUserEdit: (edit) =>
+        grid._editing ? grid._editing.check(edit) : { ok: false, reason: 'read-only', message: '' },
+      staging: false,
+      stageEdits: () => null,
+      setCellWidget: (widget) => {
+        grid._cellWidget = widget;
+      },
     };
   }
 
@@ -2460,6 +2499,7 @@ export class AeGrid extends LitElement {
       headerRows: this._headerRows,
       specialText: this._specialText,
       cellDecor: this._cellDecor,
+      cellWidget: this._cellWidget,
     };
   }
 

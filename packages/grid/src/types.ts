@@ -780,6 +780,8 @@ export interface AeGridCellEditEventDetail {
   newValue: unknown;
   /** `user`: an editor was committed. `undo` / `redo`: an earlier write is being reverted or repeated. */
   source: 'user' | 'undo' | 'redo';
+  /** Batch editing: `true` when the change will be staged (`grid.editBatch`), not written or left to you. */
+  staged?: boolean;
 }
 
 /** A change for `applyEdits()`. */
@@ -807,4 +809,50 @@ export interface AeGridApplyEditsResult {
   applied: number;
   /** Edits that were not written (at most the first 1,000 are listed). */
   rejected: AeGridRejectedEdit[];
+}
+
+// ---------------------------------------------------------------- fill slice
+
+/** One cell a fill changes. */
+export interface AeGridFillChange {
+  rowId: AeGridRowId;
+  /** Position of the row in the view when the fill was made. */
+  rowIndex: number;
+  columnId: string;
+  /** The value, validated and in the form it is stored. */
+  value: unknown;
+}
+
+/** A cell a fill left alone. */
+export interface AeGridFillSkipped {
+  rowId: AeGridRowId;
+  /** Position of the row in the view, or -1 when the cell was refused while writing. */
+  rowIndex: number;
+  columnId: string;
+  /** `read-only`: the user may not edit the cell. `invalid`: the cell's editor refuses the value. */
+  reason: 'read-only' | 'invalid';
+}
+
+/** Detail of `ae-grid-fill`. Cancelable; listeners may edit `changes` before the grid applies them. */
+export interface AeGridFillEventDetail {
+  /** The cells the values come from. */
+  source: AeGridResolvedRange;
+  /** The cells that are filled (cut to 100,000 cells; see `truncated`). */
+  target: AeGridResolvedRange;
+  /** `right` and `left` follow the column order (`right` is towards the last column). */
+  direction: 'down' | 'up' | 'right' | 'left';
+  /** What the source was read as; `mixed` when columns (or rows) differ. */
+  mode: 'copy' | 'series' | 'pattern' | 'mixed';
+  /** Every cell to change, at most 100,000. */
+  changes: AeGridFillChange[];
+  /** Cells that are read-only or whose editor refuses the value: the first 1,000. */
+  skipped: AeGridFillSkipped[];
+  /** Number of skipped cells, also beyond those listed. */
+  skippedCount: number;
+  /** The target was cut at the limit of 100,000 cells. */
+  truncated: boolean;
+  /** `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. */
+  trigger: 'drag' | 'keyboard';
+  /** Cells whose value changed; present when the grid applied or staged the fill. */
+  applied?: number;
 }
