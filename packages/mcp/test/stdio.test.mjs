@@ -318,3 +318,78 @@ test('rejects a size limit it cannot use', async (t) => {
     assert.match(server.stderr(), /AETHERUI_MCP_MAX_REQUEST_BYTES/, value);
   }
 });
+
+test('stops reading requests while the client leaves the answers unread', async (t) => {
+  const { readFile } = await import('node:fs/promises');
+  const child = spawn(process.execPath, [cli], { stdio: ['pipe', 'pipe', 'pipe'] });
+  t.after(() => child.kill('SIGKILL'));
+  child.stdin.on('error', () => {});
+  child.stderr.resume();
+  // The client does not read: answers stay in the server until it does.
+  child.stdout.pause();
+
+  child.stdin.write(
+    '{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}\n',
+  );
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+
+  // Each answer is the grid contract, several hundred kilobytes. Each request is padded to
+  // 16 KiB so that the pipes between the two processes hold only a few of them.
+  const total = 400;
+  const request = (id) =>
+    `${`{"jsonrpc":"2.0","id":${id},"method":"tools/call","params":{"name":"get_component","arguments":{"tagName":"ae-grid"}}}`.padEnd(16 * 1024 - 1)}\n`;
+  let sent = 0;
+  const pump = () => {
+    while (sent < total) {
+      sent += 1;
+      if (!child.stdin.write(request(sent))) return;
+    }
+    child.stdin.off('drain', pump);
+    child.stdin.end();
+  };
+  child.stdin.on('drain', pump);
+  pump();
+
+  // Wait until the client can no longer write: the count of requests sent stops growing.
+  const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+  let stable = 0;
+  for (let last = -1; stable < 10; await pause(100)) {
+    stable = sent === last ? stable + 1 : 0;
+    last = sent;
+  }
+  // The server took what fits in 16 MiB of answers and what the pipes hold, not all 400:
+  // answering everything would keep some 200 MiB of answers in its memory.
+  assert.ok(sent < 150, `the server kept reading: ${sent} of ${total} requests were taken`);
+  if (process.platform === 'linux') {
+    const status = await readFile(`/proc/${child.pid}/status`, 'utf8');
+    const residentMiB = Number(/VmRSS:\s+(\d+)/.exec(status)[1]) / 1024;
+    assert.ok(residentMiB < 300, `the server holds ${residentMiB.toFixed(0)} MiB`);
+  }
+
+  // Once the client reads, the server goes on: every request is answered, in order.
+  const ids = [];
+  let buffered = '';
+  let largest = 0;
+  child.stdout.setEncoding('utf8');
+  child.stdout.resume();
+  child.stdout.on('data', (chunk) => {
+    buffered += chunk;
+    for (let end = buffered.indexOf('\n'); end !== -1; end = buffered.indexOf('\n')) {
+      const line = buffered.slice(0, end);
+      buffered = buffered.slice(end + 1);
+      largest = Math.max(largest, line.length);
+      const message = JSON.parse(line);
+      if (typeof message.id === 'number') {
+        assert.equal(message.result.structuredContent.component.tagName, 'ae-grid');
+        ids.push(message.id);
+      }
+    }
+  });
+  const [code, signal] = await once(child, 'exit');
+  assert.deepEqual({ code, signal }, { code: 0, signal: null });
+  assert.deepEqual(
+    ids,
+    Array.from({ length: total }, (_, index) => index + 1),
+  );
+  assert.ok(largest > 100 * 1024, `an answer is ${largest} characters`);
+});

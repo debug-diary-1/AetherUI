@@ -25,7 +25,9 @@ The server writes only MCP protocol messages to stdout. It does not render UI, e
 
 ## Limits
 
-`validate_agent_ui` applies every limit of `@aetherui-kit/agent`: 200 characters for an id, a slot or an action identifier, 20,000 for a text child or text property, 200,000 characters of node text per document, 1,000 keys per object, 100 issues per answer, and the grid limits above.
+`validate_agent_ui` applies every limit of `@aetherui-kit/agent`: 200 characters for an id, a slot or an action identifier, 20,000 for a text child or text property, 200,000 characters of node text per document, 1,000 keys per object, 250,000 strings, numbers, booleans and nulls in all property values of a document, 100 issues per answer, and the grid limits above. Lengths count characters as JSON Schema does (Unicode code points), so the tool and `agent-ui.schema.json` agree on every length; the schema file lists under `x-validatorOnly` the rules that only the tool checks.
+
+The entries of core option lists are checked as well: `get_component` returns a schema for the `options` of `ae-select` and `ae-autocomplete`, the `items` of `ae-combo`, the `data` of `ae-treeview` and the `pattern` of `ae-input`.
 
 A request is one line of JSON. The server reads lines of at most **32 MiB**. That covers the grid's largest inline data (5,000 rows, 100,000 cells) up to about 300 characters a cell. A host that needs the documented maximum of 2,000 characters in every cell (about 200 MB of JSON) sets the environment variable `AETHERUI_MCP_MAX_REQUEST_BYTES`, a whole number of bytes from 1024 to 268435456 (256 MiB); the server refuses to start with a value it cannot use.
 
@@ -56,6 +58,8 @@ A request that is too large is not read into memory. It is answered with a JSON-
 ```
 
 The same error, with `reason` `too-many-keys`, answers a request that has an object of more than 100,000 keys; such a request is refused before it is parsed. That is far beyond what a document may contain (1,000 keys), so every request below it is answered by `validate_agent_ui` itself with the same issues `validateAgentUi` reports, for example `limit-exceeded` at `$.root.props` for an object of 1,001 keys. Deep nesting is never refused unread: it is parsed in linear time and answered with the validator's depth issue. The `id` is the request's own when it is a top-level member near the start or at the end of the line, otherwise `null`.
+
+The server answers no faster than the client reads. While more than **16 MiB** of answers wait to be read, it stops reading requests, so a client that sends requests without reading the answers fills its own pipe and blocks; the server's memory stays bounded. It goes on as soon as the client has read what was waiting.
 
 The process exits with code 0 when the client closes its input. If it has to stop for any other reason, such as a client that no longer reads its answers, it writes the reason to stderr as `aetherui-mcp: ...` and exits with code 1.
 
