@@ -600,7 +600,13 @@ export class Pipeline {
           const old = this.calcResults.get(later.col.id);
           if (old) this.calcDrop(later.col.id, old);
         }
-        if (big) this.calcStore(entry, null, null, 'big-integer', true);
+        if (big) {
+          // Known at once, so that one report names every column that stopped.
+          this.calcStore(entry, null, null, 'big-integer', true);
+          for (const later of this.calc) {
+            if (later !== entry && dropped.has(later.col.id)) this.calcBroken(later);
+          }
+        }
         affects = true;
         continue;
       }
