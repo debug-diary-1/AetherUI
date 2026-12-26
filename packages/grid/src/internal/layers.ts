@@ -1,5 +1,6 @@
 import { columnMenuLayer } from './column-menu.js';
 import type { GridLayer } from './contracts.js';
+import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
 
@@ -17,7 +18,7 @@ import { rangesLayer } from './ranges.js';
  *    active row is a group row. It must be asked before editing (Enter must toggle the group, not
  *    start an edit) and before ranges (ArrowLeft/ArrowRight must collapse/expand, and Shift+Arrow
  *    on a group row has no cell to extend to).
- * 2. (editing, when it lands) claims Enter, F2 and printable keys, but only on data cells, and
+ * 2. `editingLayer` claims Enter, F2, Delete, Backspace and printable keys, but only on data cells, and
  *    every key while an editor is open. It must be asked before ranges, which would otherwise
  *    take Escape (clear the range instead of cancelling the edit), Ctrl+A and the navigation keys.
  * 3. `columnMenuLayer` claims only chords on the header row: Alt+ArrowDown, Shift+F10,
@@ -34,7 +35,7 @@ import { rangesLayer } from './ranges.js';
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data
-  // editingLayer goes here.
+  editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
 ];

@@ -18,6 +18,7 @@ import type {
   PipelineCore,
 } from './pipeline-core.js';
 import { IndexView } from './row-view.js';
+import { defaultEditor } from './edit-spec.js';
 import { warn } from './warn.js';
 
 /** From this many rows on, filtering and sorting run in a Worker instead of on the main thread. */
@@ -25,6 +26,9 @@ export const WORKER_ROW_THRESHOLD = 50_000;
 
 /** Longest stretch of main-thread work (ms) while a column is handed to the Worker. */
 const SLICE_MS = 16;
+/** Cell editing: above this many edited cells of one column its keys are extracted again instead of patched. */
+const PATCH_LIMIT = 20_000;
+const KEY_TYPES = ['text', 'number', 'date', 'boolean'] as const;
 
 const DAY = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,6 +78,13 @@ export function toStringKey(value: unknown): string | null {
     default:
       return null;
   }
+}
+
+/** The key of one cell value, as `keyColumn` computes it for a whole column. */
+function keyValue(type: (typeof KEY_TYPES)[number], value: unknown): number | string | null {
+  if (type === 'text') return toStringKey(value);
+  if (type === 'number') return toNumber(value);
+  return type === 'date' ? toEpoch(value) : toBooleanKey(value);
 }
 
 /** Start and end (inclusive) of what a date filter value denotes: a whole day for `YYYY-MM-DD`, else an instant. */
@@ -217,8 +228,13 @@ export class Pipeline {
   /** Number columns holding integers beyond 2^53, which sort by exact rank instead of by double. */
   private bigFields = new Set<string>();
   private scanned = new Set<string>();
-  /** Exact number filters in effect, by mask key: the filter and a signature of its operands. */
-  private masks = new Map<string, { filter: AeGridNumberFilter; signature: string }>();
+  /** Exact number filters in effect, by mask key: the filter, a signature of its operands, and the field read. */
+  private masks = new Map<
+    string,
+    { filter: AeGridNumberFilter; signature: string; field: string }
+  >();
+  /** Cell editing: how often the keys behind an id were changed by edits; a hand-over under way starts over. */
+  private edits = new Map<string, number>();
   /** Bumped whenever everything handed to the Worker so far is void (new source, Worker gone). */
   private epoch = 0;
   /** Columns on their way to the Worker. */
@@ -240,6 +256,8 @@ export class Pipeline {
     number,
     { col: Col; limit: number; resolve: (result: DistinctValues | null) => void }
   >();
+  /** Key columns the last query read. */
+  private lastNeeded = new Set<string>();
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -247,14 +265,94 @@ export class Pipeline {
     this.bigFields.clear();
     this.scanned.clear();
     this.masks.clear();
+    this.edits.clear();
     this.epoch++;
     this.uploads.clear();
     this.local.reset();
     this.localCols.clear();
     this.workerCols.clear();
+    this.lastNeeded.clear();
     if (this.worker) this.worker.postMessage({ t: 'reset' });
     this.cancel();
     this.dropDistinct();
+  }
+
+  /** Cell editing: forget every copy of a key column; it is extracted again when next needed. */
+  private dropKey(id: string): void {
+    this.keys.delete(id);
+    if (this.localCols.delete(id)) this.local.drop(id);
+    if (this.workerCols.delete(id)) this.worker?.postMessage({ t: 'drop', id });
+    this.edited(id);
+  }
+
+  /** Cell editing: the keys behind an id changed; a hand-over that is under way starts over. */
+  private edited(id: string): void {
+    if (this.uploads.has(id)) this.edits.set(id, (this.edits.get(id) ?? 0) + 1);
+  }
+
+  /**
+   * Cell editing: cells of `col` were written into the source at these source indices. Brings
+   * every cached key of the column's field up to date, here and in the Worker, in time
+   * proportional to the number of cells, and returns whether the last query read the column, in
+   * which case the caller runs the query again.
+   *
+   * This is the one place that decides whether an edit changes the view. Every stage reads rows
+   * through key columns listed in the query's `needed` set (filters and their exact masks, the
+   * quick filter, sort keys, group levels, aggregates, tree parents), so "the last query read a
+   * key of this field" covers all of them: an edit to a grouped or aggregated column runs the
+   * query again, which moves the row between groups and recomputes the aggregates and the total.
+   */
+  cellsChanged(col: Col, indices: readonly number[]): boolean {
+    const source = this.source;
+    if (!source || indices.length === 0) return false;
+    let affects = false;
+    if (col.type === 'number' && !this.bigFields.has(col.field)) {
+      // An integer beyond 2^53 typed into the column: from now on it sorts and filters exactly.
+      for (const index of indices) {
+        if (toBigInt(source.value(index, col)) !== null) {
+          this.bigFields.add(col.field);
+          break;
+        }
+      }
+    }
+    // Exact ranks depend on every value of the column, exact values and exact filter masks are
+    // read from the rows on the main thread: all three are rebuilt on demand.
+    const derived = [exactKeyId(col), bigKeyId(col)];
+    for (const [id, mask] of this.masks) if (mask.field === col.field) derived.push(id);
+    for (const id of derived) {
+      if (this.lastNeeded.has(id)) affects = true;
+      this.dropKey(id);
+    }
+    for (const type of KEY_TYPES) {
+      const id = `${type}|${col.field}`;
+      if (this.lastNeeded.has(id)) affects = true;
+      const cached = this.keys.get(id);
+      const inWorker = this.workerCols.has(id);
+      if (!cached && !inWorker) continue;
+      if (indices.length > PATCH_LIMIT) {
+        this.dropKey(id);
+        continue;
+      }
+      const values: Array<number | string | null> = [];
+      for (const index of indices) values.push(keyValue(type, source.value(index, col)));
+      this.edited(id);
+      if (this.localCols.has(id)) {
+        // The local core shares the cached array; this also drops the ranks derived from it.
+        this.local.patch(id, indices, values);
+      } else if (cached && cached.data !== source.column?.(col.field)) {
+        // (A typed number column is its own key and already holds the new values.)
+        const data = cached.data as unknown[];
+        for (let k = 0; k < indices.length; k++) data[indices[k]] = values[k];
+      }
+      if (inWorker && this.worker) {
+        try {
+          this.worker.postMessage({ t: 'patch', id, i: indices, v: values });
+        } catch {
+          this.dropKey(id);
+        }
+      }
+    }
+    return affects;
   }
 
   /** Drop any result still on its way. */
@@ -504,7 +602,7 @@ export class Pipeline {
     const signature = `${filter.op}|${String(filter.value)}|${String(filter.valueTo)}`;
     if (this.masks.get(id)?.signature !== signature) {
       // Other operands: whatever was computed or handed over for this column is void.
-      this.masks.set(id, { filter, signature });
+      this.masks.set(id, { filter, signature, field: col.field });
       this.keys.delete(id);
       this.localCols.delete(id);
       this.workerCols.delete(id);
@@ -597,6 +695,9 @@ export class Pipeline {
       collation: 'binary',
       special: null,
       aggregate: null,
+      editable: false,
+      editor: defaultEditor(type),
+      readOnlyField: null,
     });
     const parent = column(parentField);
     needed.set(keyId(parent), parent);
@@ -867,10 +968,14 @@ export class Pipeline {
     const mask = this.masks.get(id);
     const current = () =>
       this.epoch === epoch && this.worker === worker && this.masks.get(id) === mask;
-    const job = this.jobFor(id, col);
-    const key = job.key;
+    let job = this.jobFor(id, col);
+    let key = job.key;
     const text = key.kind === 's';
     const n = (this.source as RowSource).rowCount;
+    // Cell editing: cells of the column written while it is on its way make the rows already
+    // sent stale, so the hand-over starts over with the keys as they are then.
+    const version = () => this.edits.get(id) ?? 0;
+    let seen = version();
     if (job.pending || text) {
       let size = 4096;
       let started = performance.now();
@@ -890,6 +995,12 @@ export class Pipeline {
         if (now - started >= SLICE_MS && at < n) {
           await pause();
           if (!current()) return false;
+          if (version() !== seen) {
+            seen = version();
+            job = this.jobFor(id, col);
+            key = job.key;
+            at = 0;
+          }
           started = performance.now();
         }
       }
@@ -934,6 +1045,7 @@ export class Pipeline {
     const source = this.source;
     if (!source) return new IndexView(null, 0);
     const { request, needed, none } = this.build(query);
+    this.lastNeeded = new Set(needed.keys());
     // Grouping slice: what the result's group structure answers (a tree has no levels).
     const group = query.tree ? NO_GROUPS : query.group;
     if (none) {

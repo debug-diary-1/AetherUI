@@ -14,6 +14,8 @@ src/
   internal/
     contracts.ts        the seams: Col, ColumnLayout, RowSource, RowView, RenderState, RowPainter, GridLayer, GridHost
     columns.ts          ColumnModel: validates column JSON, holds order/width/pin/hidden state, derives the layout
+    edit-spec.ts        cell editing as data: editor validation, locale number parsing, pattern safety, storage rules
+    editing.ts          the cell editing layer: the editor element, key flow, writes, undo/redo
     format.ts           format validation + CellFormatter (one cached Intl formatter per column)
     row-source.ts       RowSource implementations for row objects and columnar data
     row-view.ts         IndexView: a RowView over a Uint32Array (or the identity)
@@ -54,7 +56,7 @@ view/sort/filters ─► view-state validation ─► PipelineQuery ─►┘
 
 ### RowSource (`contracts.ts`, `row-source.ts`)
 
-Everything downstream reads rows only through `RowSource`: `rowCount`, `value(sourceIndex, col)`, `rowId(sourceIndex)`, `indexOfId(id)`, `isLoaded(sourceIndex)`, `row(sourceIndex)` and optionally `column(field)` (the stored array of a columnar source). A *source index* is the row's position in the caller's data and is the identity everything else is keyed by (selection bits, active row, index arrays). The caller's data is never copied or written.
+Everything downstream reads rows only through `RowSource`: `rowCount`, `value(sourceIndex, col)`, `rowId(sourceIndex)`, `indexOfId(id)`, `isLoaded(sourceIndex)`, `row(sourceIndex)` and optionally `column(field)` (the stored array of a columnar source). A *source index* is the row's position in the caller's data and is the identity everything else is keyed by (selection bits, active row, index arrays). The caller's data is never copied. It is written through exactly one door, the optional `RowSource.set(sourceIndex, col, value)`, which only the editing layer calls and only for writes the application asked for (see [Cell editing](#cell-editing)).
 
 ### Pipeline (`pipeline.ts`, `pipeline-core.ts`)
 
@@ -212,7 +214,7 @@ Feature slices are built **against `internal/contracts.ts` only**. A slice adds 
 | Seam | Contract | Use it for |
 | --- | --- | --- |
 | Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
-| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()`, `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
+| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()` (optionally cancelable), `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `suspendKeys()`, `setCellReadOnly()`, `cellsChanged()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
 | Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
 | Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
 | Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
@@ -253,7 +255,7 @@ New public surface (properties, events, column or view JSON keys) still has to b
 
 ### How to add…
 
-**Cell editing.** A layer. `keydown`: start on Enter, F2 or a printable key for the `active` cell; `pointerdown`: on a double press. Put the editor element in `host.body`, positioned from `host.cellElement(row, colId)`'s rectangle, and reposition or commit it in `afterPaint`. The grid's own focus restoration only acts when a `.cell` had focus, so an editor keeps focus across paints; return focus with `host.setActive(row, colId, true)`. Commit with `host.emit('ae-grid-cell-edit', …)` and leave the data change to the application (the grid never mutates data); after the application assigns new data, or for optimistic display, call `host.repaint(true)`. Column JSON gains `editable` and an editor description as data.
+**Cell editing.** Built; see [Cell editing](#cell-editing) below.
 
 **Range selection and clipboard.** Done; see [Range selection, clipboard and export](#range-selection-clipboard-and-export).
 
@@ -349,6 +351,56 @@ Merge point with cell editing: the layer does not call into the editing slice. `
 ### Limits
 
 `MAX_RANGES` 64, `SYNC_COPY_CELLS` 50,000, `MAX_COPY_CELLS` 20,000,000, `MAX_HTML_CELLS` 200,000, `MAX_PASTE_CELLS` 200,000, `MAX_PASTE_CHARS` 16,000,000, `MAX_EXPORT_CELLS` 50,000,000, `XLSX_MAX_ROWS` 1,048,576.
+## Cell editing
+
+`internal/editing.ts` is a layer (`editingLayer`, the first entry of `layerFactories`); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
+
+### Column data
+
+`ColumnModel` calls `normalizeEditor()` for editable columns, so a `Col` carries `editable`, `editor` (a validated `EditorSpec`, the default for the type when none was given) and `readOnlyField`. `normalizeEditor` caps options (1,000), lengths and `maxLength`, drops bad bounds, and compiles `pattern` only if `isSafePattern()` accepts it: no backreferences, no repeated group containing a variable-length repetition or an alternation, and a bounded product of the choices a backtracking matcher has (lengths of each repetition, alternatives of each group; at most 2^20). With the 256-character cap on pattern-checked text this bounds the regex work, which runs on the main thread at commit.
+
+### The editor element
+
+One `div.editor` (with one `<input>` whose `type` is switched, one `<select>`, and the message element) exists per grid. While editing it is a child **of the active cell's element**. This departs from the earlier advice to put it in `host.body`:
+
+- the accessibility tree then has the textbox inside its `gridcell`, as the ARIA grid pattern prescribes, and axe accepts it (a form control under the `rowgroup` but outside a row is reported as a disallowed child);
+- the renderer already guarantees that element exists: the active row is exempt from recycling and the active cell from column windowing. So the editor scrolls with its row, in both directions and in pinned regions, without any positioning code, and "survives scrolling" is the same guarantee as "focus survives scrolling".
+
+Consequences the layer handles in `afterPaint`:
+
+- The renderer may rebind the element (new view, new columns) or pool it. After every paint the layer compares `host.cellElement(row, colId)` with the element the editor is in and moves the editor if they differ, restoring focus and the text selection. A moved or detached editor does not count as blurred (`moving` flag, `box.isConnected`).
+- The edit is tied to a **source index**. When `view.sourceAt(row)` no longer matches, the layer takes the row from `host.active` (the grid keeps the active cell on its source row across views), then reveals it with `host.setActive(row, colId, false)`; the grid's own follow logic only acts when a `.cell` has focus. If the row left the view, or the source or the column object changed, the edit is abandoned (closed without commit, announced).
+- If code moved the active cell away, the editor commits as on blur.
+
+CSS: `.cell:has(> .editor)` becomes `overflow: visible` (the message hangs below the cell, above it for the last row) with a large negative `text-indent` so the cell's own text, now unclipped, cannot spill over its neighbours; `.row:has(.editor)` is raised above its neighbours; `.body` gets an `overflow-clip-margin` while a message shows.
+
+### Input
+
+- Navigation mode: `keydown(event, active)` opens the editor (Enter, F2, printable key, Backspace) and handles Ctrl+Z / Ctrl+Y. A `dblclick` listener on `host.body` resolves the cell from `data-column-id` and `aria-rowindex` and verifies it with `host.cellElement()`.
+- Editing mode: `host.suspendKeys(true)` makes the grid's key handler return at once, before any layer and without `preventDefault`, so every key is the control's own and layer order does not matter. The editor's own `keydown` listener handles Enter, Tab and Escape (prevented and not propagated) and, for any other key, reveals the row. `pointerdown`, `click` and `dblclick` inside the editor are stopped at the editor, so the grid never hit-tests them to the cell.
+- `pointerdown(event, hit)` on another cell commits first; with an invalid value it consumes the press, swallows the click that follows, and refocuses the editor.
+- `focusout` commits (`finish('none')`), except when the window lost focus or the editor is being moved.
+
+`finish(move)` is the single commit path: `resolve()` parses and validates (`parseEdit` → `toStorable`), the editor is closed **before** the event is dispatched (so listeners can call anything), focus is put back on the cell (except for `none`, where the caller is about to place focus itself), then `request()` dispatches `ae-grid-cell-edit` and, in `apply` mode, writes; then `step()` carries out the move (`down`, `up`, `next`, `prev`, `cell`, `none`) from `host.active`.
+
+A listener may assign `data` during that event. With sorting or filtering active the view is then an empty placeholder until the next update (or until the Worker answers), and reading `host.active` in that state clamps the active cell to the header. So `finish` works out where the move leads before the dispatch (`destination()`: a row id and a column, the same cell `step()` would reach), and when `host.source` changed during the dispatch it does not touch `host.active`: `settle()` waits for the element's `whenIdle()` (reached through `host.element`), finds the row by its id (`source.indexOfId` → `view.viewIndexOf`) and makes that cell active and focused, or edits it. A press on another cell that commits this way is handled the same (the pressed row is found by id). The pending move is dropped when a key or a press reaches the grid first (`moveToken`), when focus went elsewhere, or when the data changed again.
+
+### Writes, keys and the view
+
+`write(items)` is the single write path (apply-mode commits, `applyEdits`, undo, redo): it skips values equal to the current ones, calls `RowSource.set`, records `{ source, colId, field, before, after }` with `after` read back from the data, and calls `host.cellsChanged(col, sourceIndices)` once per column.
+
+`cellsChanged` → `Pipeline.cellsChanged(col, indices)`:
+
+- one field can have several cached key columns (`text|f`, `number|f`, `date|f`, `boolean|f`, `exact|f`), each possibly on the main thread, in the local core and in the Worker. Every existing copy is patched with keys computed by the same converters `keyColumn` uses (`keyValue`); the Worker gets one `{ t: 'patch', id, i, v }` message, and `pipelineCore.patch` also drops the collation ranks derived from the column. A typed number column is its own key on the main thread, so only the Worker's clone needs the patch. Exact (bigint) rank keys are dropped and rebuilt on demand. More than 20,000 cells of one column drop the keys instead (`drop`), and they are extracted again at the next run.
+- it returns whether the last query read the column (`lastNeeded`). The element then sets `_pipelineDirty` and requests an update, so the usual path runs (`_runPipeline` → `_adoptView` → `transformView`), `whenIdle()` waits for it, and a result that was in flight is discarded. **This is the one place that decides whether an edit changes the view**; a stage that reads data differently (grouping keys, aggregates) has to make it return true for its columns.
+
+### History
+
+Undo steps are arrays of changes keyed by source index, kept per `RowSource` object: when `host.source` is a different object (any `data` or `rowId` assignment) the history is dropped. Undo replays a step backwards. Replays dispatch cancelable events with `source: 'undo' | 'redo'`; while one runs, `record()` ignores writes, so the natural request-mode listener (`applyEdits` on every event) neither double-records nor clears the redo stack. Bounds: 100 steps, 200,000 cells, 100,000 edits per `applyEdits` call.
+
+### Read-only state
+
+`host.setCellReadOnly(fn)` gives the renderer a predicate through `RenderState.cellReadOnly`; `fillRow` sets or removes `aria-readonly` per cell and remembers it on the cell record, so pooled cells stay right. The predicate is true for cells that cannot be edited when some visible column is editable (cached per `layout.version`). When that flag flips without a content change (columns hidden through the view), `afterPaint` repaints once. Row and cell flags are read with `source.value()` through a stand-in column for the field, never through `row()`, which allocates for columnar data.
 
 ## Testing
 
@@ -375,3 +427,5 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Clipboard: no cut. Copy of several ranges stacks them without checking that they line up. Dates pasted with month names are parsed by `Date`, which depends on the engine.
 - XLSX: dates are written as UTC wall-clock time whatever the column's `timeZone`; optional fraction digits and compact notation fall back to the General format. Generated files were read back by the test suite, by openpyxl and by LibreOffice, not by Microsoft Excel.
 - The copy limit (20,000,000 cells) and the 4 GB ZIP limit are not reached by any test.
+- Cell editing: Delete does not clear a cell; an edit cannot be started by IME composition on a cell; validation messages are English only; the date editor works on the UTC calendar day and drops a time of day; a number typed with more than 15–17 significant digits is stored as a double even in a column that otherwise holds bigints; the validation message of the only row of a one-row grid relies on `overflow-clip-margin` (clipped where that is unsupported).
+- `applyEdits()` with a `rowId` field builds the id index on first use (one pass over the rows).

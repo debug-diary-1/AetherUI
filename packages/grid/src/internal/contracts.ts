@@ -3,6 +3,7 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { ColumnState } from './columns.js';
+import type { EditorSpec } from './edit-spec.js';
 import type { RowMetrics } from './viewport.js';
 import type {
   AeGridAggregate,
@@ -40,6 +41,13 @@ export interface Col {
   readonly special: 'select' | null;
   /** Grouping slice: aggregate shown on group and total rows, or null. */
   readonly aggregate: AeGridAggregate | null;
+  // --- cell editing
+  /** The user may edit the column's cells. */
+  readonly editable: boolean;
+  /** The validated editor description; the default for the column's type when none was given. */
+  readonly editor: EditorSpec;
+  /** Field whose truthy value makes this column's cell read-only in that row. */
+  readonly readOnlyField: string | null;
 }
 
 export const REGION_LEFT = 0;
@@ -91,6 +99,12 @@ export interface RowSource {
   column?(field: string): ArrayLike<unknown> | undefined;
   /** Grouping slice (tree data): the field holding row ids, `''` when a row's id is its index. */
   readonly idField?: string;
+  /**
+   * Cell editing: store a cell value in the caller's data, in place. False when the place cannot
+   * be written (no such row, the row id field, a frozen row, an unsafe path). The only caller is
+   * the editing layer, and only for writes the application asked for.
+   */
+  set?(sourceIndex: number, col: Col, value: unknown): boolean;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -259,6 +273,8 @@ export interface RenderState {
    * `aria-selected` on every rendered data cell, and removes it again when the test is gone.
    */
   readonly cellSelected?: CellSelectedTest | undefined;
+  /** Cell editing: whether a data cell carries `aria-readonly="true"`; null when no layer set it. */
+  readonly cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null;
 }
 
 /** Range selection slice: membership test for `aria-selected` on cells. */
@@ -322,8 +338,11 @@ export interface GridHost {
   repaint(contentChanged?: boolean): void;
   /** Run the layers' `transformView` again over the pipeline's last result (expand/collapse). */
   refreshView(): void;
-  /** Dispatch a bubbling, composed event from the element. */
-  emit(name: string, detail: unknown): void;
+  /**
+   * Dispatch a bubbling, composed event from the element. With `cancelable`, the result is false
+   * when a listener called `preventDefault()`.
+   */
+  emit(name: string, detail: unknown, cancelable?: boolean): boolean;
   /** Register the painter for a non-data row kind. */
   setRowPainter(kind: number, painter: RowPainter): void;
   /** Change the sort through the same path as the header, so events and view state follow. */
@@ -387,6 +406,24 @@ export interface GridHost {
   // ---- grouping slice
   /** A layer's part of the view changed; `ae-grid-view-change` follows. */
   viewChanged(reason: AeGridViewChangeEventDetail['reason'], source: AeGridChangeSource): void;
+
+  // --- cell editing
+  /**
+   * While suspended, the grid and every layer ignore key presses without preventing their
+   * default: a control inside the grid (an open cell editor) has the keyboard.
+   */
+  suspendKeys(suspended: boolean): void;
+  /**
+   * Say which data cells are read-only; the renderer sets `aria-readonly="true"` on them. Pass
+   * null to stop. Call `repaint(true)` when what the function returns may have changed.
+   */
+  setCellReadOnly(readOnly: ((sourceIndex: number, col: Col) => boolean) | null): void;
+  /**
+   * Cells of `col` were written into the data at these source indices. Brings sort and filter
+   * keys up to date, re-runs the pipeline when the current view depends on the column, and
+   * repaints.
+   */
+  cellsChanged(col: Col, sourceIndices: readonly number[]): void;
 }
 
 // ---- column menus slice

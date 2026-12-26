@@ -153,6 +153,10 @@ export interface PipelineCore {
   run(request: CoreRequest): CoreResult;
   /** Count the distinct values of a key column and keep the `limit` most frequent. */
   distinct(col: string, rowCount: number, limit: number): CoreDistinct;
+  /** Cell editing: overwrite keys of a stored column at these source indices. */
+  patch(id: string, indices: ArrayLike<number>, values: ArrayLike<unknown>): void;
+  /** Cell editing: forget a stored column; it is sent again before the next run that needs it. */
+  drop(id: string): void;
 }
 
 export function pipelineCore(): PipelineCore {
@@ -1653,6 +1657,19 @@ export function pipelineCore(): PipelineCore {
       if (request.group) return groupStage(request, index);
       return { index: sortStage(request, index) };
     },
+    // Cell editing: edited cells change keys in place. Everything derived from the keys (ranks,
+    // the dictionary, lower-cased text, quick-filter text, group codes, tree parents) is dropped
+    // with the old entry and rebuilt by the next run that needs it.
+    patch: function (id, indices, values) {
+      const col = store[id];
+      if (!col) return;
+      const data = col.data as unknown[];
+      for (let k = 0; k < indices.length; k++) data[indices[k]] = values[k];
+      store[id] = { kind: col.kind, type: col.type, data: col.data };
+    },
+    drop: function (id) {
+      delete store[id];
+    },
   };
 }
 
@@ -1665,6 +1682,8 @@ export function workerSource(): string {
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
     'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows);' +
     'else if(m.t==="reset")core.reset();' +
+    'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
+    'else if(m.t==="drop")core.drop(m.id);' +
     'else if(m.t==="run"){try{var r=core.run(m.req),g=r.groups,t=r.index?[r.index.buffer]:[];' +
     // Grouping slice: the group tree travels as transferred typed arrays.
     'if(g){t.push(g.level.buffer,g.start.buffer,g.count.buffer,g.parent.buffer,g.size.buffer,' +

@@ -24,6 +24,8 @@ interface CellRec {
   indicator: HTMLElement | null;
   /** Range selection slice: the `aria-selected` value written on the cell, null for none. */
   sel: boolean | null;
+  /** Cell editing: whether the element carries `aria-readonly="true"`. */
+  readOnly: boolean;
 }
 
 interface RowRec {
@@ -129,7 +131,17 @@ export class Renderer {
       el.setAttribute('part', header ? 'header-cell' : 'cell');
       el.tabIndex = -1;
       const text = document.createTextNode('');
-      rec = { el, text, shown: '', laid, owner, check: null, indicator: null, sel: null };
+      rec = {
+        el,
+        text,
+        shown: '',
+        laid,
+        owner,
+        check: null,
+        indicator: null,
+        sel: null,
+        readOnly: false,
+      };
       if (special === 'select') {
         const check = document.createElement('span');
         check.className = 'check';
@@ -275,6 +287,14 @@ export class Renderer {
       if (text !== rec.shown) {
         rec.text.data = text;
         rec.shown = text;
+      }
+      // Cell editing: non-editable cells of an editable grid say so.
+      const readOnly =
+        state.cellReadOnly !== null && source >= 0 && state.cellReadOnly(source, rec.laid.col);
+      if (readOnly !== rec.readOnly) {
+        rec.readOnly = readOnly;
+        if (readOnly) rec.el.setAttribute('aria-readonly', 'true');
+        else rec.el.removeAttribute('aria-readonly');
       }
     }
   }

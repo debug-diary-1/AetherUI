@@ -25,6 +25,7 @@ import type {
   SortSpec,
 } from './internal/contracts.js';
 import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
+import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
@@ -46,6 +47,7 @@ import type { RowMetrics } from './internal/viewport.js';
 import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
 import type {
+  AeGridApplyEditsResult,
   AeGridCellClickEventDetail,
   AeGridCellFocusEventDetail,
   AeGridCellPosition,
@@ -56,6 +58,7 @@ import type {
   AeGridCopyResult,
   AeGridCsvExportOptions,
   AeGridData,
+  AeGridEdit,
   AeGridFilterEventDetail,
   AeGridFilters,
   AeGridPasteEventDetail,
@@ -117,6 +120,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * Ctrl+Shift+ArrowLeft/ArrowRight on a header moves the column. Escape closes a popup and returns
  * focus to the header cell.
  *
+ * Editing (columns with `editable: true`): Enter, F2, a printable key, Backspace or a double
+ * click opens one editor inside the active cell; Enter commits and moves down, Tab / Shift+Tab
+ * commit and edit the next / previous editable cell, Escape cancels, leaving the editor commits.
+ * Ctrl+Z and Ctrl+Y undo and redo writes the grid made.
+ *
  * @element ae-grid
  *
  * @property {AeGridColumn[]} columns - Column definitions as JSON (also accepted as a JSON attribute)
@@ -140,6 +148,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridGroupItem[]} group - Group levels, outermost first; rows are shown under expandable group rows
  * @property {boolean} grandTotal - Show a last row with the aggregates of all rows
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
+ * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
+ * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -159,6 +169,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
+ * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, undo, redo); cancelable
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -206,6 +217,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart group-label - Column header and key of a group, or "Total"
  * @csspart group-count - Number of rows of a group or of the total
  * @csspart group-value - An aggregate on a group or total row, under its column
+ * @csspart editor - The cell editor, inside the cell being edited
+ * @csspart editor-input - The control of the editor (`input` or `select`)
+ * @csspart editor-message - Validation message of the editor
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -255,6 +269,12 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-group-indent - Indentation per group level
  * @cssproperty --ae-grid-group-count-fg - Color of the row count on group rows
  * @cssproperty --ae-grid-total-row-bg - Background of the grand-total row
+ * @cssproperty --ae-grid-editor-bg - Editor background
+ * @cssproperty --ae-grid-editor-fg - Editor text color
+ * @cssproperty --ae-grid-editor-border-color - Editor outline
+ * @cssproperty --ae-grid-editor-invalid-color - Editor outline and message color for an invalid value
+ * @cssproperty --ae-grid-editor-message-bg - Background of the validation message
+ * @cssproperty --ae-grid-editor-message-fg - Text color of the validation message
  *
  * @example
  * ```html
@@ -303,6 +323,9 @@ export class AeGrid extends LitElement {
     group: { attribute: false, noAccessor: true },
     grandTotal: { type: Boolean, attribute: 'grand-total', noAccessor: true },
     tree: { attribute: false, noAccessor: true },
+    // --- cell editing
+    editMode: { type: String, attribute: 'edit-mode', noAccessor: true },
+    readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -388,6 +411,14 @@ export class AeGrid extends LitElement {
 
   // Range selection slice: the test behind `aria-selected` on cells, set by the ranges layer.
   private _cellSelected: CellSelectedTest | null = null;
+  // Cell editing (the behavior lives in internal/editing.ts)
+  private _editing = this._layers.find((layer) => layer.name === 'editing') as
+    | EditingLayer
+    | undefined;
+  private _editMode: 'request' | 'apply' = 'request';
+  private _readOnlyField = '';
+  private _keysSuspended = false;
+  private _cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null = null;
 
   constructor() {
     super();
@@ -587,6 +618,39 @@ export class AeGrid extends LitElement {
       return;
     }
     this._setSelectedIds(value);
+  }
+
+  // --- cell editing
+
+  /**
+   * Who writes a committed edit. `request` (default): the grid only fires `ae-grid-cell-edit` and
+   * leaves `data` alone. `apply`: unless the event is canceled, the grid writes the value into
+   * `data` in place.
+   */
+  get editMode(): 'request' | 'apply' {
+    return this._editMode;
+  }
+
+  set editMode(value: 'request' | 'apply') {
+    const old = this._editMode;
+    if (value !== 'request' && value !== 'apply') {
+      if (value !== undefined && value !== null) warn('editMode must be "request" or "apply"');
+      value = 'request';
+    }
+    this._editMode = value;
+    this.requestUpdate('editMode', old);
+  }
+
+  /** Field holding a boolean per row. Rows where it is `true` (or 1) cannot be edited by the user. */
+  get readOnlyField(): string {
+    return this._readOnlyField;
+  }
+
+  set readOnlyField(value: string) {
+    const old = this._readOnlyField;
+    this._readOnlyField = typeof value === 'string' ? value.slice(0, 200) : '';
+    this._contentVersion++;
+    this.requestUpdate('readOnlyField', old);
   }
 
   /** Number of selected rows. */
@@ -1036,6 +1100,43 @@ export class AeGrid extends LitElement {
     return (await this._rangesReady()).exportXlsx(options);
   }
 
+  // --- cell editing
+
+  /**
+   * Write values into `data` in place: `[{ rowId, columnId, value }, …]`. Values are written as
+   * given, whatever the column's `editable` and editor rules say; nothing is dispatched. The call
+   * is one undo step. Returns how many cells changed and which edits were refused.
+   */
+  applyEdits(edits: AeGridEdit[]): AeGridApplyEditsResult {
+    return this._editing ? this._editing.apply(edits) : { applied: 0, rejected: [] };
+  }
+
+  /** Revert the latest write the grid made (an applied edit or an `applyEdits()` call). */
+  undo(): boolean {
+    return this._editing ? this._editing.undo(false) : false;
+  }
+
+  /** Repeat the write that `undo()` reverted last. */
+  redo(): boolean {
+    return this._editing ? this._editing.redo(false) : false;
+  }
+
+  /**
+   * Open the editor on a cell of the current view, as Enter does. False when the cell cannot be
+   * edited or an open editor holds an invalid value.
+   */
+  startEditing(rowIndex: number, columnId: string): boolean {
+    return this._editing ? this._editing.start(rowIndex, columnId) : false;
+  }
+
+  /**
+   * Close the open editor: commit its value, or discard it with `cancel`. False when the value is
+   * invalid and the editor stays open.
+   */
+  stopEditing(cancel = false): boolean {
+    return this._editing ? this._editing.stop(cancel === true) : true;
+  }
+
   // ---------------------------------------------------------------- models
 
   /** Id of the data row at a display index; null for rows that are not data rows (grouping slice). */
@@ -1214,8 +1315,10 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- change reporting
 
-  private _emit<T>(name: string, detail: T): void {
-    this.dispatchEvent(new CustomEvent<T>(name, { detail, bubbles: true, composed: true }));
+  private _emit<T>(name: string, detail: T, cancelable = false): boolean {
+    return this.dispatchEvent(
+      new CustomEvent<T>(name, { detail, bubbles: true, composed: true, cancelable }),
+    );
   }
 
   /** Report effective changes of sort, filters and view once they are applied and rendered. */
@@ -1501,7 +1604,8 @@ export class AeGrid extends LitElement {
   }
 
   private _onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented) return;
+    // Suspended: an open cell editor has the keyboard.
+    if (event.defaultPrevented || this._keysSuspended) return;
     this._validateActive();
     const active = this._activeRef();
     for (const layer of this._layers) {
@@ -1897,7 +2001,7 @@ export class AeGrid extends LitElement {
         grid._adoptView(grid._pipelineView);
         grid.requestUpdate();
       },
-      emit: (name, detail) => grid._emit(name, detail),
+      emit: (name, detail, cancelable) => grid._emit(name, detail, cancelable),
       setRowPainter: (kind, painter) => renderer.setRowPainter(kind, painter),
       setSort: (sort, source) => grid._setSort(sort, source),
       setGroup: (group, source) => grid._setGroup(group, source),
@@ -1962,6 +2066,21 @@ export class AeGrid extends LitElement {
         grid._viewFlag = { reason, source };
         grid.requestUpdate();
       },
+      // --- cell editing (it also uses `column` above)
+      suspendKeys: (suspended) => {
+        grid._keysSuspended = suspended;
+      },
+      setCellReadOnly: (readOnly) => {
+        grid._cellReadOnly = readOnly;
+      },
+      cellsChanged: (col, sourceIndices) => {
+        if (grid._pipeline.cellsChanged(col, sourceIndices)) {
+          grid._pipelineDirty = true;
+          grid.requestUpdate();
+        }
+        grid._contentVersion++;
+        grid._paint();
+      },
     };
   }
 
@@ -2000,6 +2119,7 @@ export class AeGrid extends LitElement {
       sortStateOf: this._sortStateOf,
       headerCheck: this._selectionMode === 'multiple' ? this._computeHeaderCheck() : null,
       cellSelected: this._cellSelected ?? undefined,
+      cellReadOnly: this._cellReadOnly,
     };
   }
 
