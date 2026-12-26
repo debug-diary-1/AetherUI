@@ -1,0 +1,276 @@
+/**
+ * Fixes of the fourth round: faults seen while the grid ran on 1,000,000 real rows. Each case is
+ * the mechanism at a small size; the numbers at a million rows are measured by hand.
+ */
+import { expect } from '@open-wc/testing';
+import type {
+  AeGrid,
+  AeGridFilterValuesRequestEventDetail,
+  AeGridRowsCancelEventDetail,
+  AeGridRowsRequestEventDetail,
+} from '../src/index';
+import { root } from './helpers';
+import { sales, serverGrid, settle, treeColumns, treeTable, wait } from './server-fake';
+
+/** The keys of a value, sorted, with the keys of what it holds: `{a, b: [{c}]}`. */
+function keysOf(value: unknown): string {
+  if (Array.isArray(value)) {
+    const inner = [...new Set(value.map(keysOf))].filter((text) => text !== '');
+    return `[${inner.join('|')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const parts = Object.keys(record)
+      .sort()
+      .map((key) => {
+        const inner = keysOf(record[key]);
+        return inner === '' ? key : `${key}: ${inner}`;
+      });
+    return `{${parts.join(', ')}}`;
+  }
+  return '';
+}
+
+const last = <T>(list: readonly T[]): T => list[list.length - 1];
+
+describe('ae-grid fourth-round fixes', () => {
+  describe('what a server request carries', () => {
+    it('a flat request has six keys, and the filters that are set', async () => {
+      const { grid, server } = await serverGrid(sales(600), { rowCount: 600 });
+      expect(keysOf(server.requests[0])).to.equal(
+        '{endRow, filters: {}, quickFilter, requestId, sort: [], startRow}',
+      );
+      expect(server.requests[0].endRow).to.equal(100);
+      grid.sort = [{ column: 'qty', direction: 'desc' }];
+      grid.filters = { region: { kind: 'text', op: 'contains', value: 'o' } };
+      grid.quickFilter = 'a';
+      grid.advancedFilter = { column: 'qty', kind: 'number', op: 'gt', value: 2 } as never;
+      grid.rowFilter = { mode: 'exclude', ids: ['s1'] };
+      await settle(grid, server);
+      const request = last(server.requests);
+      expect(keysOf(request)).to.equal(
+        '{advancedFilter: {conditions: [{column, kind, op, value}], op}, endRow, ' +
+          'filters: {region: {kind, op, value}}, quickFilter, requestId, ' +
+          'rowFilter: {count, mode}, sort: [{column, direction, nulls}], startRow}',
+      );
+      expect(request.sort).to.deep.equal([{ column: 'qty', direction: 'desc', nulls: 'last' }]);
+      expect(request.rowFilter).to.deep.equal({ mode: 'exclude', count: 1 });
+    });
+
+    it('a group level is sent as it is set: orderBy, orderColumn, direction, limit, limitScope', async () => {
+      const levels = [
+        {
+          column: 'region',
+          orderBy: 'aggregate' as const,
+          orderColumn: 'qty',
+          direction: 'desc' as const,
+          limit: 3,
+          limitScope: 'level' as const,
+        },
+        { column: 'country' },
+      ];
+      const { grid, server } = await serverGrid(
+        sales(600),
+        { group: true },
+        { group: levels, grandTotal: true },
+      );
+      const top = server.requests[0];
+      expect(keysOf(top)).to.equal(
+        '{aggregates: [{aggregate, column}], endRow, filters: {}, grandTotal, ' +
+          'group: [{column, direction, limit, limitScope, orderBy, orderColumn}|{column}], ' +
+          'groupKeys: [], quickFilter, requestId, sort: [], startRow}',
+      );
+      expect(top.group).to.deep.equal(levels);
+      expect(top.grandTotal).to.equal(true);
+      expect(top.aggregates).to.deep.equal([
+        { column: 'qty', aggregate: 'sum' },
+        { column: 'price', aggregate: 'max' },
+      ]);
+      // A level inside a group: the same keys without `grandTotal`, and `endRow` stops at the
+      // number of children the server gave for the group.
+      const first = grid.getRow(0);
+      const key = first && first.kind === 'group' ? first.group.key : null;
+      const children = first && first.kind === 'group' ? first.group.childCount : -1;
+      grid.setGroupExpanded([key], true);
+      await settle(grid, server);
+      const inner = last(server.requests);
+      expect(Object.keys(inner).sort().join(', ')).to.equal(
+        'aggregates, endRow, filters, group, groupKeys, quickFilter, requestId, sort, startRow',
+      );
+      expect(inner.groupKeys).to.deep.equal([key]);
+      expect(inner.endRow).to.equal(children);
+      expect(inner.group).to.deep.equal(levels);
+    });
+
+    it('a tree level has parentId and parentIds; a page adds page and pageSize on every level', async () => {
+      const { grid, server } = await serverGrid(
+        treeTable(5, 3, 3),
+        { tree: true },
+        { columns: treeColumns },
+      );
+      expect(Object.keys(server.requests[0]).sort().join(', ')).to.equal(
+        'endRow, filters, parentId, parentIds, quickFilter, requestId, sort, startRow',
+      );
+      expect(server.requests[0].parentId).to.equal(null);
+      expect(server.requests[0].parentIds).to.deep.equal([]);
+      grid.pagination = { pageSize: 2 };
+      await settle(grid, server);
+      grid.setRowExpanded(0, true);
+      await settle(grid, server);
+      const child = last(server.requests);
+      expect(Object.keys(child).sort().join(', ')).to.equal(
+        'endRow, filters, page, pageSize, parentId, parentIds, quickFilter, requestId, sort, startRow',
+      );
+      expect(child.parentId).to.equal('n0');
+      expect(child.parentIds).to.deep.equal(['n0']);
+      expect(child.page).to.equal(1);
+      expect(child.pageSize).to.equal(2);
+    });
+
+    it('a pivot level has pivot, groupKeys and pivotSort', async () => {
+      const pivot = {
+        rows: [{ column: 'region' }, { column: 'country' }],
+        columns: [{ column: 'year' }],
+        values: [{ column: 'qty', aggregate: 'sum' as const }],
+        rowTotals: true,
+        grandTotal: true,
+      };
+      const { grid, server } = await serverGrid(sales(600), { pivot: true }, { pivot });
+      expect(Object.keys(server.requests[0]).sort().join(', ')).to.equal(
+        'endRow, filters, groupKeys, pivot, pivotSort, quickFilter, requestId, sort, startRow',
+      );
+      expect(server.requests[0].pivot).to.deep.equal(pivot);
+      const columns = grid.getPivotColumns();
+      const value = columns.find((entry) => entry.kind === 'value');
+      const total = columns.find((entry) => entry.kind === 'total');
+      grid.sort = [
+        { column: value ? value.id : '', direction: 'desc' },
+        { column: 'pivot:rows', direction: 'asc' },
+        { column: total ? total.id : '', direction: 'asc', nulls: 'first' },
+      ];
+      await settle(grid, server);
+      expect(last(server.requests).pivotSort).to.deep.equal([
+        {
+          by: 'value',
+          keys: value ? value.keys : null,
+          column: 'qty',
+          aggregate: 'sum',
+          direction: 'desc',
+          nulls: 'last',
+        },
+        { by: 'rows', direction: 'asc', nulls: 'last' },
+        { by: 'total', column: 'qty', aggregate: 'sum', direction: 'asc', nulls: 'first' },
+      ]);
+    });
+
+    it('a detail request names the row and carries no sort or filter of the grid', async () => {
+      const { grid, server } = await serverGrid(
+        sales(600),
+        { rowCount: 600 },
+        {
+          detail: { template: 'keyValue', fields: ['region'], remote: true },
+          sort: [{ column: 'qty', direction: 'desc' }],
+          quickFilter: 'a',
+        },
+        { detail: () => [{ region: 'x' }] },
+      );
+      const id = grid.getRow(0)?.rowId ?? '';
+      grid.setDetailExpanded(id, true);
+      await settle(grid, server);
+      const asked = server.requests.filter((request) => request.detailOf !== undefined);
+      expect(asked.length).to.equal(1);
+      expect(asked[0]).to.deep.equal({
+        requestId: asked[0].requestId,
+        startRow: 0,
+        endRow: 10000,
+        sort: [],
+        filters: {},
+        quickFilter: '',
+        detailOf: id,
+      });
+    });
+
+    it('a values request and a cancel have their own keys', async () => {
+      const { grid, server } = await serverGrid(
+        sales(600),
+        { rowCount: 600 },
+        { quickFilter: 'a' },
+        { holds: (request) => request.sort.length > 0 },
+      );
+      const asked: AeGridFilterValuesRequestEventDetail[] = [];
+      grid.addEventListener('ae-grid-filter-values-request', (event) => {
+        asked.push((event as CustomEvent<AeGridFilterValuesRequestEventDetail>).detail);
+      });
+      grid.openColumnFilter('region');
+      const mode = root(grid).querySelector('[part="filter-panel"] select') as HTMLSelectElement;
+      mode.value = 'values';
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(40);
+      expect(asked.length).to.equal(1);
+      expect(Object.keys(asked[0]).sort().join(', ')).to.equal(
+        'columnId, field, filters, limit, quickFilter, requestId',
+      );
+      grid.closePopups();
+      // A request that is waiting when the view changes is cancelled by id, with the reason.
+      const cancels: AeGridRowsCancelEventDetail[] = [];
+      grid.addEventListener('ae-grid-rows-cancel', (event) => {
+        cancels.push((event as CustomEvent<AeGridRowsCancelEventDetail>).detail);
+      });
+      grid.sort = [{ column: 'qty', direction: 'asc' }];
+      await wait(40);
+      const held = server.held.map((request) => request.requestId);
+      expect(held.length).to.equal(1);
+      grid.sort = [];
+      await settle(grid, server);
+      expect(cancels).to.deep.equal([{ requestIds: held, reason: 'view' }]);
+    });
+
+    it('the README names every key that is sent, and no other key for a group level', async () => {
+      const text = await (await fetch(new URL('../README.md', import.meta.url))).text();
+      const from = text.indexOf('\n## Server-side rows');
+      const section = text.slice(from, text.indexOf('\n## Master/detail', from));
+      expect(section.length).to.be.greaterThan(5000);
+      const seen: AeGridRowsRequestEventDetail[] = [];
+      const collect = (server: { requests: AeGridRowsRequestEventDetail[] }) => {
+        seen.push(...server.requests);
+      };
+      collect((await serverGrid(sales(60), { rowCount: 60 }, { pagination: { pageSize: 20 } })).server);
+      collect(
+        (
+          await serverGrid(
+            sales(60),
+            { group: true },
+            { group: [{ column: 'region', orderBy: 'count' }], grandTotal: true },
+          )
+        ).server,
+      );
+      collect(
+        (await serverGrid(treeTable(3, 2, 2), { tree: true }, { columns: treeColumns })).server,
+      );
+      collect(
+        (
+          await serverGrid(
+            sales(60),
+            { pivot: true },
+            { pivot: { rows: [{ column: 'region' }], values: [{ column: 'qty' }] } },
+          )
+        ).server,
+      );
+      const keys = new Set<string>();
+      for (const request of seen) for (const key of Object.keys(request)) keys.add(key);
+      expect([...keys].sort().join(', ')).to.equal(
+        'aggregates, endRow, filters, grandTotal, group, groupKeys, page, pageSize, parentId, ' +
+          'parentIds, pivot, pivotSort, quickFilter, requestId, sort, startRow',
+      );
+      const missing = [...keys].filter((key) => !new RegExp(`\\b${key}\\b`).test(section));
+      expect(missing.join(', ')).to.equal('');
+      // The row of the table that describes `group`: the keys of a level are those of `grid.group`.
+      const row = section.split('\n').find((line) => line.startsWith('| `group` | `remote.group`')) ?? '';
+      expect(row).to.contain('orderBy?');
+      expect(row).to.contain('limitScope?');
+      expect(/\border\?/.test(row)).to.equal(false);
+      expect(row.includes('nulls?')).to.equal(false);
+      expect(/each level's `order`/.test(section)).to.equal(false);
+    });
+  });
+});

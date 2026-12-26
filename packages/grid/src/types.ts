@@ -1528,7 +1528,11 @@ export interface AeGridRowsRequestEventDetail {
    */
   rowFilter?: AeGridRowFilterInfo;
   // ---- server slice. `startRow` and `endRow` then count inside the level that is asked for.
-  /** `remote.group`: the group levels, outermost first. Present while the server groups. */
+  /**
+   * `remote.group`: the group levels, outermost first, as `grid.group` reads back (`orderBy`,
+   * `orderColumn`, `direction`, `limit` and `limitScope` where they are set). Present while the
+   * server groups.
+   */
   group?: AeGridGroupItem[];
   /**
    * `remote.group` and `remote.pivot`: the keys of the groups this level is inside, outermost
@@ -1538,7 +1542,10 @@ export interface AeGridRowsRequestEventDetail {
   groupKeys?: AeGridGroupKey[];
   /** `remote.group`: the aggregates the group rows show, one per column that has one. */
   aggregates?: Array<{ column: string; aggregate: AeGridAggregate }>;
-  /** `remote.group`: the grand-total row is shown; answer the top level with `total`. */
+  /**
+   * `remote.group`: the grand-total row is shown; answer with `total`. Only in requests for the
+   * top level (`groupKeys` is `[]`).
+   */
   grandTotal?: true;
   /** `remote.tree`: id of the row whose children are asked for; `null` for the top rows. */
   parentId?: AeGridRowId | null;
@@ -1551,7 +1558,7 @@ export interface AeGridRowsRequestEventDetail {
   /**
    * While the grid's `pagination` is on: the page on display (counted from 1) and its size. A
    * request for rows of the top level then asks for exactly that page: `startRow` is
-   * `(page - 1) * pageSize`.
+   * `(page - 1) * pageSize`. Requests for the levels inside a group or a row carry them too.
    */
   page?: number;
   pageSize?: number;

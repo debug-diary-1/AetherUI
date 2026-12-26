@@ -1234,7 +1234,7 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 | `debounce` | `number` | `60` | Milliseconds the viewport has to rest before rows are requested while it jumps (a scrollbar drag, `scrollToRow`). Scrolling into rows that adjoin the ones shown asks at once. 0–2000. |
 | `timeout` | `number` | `30000` | Milliseconds a request may stay unanswered, 1000–600000. After that its rows are shown as failed (see Failures), so a lost answer never leaves rows loading for ever. |
 
-**The request.** `ae-grid-rows-request` has `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter? }`: rows `startRow` (inclusive) to `endRow` (exclusive) of the result under that sort (`[{ column, direction }]`), those filters (as in `grid.filters`) and that quick filter. `advancedFilter` (as in `grid.advancedFilter`) and `rowFilter` (`{ mode, count }`, never the ids) are present only while they are set. One event per block; only blocks under the viewport (plus its overscan) and the block of the active cell are asked for.
+**The request.** `ae-grid-rows-request` has `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter? }`: rows `startRow` (inclusive) to `endRow` (exclusive) of the result under that sort (`[{ column, direction, nulls }]`, as `grid.sort` reads back: `nulls` is `'first'` or `'last'`, `[]` for no sort), those filters (as in `grid.filters`, `{}` for none) and that quick filter (`''` for none). `advancedFilter` (as in `grid.advancedFilter`) and `rowFilter` (`{ mode, count }`, never the ids) are present only while they are set. These six to eight keys are in every request; a request has no other key unless `remote` or the grid's settings add one of [those listed below](#what-else-the-server-can-do). `endRow` is `startRow` plus the block size, or the number of rows where that is known and smaller. One event per block; only blocks under the viewport (plus its overscan) and the block of the active cell are asked for.
 
 **The answer.** `provideRows(requestId, { rows, rowCount })`: `rows` are row objects (kept, not copied) in result order, starting at `startRow`. Fewer rows than asked for means the result ends there. `rowCount`, when given, replaces the grid's idea of the number of rows. An answer to a request that is outdated (the sort, a filter or the quick filter changed, `refreshRows()` was called, the block was dropped) returns `false` and is ignored, so answers may arrive late and in any order. Rows that are not objects are shown empty; surplus rows are ignored.
 
@@ -1272,14 +1272,14 @@ When more than one applies, a pivot wins over a tree and a tree over groups. All
 
 | Request key | Present | Meaning |
 | --- | --- | --- |
-| `group` | `remote.group`, while the grid groups | The group levels (`[{ column, order?, direction?, nulls?, orderColumn? }]`, as in `grid.group`). |
+| `group` | `remote.group`, while the grid groups | The group levels, outermost first, exactly as `grid.group` reads back: `[{ column, orderBy?, orderColumn?, direction?, limit?, limitScope? }]`. A key that was not set is not sent (`orderBy` then means `'key'`); the same list goes with every level. |
 | `groupKeys` | `remote.group`, `remote.pivot` | The keys of the groups this level is inside, outermost first. `[]` is the top level. |
-| `aggregates` | `remote.group` | `[{ column, aggregate }]`: the aggregates the group rows show. |
-| `grandTotal` | `remote.group`, while `grandTotal` is on | `true`: answer the top level with `total`. |
+| `aggregates` | `remote.group`, while the grid groups | `[{ column, aggregate }]`: the aggregates the group rows show (`[]` when no column has one). |
+| `grandTotal` | `remote.group`, while `grandTotal` is on, in requests for the top level only | `true`: answer with `total`. |
 | `parentId`, `parentIds` | `remote.tree` | The row whose children are asked for (`null`: the top rows), and the ids of its ancestors and its own, outermost first. |
 | `pivot`, `pivotSort` | `remote.pivot`, while the grid pivots | The pivot as in `grid.pivot`, and the entries of `sort` that name generated columns, read back as `{ by: 'rows' \| 'value' \| 'total', keys?, column?, aggregate?, direction, nulls }`. |
-| `page`, `pageSize` | the grid's [`pagination`](#pagination) | The page on display (counted from 1) and its size. |
-| `detailOf` | `detail.remote` | The request is for the [detail](#masterdetail) of the row with this id. |
+| `page`, `pageSize` | the grid's [`pagination`](#pagination) | The page on display (counted from 1) and its size. They go with every request while pages are on, also with the requests for the levels inside a group or a row of that page. |
+| `detailOf` | `detail.remote` | The request is for the [detail](#masterdetail) of the row with this id, not for rows of the grid: it has `startRow: 0`, `endRow: 10000`, `sort: []`, `filters: {}` and `quickFilter: ''` whatever the grid's sort and filters are, and none of the other keys of this table. |
 
 `startRow` and `endRow` always count **inside the level that is asked for**: rows 0 to 100 of the children of one group, of one row, or of the top level. Every level is loaded in blocks like the flat list, so a group with a million rows costs what a flat list of a million rows costs.
 
@@ -1326,12 +1326,12 @@ grid.group = [{ column: 'country' }, { column: 'city' }];
 grid.grandTotal = true;
 // Request for the top level:   { startRow: 0, endRow: 100, groupKeys: [], group: [...], aggregates: [{ column: 'amount', aggregate: 'sum' }], grandTotal: true, sort, filters, … }
 // Answer:                      { groups: [{ key: 'Finland', count: 5120, childCount: 14, aggregates: { amount: 81234.5 } }, …], rowCount: 37, total: { count: 1000000, aggregates: { amount: 1.2e9 } } }
-// Request when Finland opens:  { startRow: 0, endRow: 100, groupKeys: ['Finland'], … }           → { groups: [{ key: 'Turku', … }], rowCount: 14 }
+// Request when Finland opens:  { startRow: 0, endRow: 14, groupKeys: ['Finland'], … }            → { groups: [{ key: 'Turku', … }], rowCount: 14 }   (endRow: its childCount; no grandTotal)
 // Request when Turku opens:    { startRow: 0, endRow: 100, groupKeys: ['Finland', 'Turku'], … }  → { rows: [...], rowCount: 412 }
 ```
 
 - A level with fewer `groupKeys` than `group` has entries is made of groups; the level under the innermost group is made of rows.
-- Group rows look and behave like the grid's own: the same `group-row`, `group-toggle`, `group-label`, `group-count` and `group-aggregate` parts, `role="treegrid"` with `aria-level`, `aria-expanded`, `aria-posinset` and `aria-setsize`, ArrowRight / ArrowLeft / Enter / Space and a press on the toggle, `expandAll()` (opens the loaded groups, and every group that loads afterwards as it arrives), `collapseAll()`, `setGroupExpanded(keys, expanded)` and `getRow(index).group`. Counts, aggregates and the order of the groups are the server's: the request carries each level's `order` and `direction` and the grid's `sort`.
+- Group rows look and behave like the grid's own: the same `group-row`, `group-toggle`, `group-label`, `group-count` and `group-aggregate` parts, `role="treegrid"` with `aria-level`, `aria-expanded`, `aria-posinset` and `aria-setsize`, ArrowRight / ArrowLeft / Enter / Space and a press on the toggle, `expandAll()` (opens the loaded groups, and every group that loads afterwards as it arrives), `collapseAll()`, `setGroupExpanded(keys, expanded)` and `getRow(index).group`. Counts, aggregates and the order of the groups are the server's: the request carries each level's `orderBy`, `orderColumn` and `direction` (and its `limit` and `limitScope`, which are the server's to apply too) and the grid's `sort`.
 - The grand-total row stays at the bottom of the viewport and shows `total.count` and `total.aggregates`.
 - Open groups are kept by their key path and round-trip through `view.expansion` (at most 2,000 entries); a group that is open in a view is asked for as soon as its row is loaded. They survive `refreshRows()`, sorting and filtering.
 - `rowCount` and `aria-rowcount` count the rows on display (groups, and the rows of open groups), as with the grid's own grouping; a level that is open-ended makes it `-1`.
@@ -1343,7 +1343,7 @@ grid.grandTotal = true;
 grid.rowId = 'id';
 grid.remote = { tree: true };   // or { tree: { childCountField: 'kids' } }
 // Top rows:      { startRow: 0, endRow: 100, parentId: null, parentIds: [], … } → { rows: [{ id: 'a', name: 'Europe', childCount: 44 }, …], rowCount: 6 }
-// 'a' is opened: { startRow: 0, endRow: 100, parentId: 'a', parentIds: ['a'], … } → { rows: [...], rowCount: 44 }
+// 'a' is opened: { startRow: 0, endRow: 44, parentId: 'a', parentIds: ['a'], … }  → { rows: [...], rowCount: 44 }   (endRow: its childCount)
 ```
 
 A row whose `childCountField` holds a number above 0 has that many children, `true` means "some" (the grid learns how many when the row is opened), anything else is a leaf. Tree rows are data rows: they are selectable, editable and take details, and their first data column shows the indentation and the toggle (`tree-toggle` part). `getRow(index).tree` reports `{ level, childCount, descendantCount, expanded, parentId }` (`childCount` is `-1` while the server has only said "some", `descendantCount` is always `-1`: the grid does not know it). `setRowExpanded(rowIndex, expanded)`, `setGroupExpanded(path, expanded)` (the path is the ids of the row's ancestors and its own, outermost first), `expandAll()` (rows open as they load), `collapseAll()` and `view.expansion` work as with `tree`; the keyboard and ARIA are those of groups. `grid.tree` is not needed and not read: the server holds the hierarchy. Sorting and filtering are sent with every level; how a filter treats ancestors is the server's decision.
