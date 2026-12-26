@@ -153,7 +153,7 @@ export const DEFAULT_MESSAGES = {
   // ---- row features
   rowNumberHeader: '#',
   rowNumberLabel: 'Row number',
-  rowDragHeader: '',
+  rowDragHeader: '↕',
   rowDragLabel: 'Move row',
   rowDragHandle: 'Move row {row}',
   rowMoved: 'Row moved to position {position} of {count}',

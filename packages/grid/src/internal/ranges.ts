@@ -23,6 +23,7 @@ import type {
   AeGridXlsxExportOptions,
 } from '../types.js';
 import { announce } from './announce.js';
+import { rowNumberColumn } from './columns.js';
 import type { Block, CellSnapshot } from './cell-io.js';
 import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
 import { Slicer } from './chunked.js';
@@ -1274,6 +1275,10 @@ export function rangesLayer(): GridLayer & RangesApi {
         cols = wanted;
       } else if (raw.columns !== undefined) {
         warn(`${what}.columns must be an array of column ids and was ignored`);
+      }
+      // Row features slice: the row numbers as a first column, when asked for.
+      if (cols.length > 0 && flag(raw, 'rowNumbers', false, what)) {
+        cols = [rowNumberColumn(h.msg('rowNumberHeader')), ...cols];
       }
       blocks = cols.length > 0 ? [{ top: 0, bottom: view.rowCount - 1, cols }] : [];
     }

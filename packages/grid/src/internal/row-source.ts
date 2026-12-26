@@ -78,6 +78,19 @@ class ArraySource extends MemorySource {
     this.rowCount = rows.length;
   }
 
+  /** Row features slice: move a row within the caller's array, in place. */
+  move(fromIndex: number, toIndex: number): boolean {
+    const rows = this.rows as unknown[];
+    if (!validMove(fromIndex, toIndex, this.rowCount) || Object.isFrozen(rows)) return false;
+    try {
+      const [row] = rows.splice(fromIndex, 1);
+      rows.splice(toIndex, 0, row);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   value(sourceIndex: number, col: Col): unknown {
     const row = this.rows[sourceIndex];
     if (row === null || typeof row !== 'object') return undefined;
@@ -124,6 +137,19 @@ class ArraySource extends MemorySource {
       return false;
     }
   }
+}
+
+/** Row features slice: whether two indices describe a move inside `count` rows. */
+function validMove(fromIndex: number, toIndex: number, count: number): boolean {
+  return (
+    Number.isInteger(fromIndex) &&
+    Number.isInteger(toIndex) &&
+    fromIndex >= 0 &&
+    toIndex >= 0 &&
+    fromIndex < count &&
+    toIndex < count &&
+    fromIndex !== toIndex
+  );
 }
 
 /** Rows as one array (or typed array) per field. */
@@ -176,6 +202,28 @@ class ColumnarSource extends MemorySource {
   protected rawId(sourceIndex: number): unknown {
     const column = this.columns[this.idField];
     return column ? column[sourceIndex] : undefined;
+  }
+
+  /**
+   * Row features slice: move a row in every column, in place. Only the values between the two
+   * indices are shifted, so the cost is the distance of the move, not the number of rows.
+   */
+  move(fromIndex: number, toIndex: number): boolean {
+    if (!validMove(fromIndex, toIndex, this.rowCount)) return false;
+    const columns = Object.keys(this.columns).map((key) => this.columns[key]);
+    // All or nothing: a frozen column would leave the row torn between two positions.
+    if (columns.some((column) => Object.isFrozen(column))) return false;
+    for (const column of columns) {
+      const values = column as unknown as {
+        [index: number]: unknown;
+        copyWithin(target: number, start: number, end: number): unknown;
+      };
+      const value = values[fromIndex];
+      if (fromIndex < toIndex) values.copyWithin(fromIndex, fromIndex + 1, toIndex + 1);
+      else values.copyWithin(toIndex + 1, toIndex, fromIndex);
+      values[toIndex] = value;
+    }
+    return true;
   }
 
   /** Cell editing: `columns[field][sourceIndex] = value` on the caller's array or typed array. */

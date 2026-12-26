@@ -739,6 +739,161 @@ export const gridStyles = css`
     transform: translate(-30%, -50%) rotate(45deg);
   }
 
+  /* ---------------------------------------------------------------- row features slice */
+
+  .rownum-cell {
+    font-variant-numeric: tabular-nums;
+    color: var(
+      --ae-grid-row-number-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+    user-select: none;
+  }
+
+  .header-cell.rownum-cell {
+    justify-content: flex-end;
+  }
+
+  .header-cell.rowdrag-cell,
+  .header-cell.rownum-cell {
+    cursor: default;
+  }
+
+  /* The handle fills its cell: a target of at least 36 x row height, also for a finger. */
+  .row-drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: var(--ae-grid-row-drag-handle-color, currentColor);
+    opacity: 0.6;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .row-drag-handle::before {
+    content: '';
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow:
+      5px 0 0 currentColor,
+      0 -5px 0 currentColor,
+      5px -5px 0 currentColor,
+      0 5px 0 currentColor,
+      5px 5px 0 currentColor;
+    transform: translateX(-2.5px);
+  }
+
+  .row:hover .row-drag-handle,
+  .cell:focus .row-drag-handle {
+    opacity: 1;
+  }
+
+  .row-drag-handle[aria-disabled='true'] {
+    opacity: 0.25;
+    cursor: not-allowed;
+  }
+
+  .base[data-row-dragging] {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  .row-drop-indicator {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    z-index: 3;
+    height: 2px;
+    background: var(--ae-grid-drop-indicator-color, var(--_accent));
+    pointer-events: none;
+  }
+
+  .row-drop-indicator[hidden] {
+    display: none;
+  }
+
+  /*
+   * Conditional formatting. The text keeps the cell's own color, so its contrast is the grid's;
+   * the tone is a tint laid over the background (an inset shadow, so pinned cells stay opaque)
+   * plus a mark in front of the value, which is what is left in forced colors.
+   */
+  .cell[data-bold] {
+    font-weight: var(--ae-grid-tone-bold-weight, 700);
+  }
+
+  .cell[data-tone]::before {
+    content: var(--_mark);
+    display: inline-block;
+    margin-inline-end: 0.375em;
+    font-size: 0.75em;
+    font-weight: 700;
+    color: var(--_tone-fg, currentColor);
+  }
+
+  .cell[data-tone] {
+    box-shadow: inset 0 0 0 100vmax
+      color-mix(in srgb, var(--_tone) var(--ae-grid-tone-strength, 14%), transparent);
+  }
+
+  .cell[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+    --_tone-fg: var(--ae-grid-tone-positive-fg);
+    --_mark: '▲';
+  }
+
+  .cell[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+    --_tone-fg: var(--ae-grid-tone-negative-fg);
+    --_mark: '▼';
+  }
+
+  .cell[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+    --_tone-fg: var(--ae-grid-tone-warning-fg);
+    --_mark: '!';
+  }
+
+  .cell[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+    --_tone-fg: var(--ae-grid-tone-info-fg);
+    --_mark: 'i';
+  }
+
+  /* Muted has no tint: less ink and an italic face. */
+  .cell[data-tone='muted'] {
+    --_tone: transparent;
+    --_mark: none;
+    font-style: italic;
+    color: var(--ae-grid-tone-muted-fg, color-mix(in srgb, var(--_fg) 72%, var(--_bg)));
+  }
+
+  .tooltip {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    max-width: min(28rem, calc(100vw - 8px));
+    margin: 0;
+    padding: 0.375rem 0.5rem;
+    overflow: visible;
+    font: inherit;
+    font-size: 0.8125rem;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 1.35;
+    text-align: start;
+    text-indent: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ae-grid-tooltip-fg, var(--ae-text-inverse, Canvas));
+    background: var(--ae-grid-tooltip-bg, var(--ae-text-primary, CanvasText));
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+  }
+
   /* ---------------------------------------------------------------- column menus slice */
 
   .header-menu-button {

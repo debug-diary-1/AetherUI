@@ -12,6 +12,7 @@ import type { ColumnGroupsLayer } from './internal/column-groups.js';
 import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
+  CellDecor,
   CellRef,
   CellSelectedTest,
   Col,
@@ -161,6 +162,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
  * @property {AeGridColumnGroup[]} columnGroups - Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
+ * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
+ * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
+ * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -182,6 +186,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
+ * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -236,6 +241,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart header-group-cell - The header cell of a column group, spanning its columns
  * @csspart header-group-label - Text of a column group header
  * @csspart header-group-toggle - Collapse/expand chevron of a collapsible column group
+ * @csspart row-drag-handle - Handle in the row drag column that moves its row
+ * @csspart row-drop-indicator - Line that shows where a dragged row will be placed
+ * @csspart tooltip - Tooltip with the full text of a truncated cell
+ * @csspart busy - Indicator shown while a sort, filter or grouping takes longer than a moment
+ * @csspart range-handle - Handle at a corner of a cell range on touch screens
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -347,6 +357,11 @@ export class AeGrid extends LitElement {
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
     // Column groups slice
     columnGroups: { attribute: false, noAccessor: true },
+    // Row features slice
+    rowNumbers: { type: Boolean, attribute: 'row-numbers', noAccessor: true },
+    rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
+    // Localisation slice
+    messages: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -454,6 +469,10 @@ export class AeGrid extends LitElement {
   private _headerOffset = 0;
   // Localisation slice: the grid's messages.
   private _messages = new MessageTable();
+  // Row features slice (the behavior lives in internal/row-features.ts)
+  private _rowNumbers = false;
+  private _rowDrag = false;
+  private _cellDecor: CellDecor | null = null;
 
   constructor() {
     super();
@@ -548,6 +567,7 @@ export class AeGrid extends LitElement {
     const old = this._locale;
     this._locale = typeof value === 'string' ? value : '';
     this._formatter.setLocale(this._locale);
+    this._messages.locale = this._formatter.resolvedLocale;
     this._contentVersion++;
     if (this._sort.length) this._pipelineDirty = true;
     this.requestUpdate('locale', old);
@@ -838,6 +858,73 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end column groups slice
+
+  // ---------------------------------------------------------------- row features slice
+
+  /**
+   * Show a column, pinned to the inline start, with each row's position in the view (1 for the
+   * first row shown). It is not part of copies and exports unless an export asks for it.
+   */
+  get rowNumbers(): boolean {
+    return this._rowNumbers;
+  }
+
+  set rowNumbers(value: boolean) {
+    const old = this._rowNumbers;
+    this._rowNumbers = !!value;
+    this._syncRowColumns();
+    this.requestUpdate('rowNumbers', old);
+  }
+
+  /**
+   * Show a column of drag handles, pinned to the inline start. Dragging a handle, or
+   * Alt+ArrowUp/ArrowDown on a row, fires a cancelable `ae-grid-row-move`; with `editMode="apply"`
+   * the grid then moves the row in `data`. Rows cannot be moved while sorted, filtered or grouped.
+   */
+  get rowDrag(): boolean {
+    return this._rowDrag;
+  }
+
+  set rowDrag(value: boolean) {
+    const old = this._rowDrag;
+    this._rowDrag = !!value;
+    this._syncRowColumns();
+    this.requestUpdate('rowDrag', old);
+  }
+
+  /** The grid's own columns in front of the others, wide enough for the largest row number. */
+  private _syncRowColumns(): void {
+    const digits = String(Math.max(1, this._view.rowCount)).length;
+    this._columns.setRowColumns(
+      this._rowDrag ? this._messages.text('rowDragHeader') : null,
+      this._rowNumbers ? this._messages.text('rowNumberHeader') : null,
+      Math.max(44, 26 + digits * 9),
+    );
+  }
+
+  // ---------------------------------------------------------------- end row features slice
+
+  // ---------------------------------------------------------------- localisation slice
+
+  /**
+   * Overrides for the texts the grid shows and announces: `{ empty: 'Keine Zeilen', … }`. Keys are
+   * the message keys listed in the README; a text may contain the `{placeholders}` of its
+   * default. Plural variants are keyed `key#one`, `key#few`, …. Unknown keys and values that are
+   * not strings are ignored; text longer than 500 characters is cut. Reading returns the
+   * overrides in effect.
+   */
+  get messages(): Record<string, string> {
+    return this._messages.get();
+  }
+
+  set messages(value: Record<string, string>) {
+    this._messages.set(value);
+    this._syncRowColumns();
+    this._contentVersion++;
+    this.requestUpdate();
+  }
+
+  // ---------------------------------------------------------------- end localisation slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -2045,6 +2132,8 @@ export class AeGrid extends LitElement {
 
   /** Size the scrollable area. Runs before every paint; does nothing when sizes are unchanged. */
   private _syncGeometry(): void {
+    // Row features slice: the row number column is as wide as the largest number needs.
+    if (this._rowNumbers) this._syncRowColumns();
     const layout = this._columns.layout;
     const count = this._view.rowCount;
     const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._headerOffset}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
@@ -2214,6 +2303,10 @@ export class AeGrid extends LitElement {
       },
       columnGroupPath: (columnId) => grid._colGroups.pathOf(columnId),
       msg: grid._messages.text,
+      setCellDecor: (decor) => {
+        grid._cellDecor = decor;
+      },
+      moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
     };
   }
 
@@ -2221,6 +2314,48 @@ export class AeGrid extends LitElement {
     this._formatter.text(this._source.value(sourceIndex, col), col);
 
   private _isSelected = (sourceIndex: number): boolean => this._selection.has(sourceIndex);
+
+  /** Row features slice: text of a cell of one of the grid's own columns. */
+  private _specialText = (viewIndex: number, col: Col): string =>
+    col.special === 'rownum' ? String(viewIndex + 1) : '';
+
+  /**
+   * Row features slice: move a row inside `data` (apply mode). Source indices are the identity of
+   * rows for the selection and the active cell, so both are carried over by hand, and the source
+   * is replaced like for a new `data` (which also drops sort keys and the edit history).
+   */
+  private _moveSourceRow(from: number, to: number): boolean {
+    if (this._editMode !== 'apply' || !this._source.move) return false;
+    const moved = (index: number): number =>
+      index === from
+        ? to
+        : from < to
+          ? index > from && index <= to
+            ? index - 1
+            : index
+          : index >= to && index < from
+            ? index + 1
+            : index;
+    const selected = this._selection.count > 0 ? this._selection.indices() : [];
+    const anchor = this._selection.anchor;
+    const active = this._activeSource;
+    if (!this._source.move(from, to)) return false;
+    // Nothing is carried over by id: the old source would read ids at positions that moved.
+    this._selection.clear();
+    this._activeSource = -1;
+    this._heldActive = null;
+    this._setSource();
+    for (const index of selected) this._selection.set(moved(index), true);
+    this._selection.anchor = anchor >= 0 ? moved(anchor) : anchor;
+    this._selectionVersion++;
+    if (active >= 0) {
+      this._activeSource = moved(active);
+      if (this._activeRow >= 0) this._activeRow = this._view.viewIndexOf(this._activeSource);
+    }
+    this.requestUpdate();
+    this._paint();
+    return true;
+  }
 
   private _sortStateOf = (colId: string) => {
     const index = this._sortIndex.get(colId);
@@ -2254,6 +2389,8 @@ export class AeGrid extends LitElement {
       cellSelected: this._cellSelected ?? undefined,
       cellReadOnly: this._cellReadOnly,
       headerRows: this._headerRows,
+      specialText: this._specialText,
+      cellDecor: this._cellDecor,
     };
   }
 

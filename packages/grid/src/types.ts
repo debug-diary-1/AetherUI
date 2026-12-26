@@ -135,6 +135,14 @@ export interface AeGridColumn {
    * Empty cells are skipped by every function. `sum` and `avg` need a number or boolean column.
    */
   aggregate?: AeGridAggregate;
+  // --- row features slice
+  /**
+   * Conditional formatting as data: the first rule whose `when` a cell's value satisfies gives the
+   * cell its `tone` and/or `bold`. At most 20 rules are used.
+   */
+  conditional?: AeGridConditionalRule[];
+  /** Default `false`. `true` shows the full text of a truncated cell in a tooltip on hover and on keyboard focus. */
+  tooltip?: boolean;
   // --- cell editing
   /** Default `false`. `true` lets the user edit the column's cells. */
   editable?: boolean;
@@ -413,6 +421,48 @@ export interface AeGridColumnGroupToggleEventDetail {
 
 // ---------------------------------------------------------------- end column groups slice
 
+// ---------------------------------------------------------------- row features slice
+
+/** What a conditional formatting rule gives a cell. The colors come from `--ae-grid-tone-*`. */
+export type AeGridConditionalTone = 'positive' | 'negative' | 'warning' | 'info' | 'muted';
+
+/**
+ * The condition of a rule: a column filter without the need to name its kind, which defaults to
+ * the column's type (`{ op: 'gt', value: 100 }` on a number column, `{ op: 'contains', value:
+ * 'late' }` on a text column, `{ op: 'before', value: '2024-01-01' }` on a date column,
+ * `{ op: 'equals', value: true }` on a boolean column). It is decided like the filter.
+ */
+export type AeGridConditionalWhen =
+  | (Omit<AeGridTextFilter, 'kind'> & { kind?: 'text' })
+  | (Omit<AeGridNumberFilter, 'kind' | 'value'> & {
+      kind?: 'number';
+      value?: number | string | bigint | boolean;
+    })
+  | (Omit<AeGridDateFilter, 'kind'> & { kind?: 'date' })
+  | AeGridSetFilter;
+
+/** One conditional formatting rule of a column. A rule needs a `tone`, `bold`, or both. */
+export interface AeGridConditionalRule {
+  when: AeGridConditionalWhen;
+  tone?: AeGridConditionalTone;
+  /** Default `false`. */
+  bold?: boolean;
+}
+
+/** A row is about to move (drag of the row handle, or Alt+ArrowUp/ArrowDown). Cancelable. */
+export interface AeGridRowMoveEventDetail {
+  rowId: AeGridRowId;
+  /** Index of the row in the view before the move. */
+  fromIndex: number;
+  /** Index the row has after the move. */
+  toIndex: number;
+  /** Id of the row it is placed before; `null` when it becomes the last row. */
+  beforeRowId: AeGridRowId | null;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end row features slice
+
 /** Columnar data: one array or typed array per field, all rows at the same index. */
 export interface AeGridColumnarData {
   columns: Record<string, ArrayLike<unknown>>;
@@ -669,6 +719,12 @@ export interface AeGridExportOptions {
    * group's header in the first column of each run of its columns. Default `false`.
    */
   groupHeaders?: boolean;
+  /**
+   * Row features slice: write the row numbers as a first column (`scope: "view"` only). The
+   * number is the row's position among the rows written. Default `false`: the row number column
+   * of the grid is never part of a file or a copy.
+   */
+  rowNumbers?: boolean;
   /** `"raw"` (default): values (typed cells in XLSX). `"formatted"`: the text shown in the grid. */
   values?: 'raw' | 'formatted';
   /** When set, the browser also saves the file under this name (the extension is added if missing). */

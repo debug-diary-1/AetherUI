@@ -124,6 +124,7 @@ export class Renderer {
     const header = owner === this.header;
     const special = laid.col.special;
     let rec = !header && !special ? this.freeCells.pop() : undefined;
+    // (Cells of the grid's own columns are never pooled: layers put controls into them.)
     if (rec) {
       rec.owner = owner;
       rec.laid = laid;
@@ -202,7 +203,10 @@ export class Renderer {
       if (laid.x === 0) cls += ' pinned-edge';
       style = `inset-inline-end:${this.rightWidth - laid.x - laid.width}px;order:${SPACER_ORDER + 1 + laid.index};${align}`;
     }
-    if (laid.col.special) cls += ' check-cell';
+    const special = laid.col.special;
+    if (special === 'select' || special === 'rowdrag') cls += ' check-cell';
+    // Row features slice: the row number and drag handle columns.
+    if (special && special !== 'select') cls += ` ${special}-cell`;
     if (header && laid.col.sortable) cls += ' sortable';
     if (rec.el === this.activeEl) cls += ' active';
     rec.el.className = cls;
@@ -221,7 +225,7 @@ export class Renderer {
       rec.el.tabIndex = -1;
       this.activeEl = null;
     }
-    if (row !== this.header && !rec.check && this.freeCells.length < MAX_FREE_CELLS) {
+    if (row !== this.header && !rec.laid.col.special && this.freeCells.length < MAX_FREE_CELLS) {
       this.freeCells.push(rec);
     }
   }
@@ -285,11 +289,19 @@ export class Renderer {
         rec.check.setAttribute('aria-checked', row.selected ? 'true' : 'false');
         continue;
       }
-      const text = source < 0 ? '' : state.text(source, rec.laid.col);
+      const col = rec.laid.col;
+      const text =
+        source < 0
+          ? ''
+          : col.special
+            ? state.specialText(row.viewIndex, col)
+            : state.text(source, col);
       if (text !== rec.shown) {
         rec.text.data = text;
         rec.shown = text;
       }
+      // Row features slice: tone, tooltip target and drag handle of the cell.
+      if (state.cellDecor) state.cellDecor(rec.el, row.viewIndex, source, col, text);
       // Cell editing: non-editable cells of an editable grid say so.
       const readOnly =
         state.cellReadOnly !== null && source >= 0 && state.cellReadOnly(source, rec.laid.col);

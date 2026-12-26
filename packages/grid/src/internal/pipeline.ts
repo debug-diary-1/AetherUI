@@ -699,6 +699,8 @@ export class Pipeline {
       editable: false,
       editor: defaultEditor(type),
       readOnlyField: null,
+      conditional: [],
+      tooltip: false,
     });
     const parent = column(parentField);
     needed.set(keyId(parent), parent);

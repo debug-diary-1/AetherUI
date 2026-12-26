@@ -1,0 +1,502 @@
+/**
+ * Row features slice: the row drag handle column and row moves, conditional formatting of cells,
+ * and the tooltip of truncated cells. The row number column needs no code here: it is a column
+ * the column model adds and the renderer fills. See INTERNALS.md, "Row features".
+ */
+import type {
+  AeGridChangeSource,
+  AeGridConditionalTone,
+  AeGridFilters,
+  AeGridGroupItem,
+  AeGridRowMoveEventDetail,
+  AeGridSortItem,
+  AeGridTree,
+} from '../types.js';
+import { announce } from './announce.js';
+import { matchConditional } from './conditional.js';
+import type { CellRef, Col, GridHost, GridLayer } from './contracts.js';
+import { ROW_DATA } from './contracts.js';
+
+const DRAG_THRESHOLD = 4;
+/** Distance from the top or bottom edge of the body at which a row drag scrolls. */
+const SCROLL_ZONE = 28;
+const TOOLTIP_DELAY = 500;
+const MAX_TOOLTIP_TEXT = 1000;
+const TONE_MESSAGE = {
+  positive: 'tonePositive',
+  negative: 'toneNegative',
+  warning: 'toneWarning',
+  info: 'toneInfo',
+  muted: 'toneMuted',
+} as const;
+const topLayer = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
+let instances = 0;
+
+interface GridElement extends HTMLElement {
+  rowDrag: boolean;
+  editMode: 'request' | 'apply';
+  sort: AeGridSortItem[];
+  filters: AeGridFilters;
+  quickFilter: string;
+  group: AeGridGroupItem[];
+  tree: AeGridTree | null;
+  readonly scrollElement: HTMLElement | null;
+}
+
+interface CellState {
+  tone: AeGridConditionalTone | null;
+  bold: boolean;
+}
+
+interface Drag {
+  from: number;
+  colId: string;
+  startY: number;
+  y: number;
+  started: boolean;
+  slot: number;
+  frame: number;
+  indicator: HTMLElement | null;
+}
+
+interface Tip {
+  el: HTMLElement;
+  cell: HTMLElement;
+  row: number;
+  colId: string;
+  top: number;
+  x: number;
+}
+
+export function rowFeaturesLayer(): GridLayer {
+  let host: GridHost | null = null;
+  const instance = ++instances;
+  const states = new WeakMap<HTMLElement, CellState>();
+  let toneHost: HTMLElement | null = null;
+  const toneSpans = new Map<AeGridConditionalTone, HTMLElement>();
+  /** Whether rows can be moved; decided once per paint. */
+  let blocked: boolean | null = null;
+  let drag: Drag | null = null;
+  let tip: Tip | null = null;
+  let tipTimer = 0;
+  let tipCount = 0;
+
+  const grid = () => (host as GridHost).element as GridElement;
+
+  // ---------------------------------------------------------------- conditional formatting
+
+  /** Hidden text a toned cell is described by, so the tone is not conveyed by color alone. */
+  function toneDescription(tone: AeGridConditionalTone): string {
+    const h = host as GridHost;
+    if (!toneHost) {
+      toneHost = document.createElement('div');
+      toneHost.className = 'tone-descriptions';
+      toneHost.hidden = true;
+      h.overlay.appendChild(toneHost);
+    }
+    let span = toneSpans.get(tone);
+    if (!span) {
+      span = document.createElement('span');
+      span.id = `ae-grid-tone-${instance}-${tone}`;
+      toneHost.appendChild(span);
+      toneSpans.set(tone, span);
+    }
+    const text = h.msg(TONE_MESSAGE[tone]);
+    if (span.textContent !== text) span.textContent = text;
+    return span.id;
+  }
+
+  function describedBy(cell: HTMLElement, tone: AeGridConditionalTone | null): void {
+    const ids: string[] = [];
+    if (tone) ids.push(toneDescription(tone));
+    if (tip && tip.cell === cell) ids.push(tip.el.id);
+    if (ids.length) cell.setAttribute('aria-describedby', ids.join(' '));
+    else cell.removeAttribute('aria-describedby');
+  }
+
+  function decorate(cell: HTMLElement, viewIndex: number, sourceIndex: number, col: Col): void {
+    const h = host as GridHost;
+    if (col.special) {
+      if (col.special === 'rowdrag') decorateHandle(cell, viewIndex);
+      return;
+    }
+    const before = states.get(cell);
+    // Most cells have no rules and never had a tone: nothing to do.
+    if (col.conditional.length === 0 && !before) return;
+    const rule =
+      col.conditional.length > 0 && sourceIndex >= 0
+        ? matchConditional(col.conditional, h.value(sourceIndex, col))
+        : null;
+    const tone = rule ? rule.tone : null;
+    const bold = rule ? rule.bold : false;
+    if (before && before.tone === tone && before.bold === bold) {
+      if (tone) toneDescription(tone);
+      return;
+    }
+    if (tone) cell.setAttribute('data-tone', tone);
+    else cell.removeAttribute('data-tone');
+    if (bold) cell.setAttribute('data-bold', '');
+    else cell.removeAttribute('data-bold');
+    cell.setAttribute('part', tone ? `cell tone-${tone}` : 'cell');
+    describedBy(cell, tone);
+    if (!tone && !bold) states.delete(cell);
+    else states.set(cell, { tone, bold });
+  }
+
+  // ---------------------------------------------------------------- row moves
+
+  /** Rows have a position of their own only while nothing sorts, filters or groups them. */
+  function movesBlocked(): boolean {
+    if (blocked !== null) return blocked;
+    const g = grid();
+    blocked =
+      g.sort.length > 0 ||
+      g.quickFilter !== '' ||
+      g.group.length > 0 ||
+      g.tree !== null ||
+      Object.keys(g.filters).length > 0;
+    return blocked;
+  }
+
+  function decorateHandle(cell: HTMLElement, viewIndex: number): void {
+    const h = host as GridHost;
+    let handle = cell.firstElementChild as HTMLElement | null;
+    if (!handle || !handle.classList.contains('row-drag-handle')) {
+      handle = document.createElement('span');
+      handle.className = 'row-drag-handle';
+      handle.setAttribute('part', 'row-drag-handle');
+      handle.setAttribute('role', 'button');
+      handle.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+      cell.appendChild(handle);
+    }
+    const label = h.msg('rowDragHandle', { row: viewIndex + 1 });
+    if (handle.getAttribute('aria-label') !== label) handle.setAttribute('aria-label', label);
+    const disabled = movesBlocked() ? 'true' : 'false';
+    if (handle.getAttribute('aria-disabled') !== disabled) {
+      handle.setAttribute('aria-disabled', disabled);
+    }
+  }
+
+  /**
+   * Ask for a row to be moved. Fires the cancelable event; with `editMode="apply"` the grid then
+   * moves the row in the data. Returns whether the data changed.
+   */
+  function requestMove(from: number, to: number, source: AeGridChangeSource): boolean {
+    const h = host as GridHost;
+    const view = h.view;
+    const count = view.rowCount;
+    if (from === to || from < 0 || to < 0 || from >= count || to >= count) return false;
+    const sourceAt = (index: number) => view.sourceAt(index);
+    const fromSource = sourceAt(from);
+    if (fromSource < 0) return false;
+    // The row it ends up in front of, among the rows as they are now.
+    const next = to > from ? to + 1 : to;
+    const nextSource = next < count ? sourceAt(next) : -1;
+    const detail: AeGridRowMoveEventDetail = {
+      rowId: h.source.rowId(fromSource),
+      fromIndex: from,
+      toIndex: to,
+      beforeRowId: nextSource >= 0 ? h.source.rowId(nextSource) : null,
+      source,
+    };
+    if (!h.emit('ae-grid-row-move', detail, true)) return false;
+    const position = { position: to + 1, count };
+    if (h.moveSourceRow(fromSource, sourceAt(to))) {
+      announce(h.msg('rowMoved', position));
+      return true;
+    }
+    // The application owns the data: it moves the row (or not) in answer to the event.
+    announce(h.msg('rowMoveRequested', position));
+    return false;
+  }
+
+  function endDrag(): void {
+    if (!drag) return;
+    window.removeEventListener('pointermove', onDragMove);
+    window.removeEventListener('pointerup', onDragEnd);
+    window.removeEventListener('pointercancel', endDrag);
+    window.removeEventListener('keydown', onDragKey, true);
+    cancelAnimationFrame(drag.frame);
+    drag.indicator?.remove();
+    (host as GridHost).overlay.removeAttribute('data-row-dragging');
+    drag = null;
+  }
+
+  /** Where the pointer says the row should go: a slot between rows, from the row metrics. */
+  function updateDrag(): void {
+    const h = host as GridHost;
+    const viewport = grid().scrollElement;
+    if (!drag || !viewport || !drag.indicator) return;
+    const rect = viewport.getBoundingClientRect();
+    const bodyTop = rect.top + viewport.clientHeight - h.bodyHeight;
+    const y = h.virtualTop + (drag.y - bodyTop);
+    const count = h.view.rowCount;
+    const metrics = h.metrics;
+    const index = metrics.indexAt(y);
+    let slot = y > metrics.top(index) + metrics.height(index) / 2 ? index + 1 : index;
+    slot = Math.max(0, Math.min(count, slot));
+    drag.slot = slot;
+    const top =
+      slot < count
+        ? metrics.top(slot)
+        : count > 0
+          ? metrics.top(count - 1) + metrics.height(count - 1)
+          : 0;
+    drag.indicator.style.transform = `translateY(${top - h.scrollOffset - 1}px)`;
+    // Dropping a row where it already is moves nothing.
+    drag.indicator.hidden = slot === drag.from || slot === drag.from + 1;
+    const local = drag.y - bodyTop;
+    const direction = local < SCROLL_ZONE ? -1 : local > h.bodyHeight - SCROLL_ZONE ? 1 : 0;
+    if (direction !== 0 && drag.frame === 0) {
+      drag.frame = requestAnimationFrame(() => {
+        if (!drag) return;
+        drag.frame = 0;
+        // Less than a viewport per frame, exact also where scrolling is scaled.
+        if (h.scrollBy(0, direction * Math.max(8, Math.round(h.bodyHeight / 12)))) updateDrag();
+      });
+    }
+  }
+
+  function onDragMove(event: PointerEvent): void {
+    const h = host as GridHost;
+    if (!drag) return;
+    drag.y = event.clientY;
+    if (!drag.started) {
+      if (Math.abs(drag.y - drag.startY) < DRAG_THRESHOLD) return;
+      drag.started = true;
+      const indicator = document.createElement('div');
+      indicator.className = 'row-drop-indicator';
+      indicator.setAttribute('part', 'row-drop-indicator');
+      indicator.setAttribute('aria-hidden', 'true');
+      h.body.appendChild(indicator);
+      drag.indicator = indicator;
+      h.overlay.setAttribute('data-row-dragging', '');
+    }
+    event.preventDefault();
+    updateDrag();
+  }
+
+  function onDragEnd(): void {
+    if (!drag) return;
+    const { from, slot, started, colId } = drag;
+    endDrag();
+    if (!started) return;
+    // The click that ends a drag must not select a row.
+    const swallow = (event: Event) => event.stopPropagation();
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+    const to = slot > from ? slot - 1 : slot;
+    if (to === from) return;
+    if (requestMove(from, to, 'user')) (host as GridHost).setActive(to, colId, true);
+  }
+
+  function onDragKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    endDrag();
+  }
+
+  // ---------------------------------------------------------------- tooltip
+
+  function hideTip(): void {
+    clearTimeout(tipTimer);
+    tipTimer = 0;
+    if (!tip) return;
+    const { el, cell } = tip;
+    tip = null;
+    el.remove();
+    describedBy(cell, states.get(cell)?.tone ?? null);
+  }
+
+  /** The body cell an event came from, when its column has tooltips. */
+  function tipTarget(event: Event): { cell: HTMLElement; row: number; col: Col } | null {
+    const h = host as GridHost;
+    const start = event.target;
+    if (!(start instanceof Element)) return null;
+    const cell = start.closest<HTMLElement>('[role="gridcell"]');
+    if (!cell || !h.body.contains(cell)) return null;
+    const id = cell.getAttribute('data-column-id');
+    const col = id === null ? undefined : h.column(id);
+    if (!col || !col.tooltip) return null;
+    const row = Number(cell.parentElement?.getAttribute('aria-rowindex')) - 2 - h.headerRows;
+    if (!(row >= 0) || h.cellElement(row, col.id) !== cell) return null;
+    return { cell, row, col };
+  }
+
+  function showTip(cell: HTMLElement, row: number, col: Col): void {
+    const h = host as GridHost;
+    hideTip();
+    if (!cell.isConnected || h.cellElement(row, col.id) !== cell) return;
+    const source = h.view.sourceAt(row);
+    if (source < 0) return;
+    // Only text that does not fit has a tooltip: it would repeat what is on screen otherwise.
+    if (cell.scrollWidth <= cell.clientWidth + 1) return;
+    const text = h.text(source, col).slice(0, MAX_TOOLTIP_TEXT);
+    if (!text) return;
+    if (!topLayer) {
+      // Without the top layer a tooltip inside the cell would be clipped by it.
+      cell.title = text;
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'tooltip';
+    el.id = `ae-grid-tip-${instance}-${++tipCount}`;
+    el.setAttribute('part', 'tooltip');
+    el.setAttribute('role', 'tooltip');
+    el.setAttribute('popover', 'manual');
+    el.textContent = text;
+    // Inside the cell it describes: `role="grid"` may only own rows, and a pointer moving from
+    // the cell onto the tooltip stays inside the cell.
+    cell.appendChild(el);
+    tip = { el, cell, row, colId: col.id, top: h.virtualTop, x: h.scrollX };
+    (el as HTMLElement & { showPopover(): void }).showPopover();
+    const rect = cell.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const below = rect.bottom + 4 + box.height <= window.innerHeight;
+    const top = below ? rect.bottom + 4 : Math.max(4, rect.top - 4 - box.height);
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - box.width - 4));
+    el.style.top = `${top}px`;
+    el.style.left = `${left}px`;
+    describedBy(cell, states.get(cell)?.tone ?? null);
+  }
+
+  function scheduleTip(target: { cell: HTMLElement; row: number; col: Col }): void {
+    if (tip && tip.cell === target.cell) return;
+    hideTip();
+    tipTimer = window.setTimeout(() => {
+      tipTimer = 0;
+      showTip(target.cell, target.row, target.col);
+    }, TOOLTIP_DELAY);
+  }
+
+  function onPointerOver(event: PointerEvent): void {
+    // A finger has no hover; a long press belongs to range selection.
+    if (event.pointerType === 'touch') return;
+    const target = tipTarget(event);
+    if (target) scheduleTip(target);
+  }
+
+  function onPointerOut(event: PointerEvent): void {
+    const cell = tip ? tip.cell : (event.target as Element | null)?.closest?.('[role="gridcell"]');
+    const next = event.relatedTarget;
+    if (cell && next instanceof Node && cell.contains(next)) return;
+    // Focus keeps a tooltip open when the pointer leaves.
+    if (tip && tip.cell.matches(':focus')) return;
+    hideTip();
+  }
+
+  function onFocusIn(event: FocusEvent): void {
+    const target = tipTarget(event);
+    if (target && event.target === target.cell) scheduleTip(target);
+    else hideTip();
+  }
+
+  function onFocusOut(): void {
+    hideTip();
+  }
+
+  // ---------------------------------------------------------------- the layer
+
+  return {
+    name: 'row-features',
+
+    connect(next) {
+      host = next;
+      next.setCellDecor(decorate);
+      next.body.addEventListener('pointerover', onPointerOver);
+      next.body.addEventListener('pointerout', onPointerOut);
+      next.body.addEventListener('focusin', onFocusIn);
+      next.body.addEventListener('focusout', onFocusOut);
+    },
+
+    disconnect() {
+      endDrag();
+      hideTip();
+    },
+
+    headerCell(cell, laid) {
+      const h = host;
+      if (!h || !laid.col.special || laid.col.special === 'select') return;
+      // The header text of these columns is a symbol (or empty); the name says what they are.
+      cell.setAttribute(
+        'aria-label',
+        h.msg(laid.col.special === 'rownum' ? 'rowNumberLabel' : 'rowDragLabel'),
+      );
+    },
+
+    keydown(event: KeyboardEvent, active: CellRef | null) {
+      const h = host;
+      if (!h || !active) return false;
+      if (event.key === 'Escape' && tip && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        // Escape dismisses the tooltip and nothing else.
+        hideTip();
+        return true;
+      }
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return false;
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+      if (!grid().rowDrag || active.row < 0 || h.view.kindAt(active.row) !== ROW_DATA) return false;
+      if (movesBlocked()) {
+        announce(h.msg('rowMoveBlocked'));
+        return true;
+      }
+      const to = active.row + (event.key === 'ArrowDown' ? 1 : -1);
+      if (to < 0 || to >= h.view.rowCount) {
+        announce(h.msg(to < 0 ? 'rowMoveFirst' : 'rowMoveLast'));
+        return true;
+      }
+      // Focus follows the row when the grid moved it; otherwise it stays where the row still is.
+      if (requestMove(active.row, to, 'user')) h.setActive(to, active.col.col.id, true);
+      return true;
+    },
+
+    pointerdown(event: PointerEvent, hit: CellRef | null) {
+      const h = host;
+      hideTip();
+      if (!h || !hit || hit.row < 0 || hit.col.col.special !== 'rowdrag') return false;
+      if (event.button !== 0) return false;
+      h.setActive(hit.row, hit.col.col.id, true, false);
+      if (movesBlocked()) {
+        announce(h.msg('rowMoveBlocked'));
+        return true;
+      }
+      endDrag();
+      // No text selection and, on touch screens, no scrolling while the handle is dragged.
+      event.preventDefault();
+      drag = {
+        from: hit.row,
+        colId: hit.col.col.id,
+        startY: event.clientY,
+        y: event.clientY,
+        started: false,
+        slot: hit.row,
+        frame: 0,
+        indicator: null,
+      };
+      window.addEventListener('pointermove', onDragMove);
+      window.addEventListener('pointerup', onDragEnd);
+      window.addEventListener('pointercancel', endDrag);
+      window.addEventListener('keydown', onDragKey, true);
+      return true;
+    },
+
+    afterPaint() {
+      const h = host;
+      if (!h) return;
+      // Decided again at the next paint: sort, filters and grouping may have changed.
+      blocked = null;
+      if (drag && drag.started) updateDrag();
+      if (tip) {
+        const cell = h.cellElement(tip.row, tip.colId);
+        if (
+          cell !== tip.cell ||
+          tip.el.parentNode !== cell ||
+          tip.top !== h.virtualTop ||
+          tip.x !== h.scrollX
+        ) {
+          hideTip();
+        }
+      }
+    },
+  };
+}

@@ -36,6 +36,11 @@ export interface CellSnapshot {
    * headers, outermost level first, one text per column of the block. Absent: none.
    */
   groupLines?(block: Block): string[][];
+  /**
+   * Row features slice: one-based position of the row being written among the rows written. The
+   * walkers keep it up to date; it is the value of a cell of the row number column.
+   */
+  rowNumber?: number;
 }
 
 /**
@@ -67,6 +72,8 @@ export const SUMMARY_ROW = -1;
 
 /** Value of a cell, for a data row or for a row accepted by `CellSnapshot.summary`. */
 export function cellValue(snapshot: CellSnapshot, sourceIndex: number, col: Col): unknown {
+  // Row features slice: the row number column has no field; its value is the row's position.
+  if (col.special === 'rownum') return sourceIndex === SUMMARY_ROW ? undefined : snapshot.rowNumber;
   if (sourceIndex !== SUMMARY_ROW) return snapshot.source.value(sourceIndex, col);
   return snapshot.summaryValue ? snapshot.summaryValue(col) : undefined;
 }
@@ -115,6 +122,7 @@ export function walkSync(snapshot: CellSnapshot, sink: RowSink, maxRows = Infini
         if (!snapshot.summary || !snapshot.summary(v, block)) continue;
         sourceIndex = SUMMARY_ROW;
       }
+      snapshot.rowNumber = rows + 1;
       if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
       rows++;
     }
@@ -146,6 +154,7 @@ export async function walkChunked(
         if (!snapshot.summary || !snapshot.summary(v, block)) continue;
         sourceIndex = SUMMARY_ROW;
       }
+      snapshot.rowNumber = rows + 1;
       if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
       rows++;
       if (++sinceCheck < every) continue;

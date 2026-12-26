@@ -106,7 +106,7 @@ export function normalizeSort(input: unknown, columns: ColumnModel): AeGridSortI
 }
 
 /** A clean copy of one filter. A filter that cannot be understood becomes `{ kind: 'invalid' }`. */
-function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilter {
+export function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilter {
   const op = raw.op;
   switch (raw.kind) {
     case 'text': {

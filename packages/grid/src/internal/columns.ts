@@ -1,6 +1,7 @@
 import type { AeGridAggregate, AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
+import { normalizeConditional } from './conditional.js';
 import { defaultEditor, normalizeEditor } from './edit-spec.js';
 import { normalizeFormat } from './format.js';
 import { describe, warn } from './warn.js';
@@ -14,6 +15,12 @@ const DEFAULT_MAX_WIDTH = 2000;
 const MAX_TEXT = 200;
 export const SELECT_COLUMN_ID = 'ae-grid:select';
 const SELECT_COLUMN_WIDTH = 44;
+// Row features slice: the columns the grid adds for row numbers and the row drag handle.
+export const ROW_NUMBER_COLUMN_ID = 'ae-grid:rownum';
+export const ROW_DRAG_COLUMN_ID = 'ae-grid:rowdrag';
+const ROW_DRAG_COLUMN_WIDTH = 36;
+/** Ids starting with this are the grid's own. */
+const RESERVED_PREFIX = 'ae-grid:';
 
 const TYPES: readonly AeGridColumnType[] = ['text', 'number', 'date', 'boolean'];
 const ALIGNS = ['left', 'center', 'right', 'start', 'end'];
@@ -57,7 +64,7 @@ function normalizeColumn(input: unknown, position: number): Col | null {
         ? String(value)
         : '';
   const id = pick(raw.id) || pick(raw.field);
-  if (!id || id === SELECT_COLUMN_ID) {
+  if (!id || id.startsWith(RESERVED_PREFIX)) {
     warn(`columns[${position}] has no usable id or field and was ignored`);
     return null;
   }
@@ -158,6 +165,9 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     // The editor description only matters, and is only validated, for editable columns.
     editor: editable ? normalizeEditor(raw.editor, id, type) : defaultEditor(type),
     readOnlyField,
+    // --- row features slice
+    conditional: normalizeConditional(raw.conditional, id, type),
+    tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
   };
 }
 
@@ -183,7 +193,30 @@ const SELECT_COLUMN: Col = {
   editable: false,
   editor: defaultEditor('boolean'),
   readOnlyField: null,
+  conditional: [],
+  tooltip: false,
 };
+
+/** Row features slice: the row number column, for an export that asks for row numbers. */
+export function rowNumberColumn(header: string): Col {
+  return ownColumn(ROW_NUMBER_COLUMN_ID, 'rownum', header, 64);
+}
+
+/** Row features slice: a column the grid adds itself, pinned to the inline start. */
+function ownColumn(id: string, special: 'rownum' | 'rowdrag', header: string, width: number): Col {
+  return {
+    ...SELECT_COLUMN,
+    id,
+    header,
+    type: special === 'rownum' ? 'number' : 'text',
+    width,
+    minWidth: width,
+    maxWidth: width,
+    align: special === 'rownum' ? 'end' : 'center',
+    special,
+    editor: defaultEditor('text'),
+  };
+}
 
 function stringList(value: unknown, what: string): string[] | null {
   if (value === undefined || value === null) return null;
@@ -254,6 +287,28 @@ export class ColumnModel {
     this.invalidate();
   }
 
+  // ---- row features slice
+  private rowColumns: Col[] = [];
+  private rowColumnsKey = '';
+
+  /**
+   * The row drag handle column and the row number column, which come before every other column.
+   * `numberWidth` is the width the row numbers need; the header texts come from the messages.
+   */
+  setRowColumns(drag: string | null, numbers: string | null, numberWidth: number): void {
+    const key = `${drag}|${numbers}|${numberWidth}`;
+    if (key === this.rowColumnsKey) return;
+    this.rowColumnsKey = key;
+    this.rowColumns = [];
+    if (drag !== null) {
+      this.rowColumns.push(ownColumn(ROW_DRAG_COLUMN_ID, 'rowdrag', drag, ROW_DRAG_COLUMN_WIDTH));
+    }
+    if (numbers !== null) {
+      this.rowColumns.push(ownColumn(ROW_NUMBER_COLUMN_ID, 'rownum', numbers, numberWidth));
+    }
+    this.invalidate();
+  }
+
   get(id: string): Col | undefined {
     return this.defsById.get(id);
   }
@@ -321,7 +376,9 @@ export class ColumnModel {
 
   get layout(): ColumnLayout {
     if (this.cached) return this.cached;
-    const left: Col[] = this.selectColumn ? [SELECT_COLUMN] : [];
+    const left: Col[] = this.selectColumn
+      ? [...this.rowColumns, SELECT_COLUMN]
+      : [...this.rowColumns];
     const center: Col[] = [];
     const right: Col[] = [];
     let shown = this.ordered().filter((col) => !this.hiddenOf(col));

@@ -3,6 +3,7 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { ColumnState } from './columns.js';
+import type { ConditionalRule } from './conditional.js';
 import type { EditorSpec } from './edit-spec.js';
 import type { Msg } from './messages.js';
 import type { RowMetrics } from './viewport.js';
@@ -38,8 +39,11 @@ export interface Col {
   readonly hidden: boolean;
   readonly format: AeGridFormat | null;
   readonly collation: 'natural' | 'locale' | 'binary';
-  /** Set for columns the grid adds itself (for example the selection checkbox column). */
-  readonly special: 'select' | null;
+  /**
+   * Set for columns the grid adds itself: the selection checkbox column, and (row features slice)
+   * the row number column and the row drag handle column.
+   */
+  readonly special: 'select' | 'rownum' | 'rowdrag' | null;
   /** Grouping slice: aggregate shown on group and total rows, or null. */
   readonly aggregate: AeGridAggregate | null;
   // --- cell editing
@@ -49,6 +53,11 @@ export interface Col {
   readonly editor: EditorSpec;
   /** Field whose truthy value makes this column's cell read-only in that row. */
   readonly readOnlyField: string | null;
+  // --- row features slice
+  /** Conditional formatting rules, first match wins; empty for none. */
+  readonly conditional: readonly ConditionalRule[];
+  /** Show the full text of a truncated cell in a tooltip on hover and on focus. */
+  readonly tooltip: boolean;
 }
 
 export const REGION_LEFT = 0;
@@ -106,6 +115,12 @@ export interface RowSource {
    * the editing layer, and only for writes the application asked for.
    */
   set?(sourceIndex: number, col: Col, value: unknown): boolean;
+  /**
+   * Row features slice: move a row to another index in the caller's data, in place. False when
+   * the data cannot be reordered (a frozen array). The source must be replaced afterwards: source
+   * indices are identities, and they changed.
+   */
+  move?(fromIndex: number, toIndex: number): boolean;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -279,7 +294,25 @@ export interface RenderState {
   // ---- column groups slice
   /** Header rows above the column header row; `aria-rowindex` of every row below is shifted by it. */
   readonly headerRows: number;
+  // ---- row features slice
+  /** Text of a body cell of a column the grid adds itself (the row number). */
+  specialText(viewIndex: number, col: Col): string;
+  /** Called for a data cell whenever it is (re)filled, after its text was written; null for none. */
+  readonly cellDecor: CellDecor | null;
 }
+
+/**
+ * Row features slice: decorate a data cell (tone, tooltip target, drag handle). It is called every
+ * time a cell is bound to a row or its content may have changed, also for recycled elements, so
+ * it must set and remove what it owns.
+ */
+export type CellDecor = (
+  cell: HTMLElement,
+  viewIndex: number,
+  sourceIndex: number,
+  col: Col,
+  text: string,
+) => void;
 
 /** Range selection slice: membership test for `aria-selected` on cells. */
 export type CellSelectedTest = (viewIndex: number, columnIndex: number) => boolean;
@@ -455,6 +488,14 @@ export interface GridHost {
   columnGroupPath(columnId: string): readonly ColumnGroupRef[];
   /** A message of the grid's message table (`grid.messages` over the defaults), placeholders filled. */
   readonly msg: Msg;
+  /** Row features slice: register the decorator of data cells; null removes it. Repaint afterwards. */
+  setCellDecor(decor: CellDecor | null): void;
+  /**
+   * Row features slice: move a row of the data in place (source indices; they equal view indices
+   * while nothing sorts, filters or groups). Selection and the active cell follow the row. False,
+   * and nothing changes, unless the grid applies edits (`editMode="apply"`) and the data allows it.
+   */
+  moveSourceRow(fromIndex: number, toIndex: number): boolean;
 }
 
 /** Column groups slice: one ancestor group of a column. */

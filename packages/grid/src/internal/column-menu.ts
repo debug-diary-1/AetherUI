@@ -833,6 +833,8 @@ export function columnMenuLayer(): GridLayer {
 
     headerCell(cell, laid) {
       const col = laid.col;
+      // The grid's own columns (row numbers, drag handles) have no menu, filter or move.
+      if (col.special) return;
       const name = nameOf(col);
       // The header is named by its text alone; the controls inside it have their own names.
       if (col.header) cell.setAttribute('aria-label', col.header);

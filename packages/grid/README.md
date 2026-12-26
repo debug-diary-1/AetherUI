@@ -145,6 +145,8 @@ await grid.whenIdle();
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
 | `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
+| `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
+| `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
@@ -217,6 +219,8 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `editable` | `boolean` | `false` | `true`: users can edit the column's cells. See [Editing](#editing). |
 | `editor` | object | an editor for `type` | The control and its validation rules, see [Editors](#editors). |
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
+| `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
+| `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
 
 ### Value types
 
@@ -414,6 +418,54 @@ Keyboard: ArrowUp on a column header moves to the group cell above it, ArrowUp a
 The collapsed groups are view state: `view.collapsedColumnGroups` lists their ids (the key is absent when none is collapsed), `setColumnGroupCollapsed(groupId, collapsed)` changes one, and every change fires `ae-grid-column-group-toggle` and `ae-grid-view-change` with reason `'column-groups'`. `columnGroups` itself is a definition, like `columns`, and not part of the view.
 
 The column chooser lists groups as indented headings above their columns; checking a heading shows or hides all its columns. `exportCsv`, `exportXlsx` and `copy` take `groupHeaders: true` to write one line per group level above the column headers, with a group's text in the first column of each run of its columns (XLSX freezes these rows with the header row; cells are not merged). The filter row and the column menus work as without groups: they belong to the column header cells.
+
+## Row numbers
+
+`grid.rowNumbers = true` (or the `row-numbers` attribute) adds a column pinned at the inline start that shows each row's position in the view: the first row on display is 1, whatever the sort and filters. Group and total rows count as rows. The column is as wide as the largest number needs, has no menu, cannot be sorted, moved or resized, and is not part of `columns`, `view`, cell ranges, copies or exports. `exportCsv({ rowNumbers: true })` and `exportXlsx({ rowNumbers: true })` write the numbers as a first column, counted over the rows written, whether or not the column is shown.
+
+Column ids that start with `ae-grid:` are the grid's own; a column of yours with such an id is ignored with a warning.
+
+## Moving rows
+
+`grid.rowDrag = true` (or the `row-drag` attribute) adds a column of drag handles, pinned at the inline start. A row moves in two ways:
+
+- **Pointer:** drag the handle. A line (`part="row-drop-indicator"`) shows where the row will go, the grid scrolls when the pointer nears the top or bottom edge, and Escape cancels.
+- **Keyboard:** Alt+ArrowUp and Alt+ArrowDown on any cell of a data row move it by one row. The result is announced ("Row moved to position 4 of 10").
+
+Both fire a cancelable `ae-grid-row-move` with `{ rowId, fromIndex, toIndex, beforeRowId, source }`: the row, its position in the view before and after, and the id of the row it lands in front of (`null` at the end). What happens next follows `editMode`, like for an edit (see [Who writes the data](#who-writes-the-data)):
+
+- **`editMode="request"` (default): the grid never changes your data.** Move the row in your own store and assign `data` again.
+- **`editMode="apply"`:** unless a listener called `preventDefault()`, the grid moves the row inside `data` (the array of row objects, or every column of a columnar source, in place), keeps the selection and the active cell with their rows, and repaints. Like any change of `data`, this empties the undo history. Frozen arrays cannot be reordered; the event still fires.
+
+```js
+grid.addEventListener('ae-grid-row-move', (event) => {
+  const { fromIndex, toIndex } = event.detail;
+  rows.splice(toIndex, 0, ...rows.splice(fromIndex, 1));
+  grid.data = rows;
+});
+```
+
+A row has a position of its own only in the order of `data`. While the grid is sorted, filtered (column filters or the quick filter), grouped or showing a tree, rows cannot be moved: the handles are `aria-disabled`, and a drag or Alt+Arrow announces "Rows cannot be moved while the grid is sorted, filtered or grouped". Without `rowId`, a row's id is its index in `data`, so the ids in the event are the positions before the move.
+
+## Conditional formatting
+
+`column.conditional` marks cells by their value, as data:
+
+```js
+{ id: 'change', type: 'number', conditional: [
+  { when: { op: 'blank' }, tone: 'muted' },
+  { when: { op: 'gte', value: 100 }, tone: 'positive', bold: true },
+  { when: { op: 'lt', value: 0 }, tone: 'negative' },
+] }
+```
+
+`when` is a [column filter](#filtering) (`kind` defaults to the column's type; conditions and `{ kind: 'set', values }` both work) and is evaluated with the same rules as filtering: text is compared without case, a date-only bound covers its whole day, blank cells match only `blank`. The first rule a value satisfies applies; a rule has a `tone` (`'positive'`, `'negative'`, `'warning'`, `'info'`, `'muted'`), `bold: true`, or both. At most 20 rules per column are used; rules that are not understood are ignored with a warning. Boolean columns compare `true` and `false` with `equals`.
+
+A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data-bold`. **Tone is never color alone:** a mark stands in front of the value (▲ positive, ▼ negative, `!` warning, `i` info; muted text is italic), and the cell is described to assistive technology by the tone's name (`aria-describedby`; the names are the messages `tonePositive` … `toneMuted`). The text keeps the grid's own color, so its contrast stays the grid's: the tone is a 14% tint of `--ae-grid-tone-<tone>-color` over the row background (4.5:1 or better with the default tokens in light and dark). Raise `--ae-grid-tone-strength` only as far as your colors keep that contrast. Formatting is display only: it is not exported or copied.
+
+## Cell tooltips
+
+With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. Escape closes the tooltip and nothing else; moving on, scrolling, a press or leaving the grid close it too. The pointer can move onto the tooltip without closing it. Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
 
 ## Grouping and aggregation
 
@@ -946,6 +998,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Enter or Space on a collapsible group header cell | Collapse or expand the column group |
 | Alt+ArrowRight / Alt+ArrowLeft on a header | Resize the column by 16 px |
 | Alt+ArrowDown, Shift+F10 or ContextMenu on a header | Open the [column menu](#column-menu) |
+| Alt+ArrowUp / Alt+ArrowDown on a data row (`rowDrag`) | Move the row up or down by one, see [Moving rows](#moving-rows) |
 | F2 on a header | Move into the column's filter: the filter row control, or the filter panel |
 | Ctrl/⌘+Shift+ArrowLeft / ArrowRight on a header | Move the column one place within its pinned region |
 | Escape in a menu, panel or filter control | Close it and return to the header cell |
@@ -953,7 +1006,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+Space | Select the range from the last toggled row (`multiple`) |
 | Ctrl/⌘+A | Select all cells as a range; with `multiple` row selection also all rows |
 | Shift+Arrow keys, Shift+Home/End, Shift+PageUp/PageDown | Extend a cell range from the active cell (add Ctrl/⌘ to go to the edge) |
-| Escape | Clear the cell ranges (an open popup or editor takes Escape first) |
+| Escape | Clear the cell ranges (an open popup, editor or cell tooltip takes Escape first) |
 | Ctrl/⌘+C | Copy the ranges, or the active cell |
 | Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`; written by the grid with `editMode="apply"`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
@@ -1012,6 +1065,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
+| `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 
 ## Rendered DOM
 
@@ -1074,6 +1128,8 @@ Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `g
 
 Column groups: `header-group-row`, `header-group-cell`, `header-group-label`, `header-group-toggle`.
 
+Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-positive`, `tone-negative`, `tone-warning`, `tone-info`, `tone-muted` (in addition to `cell`).
+
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
@@ -1115,6 +1171,12 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-editor-bg`, `--ae-grid-editor-fg`, `--ae-grid-editor-border-color` | Cell editor (default: grid background, text color and accent color) |
 | `--ae-grid-editor-invalid-color` | Editor outline and message background for an invalid value (default `--ae-color-error`) |
 | `--ae-grid-editor-message-bg`, `--ae-grid-editor-message-fg` | Validation message |
+| `--ae-grid-row-number-fg`, `--ae-grid-row-drag-handle-color` | Row number text and row drag handle |
+| `--ae-grid-tone-positive-color`, `--ae-grid-tone-negative-color`, `--ae-grid-tone-warning-color`, `--ae-grid-tone-info-color` | Tint of [conditionally formatted](#conditional-formatting) cells (defaults `--ae-color-success`, `--ae-color-error`, `--ae-color-warning`, `--ae-color-info`) |
+| `--ae-grid-tone-strength` | How much of the tone color is mixed over the row background (default `14%`) |
+| `--ae-grid-tone-positive-fg`, `--ae-grid-tone-negative-fg`, `--ae-grid-tone-warning-fg`, `--ae-grid-tone-info-fg`, `--ae-grid-tone-muted-fg` | Color of the mark in front of the value (default: the text color); for `muted`, of the text |
+| `--ae-grid-tone-bold-weight` | Weight of `bold` cells (default `700`) |
+| `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1142,7 +1204,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 
