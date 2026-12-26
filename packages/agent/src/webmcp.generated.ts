@@ -4,7 +4,7 @@ export const agentUiSchema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://debug-diary-1.github.io/AetherUI/docs/agent-ui.schema.json",
   "title": "AetherUI Agent Document",
-  "description": "A constrained, validated document for rendering AetherUI custom elements. Keywords beyond standard JSON Schema, enforced by validateAgentUi and the MCP server and read as annotations by other validators: \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; \"x-numeric\" marks text that must be a decimal number; \"x-safePattern\" marks a regular expression that must compile in unicode mode and be free of backreferences, lookarounds and nested repetition; \"x-defines\" declares an id and \"x-ref\" must name a declared id of the same kind; \"x-reservedPrefixes\" lists prefixes an id must not start with; \"x-intl\" marks a language tag, currency code or time zone that Intl must accept. Not expressible here and enforced by the validator only: ids are unique within a document, the text of a document is at most 200,000 characters in all, URL properties allow only safe protocols, and the policy limits on depth and node count.",
+  "description": "A constrained, validated document for rendering AetherUI custom elements. Keywords beyond standard JSON Schema, enforced by validateAgentUi and the MCP server and read as annotations by other validators: \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value, \"x-maxObjects\" the number of objects inside it and \"x-maxListItems\" the items of all lists in it together; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; \"x-numeric\" marks text that must be a decimal number; \"x-safePattern\" marks a regular expression that must compile in unicode mode and be free of backreferences, lookarounds and nested repetition; \"x-defines\" declares an id and \"x-ref\" must name a declared id of the same kind, except an id that starts with one of its \"x-generatedPrefixes\", which the component generates itself; \"x-reservedPrefixes\" lists prefixes an id must not start with; \"x-intl\" marks a language tag, currency code or time zone that Intl must accept. Not expressible here and enforced by the validator only: ids are unique within a document, the text of a document is at most 200,000 characters in all, URL properties allow only safe protocols, and the policy limits on depth and node count.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -1549,10 +1549,34 @@ export const agentUiSchema = {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "aggregates": {
+          "type": "object",
+          "maxProperties": 200,
+          "propertyNames": {
+            "maxLength": 200,
+            "x-ref": "column"
+          },
+          "additionalProperties": {
+            "enum": [
+              "sum",
+              "avg",
+              "min",
+              "max",
+              "count",
+              "countDistinct",
+              "first",
+              "last",
+              null
+            ]
+          }
+        },
         "ariaLabel": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "autoColumns": {
+          "type": "boolean"
         },
         "cellSelection": {
           "enum": [
@@ -1584,6 +1608,230 @@ export const agentUiSchema = {
             },
             "groupRows": {
               "type": "boolean"
+            },
+            "groupHeaders": {
+              "type": "boolean"
+            }
+          }
+        },
+        "columnGroups": {
+          "type": "array",
+          "maxItems": 500,
+          "x-maxObjects": 500,
+          "x-maxListItems": 6000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "children"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-defines": "column-group"
+              },
+              "header": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 6000,
+                "items": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "children"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-defines": "column-group"
+                    },
+                    "header": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 6000,
+                      "items": {
+                        "type": [
+                          "string",
+                          "object"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "children"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-defines": "column-group"
+                          },
+                          "header": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "children": {
+                            "type": "array",
+                            "maxItems": 6000,
+                            "items": {
+                              "type": [
+                                "string",
+                                "object"
+                              ],
+                              "additionalProperties": false,
+                              "required": [
+                                "id",
+                                "children"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-defines": "column-group"
+                                },
+                                "header": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "children": {
+                                  "type": "array",
+                                  "maxItems": 6000,
+                                  "items": {
+                                    "type": [
+                                      "string",
+                                      "object"
+                                    ],
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "id",
+                                      "children"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200,
+                                        "x-defines": "column-group"
+                                      },
+                                      "header": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "children": {
+                                        "type": "array",
+                                        "maxItems": 6000,
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        }
+                                      },
+                                      "collapsible": {
+                                        "type": "boolean"
+                                      },
+                                      "collapsedShows": {
+                                        "type": "array",
+                                        "maxItems": 6000,
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        }
+                                      }
+                                    },
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-ref": "column"
+                                  }
+                                },
+                                "collapsible": {
+                                  "type": "boolean"
+                                },
+                                "collapsedShows": {
+                                  "type": "array",
+                                  "maxItems": 6000,
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-ref": "column"
+                                  }
+                                }
+                              },
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-ref": "column"
+                            }
+                          },
+                          "collapsible": {
+                            "type": "boolean"
+                          },
+                          "collapsedShows": {
+                            "type": "array",
+                            "maxItems": 6000,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-ref": "column"
+                            }
+                          }
+                        },
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    },
+                    "collapsible": {
+                      "type": "boolean"
+                    },
+                    "collapsedShows": {
+                      "type": "array",
+                      "maxItems": 6000,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    }
+                  },
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                }
+              },
+              "collapsible": {
+                "type": "boolean"
+              },
+              "collapsedShows": {
+                "type": "array",
+                "maxItems": 6000,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                }
+              }
             }
           }
         },
@@ -1644,6 +1892,11 @@ export const agentUiSchema = {
                 "type": "number",
                 "minimum": 24,
                 "maximum": 4000
+              },
+              "flex": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
               },
               "pin": {
                 "enum": [
@@ -1852,6 +2105,7 @@ export const agentUiSchema = {
                   "kind": {
                     "enum": [
                       "text",
+                      "textarea",
                       "number",
                       "date",
                       "boolean",
@@ -1902,6 +2156,11 @@ export const agentUiSchema = {
                     "type": "number",
                     "exclusiveMinimum": 0
                   },
+                  "rows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
                   "maxLength": {
                     "type": "integer",
                     "minimum": 1,
@@ -1927,6 +2186,386 @@ export const agentUiSchema = {
                 "minLength": 1,
                 "maxLength": 200,
                 "x-keyPath": true
+              },
+              "conditional": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "when"
+                  ],
+                  "anyOf": [
+                    {
+                      "required": [
+                        "tone"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "bold"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "when": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "text"
+                            },
+                            "op": {
+                              "enum": [
+                                "contains",
+                                "notContains",
+                                "equals",
+                                "notEquals",
+                                "startsWith",
+                                "endsWith",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "caseSensitive": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string",
+                                "boolean"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "date"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "before",
+                                "after",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            },
+                            "valueTo": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "values"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "set"
+                            },
+                            "values": {
+                              "type": "array",
+                              "maxItems": 1000,
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
+                                ],
+                                "maxLength": 1000
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "join",
+                            "conditions"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "compound"
+                            },
+                            "join": {
+                              "enum": [
+                                "and",
+                                "or"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 2,
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "kind",
+                                      "op"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "text"
+                                      },
+                                      "op": {
+                                        "enum": [
+                                          "contains",
+                                          "notContains",
+                                          "equals",
+                                          "notEquals",
+                                          "startsWith",
+                                          "endsWith",
+                                          "blank",
+                                          "notBlank"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      },
+                                      "caseSensitive": {
+                                        "type": "boolean"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "kind",
+                                      "op"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "number"
+                                      },
+                                      "op": {
+                                        "enum": [
+                                          "equals",
+                                          "notEquals",
+                                          "lt",
+                                          "lte",
+                                          "gt",
+                                          "gte",
+                                          "between",
+                                          "blank",
+                                          "notBlank"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": [
+                                          "number",
+                                          "string"
+                                        ],
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "x-numeric": true
+                                      },
+                                      "valueTo": {
+                                        "type": [
+                                          "number",
+                                          "string"
+                                        ],
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "x-numeric": true
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "kind",
+                                      "op"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "date"
+                                      },
+                                      "op": {
+                                        "enum": [
+                                          "equals",
+                                          "notEquals",
+                                          "before",
+                                          "after",
+                                          "between",
+                                          "blank",
+                                          "notBlank"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": [
+                                          "string",
+                                          "number"
+                                        ],
+                                        "maxLength": 64
+                                      },
+                                      "valueTo": {
+                                        "type": [
+                                          "string",
+                                          "number"
+                                        ],
+                                        "maxLength": 64
+                                      }
+                                    }
+                                  }
+                                ],
+                                "discriminator": {
+                                  "propertyName": "kind"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "op"
+                          ],
+                          "properties": {
+                            "op": {
+                              "enum": [
+                                "contains",
+                                "notContains",
+                                "equals",
+                                "notEquals",
+                                "startsWith",
+                                "endsWith",
+                                "blank",
+                                "notBlank",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between",
+                                "before",
+                                "after"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ],
+                              "maxLength": 1000
+                            },
+                            "valueTo": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            },
+                            "caseSensitive": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      ],
+                      "discriminator": {
+                        "propertyName": "kind"
+                      }
+                    },
+                    "tone": {
+                      "enum": [
+                        "positive",
+                        "negative",
+                        "warning",
+                        "info",
+                        "muted"
+                      ]
+                    },
+                    "bold": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "tooltip": {
+                "type": "boolean"
               }
             }
           }
@@ -1986,10 +2625,72 @@ export const agentUiSchema = {
             }
           }
         },
+        "detail": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "template",
+            "fields"
+          ],
+          "properties": {
+            "template": {
+              "const": "keyValue"
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": [
+                  "string",
+                  "object"
+                ],
+                "minLength": 1,
+                "maxLength": 200,
+                "x-keyPath": true,
+                "additionalProperties": false,
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-keyPath": true
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            },
+            "height": {
+              "type": "number",
+              "minimum": 48,
+              "maximum": 2000
+            },
+            "maxHeight": {
+              "type": "number",
+              "minimum": 48,
+              "maximum": 2000
+            }
+          }
+        },
         "editMode": {
           "enum": [
             "request",
             "apply"
+          ]
+        },
+        "emptyValues": {
+          "enum": [
+            "blank",
+            "sql"
           ]
         },
         "filterRow": {
@@ -2143,6 +2844,152 @@ export const agentUiSchema = {
                     }
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "join",
+                  "conditions"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "compound"
+                  },
+                  "join": {
+                    "enum": [
+                      "and",
+                      "or"
+                    ]
+                  },
+                  "conditions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "text"
+                            },
+                            "op": {
+                              "enum": [
+                                "contains",
+                                "notContains",
+                                "equals",
+                                "notEquals",
+                                "startsWith",
+                                "endsWith",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "caseSensitive": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "date"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "before",
+                                "after",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            },
+                            "valueTo": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            }
+                          }
+                        }
+                      ],
+                      "discriminator": {
+                        "propertyName": "kind"
+                      }
+                    }
+                  }
+                }
               }
             ],
             "discriminator": {
@@ -2204,6 +3051,151 @@ export const agentUiSchema = {
           "maxLength": 35,
           "x-intl": "locale"
         },
+        "pinnedRows": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "object"
+                ],
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                },
+                "maxLength": 200
+              }
+            },
+            "bottom": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "object"
+                ],
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                },
+                "maxLength": 200
+              }
+            }
+          }
+        },
+        "pivot": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rows": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  }
+                }
+              }
+            },
+            "columns": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  }
+                }
+              }
+            },
+            "values": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "min",
+                      "max",
+                      "count",
+                      "countDistinct",
+                      "first",
+                      "last"
+                    ]
+                  }
+                }
+              }
+            },
+            "rowTotals": {
+              "type": "boolean"
+            },
+            "grandTotal": {
+              "type": "boolean"
+            },
+            "maxColumns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1900
+            }
+          }
+        },
         "quickFilter": {
           "type": "string",
           "maxLength": 1000
@@ -2233,13 +3225,19 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ]
               },
               "endColumn": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ]
               }
             }
           }
@@ -2249,6 +3247,9 @@ export const agentUiSchema = {
           "minLength": 0,
           "maxLength": 200,
           "x-keyPath": true
+        },
+        "rowDrag": {
+          "type": "boolean"
         },
         "rowHeight": {
           "type": "number",
@@ -2260,6 +3261,9 @@ export const agentUiSchema = {
           "minLength": 0,
           "maxLength": 200,
           "x-keyPath": true
+        },
+        "rowNumbers": {
+          "type": "boolean"
         },
         "selectedRowIds": {
           "type": "array",
@@ -2294,7 +3298,10 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ]
               },
               "direction": {
                 "enum": [
@@ -2311,14 +3318,26 @@ export const agentUiSchema = {
             }
           }
         },
+        "statusBar": {
+          "type": "boolean"
+        },
         "tree": {
           "type": [
             "object",
             "null"
           ],
           "additionalProperties": false,
-          "required": [
-            "parentField"
+          "anyOf": [
+            {
+              "required": [
+                "parentField"
+              ]
+            },
+            {
+              "required": [
+                "pathField"
+              ]
+            }
           ],
           "properties": {
             "parentField": {
@@ -2326,6 +3345,17 @@ export const agentUiSchema = {
               "minLength": 1,
               "maxLength": 200,
               "x-keyPath": true
+            },
+            "pathField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-keyPath": true
+            },
+            "pathDelimiter": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8
             }
           }
         },
@@ -2348,7 +3378,10 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ]
                   },
                   "direction": {
                     "enum": [
@@ -2513,6 +3546,152 @@ export const agentUiSchema = {
                         }
                       }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "join",
+                      "conditions"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "compound"
+                      },
+                      "join": {
+                        "enum": [
+                          "and",
+                          "or"
+                        ]
+                      },
+                      "conditions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 2,
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "op"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "text"
+                                },
+                                "op": {
+                                  "enum": [
+                                    "contains",
+                                    "notContains",
+                                    "equals",
+                                    "notEquals",
+                                    "startsWith",
+                                    "endsWith",
+                                    "blank",
+                                    "notBlank"
+                                  ]
+                                },
+                                "value": {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                "caseSensitive": {
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "op"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "number"
+                                },
+                                "op": {
+                                  "enum": [
+                                    "equals",
+                                    "notEquals",
+                                    "lt",
+                                    "lte",
+                                    "gt",
+                                    "gte",
+                                    "between",
+                                    "blank",
+                                    "notBlank"
+                                  ]
+                                },
+                                "value": {
+                                  "type": [
+                                    "number",
+                                    "string"
+                                  ],
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "x-numeric": true
+                                },
+                                "valueTo": {
+                                  "type": [
+                                    "number",
+                                    "string"
+                                  ],
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "x-numeric": true
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "op"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "date"
+                                },
+                                "op": {
+                                  "enum": [
+                                    "equals",
+                                    "notEquals",
+                                    "before",
+                                    "after",
+                                    "between",
+                                    "blank",
+                                    "notBlank"
+                                  ]
+                                },
+                                "value": {
+                                  "type": [
+                                    "string",
+                                    "number"
+                                  ],
+                                  "maxLength": 64
+                                },
+                                "valueTo": {
+                                  "type": [
+                                    "string",
+                                    "number"
+                                  ],
+                                  "maxLength": 64
+                                }
+                              }
+                            }
+                          ],
+                          "discriminator": {
+                            "propertyName": "kind"
+                          }
+                        }
+                      }
+                    }
                   }
                 ],
                 "discriminator": {
@@ -2531,7 +3710,10 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ]
               }
             },
             "columnWidths": {
@@ -2539,7 +3721,10 @@ export const agentUiSchema = {
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ]
               },
               "additionalProperties": {
                 "type": "number",
@@ -2558,7 +3743,10 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ]
                   }
                 },
                 "right": {
@@ -2568,7 +3756,10 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ]
                   }
                 }
               }
@@ -2580,7 +3771,10 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ]
               }
             },
             "selection": {
@@ -2619,13 +3813,19 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ]
                   },
                   "endColumn": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ]
                   }
                 }
               }
@@ -2700,6 +3900,162 @@ export const agentUiSchema = {
             },
             "grandTotal": {
               "type": "boolean"
+            },
+            "pivot": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    }
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    }
+                  }
+                },
+                "values": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      },
+                      "aggregate": {
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "min",
+                          "max",
+                          "count",
+                          "countDistinct",
+                          "first",
+                          "last"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "rowTotals": {
+                  "type": "boolean"
+                },
+                "grandTotal": {
+                  "type": "boolean"
+                },
+                "maxColumns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1900
+                }
+              }
+            },
+            "aggregates": {
+              "type": "object",
+              "maxProperties": 200,
+              "propertyNames": {
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "additionalProperties": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count",
+                  "countDistinct",
+                  "first",
+                  "last",
+                  null
+                ]
+              }
+            },
+            "detailExpanded": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              }
+            },
+            "pinnedRows": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "top": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 200
+                  }
+                },
+                "bottom": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 200
+                  }
+                }
+              }
+            },
+            "collapsedColumnGroups": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column-group"
+              }
             }
           }
         }
@@ -2739,6 +4095,18 @@ export const agentUiSchema = {
           {
             "required": [
               "view",
+              "pivot"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "aggregates"
+            ]
+          },
+          {
+            "required": [
+              "view",
               "selectedRowIds"
             ],
             "properties": {
@@ -2761,6 +4129,69 @@ export const agentUiSchema = {
                 ]
               }
             }
+          },
+          {
+            "required": [
+              "view",
+              "pinnedRows"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "pinnedRows"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "pivot",
+              "group"
+            ]
+          },
+          {
+            "required": [
+              "pivot",
+              "tree"
+            ]
+          },
+          {
+            "required": [
+              "pivot",
+              "columnGroups"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "tree"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "pivot"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "view",
+              "columnGroups"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "pivot"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "detail",
+              "tree"
+            ]
           }
         ]
       }
@@ -2781,6 +4212,11 @@ export const agentUiSchema = {
           "maxLength": 200
         },
         "ae-grid-cell-focus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-column-group-toggle": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
@@ -2810,6 +4246,16 @@ export const agentUiSchema = {
           "minLength": 1,
           "maxLength": 200
         },
+        "ae-grid-cut": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-detail-toggle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
         "ae-grid-expand": {
           "type": "string",
           "minLength": 1,
@@ -2835,12 +4281,27 @@ export const agentUiSchema = {
           "minLength": 1,
           "maxLength": 200
         },
+        "ae-grid-pivot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-row-move": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
         "ae-grid-select": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
         },
         "ae-grid-sort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-tree-issues": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
@@ -4059,23 +5520,32 @@ export const componentGuide = [
     "notes": [
       "Register the element in the host page with `import \"@aetherui-kit/grid/define\"`; `@aetherui-kit/agent` does not load it.",
       "Always set `ariaLabel`: a grid needs an accessible name.",
-      "Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). Ids that start with `ae-grid:` or `pivot:` belong to the grid and are rejected (`reserved-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).",
+      "Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). Ids that start with `ae-grid:` or `pivot:` belong to the grid and are rejected (`reserved-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges`, `aggregates`, `pivot`, `columnGroups` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`, `aggregates`, `pivot`) must be one of them (`unknown-reference`). The one exception: `sort`, `ranges` and the view's `columnOrder`, `columnWidths`, `pinned` and `hidden` may also name a column a pivot generates (an id that starts with `pivot:`).",
       "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
       "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
       "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
-      "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date` and `set`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
+      "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set` and `compound`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
+      "Two conditions on one column: `{ kind: \"compound\", join: \"and\" | \"or\", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.",
       "A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`\"1234567890123456789\"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows.",
-      "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) that contain them.",
+      "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) that contain them.",
       "Formatting is data: `format: { kind: \"currency\", currency: \"USD\" }`, `{ kind: \"number\" }`, `{ kind: \"percent\" }`, `{ kind: \"date\" }` or `{ kind: \"boolean\" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.",
       "Grouping: `group: [{ column }]` (at most 8 levels) groups rows by the column's values; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown in its cell of every group row, and `grandTotal: true` adds a total row. `sum` and `avg` need a number or boolean column. Groups start collapsed; `view.expansion: { default: \"expanded\" }` opens them, and `toggled` lists at most 1,000 key paths that differ from the default.",
-      "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent. It needs `rowId`; while it is set, `group`, aggregates and `grandTotal` are not applied.",
+      "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent (it needs `rowId`). Or `tree: { pathField, pathDelimiter? }` names a field that holds each row's own path as one string (`\"docs/api/grid.md\"`; the delimiter is `\"/\"` or 1–8 characters of your choice). While `tree` is set, `group` and `grandTotal` are not applied, and a column's `aggregate` is rolled up into every row that has children.",
+      "Pivot: `pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }` turns the rows into a cross table: at most 8 row groups, 8 pivot columns and 20 values, and `maxColumns` from 1 to 1,900 (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids `pivot:rows`, `pivot:<JSON array of keys>:<column>:<aggregate>` (`pivot:[\"Norway\",2024]:amount:sum`) and `pivot:total:<column>:<aggregate>`; `sort` may name them (`sort: [{ column: \"pivot:total:amount:sum\", direction: \"desc\" }]`), filters may not. `pivot` cannot be combined with `group`, `tree` or `columnGroups` (`conflicting-properties`).",
+      "`aggregates: { columnId: \"avg\", other: null }` chooses aggregates on top of the column definitions (`null`: none). It applies to group rows, the total row and tree roll-ups; a pivot takes its aggregates from `pivot.values`.",
+      "Column groups: `columnGroups: [{ id, header, children: [\"columnId\", { id, children: [...] }], collapsible, collapsedShows }]` puts spanning header cells above the columns. Group ids are unique (`duplicate-id`); children name columns of the document or nested groups, at most 5 levels deep, 500 groups and 6,000 entries (groups, column ids and `collapsedShows` ids) in all. `view.collapsedColumnGroups` lists the ids of the groups that start collapsed.",
+      "Conditional formatting: `conditional: [{ when, tone, bold }]` on a column (at most 20 rules; the first that matches applies). `when` is a filter on the cell's value; `kind` may be left out and is then the column's type: `{ op: \"gt\", value: 100 }`, `{ op: \"contains\", value: \"late\" }`, `{ op: \"equals\", value: true }`, `{ op: \"blank\" }`. `tone` is `positive`, `negative`, `warning`, `info` or `muted`; a rule needs a `tone`, `bold: true`, or both. `tooltip: true` shows the full text of a truncated cell; `flex` (above 0, at most 1,000) lets a column share the width that is left over.",
+      "Master/detail: `detail: { template: \"keyValue\", fields: [\"email\", { field: \"vat\", label: \"VAT number\" }] }` gives every row a toggle that opens a read-only list of at most 100 of the row's fields, shown as text. `height` and `maxHeight` are 48–2,000 CSS pixels. `view.detailExpanded` lists at most 500 row ids that start open. The nested grid form (`field`, `columns`, `rowId`) is not available in a document, and `detail` cannot be combined with `tree`.",
+      "Pinned rows: `pinnedRows: { top: [...], bottom: [...] }` keeps at most 50 rows per band in view. An entry is the id of a row of `data` (needs `rowId`) or a row object of its own, such as a target or a total: `{ region: \"Total\", amount: 69650 }`. `view.pinnedRows` takes ids only.",
+      "`rowNumbers: true` adds a column with each row's position, `statusBar: true` a bar with row counts and the sum, average, minimum and maximum of the selected cells, `emptyValues: \"sql\"` counts an empty string as a value in aggregates, and `autoColumns` (default `true`) generates the columns from the data while `columns` is empty. `rowDrag: true` adds drag handles: map `ae-grid-row-move` to an action to learn where a row was moved (`{ rowId, fromIndex, toIndex, beforeRowId }`); with `editMode: \"request\"` the grid does not move it itself.",
+      "Only the host application can set `remote` (server-side rows need code in the page that answers the grid's row requests) and `messages` (the texts of the grid's own controls). A document that sets one is rejected (`unknown-property`).",
       "Cell ranges: `cellSelection: \"range\"` lets the user select rectangles of cells and copy them. `ranges` (at most 64) preselects `{ startRow, endRow?, startColumn, endColumn? }` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: `clipboardOptions.guardFormulas` is on for agent documents and cannot be set to false.",
-      "Editing: `editable: true` on a column lets the user edit its cells; `editor` describes the control (`kind`: `text`, `number`, `date`, `boolean`, `select` with at most 200 `options`; `min`, `max`, `step`, `maxLength` up to 10,000, `required`, `pattern`, `patternMessage`). `readOnlyField` names a boolean field that locks a row.",
+      "Editing: `editable: true` on a column lets the user edit its cells; `editor` describes the control (`kind`: `text`, `textarea` with `rows` from 1 to 20, `number`, `date`, `boolean`, `select` with at most 200 `options`; `min`, `max`, `step`, `maxLength` up to 10,000, `required`, `pattern`, `patternMessage`). `min` and `max` are numbers, ISO dates for a date editor, or strings of digits for whole numbers beyond 2^53 (`\"9007199254740993\"`). `readOnlyField` names a boolean field that locks a row.",
       "With `editMode: \"request\"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: \"apply\"` is allowed: the grid then writes accepted edits into the document's own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.",
       "`editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it is not valid in unicode mode (the `u` flag: escape only syntax characters, write every `{` and `}` that is not a quantifier as `\\{` and `\\}`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than two open-ended repetitions (`+`, `*`, `{2,}`) that could trade characters with what follows them. A repetition of one character class followed by a required literal it cannot match does not count, so `\\w+@\\w+\\.\\w+` passes and `a*a*a*b` does not; four open-ended repetitions never pass. Example: `[A-Z]{2}-[0-9]{4}`.",
-      "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties, never both: a document with `view` and one of them is rejected (`conflicting-properties`), as is `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`.",
+      "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot` and `aggregates` properties, never both: a document with `view` and one of them is rejected (`conflicting-properties`), as is `view.selection` with `selectedRowIds`, `view.ranges` with `ranges` and `view.pinnedRows` with `pinnedRows`. A conflict is decided by the keys that are present, whatever their values.",
       "Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.",
-      "`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions."
+      "`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer."
     ]
   },
   {

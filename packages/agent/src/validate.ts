@@ -322,10 +322,15 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
       const propertyPath = segment(path, name);
       const property = properties.get(name);
       if (!property) {
+        const reason = Object.hasOwn(contract.hostOnly ?? {}, name)
+          ? contract.hostOnly?.[name]
+          : undefined;
         report(
           propertyPath,
           'unknown-property',
-          `Property ${shown(name)} is not exposed by ${contract.tagName}.`,
+          reason === undefined
+            ? `Property ${shown(name)} is not exposed by ${contract.tagName}.`
+            : `Property ${shown(name)} of ${contract.tagName} can only be set by the host application, not by a document. ${reason}`,
         );
         continue;
       }
@@ -384,7 +389,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
         report(
           segment(path, name),
           'conflicting-properties',
-          `"${name}" cannot be set together with "${other}": the result would depend on their order. Set one of them.`,
+          `"${name}" cannot be set together with "${other}": ${conflict.reason ?? 'the result would depend on their order'}. Set one of them.`,
         );
       }
     }

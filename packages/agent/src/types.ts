@@ -33,7 +33,8 @@ export type AgentUiSchemaType =
  * Shape and limits of one JSON value: the subset of JSON Schema the validator interprets.
  * Keywords apply only to values of the matching type, as in JSON Schema. `oneOf` is always
  * discriminated: the variant whose `discriminator.propertyName` constant equals the value's
- * is the one that applies.
+ * is the one that applies. At most one variant may leave that key out of its properties; it
+ * applies to a value that does not have the key.
  */
 export interface AgentUiValueSchema {
   readonly description?: string;
@@ -50,14 +51,24 @@ export interface AgentUiValueSchema {
   readonly maxItems?: number;
   readonly properties?: { readonly [name: string]: AgentUiValueSchema };
   readonly required?: readonly string[];
+  /** An object must have all the keys of at least one of these entries. Nothing else goes in `anyOf`. */
+  readonly anyOf?: readonly { readonly required: readonly string[] }[];
   /** `false` rejects keys that `properties` does not list; a schema checks their values. */
   readonly additionalProperties?: boolean | AgentUiValueSchema;
-  readonly propertyNames?: { readonly maxLength?: number; readonly 'x-ref'?: string };
+  readonly propertyNames?: {
+    readonly maxLength?: number;
+    readonly 'x-ref'?: string;
+    readonly 'x-generatedPrefixes'?: readonly string[];
+  };
   readonly maxProperties?: number;
   readonly oneOf?: readonly AgentUiValueSchema[];
   readonly discriminator?: { readonly propertyName: string };
   /** Maximum number of strings, numbers, booleans and nulls anywhere inside the value. */
   readonly 'x-maxValues'?: number;
+  /** Maximum number of objects anywhere inside the value (the value itself is not counted). */
+  readonly 'x-maxObjects'?: number;
+  /** Maximum number of list items in the value and in every list inside it, added up. */
+  readonly 'x-maxListItems'?: number;
   /** The string names a field: no dot-separated part may be `__proto__`, `constructor` or `prototype`. */
   readonly 'x-keyPath'?: boolean;
   /** The string is a decimal number such as `"12.5"`, `"1e3"` or `"1234567890123456789"`. */
@@ -70,6 +81,11 @@ export interface AgentUiValueSchema {
   readonly 'x-ref'?: string;
   /** The string must not start with any of these prefixes, which the component keeps for its own ids. */
   readonly 'x-reservedPrefixes'?: readonly string[];
+  /**
+   * With `x-ref`: an id that starts with one of these prefixes is one the component generates
+   * itself (the columns of a grid's pivot), so it is not compared with the declared ids.
+   */
+  readonly 'x-generatedPrefixes'?: readonly string[];
   /** The string must be accepted by `Intl` as a language tag, a currency code or a time zone. */
   readonly 'x-intl'?: 'locale' | 'currency' | 'timeZone';
 }
@@ -114,13 +130,20 @@ export interface AgentUiComponentContract {
   assignLast?: readonly string[];
   /**
    * Properties that may not be set together: `property` (or, with `key`, `property` holding
-   * that key) excludes each property named in `with`.
+   * that key) excludes each property named in `with`. `reason` says why, in place of the
+   * default "the result would depend on their order".
    */
   conflicts?: readonly {
     readonly property: string;
     readonly key?: string;
     readonly with: readonly string[];
+    readonly reason?: string;
   }[];
+  /**
+   * Properties of the element that only the host application may set, with the reason. A
+   * document that sets one is rejected as `unknown-property`, and the issue gives the reason.
+   */
+  hostOnly?: { readonly [name: string]: string };
 }
 
 /**

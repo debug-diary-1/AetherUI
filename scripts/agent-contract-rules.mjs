@@ -23,18 +23,22 @@ const SCHEMA_KEYWORDS = new Set([
   'maxItems',
   'properties',
   'required',
+  'anyOf',
   'additionalProperties',
   'propertyNames',
   'maxProperties',
   'oneOf',
   'discriminator',
   'x-maxValues',
+  'x-maxObjects',
+  'x-maxListItems',
   'x-keyPath',
   'x-numeric',
   'x-safePattern',
   'x-defines',
   'x-ref',
   'x-reservedPrefixes',
+  'x-generatedPrefixes',
   'x-intl',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
@@ -60,9 +64,18 @@ export function checkValueSchema(schema, where) {
       fail('oneOf cannot be combined with other keywords');
     if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) fail('oneOf must list variants');
     const seen = new Set();
+    let untagged = 0;
     schema.oneOf.forEach((variant, index) => {
       const at = `${where}.oneOf[${index}]`;
       checkValueSchema(variant, at);
+      // One variant may leave the key out: it describes the values that do not have it. It
+      // has to be closed, so that a value with the key can never match it.
+      if (variant.type === 'object' && variant.properties?.[tag] === undefined) {
+        if (variant.additionalProperties !== false)
+          throw new Error(`${at}: the variant without "${tag}" needs additionalProperties: false`);
+        if ((untagged += 1) > 1) throw new Error(`${at}: only one variant may leave out "${tag}"`);
+        return;
+      }
       const value = variant.properties?.[tag]?.const;
       if (
         variant.type !== 'object' ||
@@ -91,19 +104,21 @@ export function checkValueSchema(schema, where) {
     if (schema[keyword] !== undefined && !Number.isFinite(schema[keyword]))
       fail(`${keyword} must be a number`);
   }
-  if (schema['x-maxValues'] !== undefined && !isCount(schema['x-maxValues']))
-    fail('x-maxValues must be a non-negative integer');
+  for (const keyword of ['x-maxValues', 'x-maxObjects', 'x-maxListItems']) {
+    if (schema[keyword] !== undefined && !isCount(schema[keyword]))
+      fail(`${keyword} must be a non-negative integer`);
+  }
   for (const keyword of ['x-keyPath', 'x-numeric', 'x-safePattern']) {
     if (schema[keyword] !== undefined && schema[keyword] !== true) fail(`${keyword} must be true`);
   }
-  if (schema['x-reservedPrefixes'] !== undefined) {
-    const prefixes = schema['x-reservedPrefixes'];
-    if (
-      !Array.isArray(prefixes) ||
-      prefixes.some((prefix) => typeof prefix !== 'string' || !prefix)
-    )
-      fail('x-reservedPrefixes must be a list of non-empty strings');
+  const isPrefixList = (prefixes) =>
+    Array.isArray(prefixes) && prefixes.every((prefix) => typeof prefix === 'string' && prefix);
+  for (const keyword of ['x-reservedPrefixes', 'x-generatedPrefixes']) {
+    if (schema[keyword] !== undefined && !isPrefixList(schema[keyword]))
+      fail(`${keyword} must be a list of non-empty strings`);
   }
+  if (schema['x-generatedPrefixes'] !== undefined && schema['x-ref'] === undefined)
+    fail('x-generatedPrefixes needs x-ref');
   if (
     schema['x-intl'] !== undefined &&
     !['locale', 'currency', 'timeZone'].includes(schema['x-intl'])
@@ -134,14 +149,36 @@ export function checkValueSchema(schema, where) {
     }
   }
   if (schema.propertyNames !== undefined) {
-    if (Object.keys(schema.propertyNames).some((key) => !['maxLength', 'x-ref'].includes(key)))
-      fail('propertyNames supports maxLength and x-ref only');
+    const names = schema.propertyNames;
+    const supported = ['maxLength', 'x-ref', 'x-generatedPrefixes'];
+    if (Object.keys(names).some((key) => !supported.includes(key)))
+      fail('propertyNames supports maxLength, x-ref and x-generatedPrefixes only');
+    if (names['x-generatedPrefixes'] !== undefined) {
+      if (!isPrefixList(names['x-generatedPrefixes']) || names['x-ref'] === undefined)
+        fail('propertyNames.x-generatedPrefixes must be a list of prefixes next to x-ref');
+    }
   }
   if (schema.properties !== undefined) {
     if (!isObject(schema.properties)) fail('properties must be an object');
     for (const [name, child] of Object.entries(schema.properties)) {
       checkValueSchema(child, `${where}.properties.${name}`);
     }
+  }
+  if (schema.anyOf !== undefined) {
+    // Only "one of these sets of keys": the one use of anyOf that keeps a schema bounded.
+    const valid =
+      types.includes('object') &&
+      Array.isArray(schema.anyOf) &&
+      schema.anyOf.length > 1 &&
+      schema.anyOf.every(
+        (entry) =>
+          isObject(entry) &&
+          Object.keys(entry).join() === 'required' &&
+          Array.isArray(entry.required) &&
+          entry.required.length > 0 &&
+          entry.required.every((name) => Object.hasOwn(schema.properties ?? {}, name)),
+      );
+    if (!valid) fail('anyOf must list two or more { required: [keys of properties] } of an object');
   }
   if (schema.required !== undefined) {
     if (!Array.isArray(schema.required)) fail('required must be an array');
@@ -195,6 +232,7 @@ export function checkAgentContract(contract, file) {
         (entry) =>
           known(entry?.property) &&
           (entry.key === undefined || typeof entry.key === 'string') &&
+          (entry.reason === undefined || (typeof entry.reason === 'string' && entry.reason)) &&
           Array.isArray(entry.with) &&
           entry.with.length > 0 &&
           entry.with.every(
@@ -203,8 +241,17 @@ export function checkAgentContract(contract, file) {
       );
     if (!valid)
       fail(
-        'conflicts must be a list of { property, key?, with } naming properties of the contract',
+        'conflicts must be a list of { property, key?, with, reason? } naming properties of the contract',
       );
+  }
+  if (contract.hostOnly !== undefined) {
+    const entries = isObject(contract.hostOnly) ? Object.entries(contract.hostOnly) : null;
+    const valid = entries?.every(
+      ([name, reason]) =>
+        typeof reason === 'string' && reason && !Object.hasOwn(contract.properties ?? {}, name),
+    );
+    if (!valid)
+      fail('hostOnly must map properties that have no schema in the contract to a reason');
   }
   for (const key of ['notes', 'nonActionEvents']) {
     const value = contract[key] ?? [];
