@@ -300,6 +300,44 @@ export interface CoreDistinctOptions {
   keep?: Array<string | number>;
 }
 
+// ---------------------------------------------------------------- charts slice
+
+/** What a chart asks for: the rows of a view reduced to one value per category and series. */
+export interface CoreChartRequest {
+  /** Number of source rows. */
+  rowCount: number;
+  /** Key column of the categories. */
+  cat: string;
+  collation: string;
+  locale: string | undefined;
+  /** One aggregate per series. */
+  aggs: CoreAggregate[];
+  /** The rows to read as source indices in view order; null for the source rows `from..to`. */
+  rows: Uint32Array | null;
+  from: number;
+  to: number;
+  /** Most categories returned. */
+  limit: number;
+  /** 'data' (first appearance), 'category' (by key), 'value' or 'valueAsc' (by the first series). */
+  order: string;
+}
+
+export interface CoreChart {
+  /** Per returned category: the source index of its first row, and how many rows it has. */
+  first: Uint32Array;
+  counts: Uint32Array;
+  /** Per aggregate the value of each returned category, NaN for none. */
+  values: Float64Array[];
+  /** Categories found, before the limit. */
+  total: number;
+  /** Rows read. */
+  rows: number;
+  /** Position among the returned categories of the one with the empty key, or -1. */
+  blank: number;
+}
+
+// ---------------------------------------------------------------- end charts slice
+
 // ---------------------------------------------------------------- calculated columns slice
 
 /** A formula as a JSON tree: `[tag, ...parts]` (see internal/formula.ts). */
@@ -361,6 +399,8 @@ export interface PipelineCore {
     limit: number,
     options?: CoreDistinctOptions,
   ): CoreDistinct;
+  /** Charts slice: one value per category and series over the given rows. */
+  chart(spec: CoreChartRequest): CoreChart;
   /** Cell editing: overwrite keys of a stored column at these source indices. */
   patch(id: string, indices: ArrayLike<number>, values: ArrayLike<unknown>): void;
   /** Cell editing: forget a stored column; it is sent again before the next run that needs it. */
@@ -3409,8 +3449,156 @@ export function pipelineCore(): PipelineCore {
 
   // ---------------------------------------------------------------- end calculated columns slice
 
+  // ---------------------------------------------------------------- charts slice
+
+  /**
+   * The rows of a chart reduced to categories: rows with the same key in the category column are
+   * one category, in the order asked for, and each series is one aggregate over a category's
+   * rows, computed by the kernels the group rows use (`aggregate`), so a chart shows the numbers
+   * a grouping by the same column would. Every category is computed before the list is cut to
+   * `limit`; `total` says how many there were.
+   */
+  function chartValues(spec: CoreChartRequest): CoreChart {
+    const col = store[spec.cat];
+    const n = col ? Math.min(spec.rowCount, col.data.length) : 0;
+    let rows = spec.rows;
+    if (!rows) {
+      const from = Math.max(0, Math.min(n, spec.from));
+      const to = Math.max(from, Math.min(n, spec.to));
+      rows = new Uint32Array(to - from);
+      for (let i = 0; i < rows.length; i++) rows[i] = from + i;
+    }
+    const R = col ? rows.length : 0;
+    // Dense codes of the keys: 0 (or NaN) is the empty key.
+    let codes: ArrayLike<number> | null = null;
+    let size = 0;
+    if (col && col.kind === 'b') {
+      codes = exactRanks(col, n);
+      size = (col.usize || 0) + 1;
+    } else if (col) {
+      dictOf(col, n, true);
+      codes = col.codes as Uint32Array;
+      size = (col.dict as unknown[]).length;
+    }
+    const big = !!col && col.kind === 'b';
+    const slotOf = new Int32Array(size + 1).fill(-1);
+    const slots = new Uint32Array(R);
+    const firstRow: number[] = [];
+    const count: number[] = [];
+    let blankSlot = -1;
+    let valid = 0;
+    const SKIP = 0xffffffff;
+    for (let k = 0; k < R; k++) {
+      const i = rows[k];
+      if (i >= n) {
+        slots[k] = SKIP;
+        continue;
+      }
+      let c = (codes as ArrayLike<number>)[i];
+      // Exact ranks start at 0 and are NaN for empty; dictionary codes are 0 for empty.
+      if (big) c = c !== c ? 0 : c + 1;
+      let s = slotOf[c];
+      if (s < 0) {
+        s = firstRow.length;
+        slotOf[c] = s;
+        firstRow.push(i);
+        count.push(0);
+        if (c === 0) blankSlot = s;
+      }
+      count[s]++;
+      slots[k] = s;
+      valid++;
+    }
+    const K = firstRow.length;
+    const start = new Uint32Array(K);
+    const span = new Uint32Array(K);
+    let at = 0;
+    for (let s = 0; s < K; s++) {
+      start[s] = at;
+      span[s] = count[s];
+      at += count[s];
+    }
+    const next = start.slice();
+    const ordered = new Uint32Array(valid);
+    for (let k = 0; k < R; k++) if (slots[k] !== SKIP) ordered[next[slots[k]]++] = rows[k];
+    const nodes: Nodes = {
+      nodeCount: K,
+      level: new Uint8Array(K),
+      start: start,
+      span: span,
+      rows: ordered,
+      rowCount: valid,
+      sourceCount: n,
+      locale: spec.locale,
+    };
+    const all: Float64Array[] = [];
+    for (let a = 0; a < spec.aggs.length; a++) {
+      const result = aggregate(spec.aggs[a], 0, nodes);
+      const raw = result.values;
+      const out = new Float64Array(K);
+      const from = store[spec.aggs[a].col];
+      for (let s = 0; s < K; s++) {
+        const v = raw[s];
+        if (result.kind === 'num') out[s] = v as number;
+        else if (result.kind === 'big') out[s] = v === null || v === undefined ? NaN : Number(v);
+        else {
+          // min, max, first and last name the row that holds the value.
+          const held = (v as number) >= 0 && from ? (from.data[v as number] as unknown) : null;
+          out[s] = typeof held === 'number' || typeof held === 'bigint' ? Number(held) : NaN;
+        }
+      }
+      all.push(out);
+    }
+    const order: number[] = [];
+    for (let s = 0; s < K; s++) order.push(s);
+    if (spec.order === 'category' && col) {
+      const data = col.data as ArrayLike<unknown>;
+      const compare = textCompare(spec.collation, spec.locale);
+      const text = col.kind === 's';
+      order.sort(function (a, b) {
+        // The empty key last.
+        if (a === blankSlot || b === blankSlot) return a === b ? 0 : a === blankSlot ? 1 : -1;
+        const x = data[firstRow[a]];
+        const y = data[firstRow[b]];
+        if (text) return compare(x as string, y as string) || a - b;
+        return (x as number) < (y as number) ? -1 : (x as number) > (y as number) ? 1 : a - b;
+      });
+    } else if ((spec.order === 'value' || spec.order === 'valueAsc') && all.length > 0) {
+      const by = all[0];
+      const sign = spec.order === 'value' ? -1 : 1;
+      order.sort(function (a, b) {
+        const x = by[a];
+        const y = by[b];
+        // Categories without a value last, whatever the direction.
+        if (x !== x || y !== y) return x !== x && y !== y ? a - b : x !== x ? 1 : -1;
+        return x < y ? -sign : x > y ? sign : a - b;
+      });
+    }
+    const keep = Math.max(0, Math.min(K, spec.limit));
+    const result: CoreChart = {
+      first: new Uint32Array(keep),
+      counts: new Uint32Array(keep),
+      values: [],
+      total: K,
+      rows: valid,
+      blank: -1,
+    };
+    for (let a = 0; a < all.length; a++) result.values.push(new Float64Array(keep));
+    for (let j = 0; j < keep; j++) {
+      const s = order[j];
+      result.first[j] = firstRow[s];
+      result.counts[j] = count[s];
+      if (s === blankSlot) result.blank = j;
+      for (let a = 0; a < all.length; a++) result.values[a][j] = all[a][s];
+    }
+    return result;
+  }
+
+  // ---------------------------------------------------------------- end charts slice
+
   return {
     calc: calc,
+    chart: chartValues,
     distinct: distinctValues,
     setColumn: function (id, column) {
       store[id] = column;
@@ -3496,6 +3684,10 @@ export function workerSource(): string {
     'catch(err){postMessage({c:m.id,error:String(err)})}}' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
     'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +
-    'catch(err){postMessage({d:m.id,error:String(err)})}}};'
+    'catch(err){postMessage({d:m.id,error:String(err)})}}' +
+    // Charts slice: the values of a chart, answered under their own ids and transferred.
+    'else if(m.t==="chart"){try{var x=core.chart(m.spec),b=[x.first.buffer,x.counts.buffer];' +
+    'for(var z=0;z<x.values.length;z++)b.push(x.values[z].buffer);postMessage({h:m.id,chart:x},b)}' +
+    'catch(err){postMessage({h:m.id,error:String(err)})}}};'
   );
 }

@@ -46,6 +46,7 @@ export function sheetLayer(): SheetLayer {
     afterPaint(window: RenderWindow): void {
       batch.afterPaint(window);
       fill.afterPaint();
+      cells.afterPaint();
     },
 
     disconnect(): void {

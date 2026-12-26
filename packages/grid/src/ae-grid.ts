@@ -18,6 +18,7 @@ import type { ColumnOpsHost } from './internal/column-ops.js';
 import type { ColumnGroupsLayer } from './internal/column-groups.js';
 import { AUTO_COLUMN_LIMIT, inferColumns } from './internal/auto-columns.js';
 import { ColumnModel } from './internal/columns.js';
+import type { ChartsLayer } from './internal/charts.js';
 import type { ContextFindNotesLayer } from './internal/context-find-notes.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
@@ -82,6 +83,9 @@ import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
 import type {
   AeGridAdvancedFilter,
+  AeGridChart,
+  AeGridChartData,
+  AeGridChartExportOptions,
   AeGridApplyEditsResult,
   AeGridCommitResult,
   AeGridCustomCellContext,
@@ -257,6 +261,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean | AeGridSideBar} sideBar - A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
  * @property {boolean} rowDrop - Take rows that are dragged here from another grid (`rowDrag` there) or dropped with rows as JSON; fires `ae-grid-row-drop`. Default `false`
  * @property {boolean | AeGridPagination} pagination - Show the rows one page at a time with a pager under them: `true` or `{ pageSize, page, pageSizes, pager, keepGroups }`. Default `false`
+ * @property {AeGridChart[]} charts - The charts of the grid as data: `[{ type, category, series, ... }]` (at most 8); part of `view`
+ * @property {boolean} charting - Offer "Chart" in the cell context menu, for the selected cells or the pivot (default `false`)
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -286,6 +292,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
  * @fires {CustomEvent<AeGridRowsCancelEventDetail>} ae-grid-rows-cancel - Server-side rows: the grid no longer waits for these rows requests (`requestIds`), so the page can stop working on them
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
+ * @fires {CustomEvent<AeGridChartChangeEventDetail>} ae-grid-chart-change - A chart was created, changed or removed, or `charts` was assigned
+ * @fires {CustomEvent<AeGridChartRenderEventDetail>} ae-grid-chart-render - A chart was drawn with new values
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  * @fires {CustomEvent<AeGridContextMenuEventDetail>} ae-grid-context-menu - The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
  * @fires {CustomEvent<AeGridContextMenuActionEventDetail>} ae-grid-context-menu-action - An item of the context menu was chosen; cancelable (a built-in item then does nothing)
@@ -371,6 +379,23 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart detail-loading - Server slice: shown in a detail while its content is on the way
  * @csspart detail-error - Server slice: message in a detail whose content could not be loaded
  * @csspart detail-retry - Server slice: button in such a detail that asks again
+ * @csspart chart-dock - The region that holds the charts under (`data-placement="below"`) or beside (`"side"`) the rows
+ * @csspart chart-dialog - A chart shown in a dialog over the grid
+ * @csspart chart - One chart: header, plot, legend, notes and table
+ * @csspart chart-header - Title and tools of a chart
+ * @csspart chart-title - Title of a chart
+ * @csspart chart-tools - The controls of a chart (type, stacking, settings, table, downloads, placement, remove)
+ * @csspart chart-settings - The settings form of a chart
+ * @csspart chart-plot - The focusable plot area of a chart
+ * @csspart chart-svg - The drawing of a chart
+ * @csspart chart-mark - A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it
+ * @csspart chart-legend - The legend of a chart
+ * @csspart chart-legend-item - One entry of the legend (a toggle for a series)
+ * @csspart chart-tooltip - The tooltip of the point under the pointer or reached with the keyboard
+ * @csspart chart-note - What a chart leaves out (cut lists, values that cannot be drawn)
+ * @csspart chart-table-wrap - The scrollable region around the table of a chart's values
+ * @csspart chart-table - The table of a chart's values
+ * @csspart sparkline-tooltip - The tooltip of a sparkline point
  * @csspart header-group-row - A header row above the column header row: column groups, or the keys of a pivot
  * @csspart header-group-cell - The header cell of a column group or of a pivot key, spanning its columns
  * @csspart header-group-label - Text of such a header cell
@@ -543,6 +568,17 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
  * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
  * @cssproperty --ae-grid-formula-error-color - Text color of a calculated cell that shows an error marker
+ * @cssproperty --ae-grid-chart-color-1 - Colour of the first series of a chart; `-2` to `-8` for the next seven (later series repeat them with a pattern)
+ * @cssproperty --ae-grid-chart-bg - Background of a chart
+ * @cssproperty --ae-grid-chart-fg - Text color of a chart
+ * @cssproperty --ae-grid-chart-axis-color - Color of axis lines and tick labels
+ * @cssproperty --ae-grid-chart-grid-color - Color of the grid lines of a chart
+ * @cssproperty --ae-grid-chart-height - Height of the charts under the rows (default 18rem, at most 60% of the grid)
+ * @cssproperty --ae-grid-chart-width - Width of the charts beside the rows (default 24rem, at most half of the grid)
+ * @cssproperty --ae-grid-chart-font-size - Text size of a chart (default 0.8125rem)
+ * @cssproperty --ae-grid-sparkline-negative - Colour of negative bars and of the marker of negative points of a sparkline
+ * @cssproperty --ae-grid-sparkline-marker - Colour of highlighted points of a sparkline
+ * @cssproperty --ae-grid-sparkline-axis - Colour of the axis line of a sparkline
  *
  * @example
  * ```html
@@ -653,6 +689,9 @@ export class AeGrid extends LitElement {
     // Quick slice
     pagination: { type: Boolean, attribute: 'pagination', noAccessor: true },
     rowDrop: { type: Boolean, attribute: 'row-drop', noAccessor: true },
+    // Charts slice
+    charts: { attribute: false, noAccessor: true },
+    charting: { type: Boolean },
   };
 
   declare loading: boolean;
@@ -664,6 +703,11 @@ export class AeGrid extends LitElement {
    * the numbers among them.
    */
   declare statusBar: boolean;
+  /**
+   * Charts slice: offer "Chart" in the cell context menu: a chart of the selected cells, or of
+   * the pivot while one is on display. Default `false`. `charts` and `createChart()` work either way.
+   */
+  declare charting: boolean;
 
   private _columnsInput: AeGridColumn[] = [];
   // --- fixes: columns generated from the data
@@ -846,6 +890,7 @@ export class AeGrid extends LitElement {
     this.loading = false;
     this.filterRow = false;
     this.statusBar = false;
+    this.charting = false;
     // Pivot slice: row and column keys are formatted like cells of their columns.
     this._pivoting.formatWith(
       (value, col) => this._formatter.text(value, col),
@@ -2208,6 +2253,72 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end quick slice: rows between grids
 
+  // ---------------------------------------------------------------- charts slice
+
+  /** The charts layer (internal/charts.ts). */
+  private get _charts(): ChartsLayer {
+    return this._layers.find((layer) => layer.name === 'charts') as ChartsLayer;
+  }
+
+  /**
+   * The charts of the grid, as data: `[{ id, type, category, series, aggregate, stack, rows,
+   * placement, ... }]`, at most 8. Assigning replaces them all; `[]` removes them. Part of `view`.
+   */
+  get charts(): AeGridChart[] {
+    return this._charts.get();
+  }
+
+  set charts(value: AeGridChart[]) {
+    const old = this._charts.get();
+    this._charts.set(value, 'api');
+    this.requestUpdate('charts', old);
+  }
+
+  /**
+   * Add a chart and return its id, or null when there is nothing to chart. What `chart` leaves
+   * out comes from the selected cell ranges: their rows, the first column that is not a number
+   * column as the category, and their number columns as the series; without a range, from every
+   * row and the visible columns. While a pivot is on display the chart is of the pivot.
+   */
+  createChart(chart?: AeGridChart): string | null {
+    return this._charts.create(chart, 'api');
+  }
+
+  /** Change keys of a chart (`null` returns a key to its default). False when nothing changed. */
+  updateChart(id: string, changes: AeGridChart): boolean {
+    return this._charts.update(id, changes, 'api');
+  }
+
+  /** Remove a chart. False when there is none with that id. */
+  removeChart(id: string): boolean {
+    return this._charts.remove(id, 'api');
+  }
+
+  /**
+   * What a chart shows: its categories and, per series, one value per category, with the counts
+   * that say whether the chart was cut. Resolves when the chart has been computed for the
+   * current rows; null for an unknown id.
+   */
+  getChartData(id: string): Promise<AeGridChartData | null> {
+    return this._charts.data(id);
+  }
+
+  /**
+   * A chart as a file: `{ format: 'svg' | 'png', downloadFileName?, scale? }`. The SVG stands on
+   * its own (title, legend, resolved colours, no scripts). Resolves to the Blob, or null for an
+   * unknown id.
+   */
+  exportChart(id: string, options?: AeGridChartExportOptions): Promise<Blob | null> {
+    return this._charts.export(id, options);
+  }
+
+  /** Move focus to a chart's plot. False when the chart is not on display yet. */
+  focusChart(id: string): boolean {
+    return this._charts.focus(id);
+  }
+
+  // ---------------------------------------------------------------- end charts slice
+
   // ---------------------------------------------------------------- calculated columns slice
 
   /** The calculated columns layer (internal/formulas.ts). */
@@ -2280,11 +2391,15 @@ export class AeGrid extends LitElement {
       const calculating = this._pipeline.calcSettled;
       if (calculating) await calculating;
       if (this._passes.size > 0) await Promise.all(this._passes);
+      // Charts slice: a chart that is being loaded, computed or drawn.
+      const charts = this._charts.settled();
+      if (charts) await charts;
     } while (
       this._pending ||
       this.isUpdatePending ||
       this._pipeline.calcPending ||
-      this._passes.size > 0
+      this._passes.size > 0 ||
+      this._charts.settled()
     );
     // A scroll position set from outside is rendered now rather than at the next scroll event.
     if (this._renderer) this._onScroll();
@@ -4057,6 +4172,17 @@ export class AeGrid extends LitElement {
         grid._headerExtra = extra;
         // Layers call this from afterPaint, inside an update; the next one starts right after it.
         queueMicrotask(() => grid.requestUpdate());
+      },
+      // Charts slice: the pipeline aggregates rows of the data; not rows a server supplies, and
+      // positions among a pivot's rows name no rows of the data.
+      chartData: (request) => {
+        if (grid._remote.config !== null) return null;
+        if (!request.rows) {
+          const all = grid._dataView;
+          return grid._pipeline.chart(request, all, 0, all.rowCount - 1);
+        }
+        if (grid._pivoting.shown) return null;
+        return grid._pipeline.chart(request, grid._view, request.rows.top, request.rows.bottom);
       },
       // Server-side rows slice: a source that does not hold all rows asks for the values itself.
       distinct: (col, limit, options) =>

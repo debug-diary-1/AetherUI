@@ -40,17 +40,27 @@ export const gridStyles = css`
   }
 
   /*
-   * The root wrapper, defined here and nowhere else. The chrome lies beside it (see
-   * internal/chrome.ts) and the wrapper gives up the space the chrome takes, so everything
-   * inside it keeps its geometry: the advanced filter bar above (--_bar), the side bar at one
-   * side (--_side-start, --_side-end) and the pager below (--_foot). The status bar is inside
-   * the wrapper, at its end.
+   * The root wrapper, defined here and nowhere else (the stylesheet of the charts, which is
+   * loaded later, sets no rule for it). The chrome lies around it (see internal/chrome.ts) and
+   * the wrapper gives up the space the chrome takes, so everything inside it keeps its
+   * geometry. The arrangement, from the top:
+   *
+   *   advanced filter bar (--_bar)                                    whole width
+   *   side bar at the start | rows | charts beside | side bar at the end
+   *   status bar (inside the wrapper, at its end)                     whole width
+   *   pager (--_foot)                                                 whole width
+   *   charts below (--_chart-below)                                   whole width
+   *
+   * So the wrapper is the rows and the status bar; beside it stand the side bar (--_side-start
+   * or --_side-end) and the charts docked beside (--_chart-side); under it lie the pager and the
+   * charts docked below. The side bar and the charts beside end where the status bar starts
+   * (--_sbh is its height), and the status bar reaches out under them (.status-bar).
    */
   .base {
     position: relative;
-    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
+    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px) - var(--_chart-below, 0px));
     margin-block-start: var(--_bar, 0px);
-    margin-inline: var(--_side-start, 0px) var(--_side-end, 0px);
+    margin-inline: var(--_side-start, 0px) calc(var(--_side-end, 0px) + var(--_chart-side, 0px));
   }
 
   .viewport {
@@ -601,7 +611,8 @@ export const gridStyles = css`
     white-space: nowrap;
     /* The bar runs under the side bar too, across the whole width of the grid: the rows give
        room to the side bar, the bar does not (see .chrome-side). The width is the measured
-       one: a percentage would be of the wrapper here, not of the grid. */
+       one: a percentage would be of the wrapper here, not of the grid. What stands beside the
+       rows at their end is the side bar and the charts docked beside. */
     margin-inline: calc(-1 * var(--_side-start-w, 0px)) calc(-1 * var(--_side-end-w, 0px));
   }
 
@@ -1077,6 +1088,17 @@ export const gridStyles = css`
     background: var(--ae-grid-tooltip-bg, var(--ae-text-primary, CanvasText));
     border: 1px solid transparent;
     border-radius: 0.25rem;
+  }
+
+  /* Under forced colours the pair above may be replaced half: a token that is a plain colour is
+     forced and a system colour is kept, which can leave text in the colour of its background.
+     The tooltip takes the system's pair, and a border that tells it from the cells. */
+  @media (forced-colors: active) {
+    .tooltip {
+      color: CanvasText;
+      background: Canvas;
+      border-color: CanvasText;
+    }
   }
 
   /* ---------------------------------------------------------------- column menus slice */
@@ -2035,6 +2057,46 @@ export const gridStyles = css`
     fill: color-mix(in srgb, currentColor 22%, transparent);
   }
 
+  /* charts slice: points of interest, column sparklines, axis line and the point under the pointer */
+
+  .cell-sparkline-column path {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .cell-sparkline .cell-sparkline-axis {
+    fill: none;
+    stroke: var(--ae-grid-sparkline-axis, color-mix(in srgb, var(--_fg) 45%, transparent));
+    stroke-width: 1;
+  }
+
+  .cell-sparkline .cell-sparkline-negative {
+    color: var(--ae-grid-sparkline-negative, #d64550);
+  }
+
+  .cell-sparkline .cell-sparkline-points,
+  .cell-sparkline .cell-sparkline-cursor {
+    color: var(--ae-grid-sparkline-marker, var(--_fg));
+  }
+
+  .cell-sparkline-dots :is(.cell-sparkline-negative, .cell-sparkline-points),
+  .cell-sparkline .cell-sparkline-cursor {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 5;
+    stroke-linecap: round;
+  }
+
+  .cell-sparkline .cell-sparkline-cursor {
+    stroke-width: 7;
+    pointer-events: none;
+  }
+
+  .cell-sparkline-tip {
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
   .cell-button {
     height: min(1.75rem, calc(var(--_rh) - 6px));
     margin: 0;
@@ -2069,6 +2131,27 @@ export const gridStyles = css`
 
     .cell-sparkline {
       color: CanvasText;
+    }
+
+    /* charts slice: the sign of a bar is read from the axis line; marked points stand out. */
+    .cell-sparkline .cell-sparkline-axis {
+      stroke: CanvasText;
+    }
+
+    .cell-sparkline .cell-sparkline-negative {
+      color: CanvasText;
+    }
+
+    .cell-sparkline .cell-sparkline-points,
+    .cell-sparkline .cell-sparkline-cursor {
+      forced-color-adjust: none;
+      color: Highlight;
+    }
+
+    .cell-sparkline-tip {
+      color: CanvasText;
+      background: Canvas;
+      border-color: CanvasText;
     }
   }
 
@@ -2915,9 +2998,14 @@ export const gridStyles = css`
     border-bottom: 1px solid var(--ae-grid-header-border-color, var(--_border));
   }
 
+  .chrome-side,
+  .chrome-charts-side {
+    /* They end where the status bar starts; under it are the pager and the charts below. */
+    inset-block: var(--_bar, 0px)
+      calc(var(--_foot, 0px) + var(--_chart-below, 0px) + var(--_sbh, 0px));
+  }
+
   .chrome-side {
-    /* It ends where the status bar starts. */
-    inset-block: var(--_bar, 0px) var(--_sbh, 0px);
     inset-inline-end: 0;
     width: var(--_side-end, 0px);
     border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
@@ -3558,18 +3646,14 @@ export const gridStyles = css`
    * The pager is the foot: a cell of a chrome row of its own after the rows (so Tab reaches it
    * after them), across the whole width at the bottom of the grid. From the top: the advanced
    * filter bar, then the rows with the side bar beside them, then the status bar, then the
-   * pager. The wrapper gives up the pager's height like it gives up the bar's (.base), and the
-   * side bar ends above the status bar, which is the last thing inside the wrapper.
+   * pager, then the charts that are docked below. The wrapper gives up the pager's height like
+   * it gives up the bar's (see .base for the whole arrangement).
    */
-
-  .chrome-side {
-    inset-block-end: calc(var(--_foot, 0px) + var(--_sbh, 0px));
-  }
 
   .chrome-foot {
     position: absolute;
     box-sizing: border-box;
-    inset-block-end: 0;
+    inset-block-end: var(--_chart-below, 0px);
     inset-inline: 0;
     height: var(--_foot, 0px);
     pointer-events: auto;

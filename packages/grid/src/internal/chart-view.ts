@@ -1,0 +1,1243 @@
+/**
+ * Charts slice: the chart panels. This module (with `chart-data.ts`, `chart-draw.ts` and
+ * `chart-styles.ts`) is loaded by the charts layer the first time a grid has a chart to show.
+ *
+ * A panel is one chart: a title, its controls, the plot (an SVG the keyboard can walk point by
+ * point), a legend whose entries switch series off, notes about what the drawing leaves out, and
+ * the same numbers as a table. Panels sit in cells of the chrome row (`chrome.ts`): under the
+ * rows, beside them, or in a dialog over the grid. A panel computes its chart again when the
+ * grid's rows, their order or their values changed, and draws again when its size did.
+ * See INTERNALS.md, "Charts".
+ */
+import type {
+  AeGridChart,
+  AeGridChartData,
+  AeGridChartRenderEventDetail,
+  AeGridChartType,
+} from '../types.js';
+import { announce } from './announce.js';
+import type { ChartModel, ChartSeries } from './chart-data.js';
+import { chartData, computeChart } from './chart-data.js';
+import type { DrawOptions, DrawPaint, Drawn, DrawnMark, LegendEntry } from './chart-draw.js';
+import { CHART_COLORS, drawChart } from './chart-draw.js';
+import type { ChartSpec } from './chart-spec.js';
+import {
+  CHART_AGGREGATES,
+  CHART_ORDERS,
+  CHART_PLACEMENTS,
+  CHART_STACKS,
+  CHART_TYPES,
+  MAX_CHART_CATEGORIES,
+  MAX_CHART_SERIES,
+  MAX_CHART_TITLE,
+} from './chart-spec.js';
+import { adoptChartStyles } from './chart-styles.js';
+import type { ChartViews, ChartsApi } from './charts.js';
+import { chromeOf } from './chrome.js';
+import type { GridHost } from './contracts.js';
+import type { MessageKey } from './messages.js';
+import { h } from './popup.js';
+import { warn } from './warn.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+/** How long a panel waits for further changes before it computes (ms). */
+const SETTLE_MS = 20;
+const BELOW = 'min(var(--ae-grid-chart-height, 18rem), 60%)';
+const SIDE = 'min(var(--ae-grid-chart-width, 24rem), 50%)';
+
+const TYPE_KEYS: Record<AeGridChartType, MessageKey> = {
+  column: 'chartTypeColumn',
+  bar: 'chartTypeBar',
+  line: 'chartTypeLine',
+  area: 'chartTypeArea',
+  pie: 'chartTypePie',
+  donut: 'chartTypeDonut',
+  scatter: 'chartTypeScatter',
+};
+const STACK_KEYS: Record<string, MessageKey> = {
+  none: 'chartStackNone',
+  stacked: 'chartStackStacked',
+  percent: 'chartStackPercent',
+};
+const PLACE_KEYS: Record<string, MessageKey> = {
+  below: 'chartPlaceBelow',
+  side: 'chartPlaceSide',
+  dialog: 'chartPlaceDialog',
+};
+const AGG_KEYS: Record<string, MessageKey> = {
+  sum: 'aggSum',
+  avg: 'aggAvg',
+  min: 'aggMin',
+  max: 'aggMax',
+  count: 'aggCount',
+  none: 'chartAggNone',
+};
+const ORDER_KEYS: Record<string, MessageKey> = {
+  data: 'chartOrderData',
+  category: 'chartOrderCategory',
+  value: 'chartOrderValue',
+  valueAsc: 'chartOrderValueAsc',
+};
+
+const SCREEN: DrawPaint = {
+  color: (index) => `var(--_cc${index + 1})`,
+  text: 'var(--_chart-fg)',
+  axis: 'var(--_chart-axis)',
+  grid: 'var(--_chart-grid)',
+  bg: 'var(--_chart-bg)',
+  font: '',
+};
+
+let instances = 0;
+
+function download(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // The browser reads the URL after the click returns.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function fileName(input: string, extension: string): string {
+  let name = input
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+    .slice(0, 120);
+  if (!name) name = 'chart';
+  return name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
+}
+
+/** What of a chart decides its numbers: a change of anything else only draws again. */
+function dataKey(spec: ChartSpec): string {
+  return JSON.stringify([
+    spec.source,
+    spec.rows,
+    spec.category,
+    spec.series,
+    spec.aggregate,
+    spec.order,
+    spec.maxCategories,
+    spec.type === 'scatter',
+    spec.hiddenSeries,
+    spec.live,
+  ]);
+}
+
+interface Panel {
+  readonly el: HTMLElement;
+  spec: ChartSpec;
+  model: ChartModel | null;
+  apply(spec: ChartSpec): void;
+  /** The grid's rows or values changed; `columnsOnly` when only the columns on display did. */
+  stale(columnsOnly: boolean): void;
+  /** The messages or the locale changed: every text is written again. */
+  retext(): void;
+  settled(): Promise<void> | null;
+  export(options: unknown): Promise<Blob | null>;
+  focus(): boolean;
+  destroy(): void;
+  /** The dialog a detached chart is shown in, while it is. */
+  dialog: HTMLElement | null;
+}
+
+export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
+  const root = host.element.shadowRoot as ShadowRoot;
+  adoptChartStyles(root);
+  const chrome = chromeOf(host);
+  const prefix = `ae-grid-chart-${++instances}`;
+  const panels = new Map<string, Panel>();
+  const docks: Record<'below' | 'side', HTMLElement | null> = { below: null, side: null };
+  const forcedQuery =
+    typeof matchMedia === 'function' ? matchMedia('(forced-colors: active)') : null;
+  let seen: unknown[] = [];
+  let textKey = '';
+
+  const msg: GridHost['msg'] = (key, params, plural) => host.msg(key, params, plural);
+  const rtl = () => getComputedStyle(host.element).direction === 'rtl';
+
+  function dock(placement: 'below' | 'side'): HTMLElement {
+    let el = docks[placement];
+    if (!el) {
+      el = h('div', 'chart-dock', { part: 'chart-dock', 'data-placement': placement });
+      chrome.cell(`charts-${placement}`, placement === 'side').appendChild(el);
+      docks[placement] = el;
+    }
+    return el;
+  }
+
+  /** Show the cells that hold a chart and give them their room; hide the others. */
+  function layout(): void {
+    const used = { below: false, side: false, dialog: false };
+    for (const panel of panels.values()) used[panel.spec.placement] = true;
+    if (used.below) dock('below');
+    if (used.side) dock('side');
+    if (used.dialog) chrome.cell('charts-float');
+    chrome.show('charts-below', used.below);
+    chrome.show('charts-side', used.side);
+    chrome.show('charts-float', used.dialog);
+    chrome.setVar('--_chart-below', used.below ? BELOW : null);
+    chrome.setVar('--_chart-side', used.side ? SIDE : null);
+  }
+
+  function createPanel(first: ChartSpec, number: number): Panel {
+    const uid = `${prefix}-${number}`;
+    let spec = first;
+    let model: ChartModel | null = null;
+    let drawn: Drawn | null = null;
+    let destroyed = false;
+    let timer: ReturnType<typeof setTimeout> | 0 = 0;
+    let running = false;
+    let again = false;
+    let wait: { promise: Promise<void>; resolve(): void } | null = null;
+    let frame = 0;
+    let active: [number, number] | null = null;
+    let settingsOpen = false;
+    let lastNote = '';
+    let lastDock: 'below' | 'side' = first.placement === 'side' ? 'side' : 'below';
+    let width = 0;
+    let height = 0;
+
+    const el = h('div', 'chart', { part: 'chart', role: 'group', 'data-chart-id': spec.id });
+    const titleEl = h('div', 'chart-title', {
+      part: 'chart-title',
+      id: `${uid}-title`,
+      role: 'heading',
+      'aria-level': '3',
+    });
+    el.setAttribute('aria-labelledby', titleEl.id);
+    const header = h('div', 'chart-header', { part: 'chart-header' });
+    const tools = h('div', 'chart-tools', { part: 'chart-tools', role: 'group' });
+    header.append(titleEl, tools);
+    const settings = h('div', 'chart-settings', {
+      part: 'chart-settings',
+      role: 'group',
+      id: `${uid}-settings`,
+    });
+    settings.hidden = true;
+    const plot = h('div', 'chart-plot', {
+      part: 'chart-plot',
+      role: 'application',
+      tabindex: '0',
+      'aria-describedby': `${uid}-hint ${uid}-note`,
+    });
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'chart-svg');
+    svg.setAttribute('part', 'chart-svg');
+    svg.setAttribute('focusable', 'false');
+    const cursor = document.createElementNS(NS, 'rect');
+    cursor.setAttribute('class', 'chart-cursor');
+    cursor.setAttribute('aria-hidden', 'true');
+    cursor.setAttribute('rx', '3');
+    const tooltip = h('div', 'chart-tooltip', { part: 'chart-tooltip', role: 'tooltip' });
+    tooltip.hidden = true;
+    plot.append(svg, tooltip);
+    const legend = h('div', 'chart-legend', { part: 'chart-legend', role: 'group' });
+    const note = h('div', 'chart-note', { part: 'chart-note', id: `${uid}-note` });
+    const hint = h('span', 'chart-hint', { id: `${uid}-hint` });
+    const tableWrap = h('div', 'chart-table-wrap', {
+      part: 'chart-table-wrap',
+      role: 'region',
+      tabindex: '0',
+    });
+    tableWrap.hidden = true;
+    el.append(header, settings, plot, legend, note, hint, tableWrap);
+
+    // ---- controls: built once, relabelled when the messages change
+
+    function select(
+      values: readonly string[],
+      keys: Record<string, MessageKey>,
+      change: (value: string) => void,
+    ): HTMLSelectElement {
+      const control = h('select', 'chart-control', {});
+      for (const value of values) {
+        const option = h('option', '', { value });
+        option.dataset.key = keys[value];
+        control.appendChild(option);
+      }
+      control.addEventListener('change', () => change(control.value));
+      return control;
+    }
+    function button(key: MessageKey, press: () => void): HTMLButtonElement {
+      const control = h('button', 'chart-control', { type: 'button' });
+      control.dataset.key = key;
+      control.addEventListener('click', press);
+      return control;
+    }
+    const update = (changes: AeGridChart) => api.update(spec.id, changes);
+
+    const typeSelect = select(CHART_TYPES, TYPE_KEYS, (value) =>
+      update({ type: value as AeGridChartType }),
+    );
+    const stackSelect = select(CHART_STACKS, STACK_KEYS, (value) =>
+      update({ stack: value as ChartSpec['stack'] }),
+    );
+    const settingsButton = button('chartSettings', () => {
+      settingsOpen = !settingsOpen;
+      syncControls();
+      if (settingsOpen) buildSettings();
+      queueDraw();
+    });
+    settingsButton.setAttribute('aria-controls', settings.id);
+    const tableButton = button('chartTable', () => update({ table: !spec.table }));
+    const svgButton = button('chartDownloadSvg', () => void save('svg'));
+    const pngButton = button('chartDownloadPng', () => void save('png'));
+    const placeSelect = select(CHART_PLACEMENTS, PLACE_KEYS, (value) => {
+      update({ placement: value as ChartSpec['placement'] });
+      // The panel moved in the document and took the control with it.
+      placeSelect.focus({ preventScroll: true });
+    });
+    const removeButton = button('chartRemove', () => api.remove(spec.id));
+    tools.append(
+      typeSelect,
+      stackSelect,
+      settingsButton,
+      tableButton,
+      svgButton,
+      pngButton,
+      placeSelect,
+      removeButton,
+    );
+
+    async function save(format: 'svg' | 'png'): Promise<void> {
+      const name = (model && model.title) || msg('chartFileName');
+      const blob = await exportChart({ format, downloadFileName: name });
+      announce(
+        msg(blob ? 'chartDownloaded' : 'chartDownloadFailed', { name: fileName(name, format) }),
+      );
+    }
+
+    function retext(): void {
+      tools.setAttribute('aria-label', msg('chartTools'));
+      legend.setAttribute('aria-label', msg('chartLegend'));
+      hint.textContent = msg('chartHint');
+      plot.setAttribute('aria-roledescription', msg('chartRole'));
+      typeSelect.setAttribute('aria-label', msg('chartType'));
+      stackSelect.setAttribute('aria-label', msg('chartStack'));
+      placeSelect.setAttribute('aria-label', msg('chartPlacement'));
+      for (const option of tools.querySelectorAll('option')) {
+        option.textContent = msg(option.dataset.key as MessageKey);
+      }
+      for (const control of tools.querySelectorAll('button')) {
+        control.textContent = msg(control.dataset.key as MessageKey);
+      }
+      if (settingsOpen) buildSettings();
+      if (model) schedule();
+      else plot.setAttribute('aria-label', spec.title || msg('chartRole'));
+    }
+
+    /** Bring the controls in line with the chart; never rebuilt, so focus stays where it is. */
+    function syncControls(): void {
+      typeSelect.value = spec.type;
+      stackSelect.value = spec.stack;
+      stackSelect.hidden = !(spec.type === 'column' || spec.type === 'bar' || spec.type === 'area');
+      placeSelect.value = spec.placement;
+      tableButton.setAttribute('aria-pressed', String(spec.table));
+      settingsButton.setAttribute('aria-expanded', String(settingsOpen));
+      settings.hidden = !settingsOpen;
+    }
+
+    // ---- settings: the chart's data and looks as a form
+
+    function field(labelKey: MessageKey, control: HTMLElement, check = false): HTMLLabelElement {
+      const label = h('label', check ? 'chart-check' : '', {});
+      const caption = h('span', '', {}, msg(labelKey));
+      if (check) label.append(control, caption);
+      else label.append(caption, control);
+      return label;
+    }
+
+    function buildSettings(): void {
+      const focused = root.activeElement;
+      const focusKey =
+        focused instanceof HTMLElement && settings.contains(focused)
+          ? focused.dataset.k
+          : undefined;
+      settings.textContent = '';
+      settings.setAttribute('aria-label', msg('chartSettings'));
+      const title = h('input', '', { type: 'text', maxlength: String(MAX_CHART_TITLE) });
+      title.dataset.k = 'title';
+      title.value = spec.title;
+      title.addEventListener('change', () => update({ title: title.value }));
+      settings.appendChild(field('chartSettingTitle', title));
+      if (spec.source === 'range') {
+        const cols = host.dataColumns();
+        const category = h('select', '', {});
+        category.dataset.k = 'category';
+        category.appendChild(h('option', '', { value: '' }, msg('chartCategoryNone')));
+        for (const col of cols.slice(0, 500)) {
+          category.appendChild(h('option', '', { value: col.id }, col.header || col.id));
+        }
+        category.value = spec.category;
+        category.addEventListener('change', () => update({ category: category.value }));
+        settings.appendChild(field('chartSettingCategory', category));
+        const aggregate = h('select', '', {});
+        aggregate.dataset.k = 'aggregate';
+        for (const value of CHART_AGGREGATES) {
+          aggregate.appendChild(h('option', '', { value }, msg(AGG_KEYS[value])));
+        }
+        aggregate.value = spec.aggregate;
+        aggregate.addEventListener('change', () =>
+          update({ aggregate: aggregate.value as ChartSpec['aggregate'] }),
+        );
+        settings.appendChild(field('chartSettingAggregate', aggregate));
+        const order = h('select', '', {});
+        order.dataset.k = 'order';
+        for (const value of CHART_ORDERS) {
+          order.appendChild(h('option', '', { value }, msg(ORDER_KEYS[value])));
+        }
+        order.value = spec.order;
+        order.addEventListener('change', () =>
+          update({ order: order.value as ChartSpec['order'] }),
+        );
+        settings.appendChild(field('chartSettingOrder', order));
+        const most = h('input', '', {
+          type: 'number',
+          min: '1',
+          max: String(MAX_CHART_CATEGORIES),
+          step: '1',
+        });
+        most.dataset.k = 'max';
+        most.value = String(spec.maxCategories);
+        most.addEventListener('change', () => {
+          const value = Number(most.value);
+          if (Number.isFinite(value) && value >= 1) update({ maxCategories: value });
+          else most.value = String(spec.maxCategories);
+        });
+        settings.appendChild(field('chartSettingMax', most));
+        const series = h('fieldset', '', {});
+        series.appendChild(h('legend', '', {}, msg('chartSettingSeries')));
+        const numbers = cols.filter((col) => col.type === 'number').slice(0, 200);
+        for (const col of numbers) {
+          const box = h('input', '', { type: 'checkbox' });
+          box.dataset.k = `series:${col.id}`;
+          box.checked = spec.series.includes(col.id);
+          box.addEventListener('change', () => {
+            const next = box.checked
+              ? [...spec.series, col.id].slice(0, MAX_CHART_SERIES)
+              : spec.series.filter((id) => id !== col.id);
+            update({ series: next });
+          });
+          const label = h('label', 'chart-check', {});
+          label.append(box, h('span', '', {}, col.header || col.id));
+          series.appendChild(label);
+        }
+        settings.appendChild(series);
+      }
+      const toggles: Array<[MessageKey, keyof ChartSpec]> = [
+        ['chartSettingLegend', 'legend'],
+        ['chartSettingLabels', 'labels'],
+        ['chartSettingPatterns', 'patterns'],
+        ['chartSettingLive', 'live'],
+      ];
+      for (const [key, name] of toggles) {
+        const box = h('input', '', { type: 'checkbox' });
+        box.dataset.k = name;
+        box.checked = spec[name] === true;
+        box.addEventListener('change', () => update({ [name]: box.checked }));
+        settings.appendChild(field(key, box, true));
+      }
+      if (focusKey) {
+        for (const control of settings.querySelectorAll<HTMLElement>('[data-k]')) {
+          if (control.dataset.k === focusKey) control.focus({ preventScroll: true });
+        }
+      }
+    }
+
+    // ---- numbers as text
+
+    function formats(current: ChartModel): Pick<DrawOptions, 'tick' | 'value' | 'x' | 'percent'> {
+      const locale = host.locale;
+      const make = (options: Intl.NumberFormatOptions) => {
+        try {
+          return new Intl.NumberFormat(locale, options);
+        } catch {
+          return new Intl.NumberFormat(undefined, options);
+        }
+      };
+      const compact = make({ notation: 'compact', maximumFractionDigits: 2 });
+      const whole = make({ maximumFractionDigits: 0 });
+      const share = make({ style: 'percent', maximumFractionDigits: 1 });
+      const counted = current.spec.source === 'range' && current.spec.aggregate === 'count';
+      const xCol = current.categoryCol;
+      return {
+        tick: (value) => compact.format(value),
+        value: (series: ChartSeries, value: number) =>
+          counted || !series.col ? whole.format(value) : host.format(value, series.col),
+        x: (value) =>
+          xCol && xCol.type === 'date' ? host.format(value, xCol) : compact.format(value),
+        percent: (value) => share.format(value),
+      };
+    }
+
+    function drawOptions(current: ChartModel): DrawOptions {
+      const forced = !!forcedQuery && forcedQuery.matches;
+      return {
+        width,
+        height,
+        rtl: rtl(),
+        uid,
+        paint: SCREEN,
+        texture: forced ? 'forced' : current.spec.patterns ? 'all' : 'auto',
+        msg,
+        embed: false,
+        ...formats(current),
+      };
+    }
+
+    // ---- drawing
+
+    function queueDraw(): void {
+      if (frame || destroyed) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        draw();
+      });
+    }
+
+    function draw(): void {
+      if (destroyed || !model) return;
+      const box = plot.getBoundingClientRect();
+      width = box.width > 0 ? box.width : 480;
+      height = box.height > 0 ? box.height : 260;
+      const current = model;
+      titleEl.textContent = current.title;
+      drawn = drawChart(svg, current, drawOptions(current));
+      svg.appendChild(cursor);
+      const shown = current.series.filter((series) => !series.hidden).length;
+      plot.setAttribute(
+        'aria-label',
+        msg('chartPlotLabel', {
+          title: current.title,
+          type: msg(TYPE_KEYS[current.spec.type]),
+          categories: current.categories.length,
+          series: shown,
+        }),
+      );
+      drawLegend(current, drawn);
+      const notes = [...current.notes, ...drawn.notes].join(' ');
+      note.textContent = notes;
+      note.hidden = notes === '';
+      if (notes !== lastNote) {
+        lastNote = notes;
+        if (notes !== '') announce(notes);
+      }
+      drawTable(current);
+      // The point the keyboard was on stays the point, when it still exists.
+      if (active && !markAt(active[0], active[1])) active = null;
+      showActive(false);
+    }
+
+    function swatch(entry: LegendEntry): SVGSVGElement {
+      const icon = document.createElementNS(NS, 'svg');
+      icon.setAttribute('width', '12');
+      icon.setAttribute('height', '12');
+      icon.setAttribute('viewBox', '0 0 12 12');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.setAttribute('focusable', 'false');
+      const source = (drawn as Drawn).marks;
+      // The swatch is filled like a mark of the series, pattern included.
+      let like: SVGElement | null = null;
+      const row = entry.key
+        ? (model as ChartModel).series
+            .filter((series) => !series.hidden)
+            .findIndex((series) => series.id === entry.key)
+        : 0;
+      const marks = source[row] ?? [];
+      if (entry.key) like = marks.find((mark) => mark !== undefined)?.el ?? null;
+      else like = marks[entry.slot]?.el ?? null;
+      const shape =
+        entry.shape >= 0 && like
+          ? (like.cloneNode(false) as SVGElement)
+          : document.createElementNS(NS, 'rect');
+      if (entry.shape >= 0 && like) {
+        shape.setAttribute('transform', 'translate(6 6)');
+      } else {
+        shape.setAttribute('x', '1');
+        shape.setAttribute('y', '1');
+        shape.setAttribute('width', '10');
+        shape.setAttribute('height', '10');
+        if (like) {
+          const fill = like.getAttribute('fill');
+          if (fill) shape.setAttribute('fill', fill);
+          else shape.style.setProperty('fill', like.style.getPropertyValue('fill'));
+          shape.style.setProperty('stroke', 'var(--_chart-fg)');
+          shape.setAttribute('stroke-width', '0.5');
+        } else {
+          shape.style.setProperty('fill', `var(--_cc${(entry.slot % CHART_COLORS) + 1})`);
+        }
+      }
+      for (const name of [
+        'id',
+        'class',
+        'part',
+        'role',
+        'aria-label',
+        'data-series',
+        'data-category',
+        'data-value',
+        'data-x',
+      ]) {
+        shape.removeAttribute(name);
+      }
+      icon.appendChild(shape);
+      return icon;
+    }
+
+    function drawLegend(current: ChartModel, result: Drawn): void {
+      const focused = root.activeElement;
+      const focusKey =
+        focused instanceof HTMLElement && legend.contains(focused)
+          ? focused.dataset.key
+          : undefined;
+      legend.textContent = '';
+      const entries = result.legend;
+      legend.hidden = !current.spec.legend || entries.length < 2;
+      if (legend.hidden) return;
+      for (const entry of entries) {
+        const item = entry.key
+          ? h('button', 'chart-legend-item', {
+              type: 'button',
+              part: 'chart-legend-item',
+              'aria-pressed': String(!entry.hidden),
+            })
+          : h('span', 'chart-legend-item', { part: 'chart-legend-item' });
+        item.dataset.key = entry.key;
+        item.append(swatch(entry), h('span', '', {}, entry.label));
+        if (entry.key) {
+          item.addEventListener('click', () => {
+            const hiddenNow = spec.hiddenSeries.includes(entry.key);
+            update({
+              hiddenSeries: hiddenNow
+                ? spec.hiddenSeries.filter((id) => id !== entry.key)
+                : [...spec.hiddenSeries, entry.key],
+            });
+            announce(
+              msg(hiddenNow ? 'chartSeriesShown' : 'chartSeriesHidden', { series: entry.label }),
+            );
+          });
+        }
+        legend.appendChild(item);
+        if (focusKey !== undefined && focusKey !== '' && focusKey === entry.key) {
+          item.focus({ preventScroll: true });
+        }
+      }
+    }
+
+    function drawTable(current: ChartModel): void {
+      tableWrap.hidden = !current.spec.table;
+      tableWrap.textContent = '';
+      if (tableWrap.hidden) return;
+      tableWrap.setAttribute('aria-label', msg('chartTableLabel', { title: current.title }));
+      const format = formats(current);
+      const table = h('table', 'chart-table', { part: 'chart-table' });
+      table.appendChild(h('caption', '', {}, current.title));
+      const shown = current.series.filter((series) => !series.hidden);
+      const head = h('tr', '', {});
+      head.appendChild(
+        h('th', '', { scope: 'col' }, current.categoryLabel || msg('chartCategoryColumn')),
+      );
+      for (const series of shown) head.appendChild(h('th', '', { scope: 'col' }, series.label));
+      const thead = h('thead', '', {});
+      thead.appendChild(head);
+      const body = h('tbody', '', {});
+      for (let c = 0; c < current.categories.length; c++) {
+        const row = h('tr', '', {});
+        row.appendChild(h('th', '', { scope: 'row' }, current.categories[c]));
+        for (const series of shown) {
+          const value = series.values[c];
+          const cell = h('td', '', {}, value === value ? format.value(series, value) : '');
+          if (value === value) cell.dataset.value = String(value);
+          row.appendChild(cell);
+        }
+        body.appendChild(row);
+      }
+      table.append(thead, body);
+      tableWrap.appendChild(table);
+    }
+
+    // ---- the point under the pointer or the keyboard
+
+    const markAt = (row: number, column: number): DrawnMark | undefined =>
+      drawn ? (drawn.marks[row] ?? [])[column] : undefined;
+
+    function showTip(mark: DrawnMark | undefined): void {
+      if (!mark) {
+        tooltip.hidden = true;
+        return;
+      }
+      tooltip.textContent = mark.tip.join('\n');
+      tooltip.hidden = false;
+      const w = tooltip.offsetWidth;
+      const t = tooltip.offsetHeight;
+      let left = mark.x + 10;
+      if (left + w > width - 2) left = mark.x - 10 - w;
+      let top = mark.y - t - 8;
+      if (top < 2) top = mark.y + 12;
+      tooltip.style.left = `${Math.max(2, Math.min(left, width - w - 2))}px`;
+      tooltip.style.top = `${Math.max(2, Math.min(top, height - t - 2))}px`;
+    }
+
+    function showActive(tip: boolean): void {
+      const mark = active ? markAt(active[0], active[1]) : undefined;
+      if (!mark) {
+        cursor.setAttribute('visibility', 'hidden');
+        plot.removeAttribute('aria-activedescendant');
+        if (tip) showTip(undefined);
+        return;
+      }
+      const box = (mark.el as SVGGraphicsElement).getBBox();
+      const matrix = (mark.el as SVGGraphicsElement).transform.baseVal.consolidate()?.matrix;
+      cursor.setAttribute('x', String(box.x + (matrix ? matrix.e : 0) - 3));
+      cursor.setAttribute('y', String(box.y + (matrix ? matrix.f : 0) - 3));
+      cursor.setAttribute('width', String(box.width + 6));
+      cursor.setAttribute('height', String(box.height + 6));
+      cursor.setAttribute('visibility', 'visible');
+      plot.setAttribute('aria-activedescendant', mark.el.id);
+      if (tip) showTip(mark);
+    }
+
+    /** The next mark from a position in a direction: along the categories, or across the series. */
+    function step(from: [number, number], dRow: number, dColumn: number): [number, number] | null {
+      const marks = drawn ? drawn.marks : [];
+      let [row, column] = from;
+      const widest = marks.reduce((most, entries) => Math.max(most, entries.length), 0);
+      for (let guard = 0; guard < marks.length + widest + 2; guard++) {
+        row += dRow;
+        column += dColumn;
+        if (row < 0 || row >= marks.length || column < 0 || column >= widest) return null;
+        if (markAt(row, column)) return [row, column];
+      }
+      return null;
+    }
+
+    function edge(row: number, last: boolean): [number, number] | null {
+      const entries = drawn ? (drawn.marks[row] ?? []) : [];
+      if (last) {
+        for (let c = entries.length - 1; c >= 0; c--) if (entries[c]) return [row, c];
+      } else {
+        for (let c = 0; c < entries.length; c++) if (entries[c]) return [row, c];
+      }
+      return null;
+    }
+
+    function firstMark(): [number, number] | null {
+      const marks = drawn ? drawn.marks : [];
+      for (let row = 0; row < marks.length; row++) {
+        const at = edge(row, false);
+        if (at) return at;
+      }
+      return null;
+    }
+
+    plot.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const forward = rtl() ? 'ArrowLeft' : 'ArrowRight';
+      const backward = rtl() ? 'ArrowRight' : 'ArrowLeft';
+      let next: [number, number] | null | undefined;
+      if (event.key === 'Escape') {
+        if (!active && tooltip.hidden) return;
+        active = null;
+        showActive(true);
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (!active) {
+        if (
+          !['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
+        ) {
+          return;
+        }
+        next = firstMark();
+      } else if (event.key === forward) next = step(active, 0, 1);
+      else if (event.key === backward) next = step(active, 0, -1);
+      else if (event.key === 'ArrowDown') next = step(active, 1, 0) ?? step(active, 0, 1);
+      else if (event.key === 'ArrowUp') next = step(active, -1, 0) ?? step(active, 0, -1);
+      else if (event.key === 'Home') next = edge(active[0], false);
+      else if (event.key === 'End') next = edge(active[0], true);
+      else return;
+      event.preventDefault();
+      if (next) active = next;
+      showActive(true);
+    });
+    plot.addEventListener('focus', () => {
+      if (active) showActive(true);
+    });
+    plot.addEventListener('blur', () => showTip(undefined));
+    plot.addEventListener('pointermove', (event) => {
+      if (!drawn) return;
+      const box = plot.getBoundingClientRect();
+      const x = event.clientX - box.left;
+      const y = event.clientY - box.top;
+      let best: DrawnMark | undefined;
+      const target = event.target instanceof Element ? event.target.closest('.chart-mark') : null;
+      let nearest = 24 * 24;
+      for (const entries of drawn.marks) {
+        for (const mark of entries) {
+          if (!mark) continue;
+          if (mark.el === target) {
+            best = mark;
+            nearest = -1;
+            break;
+          }
+          const distance = (mark.x - x) * (mark.x - x) + (mark.y - y) * (mark.y - y);
+          if (distance < nearest) {
+            nearest = distance;
+            best = mark;
+          }
+        }
+        if (nearest < 0) break;
+      }
+      showTip(best);
+    });
+    plot.addEventListener('pointerleave', () => {
+      if (active && root.activeElement === plot) showActive(true);
+      else showTip(undefined);
+    });
+
+    const resize =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            const box = plot.getBoundingClientRect();
+            if (Math.abs(box.width - width) >= 1 || Math.abs(box.height - height) >= 1) queueDraw();
+          })
+        : null;
+    resize?.observe(plot);
+    const onForced = () => queueDraw();
+    forcedQuery?.addEventListener('change', onForced);
+
+    // ---- computing
+
+    function schedule(): void {
+      if (destroyed) return;
+      if (!wait) {
+        let resolve!: () => void;
+        const promise = new Promise<void>((done) => {
+          resolve = done;
+        });
+        wait = { promise, resolve };
+      }
+      if (running) {
+        again = true;
+        return;
+      }
+      if (!timer) timer = setTimeout(() => void run(), SETTLE_MS);
+    }
+
+    async function run(): Promise<void> {
+      timer = 0;
+      running = true;
+      again = false;
+      try {
+        const computed = await computeChart(host, spec);
+        if (destroyed) return;
+        if (computed && computed.spec === spec) {
+          model = computed;
+          draw();
+          const detail: AeGridChartRenderEventDetail = {
+            chartId: spec.id,
+            type: spec.type,
+            categories: computed.categories.length,
+            series: computed.series.filter((series) => !series.hidden).length,
+            marks: drawn ? drawn.count : 0,
+            rowCount: computed.rowCount,
+            totalCategories: computed.total,
+            truncated: computed.truncated,
+          };
+          host.emit('ae-grid-chart-render', detail);
+        } else if (computed) again = true;
+      } catch (error) {
+        warn(`chart "${spec.id}" could not be computed: ${String(error)}`);
+      } finally {
+        running = false;
+        if (again && !destroyed) timer = setTimeout(() => void run(), SETTLE_MS);
+        else {
+          const done = wait;
+          wait = null;
+          done?.resolve();
+        }
+      }
+    }
+
+    // ---- files
+
+    function resolved(): DrawPaint {
+      const probe = h('span', '', {});
+      probe.style.display = 'none';
+      el.appendChild(probe);
+      const read = (value: string) => {
+        probe.style.color = '';
+        probe.style.color = value;
+        return getComputedStyle(probe).color || '#000';
+      };
+      const colors: string[] = [];
+      for (let index = 0; index < CHART_COLORS; index++) colors.push(read(SCREEN.color(index)));
+      const paint: DrawPaint = {
+        color: (index) => colors[index],
+        text: read(SCREEN.text),
+        axis: read(SCREEN.axis),
+        grid: read(SCREEN.grid),
+        bg: read(SCREEN.bg),
+        font: getComputedStyle(el).fontFamily || 'sans-serif',
+      };
+      probe.remove();
+      return paint;
+    }
+
+    async function exportChart(input: unknown): Promise<Blob | null> {
+      while (wait) await wait.promise;
+      if (destroyed || !model) return null;
+      const options =
+        input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+      const format = options.format === 'png' ? 'png' : 'svg';
+      if (options.format !== undefined && options.format !== 'svg' && options.format !== 'png') {
+        warn('exportChart(): format must be "svg" or "png"; using "svg"');
+      }
+      const rawScale = options.scale;
+      const scale =
+        typeof rawScale === 'number' && Number.isFinite(rawScale)
+          ? Math.min(4, Math.max(1, rawScale))
+          : 2;
+      const paint = resolved();
+      const file = document.createElementNS(NS, 'svg');
+      const w = Math.max(480, Math.round(width));
+      const t = Math.max(320, Math.round(height) + 60);
+      const result = drawChart(file, model, {
+        ...drawOptions(model),
+        width: w,
+        height: t,
+        uid: `${uid}-file`,
+        paint,
+        texture: model.spec.patterns ? 'all' : 'auto',
+        embed: true,
+      });
+      void result;
+      file.setAttribute('xmlns', NS);
+      const ground = document.createElementNS(NS, 'rect');
+      ground.setAttribute('width', '100%');
+      ground.setAttribute('height', '100%');
+      ground.setAttribute('fill', paint.bg);
+      file.insertBefore(ground, file.firstChild);
+      const name = document.createElementNS(NS, 'title');
+      name.textContent = model.title;
+      file.insertBefore(name, file.firstChild);
+      const text = new XMLSerializer().serializeToString(file);
+      let blob: Blob | null = new Blob([text], { type: 'image/svg+xml' });
+      if (format === 'png') blob = await raster(text, w, t, scale);
+      const rawName = options.downloadFileName;
+      if (blob && typeof rawName === 'string') download(blob, fileName(rawName, format));
+      else if (rawName !== undefined && typeof rawName !== 'string') {
+        warn('exportChart(): downloadFileName must be a string');
+      }
+      return blob;
+    }
+
+    function raster(text: string, w: number, t: number, scale: number): Promise<Blob | null> {
+      return new Promise((resolve) => {
+        const image = new Image();
+        const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
+        image.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(w * scale);
+            canvas.height = Math.round(t * scale);
+            const context = canvas.getContext('2d');
+            if (!context) {
+              resolve(null);
+              return;
+            }
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob((blob) => resolve(blob), 'image/png');
+          } catch {
+            resolve(null);
+          }
+        };
+        image.onerror = () => resolve(null);
+        image.src = url;
+      });
+    }
+
+    // ---- the dialog of a detached chart
+
+    let dialog: HTMLElement | null = null;
+    let drag: { x: number; y: number; left: number; top: number } | null = null;
+
+    function openDialog(): HTMLElement {
+      const box = h('div', 'chart-dialog', {
+        part: 'chart-dialog',
+        role: 'dialog',
+        'aria-labelledby': titleEl.id,
+      });
+      if (typeof box.showPopover === 'function') box.setAttribute('popover', 'manual');
+      else (box as HTMLElement).classList.add('no-popover');
+      box.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        // Escape puts the chart back beside the rows; the chart itself stays.
+        event.preventDefault();
+        update({ placement: lastDock });
+        plot.focus({ preventScroll: true });
+      });
+      header.addEventListener('pointerdown', onDragStart);
+      return box;
+    }
+
+    function placeDialog(box: HTMLElement): void {
+      const around = host.element.getBoundingClientRect();
+      const view = document.documentElement;
+      const w = box.offsetWidth;
+      const t = box.offsetHeight;
+      const left = around.left + (around.width - w) / 2;
+      const top = around.top + Math.min(32, Math.max(0, (around.height - t) / 2));
+      box.style.left = `${Math.round(Math.max(4, Math.min(left, view.clientWidth - w - 4)))}px`;
+      box.style.top = `${Math.round(Math.max(4, Math.min(top, view.clientHeight - t - 4)))}px`;
+    }
+
+    function showDialog(box: HTMLElement): void {
+      if (!box.isConnected) return;
+      try {
+        if (box.hasAttribute('popover') && !box.matches(':popover-open')) box.showPopover();
+      } catch {
+        // Not connected yet, or shown already.
+      }
+    }
+
+    function onDragStart(event: PointerEvent): void {
+      if (!dialog || event.button !== 0) return;
+      if (event.target instanceof Element && event.target.closest('button, select, input')) return;
+      const box = dialog.getBoundingClientRect();
+      drag = { x: event.clientX, y: event.clientY, left: box.left, top: box.top };
+      window.addEventListener('pointermove', onDragMove);
+      window.addEventListener('pointerup', onDragEnd);
+      window.addEventListener('pointercancel', onDragEnd);
+      event.preventDefault();
+    }
+    function onDragMove(event: PointerEvent): void {
+      if (!drag || !dialog) return;
+      const view = document.documentElement;
+      const left = drag.left + event.clientX - drag.x;
+      const top = drag.top + event.clientY - drag.y;
+      dialog.style.left = `${Math.round(Math.max(4 - dialog.offsetWidth + 48, Math.min(left, view.clientWidth - 48)))}px`;
+      dialog.style.top = `${Math.round(Math.max(4, Math.min(top, view.clientHeight - 32)))}px`;
+    }
+    function onDragEnd(): void {
+      drag = null;
+      window.removeEventListener('pointermove', onDragMove);
+      window.removeEventListener('pointerup', onDragEnd);
+      window.removeEventListener('pointercancel', onDragEnd);
+    }
+
+    /** Put the panel where its chart says it belongs. */
+    function place(): void {
+      if (spec.placement === 'dialog') {
+        if (!dialog) {
+          dialog = openDialog();
+          dialog.appendChild(el);
+          chrome.cell('charts-float').appendChild(dialog);
+          showDialog(dialog);
+          placeDialog(dialog);
+        }
+        return;
+      }
+      lastDock = spec.placement;
+      const parent = dock(spec.placement);
+      if (el.parentElement !== parent) parent.appendChild(el);
+      if (dialog) {
+        header.removeEventListener('pointerdown', onDragStart);
+        dialog.remove();
+        dialog = null;
+      }
+    }
+
+    const panel: Panel = {
+      el,
+      get spec() {
+        return spec;
+      },
+      get model() {
+        return model;
+      },
+      get dialog() {
+        return dialog;
+      },
+      set dialog(_value) {
+        // Read-only from outside.
+      },
+      apply(next) {
+        const before = spec;
+        spec = next;
+        syncControls();
+        if (settingsOpen) buildSettings();
+        if (before.placement !== next.placement || !el.isConnected) place();
+        if (!model || dataKey(before) !== dataKey(next)) schedule();
+        else {
+          model = { ...model, spec: next, title: next.title || (before.title ? '' : model.title) };
+          if (model.title === '') schedule();
+          else draw();
+        }
+      },
+      stale(columnsOnly) {
+        // The columns on display decide the series of a pivot chart only.
+        if (columnsOnly && spec.source !== 'pivot') return;
+        if (spec.live || !model) schedule();
+      },
+      retext,
+      settled: () => (wait ? wait.promise : null),
+      export: exportChart,
+      focus() {
+        if (!el.isConnected) return false;
+        plot.focus({ preventScroll: true });
+        return root.activeElement === plot;
+      },
+      destroy() {
+        destroyed = true;
+        if (timer) clearTimeout(timer);
+        timer = 0;
+        if (frame) cancelAnimationFrame(frame);
+        resize?.disconnect();
+        forcedQuery?.removeEventListener('change', onForced);
+        onDragEnd();
+        dialog?.remove();
+        el.remove();
+        const done = wait;
+        wait = null;
+        done?.resolve();
+      },
+    };
+    retext();
+    syncControls();
+    place();
+    schedule();
+    return panel;
+  }
+
+  let serial = 0;
+
+  /** What of the grid a chart is computed from; a change makes every live chart compute again. */
+  function gridKey(): unknown[] {
+    return [
+      host.layout,
+      host.view,
+      host.dataView,
+      host.source,
+      host.dataSource,
+      host.contentVersion,
+    ];
+  }
+
+  const views: ChartViews = {
+    sync(specs) {
+      const wanted = new Set<string>();
+      for (const spec of specs) {
+        wanted.add(spec.id);
+        const panel = panels.get(spec.id);
+        if (!panel) panels.set(spec.id, createPanel(spec, ++serial));
+        else if (panel.spec !== spec) panel.apply(spec);
+      }
+      for (const [id, panel] of panels) {
+        if (wanted.has(id)) continue;
+        // Focus inside a chart that goes away returns to the grid's active cell.
+        const focused = root.activeElement;
+        const inside = focused !== null && panel.el.contains(focused);
+        panel.destroy();
+        panels.delete(id);
+        if (inside && host.active) {
+          host.setActive(host.active.row, host.active.col.col.id, true, false);
+        }
+      }
+      // Panels stand in the order of the list. One that is in its place is left alone: moving
+      // an element takes the focus from what is inside it.
+      const next = new Map<HTMLElement, Element | null>();
+      for (const spec of specs) {
+        const panel = panels.get(spec.id);
+        const parent = panel && !panel.dialog ? panel.el.parentElement : null;
+        if (!panel || !parent) continue;
+        const expected = next.has(parent)
+          ? (next.get(parent) as Element | null)
+          : parent.firstElementChild;
+        if (expected !== panel.el) parent.insertBefore(panel.el, expected);
+        next.set(parent, panel.el.nextElementSibling);
+      }
+      layout();
+      seen = gridKey();
+    },
+
+    afterPaint() {
+      if (panels.size === 0) return;
+      const key = `${host.locale ?? ''}|${host.msg('chartTools')}|${host.msg('chartEmpty')}|${host.msg('chartHint')}`;
+      if (key !== textKey) {
+        const first = textKey === '';
+        textKey = key;
+        if (!first) for (const panel of panels.values()) panel.retext();
+      }
+      const now = gridKey();
+      let same = now.length === seen.length;
+      for (let i = 1; same && i < now.length; i++) same = now[i] === seen[i];
+      const columns = now[0] !== seen[0];
+      if (!same || columns) {
+        seen = now;
+        for (const panel of panels.values()) panel.stale(same);
+      }
+      // A dialog loses its place in the top layer when the grid leaves the document.
+      for (const panel of panels.values()) {
+        const box = panel.dialog;
+        if (
+          box &&
+          box.isConnected &&
+          box.hasAttribute('popover') &&
+          !box.matches(':popover-open')
+        ) {
+          try {
+            box.showPopover();
+          } catch {
+            // Shown already.
+          }
+        }
+      }
+    },
+
+    disconnect() {
+      // Timers and observers belong to panels that are still the grid's; a pending computation
+      // finishes and draws into the detached panel, which is shown again with the grid.
+    },
+
+    async data(id): Promise<AeGridChartData | null> {
+      const grid = host.element as HTMLElement & { whenIdle?(): Promise<void> };
+      if (typeof grid.whenIdle === 'function') await grid.whenIdle();
+      const panel = panels.get(id);
+      let waiting = panel ? panel.settled() : null;
+      while (waiting) {
+        await waiting;
+        waiting = panel ? panel.settled() : null;
+      }
+      return panel && panel.model ? chartData(panel.model) : null;
+    },
+
+    export(id, options) {
+      const panel = panels.get(id);
+      return panel ? panel.export(options) : Promise.resolve(null);
+    },
+
+    focus(id) {
+      const panel = panels.get(id);
+      return panel ? panel.focus() : false;
+    },
+
+    settled() {
+      const waiting: Array<Promise<void>> = [];
+      for (const panel of panels.values()) {
+        const promise = panel.settled();
+        if (promise) waiting.push(promise);
+      }
+      return waiting.length > 0 ? Promise.all(waiting).then(() => undefined) : null;
+    },
+  };
+  return views;
+}

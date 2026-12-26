@@ -28,6 +28,10 @@ type FormulaWork = ReturnType<typeof formulaWork>;
 import { ISSUE_MARKERS, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
+// Charts slice
+import type { CoreChart, CoreChartRequest } from './pipeline-core.js';
+import type { ChartRequest, ChartValues } from './contracts.js';
+import { ROW_DATA } from './contracts.js';
 import type {
   CoreDistinctOptions,
   CoreAdvNode,
@@ -447,6 +451,13 @@ export class Pipeline {
     group: GroupQuery | undefined;
     pivot: PivotQuery | undefined;
   } | null = null;
+  // Charts slice: chart requests waiting for the Worker, by their own ids; `local` computes the
+  // same answer here when the Worker fails.
+  private chartSeq = 0;
+  private chartWaiting = new Map<
+    number,
+    { local: () => ChartValues | null; resolve: (values: ChartValues | null) => void }
+  >();
   // Column menus slice: distinct-value requests waiting for the Worker, by their own ids.
   private distinctSeq = 0;
   private distinctWaiting = new Map<
@@ -528,6 +539,7 @@ export class Pipeline {
     if (this.worker) this.worker.postMessage({ t: 'reset' });
     this.cancel();
     this.dropDistinct();
+    this.dropCharts();
   }
 
   /** Cell editing: forget every copy of a key column; it is extracted again when next needed. */
@@ -1540,6 +1552,7 @@ export class Pipeline {
   dispose(): void {
     this.cancel();
     this.dropDistinct();
+    this.dropCharts();
     this.epoch++;
     this.uploads.clear();
     if (this.worker) {
@@ -2239,6 +2252,9 @@ export class Pipeline {
     error?: string;
     d?: number;
     res?: DistinctValues;
+    // Charts slice
+    h?: number;
+    chart?: CoreChart;
     // Calculated columns slice
     c?: number;
     data?: Float64Array | Array<string | null>;
@@ -2259,6 +2275,14 @@ export class Pipeline {
           ? null
           : { data: message.data, codes: message.codes ?? null },
       );
+      return;
+    }
+    if (message.h !== undefined) {
+      // Charts slice: the values of a chart; computed here when the Worker could not.
+      const waiting = this.chartWaiting.get(message.h);
+      if (!waiting) return;
+      this.chartWaiting.delete(message.h);
+      waiting.resolve(message.chart ?? waiting.local());
       return;
     }
     if (message.d !== undefined) {
@@ -2316,6 +2340,147 @@ export class Pipeline {
     for (const entry of waiting) {
       entry.resolve(this.distinctLocal(entry.col, entry.limit, entry.options));
     }
+    // Charts slice
+    const charts = [...this.chartWaiting.values()];
+    this.chartWaiting.clear();
+    for (const entry of charts) entry.resolve(entry.local());
+  }
+
+  // ---- charts slice: one value per category and series
+
+  /** The data these requests were made for is gone. */
+  private dropCharts(): void {
+    const waiting = [...this.chartWaiting.values()];
+    this.chartWaiting.clear();
+    for (const entry of waiting) entry.resolve(null);
+  }
+
+  /**
+   * The rows of a stretch of a view as source indices in view order. A view of data rows only
+   * hands out a copy of its index (or nothing at all for the identity); a view with rows of
+   * other kinds in between (groups) is read a few milliseconds at a time.
+   */
+  private async chartRows(
+    view: RowView,
+    top: number,
+    bottom: number,
+    current: () => boolean,
+  ): Promise<{ rows: Uint32Array | null; from: number; to: number } | null> {
+    const last = Math.min(bottom, view.rowCount - 1);
+    const first = Math.max(0, top);
+    if (last < first) return { rows: new Uint32Array(0), from: 0, to: 0 };
+    if (view instanceof IndexView) {
+      if (!view.index) return { rows: null, from: first, to: last + 1 };
+      return { rows: view.index.slice(first, last + 1), from: 0, to: 0 };
+    }
+    const out = new Uint32Array(last - first + 1);
+    let count = 0;
+    let started = performance.now();
+    for (let i = first; i <= last; i++) {
+      if (view.kindAt(i) === ROW_DATA) {
+        const sourceIndex = view.sourceAt(i);
+        if (sourceIndex >= 0) out[count++] = sourceIndex;
+      }
+      if ((i & 2047) === 2047 && performance.now() - started >= STRETCH_MS) {
+        await pause();
+        if (!current()) return null;
+        started = performance.now();
+      }
+    }
+    return { rows: count === out.length ? out : out.slice(0, count), from: 0, to: 0 };
+  }
+
+  /**
+   * The values of a chart: the rows `top..bottom` of `view` grouped by the category column, one
+   * aggregate per series, computed where sorting runs (the Worker for large data) by the kernels
+   * of the group rows. Resolves to null when the source was replaced before the answer arrived.
+   */
+  async chart(
+    request: ChartRequest,
+    view: RowView,
+    top: number,
+    bottom: number,
+  ): Promise<ChartValues | null> {
+    const source = this.source;
+    if (!source) return null;
+    const epoch = this.epoch;
+    const current = () => this.epoch === epoch && this.source === source;
+    const large = source.rowCount >= WORKER_ROW_THRESHOLD;
+    const cols = [request.category, ...request.series.map((entry) => entry.col)];
+    if (large) {
+      // Number columns are looked through in slices before anything asks whether they hold
+      // integers beyond 2^53 (see `run`).
+      const pending = new Map<string, Col>();
+      for (const col of cols) {
+        const id = keyId(col);
+        if (col.type !== 'number' || this.scanned.has(id) || this.keys.has(id)) continue;
+        if (ArrayBuffer.isView(source.column?.(col.field))) continue;
+        pending.set(id, col);
+      }
+      if (pending.size > 0 && !(await this.scan([...pending.values()]))) return null;
+      if (!current()) return null;
+    }
+    const picked = await this.chartRows(view, top, bottom, current);
+    if (!picked || !current()) return null;
+    const build = (rows: Uint32Array | null) => {
+      const needed = new Map<string, Col>();
+      const category = request.category;
+      const cat = this.isBig(category) ? exactKeyId(category) : keyId(category);
+      needed.set(cat, category);
+      const aggs = request.series.map((entry) => {
+        let id = keyId(entry.col);
+        if (this.isBig(entry.col)) {
+          id =
+            entry.fn === 'sum' || entry.fn === 'avg' ? bigKeyId(entry.col) : exactKeyId(entry.col);
+        }
+        needed.set(id, entry.col);
+        return { col: id, fn: entry.fn, collation: entry.col.collation, blank: true };
+      });
+      const spec: CoreChartRequest = {
+        rowCount: source.rowCount,
+        cat,
+        collation: category.collation,
+        locale: request.locale,
+        aggs,
+        rows,
+        from: picked.from,
+        to: picked.to,
+        limit: request.limit,
+        order: request.order,
+      };
+      return { spec, needed };
+    };
+    const local = (): ChartValues | null => {
+      if (!current()) return null;
+      const { spec, needed } = build(picked.rows);
+      for (const [key, col] of needed) {
+        if (this.localCols.has(key)) continue;
+        this.local.setColumn(key, this.columnFor(key, col));
+        this.localCols.add(key);
+      }
+      return this.local.chart(spec);
+    };
+    const worker = large ? this.ensureWorker() : null;
+    if (!worker) return local();
+    const id = ++this.chartSeq;
+    const result = new Promise<ChartValues | null>((resolve) => {
+      this.chartWaiting.set(id, { local, resolve });
+    });
+    try {
+      // The Worker gets a copy of the rows: the fallback above still needs them.
+      const { spec, needed } = build(picked.rows ? picked.rows.slice() : null);
+      for (const [key, col] of needed) {
+        const complete = await this.handOver(worker, key, col);
+        if (!this.chartWaiting.has(id)) return result;
+        if (!complete || this.worker !== worker) {
+          throw new Error('a column could not be handed over');
+        }
+      }
+      worker.postMessage({ t: 'chart', id, spec }, spec.rows ? [spec.rows.buffer] : []);
+    } catch (error) {
+      if (this.chartWaiting.has(id)) this.onWorkerFailure(String(error));
+    }
+    return result;
   }
 
   // ---- column menus slice: distinct values for the set filter

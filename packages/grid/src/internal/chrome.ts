@@ -33,6 +33,18 @@ export interface Chrome {
   readonly foot: HTMLElement;
   /** Show or hide the cell below the rows; `height` is a CSS length. */
   setFoot(height: string | null): void;
+  // ---- charts slice
+  /**
+   * A further cell of the chrome row with a name of its own (class `chrome-<name>`), created
+   * hidden on first use: a layer that puts something else around the rows owns its cell.
+   * `beside`: the cell stands beside the rows at their end, next to the side bar; what runs
+   * under the side bar (the status bar) runs under it too.
+   */
+  cell(name: string, beside?: boolean): HTMLElement;
+  /** Show or hide such a cell. */
+  show(name: string, on: boolean): void;
+  /** Set (or with null remove) a custom property on the chrome row and the root wrapper. */
+  setVar(name: string, value: string | null): void;
 }
 
 const registry = new WeakMap<HTMLElement, Chrome>();
@@ -73,35 +85,6 @@ export function chromeOf(host: GridHost): Chrome {
   // The status bar may have been there first: the chrome ends where it starts.
   const under = base.style.getPropertyValue(STATUS);
   if (under) row.style.setProperty(STATUS, under);
-  const sync = () => {
-    row.hidden = bar.hidden && side.hidden && dialogs.hidden;
-  };
-  const setVar = (name: string, value: string | null) => {
-    for (const el of [row, base]) {
-      if (value === null) el.style.removeProperty(name);
-      else el.style.setProperty(name, value);
-    }
-  };
-  // The width the side bar really has, in pixels, for what lies inside the wrapper and reaches
-  // out under the side bar (the status bar): `width` may be a share of the grid, and a
-  // percentage means something else inside the wrapper.
-  let sideWidth = '';
-  const measureSide = () => {
-    const width = side.hidden ? 0 : side.getBoundingClientRect().width;
-    const start = side.classList.contains('at-start');
-    const next = width > 0 ? `${start ? 's' : 'e'}${width}` : '';
-    if (next === sideWidth) return;
-    sideWidth = next;
-    base.style.removeProperty('--_side-start-w');
-    base.style.removeProperty('--_side-end-w');
-    if (width > 0)
-      base.style.setProperty(start ? '--_side-start-w' : '--_side-end-w', `${width}px`);
-  };
-  // Watched through a ruler without height: the side bar itself also changes when the status
-  // bar under it does, and nothing here depends on that.
-  const ruler = h('div', 'chrome-side-ruler', { 'aria-hidden': 'true' });
-  side.append(ruler);
-  new ResizeObserver(measureSide).observe(ruler);
   // The row after the rows.
   const after = h('div', 'chrome chrome-after', { role: 'row', part: 'chrome' });
   const foot = h('div', 'chrome-foot', { role: 'gridcell' });
@@ -110,6 +93,46 @@ export function chromeOf(host: GridHost): Chrome {
   // Behind everything the element's template renders: the template is one fixed element, which
   // a re-render updates in place.
   root.appendChild(after);
+  // Charts slice: cells other layers own, by name.
+  const extra = new Map<string, HTMLElement>();
+  const sync = () => {
+    let hidden = bar.hidden && side.hidden && dialogs.hidden;
+    for (const cell of extra.values()) hidden = hidden && cell.hidden;
+    row.hidden = hidden;
+  };
+  const setVar = (name: string, value: string | null) => {
+    for (const el of [row, after, base]) {
+      if (value === null) el.style.removeProperty(name);
+      else el.style.setProperty(name, value);
+    }
+  };
+  // The width the side bar really has, in pixels, for what lies inside the wrapper and reaches
+  // out under the side bar (the status bar): `width` may be a share of the grid, and a
+  // percentage means something else inside the wrapper.
+  let sideWidth = '';
+  const beside = new Set<HTMLElement>();
+  const measureSide = () => {
+    const width = side.hidden ? 0 : side.getBoundingClientRect().width;
+    const start = side.classList.contains('at-start');
+    // Cells that stand beside the rows at their end (the charts docked beside).
+    let more = 0;
+    for (const cell of beside) if (!cell.hidden) more += cell.getBoundingClientRect().width;
+    const atStart = start ? width : 0;
+    const atEnd = (start ? 0 : width) + more;
+    const next = `${atStart}|${atEnd}`;
+    if (next === sideWidth) return;
+    sideWidth = next;
+    if (atStart > 0) base.style.setProperty('--_side-start-w', `${atStart}px`);
+    else base.style.removeProperty('--_side-start-w');
+    if (atEnd > 0) base.style.setProperty('--_side-end-w', `${atEnd}px`);
+    else base.style.removeProperty('--_side-end-w');
+  };
+  // Watched through a ruler without height: the side bar itself also changes when the status
+  // bar under it does, and nothing here depends on that.
+  const ruler = h('div', 'chrome-side-ruler', { 'aria-hidden': 'true' });
+  side.append(ruler);
+  const watch = new ResizeObserver(measureSide);
+  watch.observe(ruler);
   const chrome: Chrome = {
     foot,
     setFoot(height) {
@@ -137,6 +160,37 @@ export function chromeOf(host: GridHost): Chrome {
     setDialogs(open) {
       dialogs.hidden = !open;
       sync();
+    },
+    cell(name, atEnd = false) {
+      let cell = extra.get(name);
+      if (!cell) {
+        cell = h('div', `chrome-${name}`, { role: 'gridcell' });
+        cell.hidden = true;
+        row.appendChild(cell);
+        extra.set(name, cell);
+        if (atEnd) {
+          beside.add(cell);
+          // Through a ruler without height, like the side bar: the cell's height follows the
+          // status bar, whose height may follow what is measured here.
+          const mark = h('div', 'chrome-side-ruler', { 'aria-hidden': 'true' });
+          cell.append(mark);
+          watch.observe(mark);
+        }
+      }
+      return cell;
+    },
+    show(name, on) {
+      const cell = extra.get(name);
+      if (!cell || cell.hidden === !on) return;
+      cell.hidden = !on;
+      sync();
+      if (beside.has(cell)) measureSide();
+    },
+    setVar(name, value) {
+      setVar(name, value);
+      // A cell beside the rows may have its width from the property: what runs under it is
+      // told now, not by the observer a frame later (which would resize what it observes).
+      if (beside.size > 0) measureSide();
     },
   };
   registry.set(base, chrome);

@@ -102,6 +102,9 @@ const CONTAINED = [
   // Server slice
   'ae-grid-rows-cancel',
   'ae-grid-page-change',
+  // charts slice
+  'ae-grid-chart-change',
+  'ae-grid-chart-render',
 ];
 
 interface Config {
