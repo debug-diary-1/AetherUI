@@ -20,20 +20,66 @@ export interface AgentUiDocument {
   root: AgentUiNode;
 }
 
+export type AgentUiSchemaType =
+  | 'string'
+  | 'number'
+  | 'integer'
+  | 'boolean'
+  | 'null'
+  | 'array'
+  | 'object';
+
+/**
+ * Shape and limits of one JSON value: the subset of JSON Schema the validator interprets.
+ * Keywords apply only to values of the matching type, as in JSON Schema. `oneOf` is always
+ * discriminated: the variant whose `discriminator.propertyName` constant equals the value's
+ * is the one that applies.
+ */
+export interface AgentUiValueSchema {
+  readonly description?: string;
+  readonly type?: AgentUiSchemaType | readonly AgentUiSchemaType[];
+  readonly enum?: readonly (string | number | boolean | null)[];
+  readonly const?: string | number | boolean | null;
+  readonly minLength?: number;
+  readonly maxLength?: number;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly items?: AgentUiValueSchema;
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly properties?: { readonly [name: string]: AgentUiValueSchema };
+  readonly required?: readonly string[];
+  /** `false` rejects keys that `properties` does not list; a schema checks their values. */
+  readonly additionalProperties?: boolean | AgentUiValueSchema;
+  readonly propertyNames?: { readonly maxLength?: number };
+  readonly maxProperties?: number;
+  readonly oneOf?: readonly AgentUiValueSchema[];
+  readonly discriminator?: { readonly propertyName: string };
+  /** Maximum number of strings, numbers, booleans and nulls anywhere inside the value. */
+  readonly 'x-maxValues'?: number;
+  /** The string names a field: no dot-separated part may be `__proto__`, `constructor` or `prototype`. */
+  readonly 'x-keyPath'?: boolean;
+}
+
 export interface AgentUiPropertyContract {
   name: string;
   attribute: string | null;
   type: string;
+  /** When present, the value is checked against this schema instead of the `type` text. */
+  schema?: AgentUiValueSchema;
 }
 
 export interface AgentUiEventContract {
   name: string;
   type: string;
+  /** `bounded-json`: the event detail is reduced to size-limited JSON data before it reaches an action. */
+  detail?: 'bounded-json';
 }
 
 export interface AgentUiComponentContract {
   tagName: string;
   properties: readonly AgentUiPropertyContract[];
+  /** Events a document may map to an action identifier. */
   events: readonly AgentUiEventContract[];
 }
 
@@ -59,6 +105,7 @@ export interface AgentUiValidationIssue {
     | 'unknown-event'
     | 'invalid-action'
     | 'unsafe-url'
+    | 'unsafe-key'
     | 'limit-exceeded';
   message: string;
 }

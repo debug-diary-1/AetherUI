@@ -1,6 +1,9 @@
+import { componentCatalog } from './catalog.generated.js';
+import { boundedEventDetail } from './event-detail.js';
 import { validateAgentUi } from './validate.js';
 import type {
   AgentUiAction,
+  AgentUiComponentContract,
   AgentUiDocument,
   AgentUiNode,
   AgentUiRenderOptions,
@@ -9,6 +12,15 @@ import type {
 import { AgentUiValidationError } from './types.js';
 
 export const AGENT_UI_ACTION_EVENT = 'aetherui-agent-action';
+
+/** `tag event` pairs whose detail is reduced to bounded JSON before it reaches an action. */
+const boundedDetailEvents = new Set(
+  (componentCatalog as readonly AgentUiComponentContract[]).flatMap((component) =>
+    component.events
+      .filter((event) => event.detail === 'bounded-json')
+      .map((event) => `${component.tagName} ${event.name}`),
+  ),
+);
 
 export function renderAgentUi(
   container: Element,
@@ -29,14 +41,16 @@ export function renderAgentUi(
     }
 
     for (const [eventName, actionId] of Object.entries(node.actions ?? {})) {
+      const bounded = boundedDetailEvents.has(`${node.component} ${eventName}`);
       const listener = (event: Event): void => {
         if (event.composedPath()[0] !== element) return;
+        const detail = event instanceof CustomEvent ? event.detail : undefined;
         const action: AgentUiAction = {
           actionId,
           componentId: node.id,
           component: node.component,
           eventName,
-          detail: event instanceof CustomEvent ? event.detail : undefined,
+          detail: bounded ? boundedEventDetail(detail) : detail,
         };
         options.onAction?.(action);
         container.dispatchEvent(

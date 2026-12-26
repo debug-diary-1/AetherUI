@@ -7,6 +7,7 @@ import type {
   AgentUiValidationIssue,
   AgentUiValidationResult,
 } from './types.js';
+import { checkValueAgainstSchema } from './value-schema.js';
 
 const DEFAULT_MAX_DEPTH = 12;
 const DEFAULT_MAX_NODES = 100;
@@ -255,6 +256,11 @@ export function validateAgentUi(
               code: 'unknown-property',
               message: `Property "${name}" is not exposed by ${contract.tagName}.`,
             });
+          } else if (property.schema) {
+            // The schema walk proves the value is bounded JSON, so no separate inspection.
+            const before = issues.length;
+            checkValueAgainstSchema(value, property.schema, propertyPath, issues);
+            if (issues.length > before) continue;
           } else {
             const jsonInspection = inspectJsonValue(value, maxPropertyDepth);
             if (jsonInspection.status !== 'valid') {
@@ -307,7 +313,7 @@ export function validateAgentUi(
             issues.push({
               path: `${path}.actions.${eventName}`,
               code: 'unknown-event',
-              message: `Event "${eventName}" is not exposed by ${contract.tagName}.`,
+              message: `Event "${eventName}" cannot be mapped to an action on ${contract.tagName}.`,
             });
           }
           if (typeof actionId !== 'string' || actionId.length === 0) {

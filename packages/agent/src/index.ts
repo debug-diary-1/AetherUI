@@ -13,6 +13,8 @@ export type {
   AgentUiPropertyContract,
   AgentUiRenderOptions,
   AgentUiRenderResult,
+  AgentUiSchemaType,
   AgentUiValidationIssue,
   AgentUiValidationResult,
+  AgentUiValueSchema,
 } from './types.js';
