@@ -128,8 +128,8 @@ describe('ae-grid aggregates: the total row stays at the bottom', () => {
     ).to.be.below(1.5);
     grid.grandTotal = false;
     await grid.whenIdle();
-    expect(root(grid).querySelector('.pinned-total')).to.equal(null);
-    expect(root(grid).querySelector('.pin-spacer')).to.equal(null);
+    expect(root(grid).querySelector('.pinned-total') === null).to.equal(true);
+    expect(root(grid).querySelector('.pin-spacer') === null).to.equal(true);
     expect(row(grid, 0)?.getBoundingClientRect().top).to.be.below(100);
   });
 
@@ -212,7 +212,7 @@ describe('ae-grid aggregates: values follow their columns', () => {
     // Hidden: no value; shown again: back under its header.
     grid.setColumnVisible('amount', false);
     await grid.whenIdle();
-    expect(valueOf(grid, 0, 'amount')).to.equal(null);
+    expect(valueOf(grid, 0, 'amount') === null).to.equal(true);
     expect(valueOf(grid, 0, 'name')?.textContent).to.match(/\d/);
     grid.setColumnVisible('amount', true);
     await grid.whenIdle();
@@ -328,7 +328,7 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
     press(grid, 'Escape');
     expect(submenu.hidden).to.equal(true);
     expect(root(grid).activeElement === item).to.equal(true);
-    expect(root(grid).querySelector('[role="menu"]')).to.not.equal(null);
+    expect(root(grid).querySelector('[role="menu"]') !== null).to.equal(true);
     press(grid, 'Enter');
     expect(submenu.hidden).to.equal(false);
     press(grid, 'ArrowLeft');
@@ -340,7 +340,7 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
     press(grid, 'Enter');
     await grid.whenIdle();
     // Chosen: the menu is closed, focus is back on the header, the group rows show averages.
-    expect(root(grid).querySelector('[role="menu"]')).to.equal(null);
+    expect(root(grid).querySelector('[role="menu"]') === null).to.equal(true);
     expect(focused(grid)).to.deep.equal([1, 3]);
     expect(grid.aggregates).to.deep.equal({ amount: 'avg' });
     expect(grid.view.aggregates).to.deep.equal({ amount: 'avg' });
@@ -366,7 +366,7 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
     press(grid, 'ArrowRight');
     press(grid, 'Escape');
     press(grid, 'Escape');
-    expect(root(grid).querySelector('[role="menu"]')).to.equal(null);
+    expect(root(grid).querySelector('[role="menu"]') === null).to.equal(true);
     expect(focused(grid)).to.deep.equal([1, 3]);
   });
 
@@ -398,7 +398,7 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
     menuItem(grid, 'None').click();
     await grid.whenIdle();
     expect(grid.aggregates).to.deep.equal({ name: 'countDistinct', amount: null });
-    expect(valueOf(grid, 0, 'amount')).to.equal(null);
+    expect(valueOf(grid, 0, 'amount') === null).to.equal(true);
     expect(valueOf(grid, 0, 'name')?.textContent).to.match(/\d/);
     // Back to what the definition says: not a choice any more.
     grid.openColumnMenu('amount');
@@ -757,6 +757,94 @@ describe('ae-grid aggregates: tree data', () => {
     } finally {
       console.warn = original;
     }
+  });
+
+  it('keeps a path tree when the path is a column too: filter, sort, another delimiter', async () => {
+    const files = [
+      { path: 'a', size: 1 },
+      { path: 'a/b', size: 2 },
+      { path: 'a/b/c.d', size: 4 },
+      { path: 'a.b', size: 8 },
+      { path: 'a/z', size: 16 },
+    ];
+    const grid = await mount({
+      columns: [
+        { id: 'path', header: 'Path', width: 240, aggregate: 'count' },
+        { id: 'size', header: 'Size', type: 'number', aggregate: 'sum' },
+      ],
+      data: files,
+      tree: { pathField: 'path' },
+    });
+    grid.expandAll();
+    await grid.whenIdle();
+    const shape = () =>
+      Array.from({ length: grid.rowCount }, (_, i) => {
+        const info = grid.getRow(i) as { data: { path: string }; tree: { level: number } };
+        return `${info.data.path}@${info.tree.level}`;
+      });
+    expect(shape()).to.deep.equal(['a@0', 'a/b@1', 'a/b/c.d@2', 'a/z@1', 'a.b@0']);
+    // The column that shows the hierarchy keeps the row's own text; its roll-up is in getRow().
+    expect(grid.getCellElement(0, 'path')?.textContent).to.equal('a');
+    expect(grid.getCellElement(0, 'path')?.hasAttribute('data-rollup')).to.equal(false);
+    expect(grid.getRow(0)?.tree?.aggregates).to.deep.equal({ path: 4, size: 23 });
+    expect(grid.getCellElement(0, 'size')?.textContent).to.equal('23');
+    // A filter on the path column sees the text as it is in the data; ancestors stay.
+    grid.filters = { path: { kind: 'text', op: 'contains', value: 'b/c.d' } };
+    await grid.whenIdle();
+    expect(shape()).to.deep.equal(['a@0', 'a/b@1', 'a/b/c.d@2']);
+    expect(grid.getRow(0)?.tree?.aggregates?.size).to.equal(7);
+    // A sort on it orders siblings.
+    grid.filters = {};
+    grid.sort = [{ column: 'path', direction: 'desc' }];
+    await grid.whenIdle();
+    expect(shape()).to.deep.equal(['a.b@0', 'a@0', 'a/z@1', 'a/b@1', 'a/b/c.d@2']);
+    // Another delimiter over the same data reads the paths again.
+    grid.sort = [];
+    grid.tree = { pathField: 'path', pathDelimiter: '.' };
+    await grid.whenIdle();
+    grid.expandAll();
+    await grid.whenIdle();
+    expect(shape()).to.deep.equal(['a@0', 'a.b@1', 'a/b@0', 'a/b/c.d@0', 'a/z@0']);
+    grid.tree = { pathField: 'path' };
+    await grid.whenIdle();
+    grid.expandAll();
+    await grid.whenIdle();
+    expect(shape()).to.deep.equal(['a@0', 'a/b@1', 'a/b/c.d@2', 'a/z@1', 'a.b@0']);
+  });
+
+  it('pins the total row over one million rows, at any scroll position', async function () {
+    this.timeout(120_000);
+    const n = 1_000_000;
+    const value = new Float64Array(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      value[i] = (((Math.imul(i + 1, 2654435761) >>> 0) >>> 8) % 4001) / 4 - 500;
+      sum += value[i];
+    }
+    const grid = await mount({
+      columns: [{ id: 'value', type: 'number', aggregate: 'sum', width: 200 }],
+      data: { columns: { value }, rowCount: n },
+      grandTotal: true,
+    });
+    expect(grid.rowCount).to.equal(n + 1);
+    const edge = viewport(grid).getBoundingClientRect().bottom;
+    for (const target of [0, 500_000, n - 1, n]) {
+      grid.scrollToRow(target);
+      await grid.whenIdle();
+      const total = row(grid, n) as HTMLElement;
+      expect(Math.abs(bottomOf(total) - edge), `scrolled to ${target}`).to.be.below(1.5);
+      expect(total.getAttribute('aria-rowindex')).to.equal(String(n + 2));
+    }
+    expect(
+      Math.abs(
+        bottomOf(row(grid, n - 1) as HTMLElement) -
+          (row(grid, n) as HTMLElement).getBoundingClientRect().top,
+      ),
+    ).to.be.below(1.5);
+    expect((grid.getRow(n) as { aggregates: Record<string, number> }).aggregates.value).to.equal(
+      sum,
+    );
+    expect(root(grid).querySelectorAll('[part="body"] [role="row"]').length).to.be.below(60);
   });
 
   it('rolls up a tree of one million rows in the Worker', async function () {

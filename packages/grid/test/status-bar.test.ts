@@ -55,7 +55,7 @@ function reference(values: unknown[], cellCount: number, truncated = false): AeG
 describe('ae-grid status bar', () => {
   it('is off by default and takes its height from the rows when on', async () => {
     const grid = await mount({ columns: peopleColumns, data });
-    expect(bar(grid)).to.equal(null);
+    expect(bar(grid) === null).to.equal(true);
     const before = viewport(grid).getBoundingClientRect().height;
     const events = collect(grid);
     grid.statusBar = true;
@@ -90,15 +90,15 @@ describe('ae-grid status bar', () => {
     // The attribute works too, and turning it off gives the height back.
     grid.statusBar = false;
     await grid.whenIdle();
-    expect(bar(grid)).to.equal(null);
+    expect(bar(grid) === null).to.equal(true);
     expect(Math.abs(viewport(grid).getBoundingClientRect().height - before)).to.be.below(1);
     grid.setAttribute('status-bar', '');
     await grid.whenIdle();
-    expect(bar(grid)).to.not.equal(null);
+    expect(bar(grid) !== null).to.equal(true);
     // Not a boolean: off.
     (grid as unknown as { statusBar: unknown }).statusBar = 'yes';
     await grid.whenIdle();
-    expect(bar(grid)).to.equal(null);
+    expect(bar(grid) === null).to.equal(true);
   });
 
   it('counts total, filtered and selected rows', async () => {

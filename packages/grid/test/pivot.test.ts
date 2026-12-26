@@ -593,7 +593,7 @@ describe('ae-grid pivot: rows, header and accessibility', () => {
     // Leaving pivot mode with focus inside: focus stays in the grid.
     grid.pivot = null;
     await grid.whenIdle();
-    expect(root(grid).activeElement).to.not.equal(null);
+    expect(root(grid).activeElement !== null).to.equal(true);
     expect(grid.contains(document.activeElement) || document.activeElement === grid).to.equal(true);
   });
 
@@ -645,7 +645,7 @@ describe('ae-grid pivot: rows, header and accessibility', () => {
     press(grid, 'F2');
     press(grid, ' ');
     press(grid, 'a', { ctrlKey: true });
-    expect(root(grid).querySelector('[part="editor"]')).to.equal(null);
+    expect(root(grid).querySelector('[part="editor"]') === null).to.equal(true);
     expect(edits.length).to.equal(0);
     expect(grid.applyEdits([{ rowId: 3, columnId: 'amount', value: 1 }]).applied).to.equal(0);
     // The selection of data rows is kept for when the grid shows them again.
@@ -1008,7 +1008,7 @@ describe('ae-grid pivot: sorting, columns and view state', () => {
         grandTotal: true,
       },
     });
-    expect(root(grid).querySelector('img, i, b')).to.equal(null);
+    expect(root(grid).querySelector('img, i, b') === null).to.equal(true);
     expect((window as unknown as Rec).__pwned).to.equal(undefined);
     expect(cells(headerRows(grid)[0]).map((cell) => cell.textContent)).to.deep.equal([
       '<b>B</b>',
@@ -1016,6 +1016,103 @@ describe('ae-grid pivot: sorting, columns and view state', () => {
       evil,
     ]);
     expect(labels(grid)).to.include(evil);
+  });
+});
+
+describe('ae-grid pivot: with grouping, tree data and the pointer', () => {
+  it('leaves groups, the total row, aggregates and their expansion as they were', async () => {
+    const grid = await mount({
+      columns,
+      data,
+      group: [{ column: 'region' }],
+      grandTotal: true,
+      aggregates: { amount: 'sum', qty: 'max' },
+    });
+    grid.setGroupExpanded(['North'], true);
+    await grid.whenIdle();
+    const before = JSON.stringify(grid.view);
+    const rowCount = grid.rowCount;
+    const kinds = () => Array.from({ length: 12 }, (_, i) => grid.getRowKind(i)).join();
+    const kindsBefore = kinds();
+    const totals = () => root(grid).querySelectorAll('[part~="total-row"]').length;
+    expect(totals()).to.equal(1);
+
+    grid.pivot = simple;
+    await grid.whenIdle();
+    // One total row (the pivot's), no group rows, the pivot's own columns.
+    expect(labels(grid)).to.deep.equal(['East', 'North', 'South', 'West', '(empty)', 'Total']);
+    expect(totals()).to.equal(1);
+    expect(root(grid).querySelectorAll('[part~="group-row"]').length).to.equal(0);
+    checkAll(grid, data, simple);
+    // The grouping is still what the grid will return to.
+    expect(grid.group).to.deep.equal([{ column: 'region' }]);
+    expect(grid.aggregates).to.deep.equal({ amount: 'sum', qty: 'max' });
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+
+    grid.pivot = null;
+    await grid.whenIdle();
+    expect(JSON.stringify(grid.view)).to.equal(before);
+    expect(grid.rowCount).to.equal(rowCount);
+    expect(kinds()).to.equal(kindsBefore);
+    expect(totals()).to.equal(1);
+    expect(grid.getRowKind(grid.rowCount - 1)).to.equal('total');
+
+    // Tree data: the pivot takes precedence and the tree comes back.
+    const tree = await mount({
+      columns,
+      data: data.slice(0, 40).map((item, i) => ({ ...item, parent: i < 4 ? null : i % 4 })),
+      tree: { parentField: 'parent' },
+    });
+    expect(tree.rowCount).to.equal(4);
+    tree.setRowExpanded(1, true);
+    await tree.whenIdle();
+    const open = tree.rowCount;
+    tree.pivot = simple;
+    await tree.whenIdle();
+    expect(tree.getRow(0)?.pivot?.level).to.equal(0);
+    expect(tree.getPivotColumns().length).to.be.greaterThan(2);
+    tree.pivot = null;
+    await tree.whenIdle();
+    expect(tree.rowCount).to.equal(open);
+    expect(tree.getRow(0)?.tree?.level).to.equal(0);
+    expect(tree.getRow(0)?.pivot).to.equal(undefined);
+  });
+
+  it('takes a press on the pinned total row for the total row, not the row behind it', async () => {
+    const grid = await mount({ columns, data, pivot: full });
+    grid.expandAll();
+    await grid.whenIdle();
+    const last = grid.rowCount - 1;
+    // The total row is at the bottom edge, over a row of the middle of the list.
+    const cellEl = grid.getCellElement(last, 'pivot:[2023,"H1"]:amount:sum') as HTMLElement;
+    const box = cellEl.getBoundingClientRect();
+    expect(box.bottom).to.be.at.most(viewport(grid).getBoundingClientRect().bottom + 1);
+    expect(grid.getRow(last)?.pivot?.total).to.equal(true);
+    const options = {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+      button: 0,
+      buttons: 1,
+      pointerType: 'mouse',
+    };
+    const hit = root(grid).elementFromPoint(options.clientX, options.clientY) as HTMLElement;
+    expect(hit === cellEl || cellEl.contains(hit)).to.equal(true);
+    cellEl.dispatchEvent(new PointerEvent('pointerdown', options));
+    cellEl.dispatchEvent(new MouseEvent('mousedown', options));
+    cellEl.dispatchEvent(new PointerEvent('pointerup', { ...options, buttons: 0 }));
+    cellEl.dispatchEvent(new MouseEvent('click', options));
+    await grid.whenIdle();
+    expect(grid.activeCell).to.deep.include({
+      rowIndex: last,
+      rowId: 'total',
+      columnId: 'pivot:[2023,"H1"]:amount:sum',
+    });
+    // The view did not jump to the row's place at the end of the list.
+    expect(viewport(grid).scrollTop).to.equal(0);
   });
 });
 
