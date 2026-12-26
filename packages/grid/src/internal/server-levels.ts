@@ -266,7 +266,7 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
     if (totalBand) {
       // An empty row group would be an ARIA error.
       totalBand.hidden = pin < 0;
-      h.setBand(TOTAL_BAND, pin < 0 ? 0 : h.metrics.height(pin), 0);
+      h.setBand(TOTAL_BAND, pin < 0 ? 0 : (h.metrics.whole ?? h.metrics).height(pin), 0);
     }
     h.setBandRow(TOTAL_BAND, pin);
   }

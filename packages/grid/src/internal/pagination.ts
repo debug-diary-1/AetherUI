@@ -133,7 +133,13 @@ export interface PaginationLayer extends GridLayer {
     view: RowView,
     bodyHeight: number,
     rowHeight: number,
+    atMost?: number,
   ): { first: number; last: number; page: number } | null;
+  /**
+   * The page size is the number of rows that fit the height (`pageSize: 'auto'`, rows cut from
+   * the view): the element fits it again whenever the height of the rows changes under it.
+   */
+  readonly fitted: boolean;
   /** Turn to the page that holds a view row (the active cell moved there). */
   follow(view: RowView, row: number): void;
   /**
@@ -294,14 +300,23 @@ export function paginationLayer(): PaginationLayer {
     return low;
   };
 
-  const compute = (view: RowView, bodyHeight: number, rowHeight: number): AeGridPageInfo => {
+  const compute = (
+    view: RowView,
+    bodyHeight: number,
+    rowHeight: number,
+    atMost = Infinity,
+  ): AeGridPageInfo => {
     const end = pagedEnd(view);
     totalRow = end < view.rowCount ? end : -1;
     const list = tops(view);
     const units = list ? list.count : end;
     const setting = sizeSetting();
+    // The rows that fit: `bodyHeight` is what the header rows, the bands of pinned rows and of
+    // the total row, the pager, the status bar and a horizontal scrollbar leave of the grid.
     const size =
-      setting === 'auto' ? Math.max(1, Math.floor(bodyHeight / Math.max(1, rowHeight))) : setting;
+      setting === 'auto'
+        ? Math.max(1, Math.min(atMost, Math.floor(bodyHeight / Math.max(1, rowHeight))))
+        : setting;
     const pageCount = Math.max(1, Math.ceil(units / size));
     const shown = Math.min(pageCount, Math.max(1, page));
     // While the rows are not there yet (no data, or a sort or filter still running) the page
@@ -423,7 +438,8 @@ export function paginationLayer(): PaginationLayer {
       id,
     );
     barFor = key;
-    chrome.foot.setAttribute('aria-label', h.msg('pagerLabel'));
+    // The cell has no name of its own: a name on a cell replaces what the cell shows. The pager
+    // in it is a labelled group, which is announced with its content.
     chrome.foot.replaceChildren(bar.el);
     // One line until the pager is measured (`fitFoot`); a pager that was rebuilt keeps the
     // height it had, so nothing moves when only its texts changed.
@@ -555,7 +571,11 @@ export function paginationLayer(): PaginationLayer {
       return true;
     },
 
-    window(view, bodyHeight, rowHeight) {
+    get fitted() {
+      return config !== null && !pages?.info() && sizeSetting() === 'auto';
+    },
+
+    window(view, bodyHeight, rowHeight, atMost) {
       if (!config) return null;
       const all = served(view);
       if (all) {
@@ -563,7 +583,7 @@ export function paginationLayer(): PaginationLayer {
         now = all;
         return null;
       }
-      now = compute(view, bodyHeight, rowHeight);
+      now = compute(view, bodyHeight, rowHeight, atMost);
       return { first: now.firstRow < 0 ? 0 : now.firstRow, last: now.lastRow, page: now.page };
     },
 
@@ -625,6 +645,18 @@ export function paginationLayer(): PaginationLayer {
     },
 
     applyView(view) {
+      // Keys an earlier form of a paged view had. They are not read: saying nothing would turn
+      // a saved page into the first page without a trace.
+      const old = view as { page?: unknown; pageSize?: unknown };
+      const keys = [
+        ...(old.page !== undefined ? ['view.page'] : []),
+        ...(old.pageSize !== undefined ? ['view.pageSize'] : []),
+      ];
+      if (keys.length > 0) {
+        warn(
+          `${keys.join(' and ')} ${keys.length > 1 ? 'are not keys' : 'is not a key'} of a view and ${keys.length > 1 ? 'were' : 'was'} ignored; the page is view.pagination = { page, pageSize }`,
+        );
+      }
       if (!config) return false;
       const raw = view.pagination;
       page = 1;

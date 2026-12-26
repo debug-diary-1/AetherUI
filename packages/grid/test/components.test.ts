@@ -1129,8 +1129,11 @@ describe('ae-grid components', () => {
       expect(
         (q(grid, '[part="status-counts"]') as HTMLElement).getAttribute('aria-hidden'),
       ).to.equal('true');
+      // The cell has no name (it would hide what the items show); the group in it has.
+      const cell = bar.querySelector('[role="gridcell"]') as HTMLElement;
+      expect(cell.hasAttribute('aria-label')).to.equal(false);
       expect(
-        (bar.querySelector('[role="gridcell"]') as HTMLElement).getAttribute('aria-label'),
+        (cell.querySelector('[role="group"]') as HTMLElement).getAttribute('aria-label'),
       ).to.equal('Status bar items');
       grid.focusCell(1, 'name');
       buttons[0].focus();
@@ -2544,16 +2547,12 @@ describe('ae-grid components', () => {
         messages: { statusItemsLabel: 'Eigene Anzeigen' },
       });
       expect(
-        (q(grid, '[part="status-items"] [role="gridcell"]') as HTMLElement).getAttribute(
-          'aria-label',
-        ),
+        (q(grid, '[part="status-items"] [role="group"]') as HTMLElement).getAttribute('aria-label'),
       ).to.equal('Eigene Anzeigen');
       grid.messages = { statusItemsLabel: 'Mes éléments' };
       await grid.whenIdle();
       expect(
-        (q(grid, '[part="status-items"] [role="gridcell"]') as HTMLElement).getAttribute(
-          'aria-label',
-        ),
+        (q(grid, '[part="status-items"] [role="group"]') as HTMLElement).getAttribute('aria-label'),
       ).to.equal('Mes éléments');
       // The item follows the bar's colours: it sets none of its own.
       const item = q(grid, '[part~="status-custom"]') as HTMLElement;

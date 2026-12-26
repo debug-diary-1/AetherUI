@@ -19,6 +19,7 @@ import { announce } from './announce.js';
 import { setStatusBarHeight } from './chrome.js';
 import type { MessageKey } from './messages.js';
 import type { Col, GridHost, GridLayer } from './contracts.js';
+import { ExactSum } from './exact-sum.js';
 import { toEpoch } from './format.js';
 import { distinctCells } from './range-parts.js';
 
@@ -279,9 +280,9 @@ export function statusBarLayer(): GridLayer {
     let latest = -Infinity;
     let earliestCol: Col | null = null;
     let latestCol: Col | null = null;
-    let count = 0;
-    let sum = 0;
-    let compensation = 0;
+    // An exact sum, as the aggregates of groups are: it does not depend on the order of the
+    // cells, and values near the largest number do not make it NaN.
+    const adder = new ExactSum();
     let min = Infinity;
     let max = -Infinity;
     let read = 0;
@@ -342,24 +343,20 @@ export function statusBarLayer(): GridLayer {
           if (col.type === 'boolean') continue;
           const value = typeof raw === 'bigint' ? Number(raw) : raw;
           if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-          count++;
-          // Neumaier summation: the error of each addition is carried along.
-          const next = sum + value;
-          compensation +=
-            Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
-          sum = next;
+          adder.add(value);
           if (value < min) min = value;
           if (value > max) max = value;
         }
       }
     }
     if (mine !== run || !host) return;
-    const total = sum + compensation;
+    const count = adder.count;
+    const total = adder.sum();
     stats = {
       cellCount,
       count,
       sum: count ? total : null,
-      avg: count ? total / count : null,
+      avg: count ? adder.mean() : null,
       min: count ? min : null,
       max: count ? max : null,
       truncated,

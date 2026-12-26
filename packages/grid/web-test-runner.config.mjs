@@ -72,7 +72,11 @@ function realInputPlugin() {
         });
         await client.send('Input.dispatchTouchEvent', {
           type: input.phase,
-          touchPoints: input.phase === 'touchEnd' ? [] : [{ x: input.x, y: input.y }],
+          // A touch that ends, or that the system takes away, has no points left.
+          touchPoints:
+            input.phase === 'touchEnd' || input.phase === 'touchCancel'
+              ? []
+              : [{ x: input.x, y: input.y }],
         });
       } else if (input.type === 'mouse') {
         // Context menu, find and notes slice: a real press of a mouse button (focus moves, and a
@@ -95,6 +99,15 @@ function realInputPlugin() {
           await page.waitForTimeout(20);
         }
         await page.mouse.up();
+      } else if (input.type === 'pointer') {
+        // A drag in parts, so that a test can look at the page, wait or press a key while the
+        // button is down: press, move (in steps), release.
+        if (input.phase === 'down') {
+          await page.mouse.move(input.x, input.y);
+          await page.mouse.down();
+        } else if (input.phase === 'move') {
+          await page.mouse.move(input.x, input.y, { steps: input.steps ?? 1 });
+        } else await page.mouse.up();
       } else if (input.type === 'key') {
         await page.keyboard.press(input.key);
       } else if (input.type === 'media') {

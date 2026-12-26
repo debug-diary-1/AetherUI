@@ -1033,6 +1033,13 @@ export interface GridHost {
   // --- quick slice
   /** Whether a data row is selected, by source index. */
   isRowSelected(sourceIndex: number): boolean;
+  /**
+   * The data the grid was just given holds the rows of the data before at other indices
+   * (`moved`: source index before to source index after, -1 for a row that left). What names a
+   * row by an id that is its index (a grid without `rowId`) goes with its row: the open details.
+   * With `rowId` nothing is done, the rows are found by their ids.
+   */
+  rowsMoved(moved: (sourceIndex: number) => number): void;
   // ---- server slice
   /**
    * The rows of the source changed places (rows were added or removed inside a server's result):
