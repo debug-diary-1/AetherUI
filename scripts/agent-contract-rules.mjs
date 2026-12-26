@@ -46,12 +46,19 @@ const SCHEMA_KEYWORDS = new Set([
   'if',
   'then',
   'x-intl',
+  'x-refusedKeys',
+  'x-refusedValues',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value) => Number.isInteger(value) && value >= 0;
 const isPrimitive = (value) =>
   value === null || ['string', 'number', 'boolean'].includes(typeof value);
+/** A map from names to the reason a document is given: a sentence, not a word. */
+const isReasons = (value) =>
+  isObject(value) &&
+  Object.keys(value).length > 0 &&
+  Object.values(value).every((reason) => typeof reason === 'string' && reason.length > 20);
 
 /** Throws when `schema` uses anything outside the supported, bounded subset. */
 export function checkValueSchema(schema, where) {
@@ -66,8 +73,21 @@ export function checkValueSchema(schema, where) {
   if (schema.oneOf !== undefined) {
     const tag = schema.discriminator?.propertyName;
     if (typeof tag !== 'string') fail('oneOf needs discriminator.propertyName');
-    if (Object.keys(schema).some((key) => !['oneOf', 'discriminator', 'description'].includes(key)))
+    if (
+      Object.keys(schema).some(
+        (key) => !['oneOf', 'discriminator', 'description', 'x-refusedValues'].includes(key),
+      )
+    )
       fail('oneOf cannot be combined with other keywords');
+    if (schema['x-refusedValues'] !== undefined) {
+      // Values of the discriminator that no variant takes, each with the reason.
+      const taken = schema.oneOf.map((variant) => variant.properties?.[tag]?.const);
+      if (
+        !isReasons(schema['x-refusedValues']) ||
+        Object.keys(schema['x-refusedValues']).some((value) => taken.includes(value))
+      )
+        fail(`x-refusedValues must map values of "${tag}" that no variant takes to a reason`);
+    }
     if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) fail('oneOf must list variants');
     const seen = new Set();
     const scalarTypes = new Set();
@@ -150,6 +170,29 @@ export function checkValueSchema(schema, where) {
   }
   for (const keyword of ['x-keyPath', 'x-numeric', 'x-formula']) {
     if (schema[keyword] !== undefined && schema[keyword] !== true) fail(`${keyword} must be true`);
+  }
+  if (schema['x-refusedKeys'] !== undefined) {
+    // Keys a closed object does not have, each with the reason a document is given.
+    const refused = schema['x-refusedKeys'];
+    if (
+      !isReasons(refused) ||
+      !types.includes('object') ||
+      schema.additionalProperties !== false ||
+      Object.keys(refused).some((key) => Object.hasOwn(schema.properties ?? {}, key))
+    )
+      fail(
+        'x-refusedKeys must map keys that a closed object (additionalProperties: false) does not have to a reason',
+      );
+  }
+  if (schema['x-refusedValues'] !== undefined) {
+    // Texts an enum does not list, each with the reason a document is given.
+    const refused = schema['x-refusedValues'];
+    if (
+      !isReasons(refused) ||
+      !Array.isArray(schema.enum) ||
+      Object.keys(refused).some((value) => schema.enum.includes(value))
+    )
+      fail('x-refusedValues must map texts that the enum does not list to a reason');
   }
   if (
     schema['x-safePattern'] !== undefined &&
@@ -380,6 +423,19 @@ export function checkAgentContract(contract, file) {
     if (!valid)
       fail('hostOnly must map properties that have no schema in the contract to a reason');
   }
+  if (contract.notProperties !== undefined) {
+    const valid =
+      isReasons(contract.notProperties) &&
+      Object.keys(contract.notProperties).every(
+        (name) =>
+          !Object.hasOwn(contract.properties ?? {}, name) &&
+          !Object.hasOwn(contract.hostOnly ?? {}, name),
+      );
+    if (!valid)
+      fail(
+        'notProperties must map names that are neither properties of the contract nor host-only to a reason',
+      );
+  }
   if (contract.textLimits !== undefined) {
     const valid =
       Array.isArray(contract.textLimits) &&
@@ -431,6 +487,35 @@ export function checkAgentContract(contract, file) {
     if (!valid)
       fail(
         'columnRules must name properties that have a schema in the contract (columns, rows, rowObjects), give formulas a key with maxColumns, maxDepth, maxWork, maxRowWork, assumedRows and assumedTextLength, and give every address rule a property, kind, field and accepts: "link" or "inline-image"',
+      );
+    const counts = (entry, keys) =>
+      keys.every((key) => Number.isInteger(entry[key]) && entry[key] >= 1);
+    const { outsideRows, spans, charts } = rules;
+    if (outsideRows !== undefined && !(names(outsideRows) && outsideRows.every(declared)))
+      fail('columnRules.outsideRows must list properties that have a schema in the contract');
+    if (
+      spans !== undefined &&
+      !(
+        isObject(spans) &&
+        ['rowKey', 'columnKey', 'rulesKey'].every((key) => typeof spans[key] === 'string') &&
+        counts(spans, ['maxRun', 'maxWork'])
+      )
+    )
+      fail('columnRules.spans must be { rowKey, columnKey, rulesKey, maxRun, maxWork }');
+    if (
+      charts !== undefined &&
+      !(
+        isObject(charts) &&
+        Array.isArray(charts.lists) &&
+        charts.lists.length > 0 &&
+        charts.lists.every((path) => names(path) && path.length > 0 && declared(path[0])) &&
+        typeof charts.generatedPrefix === 'string' &&
+        charts.generatedPrefix !== '' &&
+        counts(charts, ['maxMarks', 'maxDocumentMarks', 'defaultCategories', 'assumedPivotSeries'])
+      )
+    )
+      fail(
+        'columnRules.charts must be { lists, maxMarks, maxDocumentMarks, defaultCategories, assumedPivotSeries, generatedPrefix } where every list starts at a property that has a schema in the contract',
       );
   }
   for (const key of ['notes', 'nonActionEvents']) {

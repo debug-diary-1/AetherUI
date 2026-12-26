@@ -7,6 +7,7 @@
  *
  * The values here are the validator's frozen copies: plain JSON, read as own properties.
  */
+import { checkChartRules } from './chart-rules.js';
 import { checkFormula } from './formula-check.js';
 import {
   formulaBudget,
@@ -118,6 +119,26 @@ function eachValue(
   }
 }
 
+/** How many rows the document itself carries; 0 when the application assigns them. */
+function inlineRows(props: Json, rules: AgentUiColumnRules): number {
+  let count = 0;
+  for (const name of rules.rows) {
+    const rows = own(props, name);
+    if (Array.isArray(rows)) count += rows.length;
+    else {
+      const lists = Object.values(
+        isObject(own(rows, 'columns')) ? (own(rows, 'columns') as Json) : {},
+      );
+      const stated = own(rows, 'rowCount');
+      count += Math.max(
+        typeof stated === 'number' ? stated : 0,
+        ...lists.map((values) => (Array.isArray(values) ? values.length : 0)),
+      );
+    }
+  }
+  return count;
+}
+
 /** Checks the rules a component declares between its columns and its rows. */
 export function checkColumnRules(
   props: Json,
@@ -126,7 +147,11 @@ export function checkColumnRules(
   report: Report,
 ): void {
   const list = own(props, rules.columns);
-  if (!Array.isArray(list)) return;
+  if (!Array.isArray(list)) {
+    // The application supplies the columns: a chart is held to what does not depend on them.
+    if (rules.charts) checkChartRules(props, rules.charts, undefined, path, report);
+    return;
+  }
   const at = segment(path, rules.columns);
   const columns: Column[] = [];
   for (let index = 0; index < list.length; index += 1) {
@@ -136,6 +161,43 @@ export function checkColumnRules(
     if (typeof id !== 'string') continue;
     const field = own(value, 'field');
     columns.push({ index, id, field: typeof field === 'string' ? field : id, value });
+  }
+  if (rules.charts) {
+    const byId = new Map(columns.map((column) => [column.id, column.value]));
+    checkChartRules(props, rules.charts, byId, path, report);
+  }
+
+  // ------------------------------------------------------------ merged cells
+  const spans = rules.spans;
+  if (spans) {
+    let merging = 0;
+    let first = -1;
+    let conditions = 0;
+    for (const column of columns) {
+      const rowSpan = own(column.value, spans.rowKey);
+      if (rowSpan === true || isObject(rowSpan)) {
+        merging += 1;
+        if (first < 0) first = column.index;
+      }
+      const colSpan = own(column.value, spans.columnKey);
+      if (colSpan === undefined) continue;
+      const listed = own(colSpan, spans.rulesKey);
+      conditions += Math.max(1, Array.isArray(listed) ? listed.length : 0);
+    }
+    if (merging > 0 && conditions > 0) {
+      const rows = inlineRows(props, rules);
+      // Without inline rows the application assigns them, and one cell covers `maxRun` at most.
+      const run = rows === 0 ? spans.maxRun : Math.min(rows, spans.maxRun);
+      const work = merging * run * conditions;
+      if (work > spans.maxWork) {
+        const number = (value: number): string => value.toLocaleString('en-US');
+        report(
+          `${at}[${first}].${spans.rowKey}`,
+          'limit-exceeded',
+          `Columns that merge rows ("${spans.rowKey}") and columns that span columns ("${spans.columnKey}") cost the grid one check per merging column, row of a merged cell and "${spans.columnKey}" rule: at most ${number(spans.maxWork)} in a document. Here ${number(merging)} merging columns, ${number(run)} rows and ${number(conditions)} rules make ${number(work)}. Merge fewer columns or use fewer rules.`,
+        );
+      }
+    }
   }
 
   // ------------------------------------------------------------ calculated columns
@@ -219,21 +281,7 @@ export function checkColumnRules(
     // its pipeline, with the estimate of `formula-cost.ts`): a document the grid would refuse
     // to compute is refused here, and so is one over the smaller budget of a document.
     if (!failed && shapes.size > 0 && shapes.size === calculated) {
-      let rowCount = 0;
-      for (const name of rules.rows) {
-        const rows = own(props, name);
-        if (Array.isArray(rows)) rowCount += rows.length;
-        else {
-          const lists = Object.values(
-            isObject(own(rows, 'columns')) ? (own(rows, 'columns') as Json) : {},
-          );
-          const stated = own(rows, 'rowCount');
-          rowCount += Math.max(
-            typeof stated === 'number' ? stated : 0,
-            ...lists.map((values) => (Array.isArray(values) ? values.length : 0)),
-          );
-        }
-      }
+      let rowCount = inlineRows(props, rules);
       // A document without rows gets them from the application: the budget then covers as many
       // rows as a document could carry, of text of an everyday length.
       const assumed = rowCount === 0;
@@ -360,6 +408,15 @@ export function checkColumnRules(
             `${where}.formula`,
             'unsafe-url',
             'An image column cannot be calculated: a formula could build the address of a remote image.',
+          );
+          continue;
+        }
+        const open = (rules.outsideRows ?? []).find((name) => own(props, name) === true);
+        if (open !== undefined) {
+          report(
+            `${where}.${rule.property}`,
+            'unsafe-url',
+            `An image column cannot be shown in a grid that takes dropped rows ("${open}"): a dropped row is not written by the document and could hold the address of a remote image.`,
           );
           continue;
         }

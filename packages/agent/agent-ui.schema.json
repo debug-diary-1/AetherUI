@@ -22,7 +22,15 @@
     },
     {
       "id": "cell-addresses",
-      "rule": "A grid column drawn as links (`cell.kind: \"link\"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: \"image\"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own and its address field belongs to no editable column."
+      "rule": "A grid column drawn as links (`cell.kind: \"link\"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: \"image\"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own, its address field belongs to no editable column, and the grid does not take dropped rows (`rowDrop`)."
+    },
+    {
+      "id": "charts",
+      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000, and at most 10,000 for all charts of a document together. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`."
+    },
+    {
+      "id": "merged-cells",
+      "rule": "Grid columns that merge rows (`rowSpan`) and columns that span columns (`colSpan`) cost work together: the columns with `rowSpan`, times the rows of the document (at most 8,192, and that many when the document carries no rows), times the `colSpan` rules of all columns (a column with `colSpan` and no rules counts as one) is at most 4,000,000."
     },
     {
       "id": "intl",
@@ -3140,6 +3148,497 @@
             "none"
           ]
         },
+        "charting": {
+          "type": "boolean"
+        },
+        "charts": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "series"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-defines": "chart"
+                  },
+                  "type": {
+                    "enum": [
+                      "column",
+                      "bar",
+                      "line",
+                      "area",
+                      "pie",
+                      "donut",
+                      "scatter"
+                    ]
+                  },
+                  "rows": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "end"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "end": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      }
+                    }
+                  },
+                  "category": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "series": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-ref": "column",
+                      "x-generatedPrefixes": [
+                        "pivot:"
+                      ],
+                      "x-generatedMaxLength": 20000,
+                      "anyOf": [
+                        {
+                          "maxLength": 200
+                        },
+                        {
+                          "pattern": "^(?:pivot:)",
+                          "maxLength": 20000
+                        }
+                      ]
+                    },
+                    "minItems": 1
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "min",
+                      "max",
+                      "count",
+                      "none"
+                    ]
+                  },
+                  "stack": {
+                    "enum": [
+                      "none",
+                      "stacked",
+                      "percent"
+                    ]
+                  },
+                  "order": {
+                    "enum": [
+                      "data",
+                      "category",
+                      "value",
+                      "valueAsc"
+                    ]
+                  },
+                  "maxCategories": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "placement": {
+                    "enum": [
+                      "below",
+                      "side",
+                      "dialog"
+                    ]
+                  },
+                  "legend": {
+                    "type": "boolean"
+                  },
+                  "labels": {
+                    "type": "boolean"
+                  },
+                  "table": {
+                    "type": "boolean"
+                  },
+                  "patterns": {
+                    "type": "boolean"
+                  },
+                  "hiddenSeries": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-ref": "column",
+                      "x-generatedPrefixes": [
+                        "pivot:"
+                      ],
+                      "x-generatedMaxLength": 20000,
+                      "anyOf": [
+                        {
+                          "maxLength": 200
+                        },
+                        {
+                          "pattern": "^(?:pivot:)",
+                          "maxLength": 20000
+                        }
+                      ]
+                    }
+                  },
+                  "live": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "source",
+                  "series"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-defines": "chart"
+                  },
+                  "type": {
+                    "enum": [
+                      "column",
+                      "bar",
+                      "line",
+                      "area",
+                      "pie",
+                      "donut",
+                      "scatter"
+                    ]
+                  },
+                  "rows": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "end"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "end": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      }
+                    }
+                  },
+                  "category": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "series": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-ref": "column",
+                      "x-generatedPrefixes": [
+                        "pivot:"
+                      ],
+                      "x-generatedMaxLength": 20000,
+                      "anyOf": [
+                        {
+                          "maxLength": 200
+                        },
+                        {
+                          "pattern": "^(?:pivot:)",
+                          "maxLength": 20000
+                        }
+                      ]
+                    },
+                    "minItems": 1
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "min",
+                      "max",
+                      "count",
+                      "none"
+                    ]
+                  },
+                  "stack": {
+                    "enum": [
+                      "none",
+                      "stacked",
+                      "percent"
+                    ]
+                  },
+                  "order": {
+                    "enum": [
+                      "data",
+                      "category",
+                      "value",
+                      "valueAsc"
+                    ]
+                  },
+                  "maxCategories": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "placement": {
+                    "enum": [
+                      "below",
+                      "side",
+                      "dialog"
+                    ]
+                  },
+                  "legend": {
+                    "type": "boolean"
+                  },
+                  "labels": {
+                    "type": "boolean"
+                  },
+                  "table": {
+                    "type": "boolean"
+                  },
+                  "patterns": {
+                    "type": "boolean"
+                  },
+                  "hiddenSeries": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-ref": "column",
+                      "x-generatedPrefixes": [
+                        "pivot:"
+                      ],
+                      "x-generatedMaxLength": 20000,
+                      "anyOf": [
+                        {
+                          "maxLength": 200
+                        },
+                        {
+                          "pattern": "^(?:pivot:)",
+                          "maxLength": 20000
+                        }
+                      ]
+                    }
+                  },
+                  "live": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "const": "range"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "source"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-defines": "chart"
+                  },
+                  "type": {
+                    "enum": [
+                      "column",
+                      "bar",
+                      "line",
+                      "area",
+                      "pie",
+                      "donut",
+                      "scatter"
+                    ]
+                  },
+                  "rows": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "start",
+                      "end"
+                    ],
+                    "properties": {
+                      "start": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "end": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      }
+                    }
+                  },
+                  "category": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "series": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-ref": "column",
+                      "x-generatedPrefixes": [
+                        "pivot:"
+                      ],
+                      "x-generatedMaxLength": 20000,
+                      "anyOf": [
+                        {
+                          "maxLength": 200
+                        },
+                        {
+                          "pattern": "^(?:pivot:)",
+                          "maxLength": 20000
+                        }
+                      ]
+                    }
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "min",
+                      "max",
+                      "count",
+                      "none"
+                    ]
+                  },
+                  "stack": {
+                    "enum": [
+                      "none",
+                      "stacked",
+                      "percent"
+                    ]
+                  },
+                  "order": {
+                    "enum": [
+                      "data",
+                      "category",
+                      "value",
+                      "valueAsc"
+                    ]
+                  },
+                  "maxCategories": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "placement": {
+                    "enum": [
+                      "below",
+                      "side",
+                      "dialog"
+                    ]
+                  },
+                  "legend": {
+                    "type": "boolean"
+                  },
+                  "labels": {
+                    "type": "boolean"
+                  },
+                  "table": {
+                    "type": "boolean"
+                  },
+                  "patterns": {
+                    "type": "boolean"
+                  },
+                  "hiddenSeries": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "x-ref": "column",
+                      "x-generatedPrefixes": [
+                        "pivot:"
+                      ],
+                      "x-generatedMaxLength": 20000,
+                      "anyOf": [
+                        {
+                          "maxLength": 200
+                        },
+                        {
+                          "pattern": "^(?:pivot:)",
+                          "maxLength": 20000
+                        }
+                      ]
+                    }
+                  },
+                  "live": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "const": "pivot"
+                  }
+                }
+              }
+            ],
+            "discriminator": {
+              "propertyName": "source"
+            }
+          }
+        },
         "checkboxSelection": {
           "type": "boolean"
         },
@@ -3166,6 +3665,12 @@
               "type": "boolean"
             },
             "groupHeaders": {
+              "type": "boolean"
+            },
+            "notes": {
+              "type": "boolean"
+            },
+            "spans": {
               "type": "boolean"
             }
           }
@@ -3401,6 +3906,10 @@
             "required": [
               "id"
             ],
+            "x-refusedKeys": {
+              "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+              "filterPanel": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+            },
             "properties": {
               "id": {
                 "type": "string",
@@ -3683,7 +4192,10 @@
                       "datetime",
                       "time",
                       "checkbox"
-                    ]
+                    ],
+                    "x-refusedValues": {
+                      "custom": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
+                    }
                   },
                   "options": {
                     "type": "array",
@@ -3864,6 +4376,12 @@
                     "type": "string",
                     "maxLength": 200
                   }
+                },
+                "x-refusedKeys": {
+                  "asyncOptions": "The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.",
+                  "multiple": "The cell would hold a list of values, and a cell of a document holds text, a number, a boolean or null.",
+                  "name": "The name of an editor registered in the page (`kind: \"custom\"`). It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
+                  "params": "The parameters of an editor registered in the page (`kind: \"custom\"`). It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
                 },
                 "if": {
                   "properties": {
@@ -4574,8 +5092,31 @@
                         "enum": [
                           "line",
                           "bar",
-                          "area"
+                          "area",
+                          "column"
                         ]
+                      },
+                      "points": {
+                        "type": [
+                          "boolean",
+                          "array"
+                        ],
+                        "maxItems": 16,
+                        "items": {
+                          "enum": [
+                            "first",
+                            "last",
+                            "min",
+                            "max",
+                            "negative"
+                          ]
+                        }
+                      },
+                      "axis": {
+                        "type": "boolean"
+                      },
+                      "tooltip": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -4597,6 +5138,453 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
+                      }
+                    }
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind"
+                },
+                "x-refusedValues": {
+                  "custom": "A custom cell is drawn by a renderer that code in the page registered, and a grid runs one only after the page set `allowCustomCells` on it. A document is data and has the built-in cell kinds."
+                }
+              },
+              "filterMode": {
+                "enum": [
+                  "condition",
+                  "values",
+                  "both"
+                ]
+              },
+              "rowSpan": {
+                "type": [
+                  "boolean",
+                  "object"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-keyPath": true,
+                    "not": {
+                      "type": "string",
+                      "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                    }
+                  },
+                  "within": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-keyPath": true,
+                      "not": {
+                        "type": "string",
+                        "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                      }
+                    }
+                  },
+                  "blanks": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "colSpan": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-keyPath": true,
+                        "not": {
+                          "type": "string",
+                          "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                        }
+                      },
+                      "rules": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "when",
+                            "span"
+                          ],
+                          "properties": {
+                            "when": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "text"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "contains",
+                                        "notContains",
+                                        "equals",
+                                        "notEquals",
+                                        "startsWith",
+                                        "endsWith",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "caseSensitive": {
+                                      "type": "boolean"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "number"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "equals",
+                                        "notEquals",
+                                        "lt",
+                                        "lte",
+                                        "gt",
+                                        "gte",
+                                        "between",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string",
+                                        "boolean"
+                                      ],
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "x-numeric": true,
+                                      "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ],
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "x-numeric": true,
+                                      "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "date"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "equals",
+                                        "notEquals",
+                                        "before",
+                                        "after",
+                                        "between",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "values"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "set"
+                                    },
+                                    "values": {
+                                      "type": "array",
+                                      "maxItems": 1000,
+                                      "items": {
+                                        "type": [
+                                          "string",
+                                          "number",
+                                          "boolean",
+                                          "null"
+                                        ],
+                                        "maxLength": 1000
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "join",
+                                    "conditions"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "compound"
+                                    },
+                                    "join": {
+                                      "enum": [
+                                        "and",
+                                        "or"
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "minItems": 1,
+                                      "maxItems": 2,
+                                      "items": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "kind",
+                                              "op"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "text"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "contains",
+                                                  "notContains",
+                                                  "equals",
+                                                  "notEquals",
+                                                  "startsWith",
+                                                  "endsWith",
+                                                  "blank",
+                                                  "notBlank"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": "string",
+                                                "maxLength": 1000
+                                              },
+                                              "caseSensitive": {
+                                                "type": "boolean"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "kind",
+                                              "op"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "number"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "equals",
+                                                  "notEquals",
+                                                  "lt",
+                                                  "lte",
+                                                  "gt",
+                                                  "gte",
+                                                  "between",
+                                                  "blank",
+                                                  "notBlank"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": [
+                                                  "number",
+                                                  "string"
+                                                ],
+                                                "minLength": 1,
+                                                "maxLength": 64,
+                                                "x-numeric": true,
+                                                "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                              },
+                                              "valueTo": {
+                                                "type": [
+                                                  "number",
+                                                  "string"
+                                                ],
+                                                "minLength": 1,
+                                                "maxLength": 64,
+                                                "x-numeric": true,
+                                                "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "kind",
+                                              "op"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "date"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "equals",
+                                                  "notEquals",
+                                                  "before",
+                                                  "after",
+                                                  "between",
+                                                  "blank",
+                                                  "notBlank"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": [
+                                                  "string",
+                                                  "number"
+                                                ],
+                                                "maxLength": 64
+                                              },
+                                              "valueTo": {
+                                                "type": [
+                                                  "string",
+                                                  "number"
+                                                ],
+                                                "maxLength": 64
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "discriminator": {
+                                          "propertyName": "kind"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "op": {
+                                      "enum": [
+                                        "contains",
+                                        "notContains",
+                                        "equals",
+                                        "notEquals",
+                                        "startsWith",
+                                        "endsWith",
+                                        "blank",
+                                        "notBlank",
+                                        "lt",
+                                        "lte",
+                                        "gt",
+                                        "gte",
+                                        "between",
+                                        "before",
+                                        "after"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean"
+                                      ],
+                                      "maxLength": 1000
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    },
+                                    "caseSensitive": {
+                                      "type": "boolean"
+                                    }
+                                  }
+                                }
+                              ],
+                              "discriminator": {
+                                "propertyName": "kind"
+                              }
+                            },
+                            "field": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-keyPath": true,
+                              "not": {
+                                "type": "string",
+                                "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                              }
+                            },
+                            "span": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 2000
+                            }
+                          }
+                        }
                       }
                     }
                   }
@@ -4633,6 +5621,7 @@
                       "export",
                       "exportCsv",
                       "exportXlsx",
+                      "exportPdf",
                       "editCell",
                       "clearCells",
                       "fillDown",
@@ -4660,6 +5649,14 @@
                       "filterByValue",
                       "clearColumnFilter",
                       "groupByColumn",
+                      "chart",
+                      "chartColumn",
+                      "chartBar",
+                      "chartLine",
+                      "chartArea",
+                      "chartPie",
+                      "chartDonut",
+                      "chartScatter",
                       "separator"
                     ]
                   },
@@ -4694,6 +5691,9 @@
                       "disabled": {
                         "type": "boolean"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "content": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered. A custom item of a document is its `label` and `icon`."
                     }
                   },
                   {
@@ -4734,6 +5734,7 @@
                                 "export",
                                 "exportCsv",
                                 "exportXlsx",
+                                "exportPdf",
                                 "editCell",
                                 "clearCells",
                                 "fillDown",
@@ -4761,6 +5762,14 @@
                                 "filterByValue",
                                 "clearColumnFilter",
                                 "groupByColumn",
+                                "chart",
+                                "chartColumn",
+                                "chartBar",
+                                "chartLine",
+                                "chartArea",
+                                "chartPie",
+                                "chartDonut",
+                                "chartScatter",
                                 "separator"
                               ]
                             },
@@ -4795,6 +5804,9 @@
                                 "disabled": {
                                   "type": "boolean"
                                 }
+                              },
+                              "x-refusedKeys": {
+                                "content": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered. A custom item of a document is its `label` and `icon`."
                               }
                             },
                             {
@@ -4835,6 +5847,7 @@
                                           "export",
                                           "exportCsv",
                                           "exportXlsx",
+                                          "exportPdf",
                                           "editCell",
                                           "clearCells",
                                           "fillDown",
@@ -4862,6 +5875,14 @@
                                           "filterByValue",
                                           "clearColumnFilter",
                                           "groupByColumn",
+                                          "chart",
+                                          "chartColumn",
+                                          "chartBar",
+                                          "chartLine",
+                                          "chartArea",
+                                          "chartPie",
+                                          "chartDonut",
+                                          "chartScatter",
                                           "separator"
                                         ]
                                       },
@@ -4896,6 +5917,9 @@
                                           "disabled": {
                                             "type": "boolean"
                                           }
+                                        },
+                                        "x-refusedKeys": {
+                                          "content": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered. A custom item of a document is its `label` and `icon`."
                                         }
                                       }
                                     ],
@@ -5054,6 +6078,13 @@
               "minimum": 48,
               "maximum": 2000
             }
+          },
+          "x-refusedKeys": {
+            "field": "The nested grid is created by the grid itself with default copy options, so the formula guard this contract forces on (`clipboardOptions.guardFormulas`) would not cover text copied from it; and its rows would have to be lists inside the cells of `data`, which hold text, numbers, booleans and null only.",
+            "columns": "Part of the nested grid: see `field`.",
+            "rowId": "Part of the nested grid: see `field`.",
+            "remote": "The content of the detail is then asked of the page (`ae-grid-rows-request`), and only code in the page can answer; a document shows fields of the row itself.",
+            "remoteCache": "Part of details loaded by the page: see `remote`."
           }
         },
         "editBatch": {
@@ -5070,6 +6101,9 @@
             "blank",
             "sql"
           ]
+        },
+        "fillDoubleClick": {
+          "type": "boolean"
         },
         "fillHandle": {
           "type": "boolean"
@@ -5409,10 +6443,351 @@
                     }
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "condition",
+                  "set"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "combined"
+                  },
+                  "condition": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "op"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "text"
+                          },
+                          "op": {
+                            "enum": [
+                              "contains",
+                              "notContains",
+                              "equals",
+                              "notEquals",
+                              "startsWith",
+                              "endsWith",
+                              "blank",
+                              "notBlank"
+                            ]
+                          },
+                          "value": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "caseSensitive": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "op"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "number"
+                          },
+                          "op": {
+                            "enum": [
+                              "equals",
+                              "notEquals",
+                              "lt",
+                              "lte",
+                              "gt",
+                              "gte",
+                              "between",
+                              "blank",
+                              "notBlank",
+                              "top",
+                              "bottom"
+                            ]
+                          },
+                          "value": {
+                            "type": [
+                              "number",
+                              "string"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "x-numeric": true,
+                            "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                          },
+                          "valueTo": {
+                            "type": [
+                              "number",
+                              "string"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "x-numeric": true,
+                            "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                          }
+                        },
+                        "if": {
+                          "properties": {
+                            "op": {
+                              "enum": [
+                                "top",
+                                "bottom"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "op"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "value": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000000
+                            }
+                          },
+                          "required": [
+                            "value"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "op"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "date"
+                          },
+                          "op": {
+                            "enum": [
+                              "equals",
+                              "notEquals",
+                              "before",
+                              "after",
+                              "between",
+                              "blank",
+                              "notBlank"
+                            ]
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 64
+                          },
+                          "valueTo": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 64
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "join",
+                          "conditions"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "compound"
+                          },
+                          "join": {
+                            "enum": [
+                              "and",
+                              "or"
+                            ]
+                          },
+                          "conditions": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 2,
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "text"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "contains",
+                                        "notContains",
+                                        "equals",
+                                        "notEquals",
+                                        "startsWith",
+                                        "endsWith",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "caseSensitive": {
+                                      "type": "boolean"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "number"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "equals",
+                                        "notEquals",
+                                        "lt",
+                                        "lte",
+                                        "gt",
+                                        "gte",
+                                        "between",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ],
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "x-numeric": true,
+                                      "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ],
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "x-numeric": true,
+                                      "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "date"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "equals",
+                                        "notEquals",
+                                        "before",
+                                        "after",
+                                        "between",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    }
+                                  }
+                                }
+                              ],
+                              "discriminator": {
+                                "propertyName": "kind"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "discriminator": {
+                      "propertyName": "kind"
+                    }
+                  },
+                  "set": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "values"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "set"
+                      },
+                      "values": {
+                        "type": "array",
+                        "maxItems": 1000,
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ],
+                          "maxLength": 1000
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ],
             "discriminator": {
               "propertyName": "kind"
+            },
+            "x-refusedValues": {
+              "custom": "A custom filter shows a panel that code in the page registered. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered. Write the built-in filter itself."
             }
           }
         },
@@ -5500,6 +6875,17 @@
                   "asc",
                   "desc"
                 ]
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "limitScope": {
+                "enum": [
+                  "parent",
+                  "level"
+                ]
               }
             }
           }
@@ -5557,6 +6943,64 @@
                 ],
                 "maxLength": 64
               }
+            }
+          }
+        },
+        "pagination": {
+          "type": [
+            "boolean",
+            "object"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "pageSize": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "auto"
+                  ]
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind"
+              }
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "pageSizes": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  }
+                },
+                {
+                  "type": "boolean",
+                  "const": false
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind"
+              }
+            },
+            "pager": {
+              "type": "boolean"
+            },
+            "keepGroups": {
+              "type": "boolean"
             }
           }
         },
@@ -5653,6 +7097,10 @@
                     "maxLength": 200,
                     "x-ref": "column"
                   }
+                },
+                "x-refusedKeys": {
+                  "limit": "A pivot shows every group of its rows and columns: the grid drops a limit written here. `limit` belongs to an entry of `group`.",
+                  "limitScope": "A pivot shows every group of its rows and columns: see `limit`."
                 }
               }
             },
@@ -5672,6 +7120,10 @@
                     "maxLength": 200,
                     "x-ref": "column"
                   }
+                },
+                "x-refusedKeys": {
+                  "limit": "A pivot shows every group of its rows and columns: the grid drops a limit written here. `limit` belongs to an entry of `group`.",
+                  "limitScope": "A pivot shows every group of its rows and columns: see `limit`."
                 }
               }
             },
@@ -5796,6 +7248,9 @@
         "rowDrag": {
           "type": "boolean"
         },
+        "rowDrop": {
+          "type": "boolean"
+        },
         "rowFilter": {
           "type": [
             "object",
@@ -5873,10 +7328,21 @@
               "minItems": 1,
               "maxItems": 2,
               "items": {
-                "enum": [
-                  "columns",
-                  "filters"
-                ]
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "columns",
+                      "filters"
+                    ]
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind"
+                },
+                "x-refusedValues": {
+                  "custom": "A custom panel is a component of the page. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered. The panels of a document are \"columns\" and \"filters\"."
+                }
               }
             },
             "open": {
@@ -6033,6 +7499,10 @@
         "view": {
           "type": "object",
           "additionalProperties": false,
+          "x-refusedKeys": {
+            "page": "Paging is one setting: `pagination: { page, pageSize }`, and in a view `view.pagination: { page, pageSize }`.",
+            "pageSize": "Paging is one setting: `pagination: { page, pageSize }`, and in a view `view.pagination: { page, pageSize }`."
+          },
           "properties": {
             "sort": {
               "type": "array",
@@ -6453,10 +7923,351 @@
                         }
                       }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "condition",
+                      "set"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "combined"
+                      },
+                      "condition": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "op"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "text"
+                              },
+                              "op": {
+                                "enum": [
+                                  "contains",
+                                  "notContains",
+                                  "equals",
+                                  "notEquals",
+                                  "startsWith",
+                                  "endsWith",
+                                  "blank",
+                                  "notBlank"
+                                ]
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "caseSensitive": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "op"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "number"
+                              },
+                              "op": {
+                                "enum": [
+                                  "equals",
+                                  "notEquals",
+                                  "lt",
+                                  "lte",
+                                  "gt",
+                                  "gte",
+                                  "between",
+                                  "blank",
+                                  "notBlank",
+                                  "top",
+                                  "bottom"
+                                ]
+                              },
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ],
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "x-numeric": true,
+                                "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                              },
+                              "valueTo": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ],
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "x-numeric": true,
+                                "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                              }
+                            },
+                            "if": {
+                              "properties": {
+                                "op": {
+                                  "enum": [
+                                    "top",
+                                    "bottom"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "op"
+                              ]
+                            },
+                            "then": {
+                              "properties": {
+                                "value": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 1000000000
+                                }
+                              },
+                              "required": [
+                                "value"
+                              ]
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "op"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "date"
+                              },
+                              "op": {
+                                "enum": [
+                                  "equals",
+                                  "notEquals",
+                                  "before",
+                                  "after",
+                                  "between",
+                                  "blank",
+                                  "notBlank"
+                                ]
+                              },
+                              "value": {
+                                "type": [
+                                  "string",
+                                  "number"
+                                ],
+                                "maxLength": 64
+                              },
+                              "valueTo": {
+                                "type": [
+                                  "string",
+                                  "number"
+                                ],
+                                "maxLength": 64
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "join",
+                              "conditions"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "compound"
+                              },
+                              "join": {
+                                "enum": [
+                                  "and",
+                                  "or"
+                                ]
+                              },
+                              "conditions": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 2,
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "kind",
+                                        "op"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "text"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "contains",
+                                            "notContains",
+                                            "equals",
+                                            "notEquals",
+                                            "startsWith",
+                                            "endsWith",
+                                            "blank",
+                                            "notBlank"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        },
+                                        "caseSensitive": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "kind",
+                                        "op"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "number"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "equals",
+                                            "notEquals",
+                                            "lt",
+                                            "lte",
+                                            "gt",
+                                            "gte",
+                                            "between",
+                                            "blank",
+                                            "notBlank"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": [
+                                            "number",
+                                            "string"
+                                          ],
+                                          "minLength": 1,
+                                          "maxLength": 64,
+                                          "x-numeric": true,
+                                          "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                        },
+                                        "valueTo": {
+                                          "type": [
+                                            "number",
+                                            "string"
+                                          ],
+                                          "minLength": 1,
+                                          "maxLength": 64,
+                                          "x-numeric": true,
+                                          "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "kind",
+                                        "op"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "date"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "equals",
+                                            "notEquals",
+                                            "before",
+                                            "after",
+                                            "between",
+                                            "blank",
+                                            "notBlank"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": [
+                                            "string",
+                                            "number"
+                                          ],
+                                          "maxLength": 64
+                                        },
+                                        "valueTo": {
+                                          "type": [
+                                            "string",
+                                            "number"
+                                          ],
+                                          "maxLength": 64
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "discriminator": {
+                                    "propertyName": "kind"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "discriminator": {
+                          "propertyName": "kind"
+                        }
+                      },
+                      "set": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "values"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "set"
+                          },
+                          "values": {
+                            "type": "array",
+                            "maxItems": 1000,
+                            "items": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
+                              ],
+                              "maxLength": 1000
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 ],
                 "discriminator": {
                   "propertyName": "kind"
+                },
+                "x-refusedValues": {
+                  "custom": "A custom filter shows a panel that code in the page registered. It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered. Write the built-in filter itself."
                 }
               }
             },
@@ -6695,6 +8506,17 @@
                       "asc",
                       "desc"
                     ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "limitScope": {
+                    "enum": [
+                      "parent",
+                      "level"
+                    ]
                   }
                 }
               }
@@ -6752,6 +8574,10 @@
                         "maxLength": 200,
                         "x-ref": "column"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "limit": "A pivot shows every group of its rows and columns: the grid drops a limit written here. `limit` belongs to an entry of `group`.",
+                      "limitScope": "A pivot shows every group of its rows and columns: see `limit`."
                     }
                   }
                 },
@@ -6771,6 +8597,10 @@
                         "maxLength": 200,
                         "x-ref": "column"
                       }
+                    },
+                    "x-refusedKeys": {
+                      "limit": "A pivot shows every group of its rows and columns: the grid drops a limit written here. `limit` belongs to an entry of `group`.",
+                      "limitScope": "A pivot shows every group of its rows and columns: see `limit`."
                     }
                   }
                 },
@@ -8257,6 +10087,523 @@
                   ]
                 }
               }
+            },
+            "pagination": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "pageSize": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "auto"
+                      ]
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind"
+                  }
+                }
+              }
+            },
+            "charts": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "series"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-defines": "chart"
+                      },
+                      "type": {
+                        "enum": [
+                          "column",
+                          "bar",
+                          "line",
+                          "area",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "rows": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "properties": {
+                          "start": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000
+                          },
+                          "end": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000
+                          }
+                        }
+                      },
+                      "category": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      },
+                      "series": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "x-ref": "column",
+                          "x-generatedPrefixes": [
+                            "pivot:"
+                          ],
+                          "x-generatedMaxLength": 20000,
+                          "anyOf": [
+                            {
+                              "maxLength": 200
+                            },
+                            {
+                              "pattern": "^(?:pivot:)",
+                              "maxLength": 20000
+                            }
+                          ]
+                        },
+                        "minItems": 1
+                      },
+                      "aggregate": {
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "min",
+                          "max",
+                          "count",
+                          "none"
+                        ]
+                      },
+                      "stack": {
+                        "enum": [
+                          "none",
+                          "stacked",
+                          "percent"
+                        ]
+                      },
+                      "order": {
+                        "enum": [
+                          "data",
+                          "category",
+                          "value",
+                          "valueAsc"
+                        ]
+                      },
+                      "maxCategories": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2000
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "placement": {
+                        "enum": [
+                          "below",
+                          "side",
+                          "dialog"
+                        ]
+                      },
+                      "legend": {
+                        "type": "boolean"
+                      },
+                      "labels": {
+                        "type": "boolean"
+                      },
+                      "table": {
+                        "type": "boolean"
+                      },
+                      "patterns": {
+                        "type": "boolean"
+                      },
+                      "hiddenSeries": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "x-ref": "column",
+                          "x-generatedPrefixes": [
+                            "pivot:"
+                          ],
+                          "x-generatedMaxLength": 20000,
+                          "anyOf": [
+                            {
+                              "maxLength": 200
+                            },
+                            {
+                              "pattern": "^(?:pivot:)",
+                              "maxLength": 20000
+                            }
+                          ]
+                        }
+                      },
+                      "live": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "source",
+                      "series"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-defines": "chart"
+                      },
+                      "type": {
+                        "enum": [
+                          "column",
+                          "bar",
+                          "line",
+                          "area",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "rows": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "properties": {
+                          "start": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000
+                          },
+                          "end": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000
+                          }
+                        }
+                      },
+                      "category": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      },
+                      "series": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "x-ref": "column",
+                          "x-generatedPrefixes": [
+                            "pivot:"
+                          ],
+                          "x-generatedMaxLength": 20000,
+                          "anyOf": [
+                            {
+                              "maxLength": 200
+                            },
+                            {
+                              "pattern": "^(?:pivot:)",
+                              "maxLength": 20000
+                            }
+                          ]
+                        },
+                        "minItems": 1
+                      },
+                      "aggregate": {
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "min",
+                          "max",
+                          "count",
+                          "none"
+                        ]
+                      },
+                      "stack": {
+                        "enum": [
+                          "none",
+                          "stacked",
+                          "percent"
+                        ]
+                      },
+                      "order": {
+                        "enum": [
+                          "data",
+                          "category",
+                          "value",
+                          "valueAsc"
+                        ]
+                      },
+                      "maxCategories": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2000
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "placement": {
+                        "enum": [
+                          "below",
+                          "side",
+                          "dialog"
+                        ]
+                      },
+                      "legend": {
+                        "type": "boolean"
+                      },
+                      "labels": {
+                        "type": "boolean"
+                      },
+                      "table": {
+                        "type": "boolean"
+                      },
+                      "patterns": {
+                        "type": "boolean"
+                      },
+                      "hiddenSeries": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "x-ref": "column",
+                          "x-generatedPrefixes": [
+                            "pivot:"
+                          ],
+                          "x-generatedMaxLength": 20000,
+                          "anyOf": [
+                            {
+                              "maxLength": 200
+                            },
+                            {
+                              "pattern": "^(?:pivot:)",
+                              "maxLength": 20000
+                            }
+                          ]
+                        }
+                      },
+                      "live": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "const": "range"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "source"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-defines": "chart"
+                      },
+                      "type": {
+                        "enum": [
+                          "column",
+                          "bar",
+                          "line",
+                          "area",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "rows": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "properties": {
+                          "start": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000
+                          },
+                          "end": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000
+                          }
+                        }
+                      },
+                      "category": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      },
+                      "series": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "x-ref": "column",
+                          "x-generatedPrefixes": [
+                            "pivot:"
+                          ],
+                          "x-generatedMaxLength": 20000,
+                          "anyOf": [
+                            {
+                              "maxLength": 200
+                            },
+                            {
+                              "pattern": "^(?:pivot:)",
+                              "maxLength": 20000
+                            }
+                          ]
+                        }
+                      },
+                      "aggregate": {
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "min",
+                          "max",
+                          "count",
+                          "none"
+                        ]
+                      },
+                      "stack": {
+                        "enum": [
+                          "none",
+                          "stacked",
+                          "percent"
+                        ]
+                      },
+                      "order": {
+                        "enum": [
+                          "data",
+                          "category",
+                          "value",
+                          "valueAsc"
+                        ]
+                      },
+                      "maxCategories": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2000
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "placement": {
+                        "enum": [
+                          "below",
+                          "side",
+                          "dialog"
+                        ]
+                      },
+                      "legend": {
+                        "type": "boolean"
+                      },
+                      "labels": {
+                        "type": "boolean"
+                      },
+                      "table": {
+                        "type": "boolean"
+                      },
+                      "patterns": {
+                        "type": "boolean"
+                      },
+                      "hiddenSeries": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "x-ref": "column",
+                          "x-generatedPrefixes": [
+                            "pivot:"
+                          ],
+                          "x-generatedMaxLength": 20000,
+                          "anyOf": [
+                            {
+                              "maxLength": 200
+                            },
+                            {
+                              "pattern": "^(?:pivot:)",
+                              "maxLength": 20000
+                            }
+                          ]
+                        }
+                      },
+                      "live": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "const": "pivot"
+                      }
+                    }
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "source"
+                }
+              }
             }
           }
         }
@@ -8402,6 +10749,32 @@
               "view": {
                 "required": [
                   "advancedFilter"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "view",
+              "charts"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "charts"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "pagination",
+              "view"
+            ],
+            "properties": {
+              "pagination": {
+                "required": [
+                  "page"
                 ]
               }
             }

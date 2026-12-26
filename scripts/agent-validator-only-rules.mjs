@@ -37,12 +37,30 @@ export const validatorOnlyRules = [
   },
   {
     id: 'cell-addresses',
-    rule: 'A grid column drawn as links (`cell.kind: "link"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: "image"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own and its address field belongs to no editable column.',
+    rule: 'A grid column drawn as links (`cell.kind: "link"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: "image"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own, its address field belongs to no editable column, and the grid does not take dropped rows (`rowDrop`).',
     matches: (issue) =>
       issue.code === 'unsafe-url' &&
       /^(?:A link |An image |The field .* holds the address of an image|The template |The placeholder |A placeholder )/.test(
         issue.message,
       ),
+  },
+  {
+    id: 'charts',
+    rule: 'A grid chart draws one value per series and category: its `series` (for a chart with `source: "pivot"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000, and at most 10,000 for all charts of a document together. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: "count"`), and a number or date column as the `category` of a scatter chart; a chart with `source: "pivot"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`.',
+    matches: (issue) =>
+      /\.charts(?:\[\d+\])?(?:\.[A-Za-z]+(?:\[\d+\])?)?$/.test(issue.path) &&
+      ['invalid-property', 'limit-exceeded'].includes(issue.code) &&
+      /^(?:A chart (?:draws at most|of the rows names|with source "pivot" draws|names a column once)|The charts of a document draw at most|The column .* does not hold numbers|The category of a scatter chart )/.test(
+        issue.message,
+      ),
+  },
+  {
+    id: 'merged-cells',
+    rule: 'Grid columns that merge rows (`rowSpan`) and columns that span columns (`colSpan`) cost work together: the columns with `rowSpan`, times the rows of the document (at most 8,192, and that many when the document carries no rows), times the `colSpan` rules of all columns (a column with `colSpan` and no rules counts as one) is at most 4,000,000.',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' &&
+      /\.rowSpan$/.test(issue.path) &&
+      /^Columns that merge rows /.test(issue.message),
   },
   {
     id: 'intl',

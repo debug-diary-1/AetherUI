@@ -107,6 +107,14 @@ const collectComponents = async (source) => {
         );
       }
     }
+    // A name that is refused with a reason although the element has no such property.
+    for (const name of Object.keys(contract?.notProperties ?? {})) {
+      if (fields.has(name) || names.has(name)) {
+        throw new Error(
+          `${source.agentContract}: notProperties "${name}" is a property of <${contract.tagName}>; list it under properties or hostOnly.`,
+        );
+      }
+    }
     return properties.sort((a, b) => compareText(a.name, b.name));
   };
 
@@ -153,6 +161,7 @@ const collectComponents = async (source) => {
                   defaults: contract.defaults ?? {},
                   conflicts: contract.conflicts ?? [],
                   hostOnly: contract.hostOnly ?? {},
+                  notProperties: contract.notProperties ?? {},
                   assignLast: contract.assignLast ?? [],
                   textLimits: contract.textLimits ?? [],
                   columnRules: contract.columnRules ?? null,
@@ -499,6 +508,9 @@ const compactContracts = components.map(({ tagName, properties, events, agent })
   ...(agent && agent.conflicts.length > 0 ? { conflicts: agent.conflicts } : {}),
   ...(agent && agent.assignLast.length > 0 ? { assignLast: agent.assignLast } : {}),
   ...(agent && Object.keys(agent.hostOnly).length > 0 ? { hostOnly: agent.hostOnly } : {}),
+  ...(agent && Object.keys(agent.notProperties).length > 0
+    ? { notProperties: agent.notProperties }
+    : {}),
   ...(agent && agent.textLimits.length > 0 ? { textLimits: agent.textLimits } : {}),
   ...(agent?.columnRules ? { columnRules: agent.columnRules } : {}),
 }));

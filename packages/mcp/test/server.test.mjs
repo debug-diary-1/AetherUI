@@ -257,6 +257,15 @@ test('returns the grid contract with schemas, limits and a valid example documen
       'remote',
       'messages',
       'allowCustomCells',
+      'allowCustomEditors',
+      'allowCustomFilters',
+      'allowCustomHeaders',
+      'allowCustomToolPanels',
+      'allowCustomStatusItems',
+      'allowCustomMenuItems',
+      'allowCustomOverlays',
+      'statusItems',
+      'overlays',
     ]);
     // The third wave: data properties, the rules between columns and rows, and their events.
     for (const name of [
@@ -318,9 +327,16 @@ test('returns the grid contract with schemas, limits and a valid example documen
         name,
       );
     }
-    for (const name of ['ae-grid-context-menu', 'ae-grid-editor-options-request']) {
+    for (const name of [
+      'ae-grid-context-menu',
+      'ae-grid-editor-options-request',
+      'ae-grid-page-change',
+      'ae-grid-row-drop',
+      'ae-grid-chart-render',
+    ]) {
       assert.ok(!offered.some((event) => event.name === name), name);
     }
+    assert.deepEqual([component.events.length, offered.length], [46, 31]);
     assert.match(component.agent.hostOnly.remote, /row requests/);
     assert.deepEqual(
       {
@@ -366,6 +382,195 @@ test('returns the grid contract with schemas, limits and a valid example documen
     });
     assert.equal(validation.isError, undefined);
     assert.deepEqual(validation.structuredContent, { ok: true, nodeCount: 1 });
+  });
+});
+
+test('returns the fourth-wave contract and applies its rules through MCP validation', async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-grid' },
+    });
+    const { component } = result.structuredContent;
+    const property = (name) => component.properties.find((entry) => entry.name === name);
+    // Paging, charts and merged cells are data with schemas; the switches are booleans.
+    for (const name of ['pagination', 'charts']) assert.ok(property(name)?.schema, name);
+    for (const name of ['charting', 'rowDrop', 'fillDoubleClick']) assert.ok(property(name), name);
+    const column = property('columns').schema.items.properties;
+    for (const name of ['rowSpan', 'colSpan', 'filterMode']) assert.ok(column[name], name);
+    assert.deepEqual(Object.keys(property('view').schema.properties.pagination.properties), [
+      'page',
+      'pageSize',
+    ]);
+    // What a document may not write is there with its reason, for a model to read.
+    assert.match(component.agent.notProperties.pageSize, /`pagination: \{ page, pageSize \}`/);
+    assert.match(component.agent.notProperties.registerFilter, /registered by code in the page/);
+    assert.match(component.agent.hostOnly.allowCustomEditors, /registered in code/);
+    assert.equal(column.headerCell, undefined);
+    const columnSchema = property('columns').schema.items;
+    assert.match(columnSchema['x-refusedKeys'].headerCell, /registered/);
+    assert.match(column.editor['x-refusedKeys'].name, /kind: "custom"/);
+    assert.match(column.editor.properties.kind['x-refusedValues'].custom, /registered/);
+    assert.match(
+      property('filters').schema.additionalProperties['x-refusedValues'].custom,
+      /Write the built-in filter itself/,
+    );
+    assert.match(property('detail').schema['x-refusedKeys'].remote, /only code in the page/);
+    assert.match(property('view').schema['x-refusedKeys'].page, /view\.pagination/);
+    assert.deepEqual(component.agent.columnRules.charts, {
+      lists: [['charts'], ['view', 'charts']],
+      maxMarks: 5000,
+      maxDocumentMarks: 10000,
+      defaultCategories: 100,
+      assumedPivotSeries: 20,
+      generatedPrefix: 'pivot:',
+    });
+    assert.deepEqual(component.agent.columnRules.spans, {
+      rowKey: 'rowSpan',
+      columnKey: 'colSpan',
+      rulesKey: 'rules',
+      maxRun: 8192,
+      maxWork: 4000000,
+    });
+    assert.deepEqual(component.agent.columnRules.outsideRows, ['rowDrop']);
+    assert.match(component.agent.notes.join('\n'), /Components of the page are not available/);
+
+    const columns = [
+      { id: 'id' },
+      { id: 'region' },
+      { id: 'amount', type: 'number' },
+      { id: 'units', type: 'number' },
+    ];
+    const grid = (props) => ({
+      version: '1',
+      root: { component: 'ae-grid', props: { ariaLabel: 'Orders', columns, ...props } },
+    });
+    const chart = { id: 'by-region', type: 'column', category: 'region', series: ['amount'] };
+    const accepted = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: grid({
+          pagination: { pageSize: 25, pageSizes: [25, 50] },
+          charting: true,
+          charts: [chart],
+          group: [{ column: 'region', limit: 5 }],
+          filters: {
+            amount: {
+              kind: 'combined',
+              condition: { kind: 'number', op: 'gt', value: 100 },
+              set: { kind: 'set', values: [200, 300] },
+            },
+          },
+          view: { pagination: { page: 2 } },
+        }),
+      },
+    });
+    assert.deepEqual(accepted.structuredContent, { ok: true, nodeCount: 1 });
+
+    for (const [props, expected, said] of [
+      [
+        { pageSize: 25 },
+        'unknown-property $.root.props.pageSize',
+        /`pagination: \{ page, pageSize \}`/,
+      ],
+      [{ view: { page: 2 } }, 'unknown-property $.root.props.view.page', /view\.pagination/],
+      [
+        { remote: { pagination: true } },
+        'unknown-property $.root.props.remote',
+        /set `pagination`/,
+      ],
+      [
+        { allowCustomFilters: true },
+        'unknown-property $.root.props.allowCustomFilters',
+        /host application/,
+      ],
+      [
+        {
+          filters: {
+            amount: {
+              kind: 'custom',
+              name: 'slider',
+              model: 1,
+              filter: { kind: 'number', op: 'gt', value: 1 },
+            },
+          },
+        },
+        'invalid-property $.root.props.filters.amount.kind',
+        /registered/,
+      ],
+      [
+        { columns: [...columns, { id: 'x', editor: { kind: 'custom' } }] },
+        'invalid-property $.root.props.columns[4].editor.kind',
+        /registered/,
+      ],
+      [
+        { statusItems: [{ kind: 'custom', name: 'clock' }] },
+        'unknown-property $.root.props.statusItems',
+        /host application/,
+      ],
+      [
+        { charts: [{ ...chart, id: undefined }] },
+        'invalid-property $.root.props.charts[0].id',
+        /./,
+      ],
+      [
+        { charts: [{ ...chart, series: ['region'] }] },
+        'invalid-property $.root.props.charts[0].series[0]',
+        /does not hold numbers/,
+      ],
+      [
+        {
+          charts: [
+            { ...chart, series: ['amount', 'units'], maxCategories: 2000 },
+            {
+              ...chart,
+              id: 'b',
+              series: ['amount', 'units', 'id'],
+              aggregate: 'count',
+              maxCategories: 2000,
+            },
+          ],
+        },
+        'limit-exceeded $.root.props.charts[1]',
+        /asks for 6,000/,
+      ],
+      [
+        { pagination: { pageSize: 25, page: 3 }, view: { sort: [] } },
+        'conflicting-properties $.root.props.view',
+        /view\.pagination\.page/,
+      ],
+      [
+        { columns: [...columns, { id: 'picture', cell: { kind: 'image' } }], rowDrop: true },
+        'unsafe-url $.root.props.columns[4].cell',
+        /dropped row/,
+      ],
+      [
+        {
+          columns: [
+            ...Array.from({ length: 30 }, (_, index) => ({ id: `m${index}`, rowSpan: true })),
+            ...Array.from({ length: 10 }, (_, index) => ({
+              id: `s${index}`,
+              colSpan: {
+                rules: Array.from({ length: 20 }, () => ({
+                  when: { kind: 'text', op: 'equals', value: 'x' },
+                  span: 2,
+                })),
+              },
+            })),
+          ],
+        },
+        'limit-exceeded $.root.props.columns[0].rowSpan',
+        /30 merging columns, 8,192 rows and 200 rules/,
+      ],
+    ]) {
+      const refused = await client.callTool({
+        name: 'validate_agent_ui',
+        arguments: { document: JSON.parse(JSON.stringify(grid(props))) },
+      });
+      const issue = refused.structuredContent.issues[0];
+      assert.equal(`${issue.code} ${issue.path}`, expected);
+      assert.match(issue.message, said, expected);
+    }
   });
 });
 

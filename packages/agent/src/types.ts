@@ -139,6 +139,18 @@ export interface AgentUiValueSchema {
   };
   /** The string must be accepted by `Intl` as a language tag, a currency code or a time zone. */
   readonly 'x-intl'?: 'locale' | 'currency' | 'timeZone';
+  /**
+   * Keys the component has, or had, that a document may not write in this object, each with
+   * the reason (it needs code in the page, or another key replaced it). Such a key is refused
+   * as `unknown-property` like any key the schema does not list, and the issue gives the reason.
+   */
+  readonly 'x-refusedKeys'?: { readonly [key: string]: string };
+  /**
+   * Texts a document may not use here although the component knows them, each with the
+   * reason: next to `enum`, values the list leaves out; next to `oneOf`, values of its
+   * discriminator that no variant takes. Refused as `invalid-property`, with the reason.
+   */
+  readonly 'x-refusedValues'?: { readonly [value: string]: string };
 }
 
 export interface AgentUiPropertyContract {
@@ -195,6 +207,12 @@ export interface AgentUiComponentContract {
    * document that sets one is rejected as `unknown-property`, and the issue gives the reason.
    */
   hostOnly?: { readonly [name: string]: string };
+  /**
+   * Names that are not properties of the element but that a document may try as one (a name
+   * of an earlier version, a method or an option of one), each with what to say. Refused as
+   * `unknown-property`, and the issue gives the text.
+   */
+  notProperties?: { readonly [name: string]: string };
   /**
    * Text properties that are shorter when another property is set: `property` holds at most
    * `maxLength` characters in a document that also sets `when`.
@@ -254,6 +272,45 @@ export interface AgentUiColumnRules {
     readonly template?: string;
     readonly accepts: 'link' | 'inline-image';
   }[];
+  /**
+   * Properties that, when `true`, let rows into the component that the document did not write
+   * (rows a user drops on it). An `inline-image` column is refused next to one: such a row
+   * could carry the address of a remote image.
+   */
+  readonly outsideRows?: readonly string[];
+  /**
+   * Merged cells. A column whose `rowKey` is set merges its cells over rows, and to find where
+   * a merged cell ends the component reads, for every row it covers, each rule under
+   * `rulesKey` of every column that has `columnKey` (a column with `columnKey` and no rules
+   * counts as one). Columns that merge, times the rows one cell can cover (the rows of the
+   * document, at most `maxRun`; `maxRun` when the document carries no rows), times those
+   * rules is at most `maxWork`.
+   */
+  readonly spans?: {
+    readonly rowKey: string;
+    readonly columnKey: string;
+    readonly rulesKey: string;
+    readonly maxRun: number;
+    readonly maxWork: number;
+  };
+  /**
+   * Charts, each an object in one of `lists` (a property, or a key of a property). A chart
+   * draws one value per series and category: its `series` (for a chart with
+   * `source: "pivot"` that names none, `assumedPivotSeries`) times its `maxCategories`
+   * (`defaultCategories` when left out) is at most `maxMarks`, and the charts of a document
+   * together stay within `maxDocumentMarks`. The series of a chart of the rows are
+   * columns of the document that hold numbers (or any column with
+   * `aggregate: "count"`), and no column is listed twice. Ids that start with
+   * `generatedPrefix` belong to charts with `source: "pivot"`, and those name no others.
+   */
+  readonly charts?: {
+    readonly lists: readonly (readonly string[])[];
+    readonly maxMarks: number;
+    readonly maxDocumentMarks: number;
+    readonly defaultCategories: number;
+    readonly assumedPivotSeries: number;
+    readonly generatedPrefix: string;
+  };
 }
 
 /**

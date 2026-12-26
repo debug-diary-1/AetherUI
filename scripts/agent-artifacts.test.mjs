@@ -526,7 +526,12 @@ test('the grid contract screens every new kind of input and keeps noisy events o
   const kinds = property('filters').schema.additionalProperties.oneOf.map(
     (variant) => variant.properties.kind.const,
   );
-  assert.deepEqual(kinds, ['text', 'number', 'date', 'set', 'compound']);
+  assert.deepEqual(kinds, ['text', 'number', 'date', 'set', 'compound', 'combined']);
+  // A filter that names a panel of the page is refused with the reason, not as a typo.
+  assert.match(
+    property('filters').schema.additionalProperties['x-refusedValues'].custom,
+    /registered/,
+  );
 
   const offered = grid.events.filter((event) => event.action !== false).map((event) => event.name);
   for (const name of [
@@ -538,6 +543,13 @@ test('the grid contract screens every new kind of input and keeps noisy events o
     'ae-grid-filter-values-request',
     'ae-grid-editor-options-request',
     'ae-grid-context-menu',
+    'ae-grid-page-change',
+    'ae-grid-row-drag-start',
+    'ae-grid-row-drop',
+    'ae-grid-row-drag-end',
+    'ae-grid-rows-cancel',
+    'ae-grid-chart-change',
+    'ae-grid-chart-render',
   ]) {
     assert.ok(!offered.includes(name), name);
   }
@@ -565,7 +577,7 @@ test('the grid contract screens every new kind of input and keeps noisy events o
     assert.ok(offered.includes(name), name);
   }
   // An event added to the grid is a decision: an action, or listed under nonActionEvents.
-  assert.equal(grid.events.length, 39, 'decide whether the new grid event may be an action');
+  assert.equal(grid.events.length, 46, 'decide whether the new grid event may be an action');
   assert.equal(offered.length, 31);
 });
 
@@ -690,6 +702,110 @@ test("third-wave limits for agent documents are the grid's, or lower where a doc
   assert.equal(functions(check).length, 21);
 });
 
+test("fourth-wave limits for agent documents are the grid's, or lower where a document is capped", async () => {
+  const source = async (file) =>
+    readFile(new URL(`../packages/grid/src/internal/${file}`, import.meta.url), 'utf8');
+  const constant = (text, name) => {
+    const match = text.match(new RegExp(`const ${name} = ([\\d_]+);`));
+    assert.ok(match, `packages/grid/src no longer defines ${name}; update this test`);
+    return Number(match[1].replaceAll('_', ''));
+  };
+  const { limits } = gridContract;
+  const same = {
+    'pagination.ts': {
+      MAX_PAGE_SIZE: limits.maxPageSize,
+      MAX_PAGE_SIZES: limits.maxPageSizes,
+    },
+    'grouping.ts': { MAX_GROUP_LIMIT: limits.maxGroupLimit },
+    'span-model.ts': {
+      MAX_ROW_SPAN: limits.maxRowSpanRun,
+      MAX_COL_SPAN: limits.maxColSpan,
+      MAX_ROW_SPAN_KEYS: limits.maxRowSpanKeys,
+      MAX_COL_SPAN_RULES: limits.maxColSpanRules,
+    },
+    'chart-spec.ts': {
+      MAX_CHARTS: limits.maxCharts,
+      MAX_CHART_SERIES: limits.maxChartSeries,
+      MAX_CHART_CATEGORIES: limits.maxChartCategories,
+      DEFAULT_CHART_CATEGORIES: limits.defaultChartCategories,
+      MAX_CHART_MARKS: limits.maxChartMarks,
+      MAX_CHART_TITLE: limits.maxChartTitleLength,
+      MAX_CHART_ID: limits.maxChartIdLength,
+    },
+  };
+  for (const [file, constants] of Object.entries(same)) {
+    const text = await source(file);
+    for (const [name, limit] of Object.entries(constants)) {
+      assert.equal(limit, constant(text, name), `${file} ${name}`);
+    }
+  }
+  // The grid reads this many entries of a sparkline's `points`; it has no name for the number.
+  assert.ok(
+    (await source('cell-spec.ts')).includes(`raw.points.slice(0, ${limits.maxSparklinePoints})`),
+    'packages/grid/src/internal/cell-spec.ts reads another number of sparkline points',
+  );
+  // Lower on purpose: what the charts of one document may draw, not what the grid can.
+  assert.ok(limits.maxDocumentChartMarks < limits.maxCharts * limits.maxChartMarks);
+
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  const props = schema.$defs['ae-grid.props'].properties;
+  const column = props.columns.items.properties;
+  assert.equal(props.charts.maxItems, limits.maxCharts);
+  // A chart of the rows (no `source`, or "range") needs its series; one of the pivot does not.
+  assert.deepEqual(
+    props.charts.items.oneOf.map((variant) => [
+      variant.properties.source?.const,
+      variant.required,
+      variant.properties.series.minItems,
+    ]),
+    [
+      [undefined, ['id', 'series'], 1],
+      ['range', ['id', 'source', 'series'], 1],
+      ['pivot', ['id', 'source'], undefined],
+    ],
+  );
+  const chart = props.charts.items.oneOf[2].properties;
+  assert.equal(chart.id.maxLength, limits.maxChartIdLength);
+  assert.equal(chart.series.maxItems, limits.maxChartSeries);
+  assert.equal(chart.hiddenSeries.maxItems, limits.maxChartSeries);
+  assert.equal(chart.maxCategories.maximum, limits.maxChartCategories);
+  assert.equal(chart.title.maxLength, limits.maxChartTitleLength);
+  assert.deepEqual(props.view.properties.charts, props.charts);
+  const sizes = props.pagination.properties;
+  assert.equal(sizes.pageSize.oneOf[0].maximum, limits.maxPageSize);
+  assert.equal(sizes.pageSizes.oneOf[0].maxItems, limits.maxPageSizes);
+  assert.equal(sizes.pageSizes.oneOf[0].items.maximum, limits.maxPageSize);
+  assert.deepEqual(Object.keys(props.view.properties.pagination.properties), ['page', 'pageSize']);
+  assert.equal(props.group.items.properties.limit.maximum, limits.maxGroupLimit);
+  assert.equal(column.rowSpan.properties.within.maxItems, limits.maxRowSpanKeys);
+  assert.equal(column.colSpan.oneOf[0].maximum, limits.maxColSpan);
+  assert.equal(column.colSpan.oneOf[1].properties.rules.maxItems, limits.maxColSpanRules);
+  assert.equal(
+    column.colSpan.oneOf[1].properties.rules.items.properties.span.maximum,
+    limits.maxColSpan,
+  );
+  // The rules between the charts, the merged cells and the rows are the contract's.
+  const grid = (await readJson('../packages/agent/component-catalog.json')).components.find(
+    (component) => component.tagName === 'ae-grid',
+  );
+  assert.deepEqual(grid.agent.columnRules.charts, {
+    lists: [['charts'], ['view', 'charts']],
+    maxMarks: limits.maxChartMarks,
+    maxDocumentMarks: limits.maxDocumentChartMarks,
+    defaultCategories: limits.defaultChartCategories,
+    assumedPivotSeries: limits.maxPivotValues,
+    generatedPrefix: 'pivot:',
+  });
+  assert.deepEqual(grid.agent.columnRules.spans, {
+    rowKey: 'rowSpan',
+    columnKey: 'colSpan',
+    rulesKey: 'rules',
+    maxRun: limits.maxRowSpanRun,
+    maxWork: limits.maxSpanWork,
+  });
+  assert.deepEqual(grid.agent.columnRules.outsideRows, ['rowDrop']);
+});
+
 test("second-wave limits for agent documents are exactly the grid's", async () => {
   const source = async (file) =>
     readFile(new URL(`../packages/grid/src/internal/${file}`, import.meta.url), 'utf8');
@@ -786,7 +902,34 @@ test('host-only grid properties and the nested detail grid stay out of documents
   const catalog = await readJson('../packages/agent/component-catalog.json');
   const grid = catalog.components.find((component) => component.tagName === 'ae-grid');
   const names = grid.properties.map((property) => property.name);
-  assert.deepEqual(Object.keys(grid.agent.hostOnly), ['remote', 'messages', 'allowCustomCells']);
+  assert.deepEqual(Object.keys(grid.agent.hostOnly), [
+    'remote',
+    'messages',
+    'allowCustomCells',
+    'allowCustomEditors',
+    'allowCustomFilters',
+    'allowCustomHeaders',
+    'allowCustomToolPanels',
+    'allowCustomStatusItems',
+    'allowCustomMenuItems',
+    'allowCustomOverlays',
+    'statusItems',
+    'overlays',
+  ]);
+  // Every switch that lets page code run for a grid is the page's: none is a property a
+  // document can set, and one added to the grid has to be listed here. The same for the
+  // static methods that register the page's components.
+  const element = await readFile(
+    new URL('../packages/grid/src/ae-grid.ts', import.meta.url),
+    'utf8',
+  );
+  const switches = [...new Set(element.match(/\ballowCustom[A-Z]\w*(?=: \{ attribute: false)/g))];
+  assert.equal(switches.length, 8);
+  for (const name of switches) assert.ok(Object.hasOwn(grid.agent.hostOnly, name), name);
+  assert.ok(!names.some((name) => name.startsWith('allowCustom')));
+  const statics = [...element.matchAll(/^  static (register\w+)\(/gm)].map((match) => match[1]);
+  assert.equal(statics.length, 8);
+  for (const name of statics) assert.ok(Object.hasOwn(grid.agent.notProperties, name), name);
   for (const name of ['remote', 'messages', 'treeIssues']) assert.ok(!names.includes(name), name);
   for (const name of [
     'aggregates',
@@ -819,7 +962,11 @@ test('host-only grid properties and the nested detail grid stay out of documents
     'field',
     'columns',
     'rowId',
+    'remote',
+    'remoteCache',
   ]);
+  // The reasons travel with the schema, so a document that writes one of the keys is told.
+  assert.deepEqual(props.detail['x-refusedKeys'], gridContract.notExposed.AeGridDetail);
   assert.deepEqual(props.clipboardOptions.properties.guardFormulas, { const: true });
 
   const { checkAgentContract } = await import('./agent-contract-rules.mjs');
@@ -1565,6 +1712,7 @@ test('the catalog marks id properties and conflicting properties for the validat
     'ranges',
     'notes',
     'find',
+    'charts',
   ]);
   const excludedBy = (property, key) =>
     gridContract.conflicts

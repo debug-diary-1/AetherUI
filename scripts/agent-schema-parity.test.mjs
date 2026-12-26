@@ -43,6 +43,7 @@ test('the schema file and the validator agree on documents generated from the sc
     'document-text',
     'document-size',
     'safe-urls',
+    'charts',
   ]) {
     assert.ok((byRule.get(id) ?? 0) > 0, `no generated document was refused under "${id}"`);
   }

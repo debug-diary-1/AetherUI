@@ -141,6 +141,16 @@ function describeValues(values: readonly unknown[]): string {
   return values.map((value) => JSON.stringify(value)).join(', ');
 }
 
+/** The reason a schema gives for refusing a key or a text, when it gives one. */
+function reasonFor(
+  reasons: { readonly [name: string]: string } | undefined,
+  name: unknown,
+): string | undefined {
+  return reasons !== undefined && typeof name === 'string' && Object.hasOwn(reasons, name)
+    ? reasons[name]
+    : undefined;
+}
+
 function hasUnsafePart(name: string): boolean {
   return name.split('.').some((part) => UNSAFE_KEYS.has(part));
 }
@@ -191,17 +201,32 @@ function checkOneOf(
     const allowed = variants
       .filter((candidate) => candidate.properties?.[tag]?.const !== undefined)
       .map((candidate) => candidate.properties?.[tag]?.const);
+    const reason = reasonFor(schema['x-refusedValues'], actual);
     report(
       run,
       childPath(path, tag),
       'invalid-property',
-      allowed.length === 0
-        ? `An object with "${tag}" is not allowed here.`
-        : `"${tag}" must be one of ${describeValues(allowed)}${variants.some(untagged) ? ', or left out' : ''}.`,
+      reason !== undefined
+        ? `"${tag}": ${JSON.stringify(actual)} cannot be used by a document here. ${reason}`
+        : variants.every(isScalarVariant)
+          ? `Value must be of type ${variantTypes(schema).join(' or ')}.`
+          : allowed.length === 0
+            ? `An object with "${tag}" is not allowed here.`
+            : `"${tag}" must be one of ${describeValues(allowed)}${variants.some(untagged) ? ', or left out' : ''}.`,
     );
     return INVALID;
   }
   return variant.oneOf ? checkOneOf(own, variant, path, run) : checkObject(own, variant, path, run);
+}
+
+/** The JSON types the variants of a `oneOf` take between them. */
+function variantTypes(schema: AgentUiValueSchema): string[] {
+  const types = new Set<string>();
+  for (const candidate of schema.oneOf ?? []) {
+    if (!isScalarVariant(candidate)) types.add('object');
+    else for (const type of [candidate.type].flat()) if (type !== undefined) types.add(type);
+  }
+  return [...types];
 }
 
 /** A variant of a `oneOf` for values that are not objects: chosen by the JSON type. */
@@ -456,7 +481,15 @@ function checkObject(
     } else if (Object.hasOwn(properties, key)) {
       copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
-      report(run, keyPath, 'unknown-property', `Unknown key "${key.slice(0, MAX_KEY_IN_PATH)}".`);
+      const reason = reasonFor(schema['x-refusedKeys'], key);
+      report(
+        run,
+        keyPath,
+        'unknown-property',
+        reason === undefined
+          ? `Unknown key "${key.slice(0, MAX_KEY_IN_PATH)}".`
+          : `The key "${key}" cannot be set by a document. ${reason}`,
+      );
     } else if (names && !hasAtMost(key, maxLengthOf(key, names) ?? Infinity)) {
       report(
         run,
@@ -496,7 +529,16 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
       // A value that is not an object goes to the variant for its type.
       if (scalar) return check(value, scalar, path, run);
       const tag = schema.discriminator?.propertyName ?? 'kind';
-      report(run, path, 'invalid-property', `Value must be an object with a "${tag}" key.`);
+      // Variants that are told apart by their type alone have no key to ask for.
+      const tagged = schema.oneOf.some((candidate) => candidate.properties?.[tag] !== undefined);
+      report(
+        run,
+        path,
+        'invalid-property',
+        tagged
+          ? `Value must be an object with a "${tag}" key.`
+          : `Value must be of type ${variantTypes(schema).join(' or ')}.`,
+      );
       return INVALID;
     }
     const own = readObject(value as object, schema, path, run);
@@ -524,7 +566,15 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
     return INVALID;
   }
   if (schema.enum && !(schema.enum as readonly unknown[]).includes(value)) {
-    report(run, path, 'invalid-property', `Value must be one of ${describeValues(schema.enum)}.`);
+    const reason = reasonFor(schema['x-refusedValues'], value);
+    report(
+      run,
+      path,
+      'invalid-property',
+      reason === undefined
+        ? `Value must be one of ${describeValues(schema.enum)}.`
+        : `${JSON.stringify(value)} cannot be used by a document here. ${reason}`,
+    );
     return INVALID;
   }
 

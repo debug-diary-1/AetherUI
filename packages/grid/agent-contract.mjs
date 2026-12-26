@@ -29,6 +29,18 @@
  * and every image address that is not a `data:image` URL: a remote address written by a model
  * would make the page send a request its reader never chose (`columnRules` below).
  *
+ * The fourth wave: paging (`pagination`), charts, merged cells (`rowSpan`, `colSpan`), the
+ * combined filter, group limits, sparkline points and rows dropped on the grid are data. Kept
+ * out: everything that names a component the page registered (`editor.kind: "custom"`,
+ * `headerCell`, `filterPanel`, a `custom` filter, custom side bar panels, `statusItems`,
+ * `overlays`, `content` of a menu item) and the switches that let them run (`allowCustom...`).
+ * The renderer creates the grid, so no page has turned a switch on for it, and this contract
+ * cannot know which names a page registered. Also kept out: what needs the page to answer
+ * requests (`detail.remote`, like `remote`).
+ *
+ * A key or value that is kept out is refused with its reason, not as an unknown key: see
+ * `notExposed`, `refusedKeys`, `refusedValues` and `notProperties` below.
+ *
  * Schemas use the JSON Schema subset documented in `packages/agent/README.md`.
  */
 
@@ -127,6 +139,75 @@ export const limits = {
   minImageSize: 12,
   maxImageSize: 96,
   maxProgressBound: 1e15,
+  // Fourth wave: the grid's own limits (`scripts/agent-artifacts.test.mjs` compares them).
+  maxPageSize: 1_000_000,
+  /** A page number: the grid shows the last page for a larger one. */
+  maxPage: 1_000_000,
+  maxPageSizes: 20,
+  maxGroupLimit: 1_000_000,
+  maxRowSpanKeys: 8,
+  maxColSpan: 2000,
+  maxColSpanRules: 20,
+  maxSparklinePoints: 16,
+  maxCharts: 8,
+  maxChartSeries: 50,
+  maxChartCategories: 2000,
+  /** The categories a chart draws when it does not say: `maxCategories` left out. */
+  defaultChartCategories: 100,
+  /** Bars, points or slices of one chart: series times categories. */
+  maxChartMarks: 5000,
+  /**
+   * Lower on purpose: the grid draws up to 8 charts of 5,000 values each, which is some
+   * 95,000 elements with value labels and data tables. A document gets two full charts' worth.
+   */
+  maxDocumentChartMarks: 10_000,
+  /** Rows one merged cell covers at most (the grid starts a new cell there). */
+  maxRowSpanRun: 8192,
+  /**
+   * Merging columns times the rows of one merged cell times the `colSpan` rules of a row. Not
+   * a limit of the grid: it reads that many conditions before its first paint.
+   */
+  maxSpanWork: 4_000_000,
+  maxChartTitleLength: 200,
+  maxChartIdLength: 64,
+};
+
+const pageComponent =
+  'It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.';
+const pagedBy =
+  'Paging is one setting: `pagination: { page, pageSize }`, and in a view `view.pagination: { page, pageSize }`.';
+
+/**
+ * Keys of the public JSON types (`src/types.ts`) that are deliberately not settable from an
+ * agent document, by type name, each with the reason. Checked by
+ * `scripts/agent-artifacts.test.mjs`. The schema of the type carries them as `x-refusedKeys`,
+ * so a document that writes one is told the reason.
+ */
+const notExposed = {
+  AeGridDetail: {
+    field:
+      'The nested grid is created by the grid itself with default copy options, so the formula guard this contract forces on (`clipboardOptions.guardFormulas`) would not cover text copied from it; and its rows would have to be lists inside the cells of `data`, which hold text, numbers, booleans and null only.',
+    columns: 'Part of the nested grid: see `field`.',
+    rowId: 'Part of the nested grid: see `field`.',
+    remote:
+      'The content of the detail is then asked of the page (`ae-grid-rows-request`), and only code in the page can answer; a document shows fields of the row itself.',
+    remoteCache: 'Part of details loaded by the page: see `remote`.',
+  },
+  AeGridEditor: {
+    asyncOptions:
+      'The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.',
+    multiple:
+      'The cell would hold a list of values, and a cell of a document holds text, a number, a boolean or null.',
+    name: `The name of an editor registered in the page (\`kind: "custom"\`). ${pageComponent}`,
+    params: `The parameters of an editor registered in the page (\`kind: "custom"\`). ${pageComponent}`,
+  },
+  AeGridColumn: {
+    headerCell: pageComponent,
+    filterPanel: pageComponent,
+  },
+  AeGridContextMenuCustomItem: {
+    content: `${pageComponent} A custom item of a document is its \`label\` and \`icon\`.`,
+  },
 };
 
 const boolean = { type: 'boolean' };
@@ -297,6 +378,7 @@ const editor = {
         'time',
         'checkbox',
       ],
+      'x-refusedValues': { custom: pageComponent },
     },
     options: optionList(limits.maxRichOptions),
     optionsFrom: {
@@ -338,6 +420,7 @@ const editor = {
     },
     patternMessage: text(limits.maxNameLength),
   },
+  'x-refusedKeys': notExposed.AeGridEditor,
   ...whenOneOf('kind', ['select'], {
     properties: { options: optionList(limits.maxEditorOptions) },
   }),
@@ -438,7 +521,21 @@ const compoundFilter = variant('compound', ['join', 'conditions'], {
     items: oneOfKind(textFilter, numberCondition, dateFilter),
   },
 });
-const filter = oneOfKind(textFilter, numberFilter, dateFilter, setFilter, compoundFilter);
+/**
+ * A condition and a list of values on one column: a row passes when it passes both. A `top`
+ * or `bottom` condition ranks among the rows the list keeps.
+ */
+const combinedFilter = variant('combined', ['condition', 'set'], {
+  condition: oneOfKind(textFilter, numberFilter, dateFilter, compoundFilter),
+  set: setFilter,
+});
+const filter = {
+  ...oneOfKind(textFilter, numberFilter, dateFilter, setFilter, compoundFilter, combinedFilter),
+  // The built-in filter inside a custom one is no way around it: the whole entry is refused.
+  'x-refusedValues': {
+    custom: `A custom filter shows a panel that code in the page registered. ${pageComponent} Write the built-in filter itself.`,
+  },
+};
 
 /**
  * The condition of a conditional formatting rule: a column filter. The grid lets the kind
@@ -527,44 +624,103 @@ const conditional = {
  * `hrefTemplate`; an `image` reads it from `srcField` (default: the cell's value). What those
  * addresses may be is checked against the rows: see `columnRules`.
  */
-const cell = oneOfKind(
-  variant('text', [], {}),
-  variant('link', [], {
-    hrefField: fieldName,
-    hrefTemplate: { type: 'string', minLength: 1, maxLength: limits.maxLinkLength },
-    target: { enum: ['_blank', '_self'] },
-  }),
-  variant('badge', [], {
-    toneMap: {
+const cell = {
+  ...oneOfKind(
+    variant('text', [], {}),
+    variant('link', [], {
+      hrefField: fieldName,
+      hrefTemplate: { type: 'string', minLength: 1, maxLength: limits.maxLinkLength },
+      target: { enum: ['_blank', '_self'] },
+    }),
+    variant('badge', [], {
+      toneMap: {
+        type: 'object',
+        maxProperties: limits.maxToneMapEntries,
+        propertyNames: { maxLength: limits.maxNameLength },
+        additionalProperties: tone,
+      },
+      tone,
+    }),
+    variant('progress', [], {
+      min: { type: 'number', minimum: -limits.maxProgressBound, maximum: limits.maxProgressBound },
+      max: { type: 'number', minimum: -limits.maxProgressBound, maximum: limits.maxProgressBound },
+    }),
+    variant('rating', [], { max: { type: 'integer', minimum: 1, maximum: limits.maxRating } }),
+    variant('boolean', [], {}),
+    variant('image', [], {
+      srcField: fieldName,
+      altField: fieldName,
+      size: { type: 'number', minimum: limits.minImageSize, maximum: limits.maxImageSize },
+    }),
+    variant('sparkline', [], {
+      variant: { enum: ['line', 'bar', 'area', 'column'] },
+      // `true`: all five. The grid reads `maxSparklinePoints` entries.
+      points: {
+        type: ['boolean', 'array'],
+        maxItems: limits.maxSparklinePoints,
+        items: { enum: ['first', 'last', 'min', 'max', 'negative'] },
+      },
+      axis: boolean,
+      tooltip: boolean,
+    }),
+    variant('button', [], {
+      label: text(limits.maxButtonLabelLength),
+      action: { type: 'string', minLength: 1, maxLength: limits.maxCellActionLength },
+    }),
+  ),
+  'x-refusedValues': {
+    custom:
+      'A custom cell is drawn by a renderer that code in the page registered, and a grid runs one only after the page set `allowCustomCells` on it. A document is data and has the built-in cell kinds.',
+  },
+};
+
+/**
+ * Cells that cover several rows: `true` merges consecutive rows with equal values, `by` names
+ * the field that decides instead, `within` fields that must be equal too.
+ */
+const rowSpan = {
+  type: ['boolean', 'object'],
+  additionalProperties: false,
+  properties: {
+    by: fieldName,
+    within: { type: 'array', maxItems: limits.maxRowSpanKeys, items: fieldName },
+    blanks: boolean,
+  },
+};
+const spanCount = { type: 'integer', minimum: 1, maximum: limits.maxColSpan };
+/**
+ * Cells that cover the columns after them: a number for every cell, `field` for a number read
+ * from the row, or rules whose `when` is the condition of a conditional formatting rule.
+ */
+const colSpan = {
+  oneOf: [
+    spanCount,
+    {
       type: 'object',
-      maxProperties: limits.maxToneMapEntries,
-      propertyNames: { maxLength: limits.maxNameLength },
-      additionalProperties: tone,
+      additionalProperties: false,
+      properties: {
+        field: fieldName,
+        rules: {
+          type: 'array',
+          maxItems: limits.maxColSpanRules,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['when', 'span'],
+            properties: { when, field: fieldName, span: spanCount },
+          },
+        },
+      },
     },
-    tone,
-  }),
-  variant('progress', [], {
-    min: { type: 'number', minimum: -limits.maxProgressBound, maximum: limits.maxProgressBound },
-    max: { type: 'number', minimum: -limits.maxProgressBound, maximum: limits.maxProgressBound },
-  }),
-  variant('rating', [], { max: { type: 'integer', minimum: 1, maximum: limits.maxRating } }),
-  variant('boolean', [], {}),
-  variant('image', [], {
-    srcField: fieldName,
-    altField: fieldName,
-    size: { type: 'number', minimum: limits.minImageSize, maximum: limits.maxImageSize },
-  }),
-  variant('sparkline', [], { variant: { enum: ['line', 'bar', 'area'] } }),
-  variant('button', [], {
-    label: text(limits.maxButtonLabelLength),
-    action: { type: 'string', minLength: 1, maxLength: limits.maxCellActionLength },
-  }),
-);
+  ],
+  discriminator: { propertyName: 'kind' },
+};
 
 const column = {
   type: 'object',
   additionalProperties: false,
   required: ['id'],
+  'x-refusedKeys': notExposed.AeGridColumn,
   properties: {
     id: declaredColumnId,
     field: fieldName,
@@ -596,6 +752,9 @@ const column = {
       'x-formula': true,
     },
     cell,
+    filterMode: { enum: ['condition', 'values', 'both'] },
+    rowSpan,
+    colSpan,
   },
 };
 
@@ -639,6 +798,9 @@ const group = {
       orderBy: { enum: ['key', 'count', 'aggregate'] },
       orderColumn: columnId,
       direction,
+      // The first `limit` groups of the level, in the group order: a top ten.
+      limit: { type: 'integer', minimum: 1, maximum: limits.maxGroupLimit },
+      limitScope: { enum: ['parent', 'level'] },
     },
   },
 };
@@ -693,6 +855,8 @@ const clipboardOptions = {
     guardFormulas: { const: true },
     groupRows: boolean,
     groupHeaders: boolean,
+    notes: boolean,
+    spans: boolean,
   },
 };
 
@@ -719,6 +883,11 @@ const pivotField = {
   additionalProperties: false,
   required: ['column'],
   properties: { column: columnId },
+  'x-refusedKeys': {
+    limit:
+      'A pivot shows every group of its rows and columns: the grid drops a limit written here. `limit` belongs to an entry of `group`.',
+    limitScope: 'A pivot shows every group of its rows and columns: see `limit`.',
+  },
 };
 /**
  * Pivot mode as data. The limits are the grid's: 8 row groups, 8 pivot columns, 20 values,
@@ -782,6 +951,7 @@ const detail = {
     height: detailHeight,
     maxHeight: detailHeight,
   },
+  'x-refusedKeys': notExposed.AeGridDetail,
 };
 
 const pinnedRowIds = { type: 'array', maxItems: limits.maxPinnedRows, items: rowId };
@@ -850,6 +1020,7 @@ const menuBuiltIns = [
   'export',
   'exportCsv',
   'exportXlsx',
+  'exportPdf',
   'editCell',
   'clearCells',
   'fillDown',
@@ -877,6 +1048,15 @@ const menuBuiltIns = [
   'filterByValue',
   'clearColumnFilter',
   'groupByColumn',
+  // Shown only while `charting` is on.
+  'chart',
+  'chartColumn',
+  'chartBar',
+  'chartLine',
+  'chartArea',
+  'chartPie',
+  'chartDonut',
+  'chartScatter',
   'separator',
 ];
 /** The glyphs the grid draws itself; any other icon name would be an empty box. */
@@ -893,6 +1073,7 @@ const menuCustomItem = {
     icon: menuIcon,
     disabled: boolean,
   },
+  'x-refusedKeys': notExposed.AeGridContextMenuCustomItem,
 };
 /**
  * The items of one menu: a built-in id, a custom item, or a submenu (an object with `items`).
@@ -970,7 +1151,13 @@ const rowFilter = {
   },
 };
 
-const sideBarPanel = { enum: ['columns', 'filters'] };
+const sideBarPanel = {
+  oneOf: [{ type: 'string', enum: ['columns', 'filters'] }],
+  discriminator: { propertyName: 'kind' },
+  'x-refusedValues': {
+    custom: `A custom panel is a component of the page. ${pageComponent} The panels of a document are "columns" and "filters".`,
+  },
+};
 const sideBar = {
   type: ['boolean', 'object'],
   additionalProperties: false,
@@ -1041,9 +1228,111 @@ const advancedFilter = {
   'x-maxObjects': limits.maxAdvancedEntries - 1,
 };
 
+const pageSize = {
+  oneOf: [
+    { type: 'integer', minimum: 1, maximum: limits.maxPageSize },
+    // As many rows as fit the height of the grid.
+    { type: 'string', enum: ['auto'] },
+  ],
+  discriminator: { propertyName: 'kind' },
+};
+const pageNumber = { type: 'integer', minimum: 1, maximum: limits.maxPage };
+/**
+ * Rows a page at a time: `true` (100 rows a page) or the settings. Pages count from 1. The
+ * grid pages the rows of the document itself; pages asked of a server belong to `remote`,
+ * which is the application's.
+ */
+const pagination = {
+  type: ['boolean', 'object'],
+  additionalProperties: false,
+  properties: {
+    pageSize,
+    page: pageNumber,
+    pageSizes: {
+      oneOf: [
+        {
+          type: 'array',
+          maxItems: limits.maxPageSizes,
+          items: { type: 'integer', minimum: 1, maximum: limits.maxPageSize },
+        },
+        // No list of sizes in the pager.
+        { type: 'boolean', const: false },
+      ],
+      discriminator: { propertyName: 'kind' },
+    },
+    pager: boolean,
+    keepGroups: boolean,
+  },
+};
+
+const chartSeries = { type: 'array', maxItems: limits.maxChartSeries, items: shownColumnId };
+const chartKeys = {
+  // The grid names a chart that has no id (`chart-1`, ...) and renames one whose id is taken;
+  // a document says the id, so that what it wrote is what the grid holds.
+  id: {
+    type: 'string',
+    minLength: 1,
+    maxLength: limits.maxChartIdLength,
+    'x-defines': 'chart',
+  },
+  type: { enum: ['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter'] },
+  rows: {
+    type: ['object', 'null'],
+    additionalProperties: false,
+    required: ['start', 'end'],
+    properties: { start: rangeRow, end: rangeRow },
+  },
+  category: columnId,
+  series: chartSeries,
+  aggregate: { enum: ['sum', 'avg', 'min', 'max', 'count', 'none'] },
+  stack: { enum: ['none', 'stacked', 'percent'] },
+  order: { enum: ['data', 'category', 'value', 'valueAsc'] },
+  maxCategories: { type: 'integer', minimum: 1, maximum: limits.maxChartCategories },
+  title: text(limits.maxChartTitleLength),
+  placement: { enum: ['below', 'side', 'dialog'] },
+  legend: boolean,
+  labels: boolean,
+  table: boolean,
+  patterns: boolean,
+  hiddenSeries: chartSeries,
+  live: boolean,
+};
+/** A chart of the rows draws the columns it names: without `series` it would draw nothing. */
+const rowsChart = (source) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', ...(source ? ['source'] : []), 'series'],
+  properties: {
+    ...chartKeys,
+    ...(source ? { source: { const: source } } : {}),
+    series: { ...chartSeries, minItems: 1 },
+  },
+});
+/** A chart of the pivot on display; without `series` it draws the pivot's totals. */
+const pivotChart = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'source'],
+  properties: { ...chartKeys, source: { const: 'pivot' } },
+};
+/**
+ * A chart, drawn by the grid: of the rows (`source` left out, or `"range"`), where `category`
+ * names a column of the data and `series` number columns; or of the pivot on display
+ * (`source: "pivot"`), where `series` names generated columns of the pivot. What the charts
+ * may draw in all, and which columns a chart can draw, are rules between their keys and the
+ * columns: see `columnRules.charts`.
+ */
+const chart = {
+  oneOf: [rowsChart(), rowsChart('range'), pivotChart],
+  discriminator: { propertyName: 'source' },
+};
+const charts = { type: 'array', maxItems: limits.maxCharts, items: chart };
+
 const view = {
   type: 'object',
   additionalProperties: false,
+  // Names of an earlier draft of paging that the grid does not read.
+  'x-refusedKeys': { page: pagedBy, pageSize: pagedBy },
   properties: {
     sort,
     filters,
@@ -1082,6 +1371,13 @@ const view = {
       additionalProperties: false,
       properties: { open: sideBar.properties.open },
     },
+    // The page on display and a size chosen in the pager, while `pagination` is on.
+    pagination: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { page: pageNumber, pageSize },
+    },
+    charts,
   },
 };
 
@@ -1142,6 +1438,12 @@ export const publicTypes = {
   AeGridAdvancedGroup: advancedFilter.properties.conditions.items.oneOf[0],
   AeGridRowFilter: rowFilter,
   AeGridSideBar: sideBar,
+  AeGridCombinedFilter: combinedFilter,
+  AeGridPagination: pagination,
+  AeGridRowSpan: rowSpan,
+  AeGridColSpan: colSpan.oneOf[1],
+  AeGridColSpanRule: colSpan.oneOf[1].properties.rules.items,
+  AeGridChart: pivotChart,
 };
 
 /**
@@ -1200,6 +1502,40 @@ export const outputTypes = [
   'AeGridFormulaIssue',
   // The argument of a renderer registered in code, which a document cannot name.
   'AeGridCustomCellContext',
+  // Fourth wave. What the grid reports: the page on display, the cell that covers a position,
+  // the numbers of a chart.
+  'AeGridPageInfo',
+  'AeGridCellSpan',
+  'AeGridChartData',
+  // Arguments of methods only the host application calls (`exportPdf()`, `exportChart()`,
+  // `refreshRows()`, `applyRowChanges()`), and what they return.
+  'AeGridPdfExportOptions',
+  'AeGridChartExportOptions',
+  'AeGridRefreshOptions',
+  'AeGridRowChanges',
+  'AeGridRowChangesResult',
+  // Parts of a request for server-side rows, which the page answers (`remote` is host-only).
+  'AeGridRowsPivotSort',
+  'AeGridRowsGroup',
+  'AeGridRowsPivotColumn',
+  // References to components registered in the page, and the components and their arguments
+  // themselves. A document names none of them: see `refusedValues` of the filters, the
+  // editor and the side bar, `notExposed` and `hostOnly`.
+  'AeGridComponentRef',
+  'AeGridCustomFilter',
+  'AeGridSideBarCustomPanel',
+  'AeGridStatusItem',
+  'AeGridOverlays',
+  'AeGridComponent',
+  'AeGridComponentContext',
+  'AeGridEditorComponent',
+  'AeGridEditorContext',
+  'AeGridFilterContext',
+  'AeGridHeaderContext',
+  'AeGridToolPanelContext',
+  'AeGridStatusItemContext',
+  'AeGridMenuItemContext',
+  'AeGridOverlayContext',
 ];
 
 const count = (value) => value.toLocaleString('en-US');
@@ -1216,12 +1552,13 @@ export default {
     `Inline at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} rows and ${count(limits.maxCells)} cell values. For more rows, the host application assigns \`data\` itself.`,
     `Cell values are strings (at most ${count(limits.maxCellTextLength)} characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.`,
     `Column widths are ${limits.minColumnWidth}–${limits.maxColumnWidth} CSS pixels; \`rowHeight\` and \`headerHeight\` are ${limits.minRowHeight}–${limits.maxRowHeight}.`,
-    `At most ${limits.maxSortKeys} sort keys for the columns of the data and ${limits.maxSortKeys} for the generated columns of a pivot (\`sort\` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\`, \`set\` and \`compound\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
+    `At most ${limits.maxSortKeys} sort keys for the columns of the data and ${limits.maxSortKeys} for the generated columns of a pivot (\`sort\` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\`, \`set\`, \`compound\` and \`combined\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
+    'A condition and a list of values on one column: `{ kind: "combined", condition, set }`, where `condition` is a `text`, `number`, `date` or `compound` filter and `set` a `set` filter; a row passes both. `filterMode: "condition" | "values" | "both"` on a column chooses what its filter menu offers. `combined` belongs to `filters` and `view.filters` only, not to `advancedFilter` or `conditional`.',
     `Two conditions on one column: \`{ kind: "compound", join: "and" | "or", conditions: [c1, c2] }\`, where each condition is a \`text\`, \`number\` or \`date\` filter with its \`kind\`. At most ${limits.maxFilterConditions} conditions; both must be of the same kind, or no rows match.`,
     `A number filter's \`value\` and \`valueTo\` are numbers, or decimal strings of at most ${limits.maxNumberTextLength} characters for integers beyond 2^53 (\`"1234567890123456789"\`). Every operator except \`blank\` and \`notBlank\` needs \`value\`, and \`between\` needs \`valueTo\` too: a filter without its operand shows no rows. \`{ kind: "number", op: "top", value: 10 }\` keeps the rows with the 10 largest values of the column and \`"bottom"\` the 10 smallest, among the rows that pass every other filter and the quick filter; rows that tie with the last value kept are kept too, and rows without a value never are. There \`value\` is a whole number from 1 to ${limits.maxRankCount.toLocaleString('en-US')}. \`top\` and \`bottom\` are not available inside a \`compound\` filter or in \`conditional[].when\`.`,
     'Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) that contain them.',
     'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.',
-    `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default.`,
+    `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default. \`group: [{ column, orderBy: "aggregate", orderColumn, direction: "desc", limit: 10 }]\` keeps the first \`limit\` groups of a level in their order, a top ten (\`limit\` from 1 to ${count(limits.maxGroupLimit)}; \`limitScope: "parent"\` counts within each parent group, \`"level"\` over the whole level). A pivot shows all its groups: \`limit\` on a row or column of \`pivot\` is rejected.`,
     `Tree data: \`tree: { parentField }\` names the field that holds the \`rowId\` value of each row's parent (it needs \`rowId\`). Or \`tree: { pathField, pathDelimiter? }\` names a field that holds each row's own path as one string (\`"docs/api/grid.md"\`; the delimiter is \`"/"\` or 1–${limits.maxPathDelimiterLength} characters of your choice). While \`tree\` is set, \`group\` and \`grandTotal\` are not applied, and a column's \`aggregate\` is rolled up into every row that has children.`,
     `Pivot: \`pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }\` turns the rows into a cross table: at most ${limits.maxPivotRows} row groups, ${limits.maxPivotColumns} pivot columns and ${limits.maxPivotValues} values, and \`maxColumns\` from 1 to ${count(limits.maxPivotGeneratedColumns)} (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids \`pivot:rows\`, \`pivot:<JSON array of keys>:<column>:<aggregate>\` (\`pivot:["Norway",2024]:amount:sum\`) and \`pivot:total:<column>:<aggregate>\`; \`sort\` may name them (\`sort: [{ column: "pivot:total:amount:sum", direction: "desc" }]\`), with or without a pivot set, and so may column order, widths, pins, hidden columns and ranges; filters may not. A generated id is at most ${count(limits.maxGeneratedIdLength)} characters long. \`pivot\` (or \`view.pivot\`) cannot be combined with \`group\`, \`tree\` or \`columnGroups\` (\`conflicting-properties\`).`,
     '`aggregates: { columnId: "avg", other: null }` chooses aggregates on top of the column definitions (`null`: none). It applies to group rows, the total row and tree roll-ups; a pivot takes its aggregates from `pivot.values`.',
@@ -1230,26 +1567,32 @@ export default {
     `Master/detail: \`detail: { template: "keyValue", fields: ["email", { field: "vat", label: "VAT number" }] }\` gives every row a toggle that opens a read-only list of at most ${limits.maxDetailFields} of the row's fields, shown as text. \`height\` and \`maxHeight\` are ${limits.minDetailHeight}–${count(limits.maxDetailHeight)} CSS pixels. \`view.detailExpanded\` lists at most ${limits.maxDetailExpanded} row ids that start open. The nested grid form (\`field\`, \`columns\`, \`rowId\`) is not available in a document, and \`detail\` cannot be combined with \`tree\`.`,
     `Pinned rows: \`pinnedRows: { top: [...], bottom: [...] }\` keeps at most ${limits.maxPinnedRows} rows per band in view. An entry is the id of a row of \`data\` (needs \`rowId\`) or a row object of its own, such as a target or a total: \`{ region: "Total", amount: 69650 }\`. \`view.pinnedRows\` takes ids only.`,
     '`rowNumbers: true` adds a column with each row\'s position, `statusBar: true` a bar with row counts and the sum, average, minimum and maximum of the selected cells, `emptyValues: "sql"` counts an empty string as a value in aggregates, and `autoColumns` (default `true`) generates the columns from the data while `columns` is empty. `rowDrag: true` adds drag handles: map `ae-grid-row-move` to an action to learn where a row was moved (`{ rowId, fromIndex, toIndex, beforeRowId }`); with `editMode: "request"` the grid does not move it itself.',
-    "Only the host application can set `remote` (server-side rows need code in the page that answers the grid's row requests) and `messages` (the texts of the grid's own controls). A document that sets one is rejected (`unknown-property`).",
+    "Only the host application can set `remote` (server-side rows need code in the page that answers the grid's row requests; that includes `detail.remote` and `detail.remoteCache`) and `messages` (the texts of the grid's own controls). A document that sets one is rejected (`unknown-property`), and the issue says why.",
+    'Components of the page are not available to a document. A page can register its own cell editors, filter panels, header content, side bar panels, status bar items, menu item content and overlays and turn each kind on for a grid it created (`allowCustomEditors`, `allowCustomFilters` and the other `allowCustom...` properties). The renderer creates the grid of a document, so no page has turned them on for it, and a document cannot know which names a page registered. Rejected with that reason: `editor: { kind: "custom" }` (and `editor.name`, `editor.params`), `headerCell`, `filterPanel`, a filter `{ kind: "custom" }` (the built-in filter inside it is no way around: write that filter itself), a side bar panel `{ kind: "custom" }`, `content` on a menu item, and the properties `statusItems`, `overlays` and every `allowCustom...`.',
     `Cell ranges: \`cellSelection: "range"\` lets the user select rectangles of cells and copy them. \`ranges\` (at most ${limits.maxRanges}) preselects \`{ startRow, endRow?, startColumn, endColumn? }\` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: \`clipboardOptions.guardFormulas\` is on for agent documents and cannot be set to false.`,
     `Editing: \`editable: true\` on a column lets the user edit its cells; \`editor\` describes the control (\`kind\`: \`text\`, \`textarea\` with \`rows\` from 1 to ${limits.maxEditorRows}, \`number\`, \`date\`, \`boolean\`, \`select\` with at most ${limits.maxEditorOptions} \`options\`; \`min\`, \`max\`, \`step\`, \`maxLength\` up to ${count(limits.maxEditorTextLength)}, \`required\`, \`pattern\`, \`patternMessage\`). \`min\` and \`max\` are numbers, ISO dates for a date editor, or strings of digits for whole numbers beyond 2^53 (\`"9007199254740993"\`). \`readOnlyField\` names a boolean field that locks a row.`,
     'With `editMode: "request"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: "apply"` is allowed: the grid then writes accepted edits into its own copy of the document\'s inline `data`, never anywhere else, and still fires the events. The objects passed to the renderer and the validated document stay as they were; the application reads the current rows from the element\'s `data`.',
     `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it is not valid in unicode mode (the \`u\` flag: escape only syntax characters, write every \`{\` and \`}\` that is not a quantifier as \`\\{\` and \`\\}\`) or could take long to match: no backreferences, lookbehinds or named groups, a lookahead only at the start, no repeated group whose passes can share characters (\`(a+)+\`, \`(a|ab)*\`; \`[a-z0-9]+(-[a-z0-9]+)*\` is fine), and no more than two open-ended repetitions (\`+\`, \`*\`, \`{2,}\`) that could trade characters with what follows them. A repetition that ends at a character it cannot match does not count, so \`\\w+@\\w+\\.\\w+\` and \`a*b*c*\` pass and \`a*a*a*b\` and \`.+@.+\\..+\` do not. Example: \`[A-Z]{2}-[0-9]{4}\`.`,
-    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is applied after it and changes that one aspect. Only the same thing in both places is rejected (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and so on for `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. A conflict is decided by the keys that are present, whatever their values.',
+    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, pagination, charts, and selection and ranges when present). A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is applied after it and changes that one aspect. Only the same thing in both places is rejected (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and so on for `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `view.selection` with `selectedRowIds`, `view.ranges` with `ranges` and `view.charts` with `charts`. A conflict is decided by the keys that are present, whatever their values.',
     'Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.',
-    '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request`, `ae-grid-filter-values-request` and `ae-grid-editor-options-request`, which only the page can answer, and `ae-grid-context-menu`, which fires before the menu opens (map `ae-grid-context-menu-action` instead).',
+    '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request`, `ae-grid-filter-values-request` and `ae-grid-editor-options-request`, which only the page can answer, and `ae-grid-context-menu`, which fires before the menu opens (map `ae-grid-context-menu-action` instead). Nor can `ae-grid-page-change` (fires on every page turn and whenever a sort, filter or edit changes the page; the page is part of the view, so map `ae-grid-view-change`), the row drag events `ae-grid-row-drag-start`, `ae-grid-row-drop` and `ae-grid-row-drag-end` (they carry whole rows and are answered by code in the page), `ae-grid-rows-cancel`, and the chart events `ae-grid-chart-change` and `ae-grid-chart-render` (a chart is computed again whenever the rows change).',
     `More editors: \`richSelect\` is a searchable list of at most ${count(limits.maxRichOptions)} \`options\` (\`{ value, label, description, group, tone }\`), with \`allowCustom: true\` for free text; \`datetime\`, \`time\` (\`min\` and \`max\` as \`"HH:mm"\`) and \`checkbox\`; a number editor takes \`spinner: true\` and \`precision\` (0 to ${limits.maxPrecision} decimals). \`optionsFrom: { field, map }\` makes the choices of a \`select\` or \`richSelect\` depend on another field of the row: \`map\` has at most ${limits.maxOptionLists} lists of at most ${limits.maxEditorOptions} choices, keyed by the value of \`field\`. \`asyncOptions\` and \`multiple\` are not available: choices loaded on demand need code in the page, and a cell of a document holds one value.`,
-    `Cell renderers: \`cell: { kind }\` on a column draws its values as \`text\`, \`link\`, \`badge\` (\`toneMap: { value: tone }\`, \`tone\`), \`progress\` (\`min\`, \`max\`), \`rating\` (\`max\` up to ${limits.maxRating}), \`boolean\`, \`image\`, \`sparkline\` (the cell holds numbers as text, \`"3,5,4,8"\`; \`variant\`: \`line\`, \`bar\`, \`area\`) or \`button\` (\`label\`, \`action\`; a press fires \`ae-grid-cell-action\` with \`{ rowId, columnId, action }\`). \`kind: "custom"\` and \`allowCustomCells\` are not available: they run code registered in the page.`,
+    `Cell renderers: \`cell: { kind }\` on a column draws its values as \`text\`, \`link\`, \`badge\` (\`toneMap: { value: tone }\`, \`tone\`), \`progress\` (\`min\`, \`max\`), \`rating\` (\`max\` up to ${limits.maxRating}), \`boolean\`, \`image\`, \`sparkline\` (the cell holds numbers as text, \`"3,5,4,8"\`; \`variant\`: \`line\`, \`bar\`, \`area\`, \`column\`; \`points: true\` or a list of \`first\`, \`last\`, \`min\`, \`max\`, \`negative\` marks those values; \`axis\` and \`tooltip\` are booleans) or \`button\` (\`label\`, \`action\`; a press fires \`ae-grid-cell-action\` with \`{ rowId, columnId, action }\`). \`kind: "custom"\` and \`allowCustomCells\` are not available: they run code registered in the page.`,
     `Links: a \`link\` cell points to the address in \`hrefField\` (default: the cell's own value) or to \`hrefTemplate\`, such as \`"https://shop.example/orders/{id}"\`, with row fields in braces. Addresses must be http, https or mailto (\`unsafe-url\` otherwise): a template starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows is checked.`,
-    `Images: an \`image\` cell shows only pictures carried by the document itself: every value of \`srcField\` (default: the cell's own value) is a \`data:image/png|jpeg|gif|webp|avif;base64,...\` URL of at most ${count(limits.maxCellTextLength)} characters, or empty. An address the page would have to fetch is rejected (\`unsafe-url\`), and so are an image column with a \`formula\` and an image address in an editable column.`,
+    `Images: an \`image\` cell shows only pictures carried by the document itself: every value of \`srcField\` (default: the cell's own value) is a \`data:image/png|jpeg|gif|webp|avif;base64,...\` URL of at most ${count(limits.maxCellTextLength)} characters, or empty. An address the page would have to fetch is rejected (\`unsafe-url\`), and so are an image column with a \`formula\`, an image address in an editable column, and an image column in a grid with \`rowDrop: true\` (a dropped row is not written by the document).`,
     `Calculated columns: \`formula\` on a column computes its values from other columns, such as \`"[price] * [qty]"\` or \`"IF([net] >= 1000, \\"large\\", \\"small\\")"\`. The language has numbers, text in double quotes, column ids in brackets, \`+ - * / % ^\`, comparisons, \`AND\`, \`OR\`, \`NOT\`, \`TRUE\`, \`FALSE\` and the functions ROUND, FLOOR, CEIL, ABS, MIN, MAX, IF, COALESCE, LEN, LOWER, UPPER, TRIM, CONCAT, LEFT, RIGHT, MID, YEAR, MONTH, DAY, DATEDIFF and ISBLANK; it is not a spreadsheet (no \`=\`, no \`A1\`, no SUM over rows: use \`aggregate\`). At most ${count(limits.maxFormulaLength)} characters, ${limits.maxFormulaParts} values, operators and calls, ${limits.maxFormulaColumns} calculated columns, ${limits.maxFormulaDepth} building on one another, no circles. Set \`type\` for a result that is not a number.`,
     `Calculated columns have a budget of work, counted in steps by the grid's own estimate: each value, column, operator and call of a formula is one step a row, plus one for every character it reads and produces (sixteen for a character whose case \`UPPER\` or \`LOWER\` changes, a hundred for a date function). All formulas of a document together take at most ${count(limits.maxFormulaWork)} steps over its rows, and one row of one column at most ${count(limits.maxFormulaRowWork)} (\`limit-exceeded\` otherwise). Arithmetic on 5,000 rows fits many times over; joining and re-reading long text does not. A document without \`data\` is measured for ${count(limits.maxInlineRows)} rows of text ${limits.assumedFormulaTextLength} characters long, so give number columns \`type: "number"\`.`,
     'A calculated column the grid cannot compute shows an error marker in its cells and is listed by `ae-grid-formula-issues` (`{ issues: [{ columnId, code, message }] }`). A validated document can still meet the code `too-expensive` (marker `#ERROR`): the grid holds its own, larger bounds against the rows it really has, so rows the application assigns, or long text a user types into a column a formula reads, can take a column over them. The column is then not computed; the others are.',
     `Advanced filter: \`advancedFilter: { op: "and" | "or", conditions: [...] }\`, where an entry is a condition \`{ column, kind, op, value, ... }\` (a column filter plus its column; no \`top\`, \`bottom\` or \`compound\`) or a group \`{ op: "and" | "or" | "not", conditions }\`. Groups nest ${limits.maxAdvancedDepth} levels and hold ${limits.maxAdvancedEntries - 1} entries in all. It applies together with the column filters; \`advancedFilterBar: true\` shows it as text above the grid. Set it as a property or in \`view\`, not both.`,
     `\`rowFilter: { ids, mode: "include" | "exclude" }\` keeps or leaves out rows by \`rowId\` value (at most ${count(limits.maxRowFilterIds)} ids). \`sideBar: true\` or \`{ panels: ["columns", "filters"], open, position }\` adds a tool panel; \`view.sideBar: { open }\` is its open panel. \`find: { query, matchCase, wholeCell, columns }\` highlights matches in the displayed text and reports them through \`ae-grid-find\`.`,
-    `Cell menu: \`contextMenu: { items }\` replaces the grid's own right-click menu (\`false\` turns it off). An item is a built-in id (\`copy\`, \`copyWithHeaders\`, \`cut\`, \`paste\`, \`export\`, \`exportCsv\`, \`exportXlsx\`, \`editCell\`, \`clearCells\`, \`fillDown\`, \`fillRight\`, \`commitEdits\`, \`discardEdits\`, \`selectAll\`, the note, expand, pin, sort, filter and group items, \`separator\`), a custom item \`{ id, label, icon, disabled }\` or a submenu \`{ label, items }\`; at most ${limits.maxMenuItems} entries over ${limits.maxMenuDepth} levels. A custom item does nothing by itself: map \`ae-grid-context-menu-action\`, whose detail has the item's \`id\`, the row and the column.`,
+    `Cell menu: \`contextMenu: { items }\` replaces the grid's own right-click menu (\`false\` turns it off). An item is a built-in id (\`copy\`, \`copyWithHeaders\`, \`cut\`, \`paste\`, \`export\`, \`exportCsv\`, \`exportXlsx\`, \`exportPdf\`, \`editCell\`, \`clearCells\`, \`fillDown\`, \`fillRight\`, \`commitEdits\`, \`discardEdits\`, \`selectAll\`, the note, expand, pin, sort, filter and group items, with \`charting\` on \`chart\` and \`chartColumn\`, \`chartBar\`, \`chartLine\`, \`chartArea\`, \`chartPie\`, \`chartDonut\`, \`chartScatter\`, and \`separator\`), a custom item \`{ id, label, icon, disabled }\` or a submenu \`{ label, items }\`; at most ${limits.maxMenuItems} entries over ${limits.maxMenuDepth} levels. A custom item does nothing by itself: map \`ae-grid-context-menu-action\`, whose detail has the item's \`id\`, the row and the column.`,
     `Notes: \`notes: [{ rowId, columnId, text, author, time }]\` (at most ${count(limits.maxNotes)}, text up to ${count(limits.maxCellTextLength)} characters) marks cells; \`ae-grid-note-change\` reports a note the user wrote, changed or deleted. With \`editMode: "apply"\` the grid updates its notes itself; in request mode the application does.`,
     `Batch editing: \`editBatch: true\` stages edits instead of writing them; the built-in menu items \`commitEdits\` and \`discardEdits\` (or the application) end the batch, and \`ae-grid-edits-commit\` carries the staged cells. Use it with \`editMode: "apply"\`: an action detail holds about 1,250 edits, and with \`editMode: "request"\` the grid lets go of the batch when it is committed, so a larger batch would be lost. \`fillHandle: true\` lets the user drag a value over neighbouring cells (\`ae-grid-fill\`).`,
+    `Pages: \`pagination: true\` shows the rows a page at a time (100 a page), or \`pagination: { pageSize, page, pageSizes, pager, keepGroups }\`: \`pageSize\` from 1 to ${count(limits.maxPageSize)} or \`"auto"\` (as many rows as fit), \`page\` counted from 1, \`pageSizes\` at most ${limits.maxPageSizes} sizes for the pager's list or \`false\` for none, \`pager: false\` hides the grid's own pager, \`keepGroups: true\` keeps a group and its rows on one page. The page on display is part of the view: \`view.pagination: { page, pageSize }\`, read only while \`pagination\` is on. A view puts the grid on its own page, so next to \`view\` the page is written there and \`pagination.page\` is rejected (\`conflicting-properties\`). There are no \`page\`, \`pageSize\` or \`pageInfo\` properties and no \`view.page\`: they are rejected with a pointer to \`pagination\`.`,
+    `Merged cells: \`rowSpan: true\` on a column merges consecutive rows with equal values into one cell; \`rowSpan: { by, within, blanks }\` reads another field (\`by\`), requires at most ${limits.maxRowSpanKeys} more fields to be equal (\`within\`) and merges empty cells too (\`blanks\`). \`colSpan: 2\` lets every cell of the column cover the next column as well (1 to ${count(limits.maxColSpan)}); \`colSpan: { field }\` reads the number from the row, and \`colSpan: { rules: [{ when, span, field }] }\` (at most ${limits.maxColSpanRules} rules) applies the first rule whose \`when\`, a condition like the one of \`conditional\`, matches. A cell covers rows or columns, never both. Merging columns and \`colSpan\` rules cost the grid work together: columns with \`rowSpan\` times the rows of the document (at most ${count(limits.maxRowSpanRun)}, and that many when the application assigns the rows) times the \`colSpan\` rules of all columns is at most ${count(limits.maxSpanWork)} (\`limit-exceeded\`).`,
+    `Charts: \`charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live }]\` (at most ${limits.maxCharts}) draws charts of the rows next to the grid; \`charting: true\` also lets the user create and change charts. Every chart needs an \`id\` (1 to ${limits.maxChartIdLength} characters, unique). \`type\` is \`column\`, \`bar\`, \`line\`, \`area\`, \`pie\`, \`donut\` or \`scatter\`; \`category\` names the column whose values are the categories; \`series\` names at most ${limits.maxChartSeries} number columns (any column with \`aggregate: "count"\`), each once. \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`none\`) combines the rows of a category, \`stack\` is \`none\`, \`stacked\` or \`percent\`, \`order\` is \`data\`, \`category\`, \`value\` or \`valueAsc\`, \`placement\` is \`below\`, \`side\` or \`dialog\`, \`rows: { start, end }\` charts a part of the view rows. A scatter chart reads x from a number or date \`category\`, or from its first series. \`source: "pivot"\` charts the pivot on display: its \`series\` are generated \`pivot:\` column ids, or left out for the totals.`,
+    `A chart draws one value per series and category: \`series\` times \`maxCategories\` (1 to ${count(limits.maxChartCategories)}, ${limits.defaultChartCategories} when left out) is at most ${count(limits.maxChartMarks)} for one chart, where the grid would otherwise cut the categories, and at most ${count(limits.maxDocumentChartMarks)} for all charts of a document together (\`limit-exceeded\`). The charts are part of the view (\`view.charts\`); a chart the user creates or changes is reported by \`ae-grid-view-change\`.`,
+    '`rowDrop: true` lets the user drop rows on the grid that are dragged from another grid of the page (with `rowDrag: true` there); with `editMode: "apply"` the grid adds copies of them to its own copy of `data`. With `fillHandle`, a double click on the handle fills down to the end of the data beside the selection; `fillDoubleClick: false` turns that off. `clipboardOptions.notes` and `clipboardOptions.spans` choose whether copied cells carry their notes and merged cells.',
   ],
 
   /** Standard element properties a document may set although the class does not declare them. */
@@ -1271,6 +1614,7 @@ export default {
     advancedFilter: { ...advancedFilter, type: ['object', 'null'] },
     aggregates,
     cellSelection: { enum: ['range', 'none'] },
+    charts,
     contextMenu,
     find,
     notes,
@@ -1292,7 +1636,10 @@ export default {
     group,
     headerHeight: size,
     locale: { type: 'string', maxLength: 35, 'x-intl': 'locale' },
+    pagination,
     pinnedRows,
+    // A switch; listed so that `columnRules.outsideRows` can name it.
+    rowDrop: boolean,
     pivot: { ...pivot, type: ['object', 'null'] },
     quickFilter,
     ranges,
@@ -1331,6 +1678,8 @@ export default {
     // Notes name rows and columns; a find runs over the view the properties above describe.
     'notes',
     'find',
+    // A view without `charts` removes the charts, and a pivot chart needs the pivot.
+    'charts',
   ],
 
   /**
@@ -1350,6 +1699,17 @@ export default {
     { property: 'view', key: 'ranges', with: ['ranges'] },
     { property: 'view', key: 'pinnedRows', with: ['pinnedRows'] },
     { property: 'view', key: 'advancedFilter', with: ['advancedFilter'] },
+    { property: 'view', key: 'charts', with: ['charts'] },
+    // `pagination` is the setting and `view.pagination` the page on display: both may be set.
+    // A view is assigned after the setting and puts the grid on its own page (the first one
+    // when it names none), so a page written in the setting would be lost next to a view.
+    {
+      property: 'pagination',
+      key: 'page',
+      with: ['view'],
+      reason:
+        'a view sets the page on display: next to `view`, write the page as `view.pagination.page`',
+    },
     // A pivot is shown instead of groups, a tree or column groups: the grid keeps those and
     // does not apply them, so a document that sets both asks for something it will not get.
     {
@@ -1383,11 +1743,58 @@ export default {
    */
   hostOnly: {
     remote:
-      "Server-side rows need code in the page that answers the grid's row requests; a document is data and inlines its rows in `data`.",
+      "Server-side rows need code in the page that answers the grid's row requests; a document is data and inlines its rows in `data`. To show rows a page at a time, set `pagination` (it is not a key of `remote`).",
     messages:
       "The texts of the grid's own controls and announcements belong to the application, not to a model.",
     allowCustomCells:
       'It lets columns run cell renderers registered in code; a document is data and has the built-in cell kinds.',
+    // The switches of the page's own components: only the page turns them on, for a grid it
+    // made itself, so that a document can never have its `params` handed to page code.
+    allowCustomEditors:
+      'It lets columns run cell editors registered in code; a document is data and has the built-in editors.',
+    allowCustomFilters:
+      'It lets columns show filter panels registered in code; a document is data and has the built-in filters.',
+    allowCustomHeaders:
+      'It lets columns show header content registered in code; a document is data and has the header text.',
+    allowCustomToolPanels:
+      'It lets the side bar show panels registered in code; a document is data and has the columns and filters panels.',
+    allowCustomStatusItems:
+      'It lets the status bar show items registered in code; a document is data and has the status bar itself (`statusBar`).',
+    allowCustomMenuItems:
+      'It lets menu items show content registered in code; a document is data and gives its items a label and an icon.',
+    allowCustomOverlays:
+      "It lets overlays registered in code replace the grid's loading and empty states; a document is data.",
+    statusItems: `Every entry names a status bar item registered in code. ${pageComponent}`,
+    overlays: `Each names an overlay registered in code. ${pageComponent}`,
+  },
+
+  /**
+   * Names a document may try as properties that are not properties of the element, with what
+   * to say: names of an earlier draft, and what only code in the page can call or pass.
+   */
+  notProperties: {
+    page: pagedBy,
+    pageSize: pagedBy,
+    pageInfo: `The grid reports the page on display; a document cannot set it. ${pagedBy}`,
+    ...Object.fromEntries(
+      [
+        'registerCellRenderer',
+        'registerCellEditor',
+        'registerFilter',
+        'registerHeader',
+        'registerToolPanel',
+        'registerStatusItem',
+        'registerMenuItem',
+        'registerOverlay',
+      ].map((name) => [
+        name,
+        'Components are registered by code in the page (a static method of the element class); a document is data and uses the built-in cells, editors, filters, headers, panels and menu items.',
+      ]),
+    ),
+    signal:
+      'An option of the export methods that holds an `AbortSignal`, which is not data; only code in the page calls those methods.',
+    downloadFileName:
+      'An option of the export methods that makes the browser save a file; only code in the page calls those methods. A user can export from the cell menu.',
   },
 
   /**
@@ -1423,6 +1830,28 @@ export default {
       },
       { property: 'cell', kind: 'image', field: 'srcField', accepts: 'inline-image' },
     ],
+    // Rows a user drops on the grid are written by nobody the document knows: a script or
+    // another window can supply them. With `editMode: "apply"` the grid copies them into its
+    // data whole, so the source field of an image column could then hold a remote address.
+    outsideRows: ['rowDrop'],
+    // To find the end of a merged cell the grid asks, for each row it covers, whether a cell
+    // of that row covers several columns, which reads every `colSpan` rule of the row. The
+    // grid bounds the rows of one cell (`MAX_ROW_SPAN`) but not that product.
+    spans: {
+      rowKey: 'rowSpan',
+      columnKey: 'colSpan',
+      rulesKey: 'rules',
+      maxRun: limits.maxRowSpanRun,
+      maxWork: limits.maxSpanWork,
+    },
+    charts: {
+      lists: [['charts'], ['view', 'charts']],
+      maxMarks: limits.maxChartMarks,
+      maxDocumentMarks: limits.maxDocumentChartMarks,
+      defaultCategories: limits.defaultChartCategories,
+      assumedPivotSeries: limits.maxPivotValues,
+      generatedPrefix: generatedColumnIdPrefixes[0],
+    },
   },
 
   /**
@@ -1466,27 +1895,28 @@ export default {
     // Fires before the menu opens, to be canceled, which an action cannot do. What the user
     // chose in the menu is `ae-grid-context-menu-action`.
     'ae-grid-context-menu',
+    // Fourth wave.
+    // While `pagination` is on: fires on every page turn and whenever a sort, a filter or an
+    // edit changes what the page holds. The page a user left the grid on is in the view
+    // (`ae-grid-view-change`, which is offered).
+    'ae-grid-page-change',
+    // Rows dragged out of the grid or dropped on it. They are canceled or answered by code in
+    // the page, their details carry whole rows (up to 5,000), and `ae-grid-row-drop` holds
+    // the element the rows came from, which is not JSON.
+    'ae-grid-row-drag-start',
+    'ae-grid-row-drop',
+    'ae-grid-row-drag-end',
+    // The grid stopped waiting for server-side rows (`remote`, host-only).
+    'ae-grid-rows-cancel',
+    // A chart is computed again whenever the rows change: once per edit, sort or filter.
+    // `ae-grid-chart-change` carries the whole list of charts on every change of a setting,
+    // which the view already reports (`ae-grid-view-change` with reason "charts").
+    'ae-grid-chart-change',
+    'ae-grid-chart-render',
   ],
 
-  /**
-   * Keys of the public JSON types (`src/types.ts`) that are deliberately not settable from an
-   * agent document, by type name, each with the reason. Checked by
-   * `scripts/agent-artifacts.test.mjs`.
-   */
-  notExposed: {
-    AeGridDetail: {
-      field:
-        'The nested grid is created by the grid itself with default copy options, so the formula guard this contract forces on (`clipboardOptions.guardFormulas`) would not cover text copied from it; and its rows would have to be lists inside the cells of `data`, which hold text, numbers, booleans and null only.',
-      columns: 'Part of the nested grid: see `field`.',
-      rowId: 'Part of the nested grid: see `field`.',
-    },
-    AeGridEditor: {
-      asyncOptions:
-        'The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.',
-      multiple:
-        'The cell would hold a list of values, and a cell of a document holds text, a number, a boolean or null.',
-    },
-  },
+  /** Keys of the public JSON types a document may not write, with reasons: defined above. */
+  notExposed,
 
   /** A complete, valid document. Validated by the generator tests and the agent evals. */
   example: {

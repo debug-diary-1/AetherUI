@@ -379,11 +379,14 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
         const reason = Object.hasOwn(contract.hostOnly ?? {}, name)
           ? contract.hostOnly?.[name]
           : undefined;
+        const hint = Object.hasOwn(contract.notProperties ?? {}, name)
+          ? ` ${contract.notProperties?.[name]}`
+          : '';
         report(
           propertyPath,
           'unknown-property',
           reason === undefined
-            ? `Property ${shown(name)} is not exposed by ${contract.tagName}.`
+            ? `Property ${shown(name)} is not exposed by ${contract.tagName}.${hint}`
             : `Property ${shown(name)} of ${contract.tagName} can only be set by the host application, not by a document. ${reason}`,
         );
         continue;
