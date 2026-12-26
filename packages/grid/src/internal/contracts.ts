@@ -1,0 +1,184 @@
+/**
+ * Internal seams of `<ae-grid>`. Nothing here is exported from the package.
+ * See INTERNALS.md for how the pieces fit and how to extend them.
+ */
+import type { RowMetrics } from './viewport.js';
+import type {
+  AeGridColumnType,
+  AeGridFilter,
+  AeGridFormat,
+  AeGridRowId,
+  AeGridSortItem,
+} from '../types.js';
+
+/** A validated column. Created only by the column model. */
+export interface Col {
+  readonly id: string;
+  readonly field: string;
+  /** Segments of a dotted field, or null for a plain key. */
+  readonly path: readonly string[] | null;
+  readonly header: string;
+  readonly type: AeGridColumnType;
+  readonly width: number;
+  readonly minWidth: number;
+  readonly maxWidth: number;
+  readonly pin: 'left' | 'right' | null;
+  readonly align: string;
+  readonly sortable: boolean;
+  readonly filterable: boolean;
+  readonly resizable: boolean;
+  readonly hidden: boolean;
+  readonly format: AeGridFormat | null;
+  /** Set for columns the grid adds itself (for example the selection checkbox column). */
+  readonly special: 'select' | null;
+}
+
+export const REGION_LEFT = 0;
+export const REGION_CENTER = 1;
+export const REGION_RIGHT = 2;
+
+/** A visible column with its place in the current layout. */
+export interface LaidCol {
+  readonly col: Col;
+  /** Zero-based position among visible columns in visual order; `aria-colindex` is `index + 1`. */
+  readonly index: number;
+  readonly width: number;
+  readonly region: 0 | 1 | 2;
+  /** Inline-start offset inside its region. */
+  readonly x: number;
+}
+
+export interface ColumnLayout {
+  /** Bumps whenever anything about the layout changes. */
+  readonly version: number;
+  /** All visible columns in visual order: left pinned, center, right pinned. */
+  readonly cols: readonly LaidCol[];
+  readonly left: readonly LaidCol[];
+  readonly center: readonly LaidCol[];
+  readonly right: readonly LaidCol[];
+  readonly leftWidth: number;
+  readonly centerWidth: number;
+  readonly rightWidth: number;
+  readonly totalWidth: number;
+  readonly byId: ReadonlyMap<string, LaidCol>;
+}
+
+/**
+ * Where rows come from. The pipeline and the renderer read data only through this interface, so a
+ * server-side or infinite source can replace the in-memory ones.
+ */
+export interface RowSource {
+  readonly rowCount: number;
+  /** Raw value of a cell. */
+  value(sourceIndex: number, col: Col): unknown;
+  rowId(sourceIndex: number): AeGridRowId;
+  /** Source index of a row id, or -1. */
+  indexOfId(id: AeGridRowId): number;
+  /** False while a row is not available yet (remote sources). */
+  isLoaded(sourceIndex: number): boolean;
+  /** The row as an object, for callers of the public API. */
+  row(sourceIndex: number): Record<string, unknown> | null;
+  /** Whole column as stored by the caller, when the source is columnar. */
+  column?(field: string): ArrayLike<unknown> | undefined;
+}
+
+/** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
+export const ROW_DATA = 0;
+
+/**
+ * The flattened list of rows the grid shows, after filter, sort and (later) grouping.
+ * It indexes source rows; it never holds copies of them.
+ */
+export interface RowView {
+  readonly rowCount: number;
+  /** Kind of the row at a view index. */
+  kindAt(viewIndex: number): number;
+  /** Source index for a data row; -1 for rows of another kind. */
+  sourceAt(viewIndex: number): number;
+  /** View index of a source row, or -1 when it is not in the view. */
+  viewIndexOf(sourceIndex: number): number;
+  /** Extra data of non-data rows (for example a group descriptor). */
+  payloadAt?(viewIndex: number): unknown;
+}
+
+/** One applied column filter, resolved against the column model. */
+export interface FilterSpec {
+  col: Col;
+  filter: AeGridFilter;
+}
+
+/** The serializable request the pipeline runs: the part of the view that changes row order or membership. */
+export interface PipelineQuery {
+  sort: readonly AeGridSortItem[];
+  filters: readonly FilterSpec[];
+  quickFilter: string;
+  quickFilterCols: readonly Col[];
+  locale: string | undefined;
+}
+
+/** Cell under a pointer or the active cell. `row` is a view index, or -1 for the header row. */
+export interface CellRef {
+  row: number;
+  col: LaidCol;
+}
+
+/** What the renderer needs to know to paint. Implemented by the element. */
+export interface RenderState {
+  readonly layout: ColumnLayout;
+  readonly view: RowView;
+  readonly source: RowSource;
+  readonly metrics: RowMetrics;
+  /** Top of the body viewport in virtual (unscaled) pixels. */
+  readonly virtualTop: number;
+  /** Virtual pixels subtracted from row positions to get physical positions (scroll scaling). */
+  readonly scrollOffset: number;
+  /** Inline scroll distance from the start edge, always >= 0. */
+  readonly scrollX: number;
+  readonly bodyHeight: number;
+  readonly viewportWidth: number;
+  /** View index of the active row, -1 for the header row, -2 when there is none. */
+  readonly activeRow: number;
+  readonly activeColId: string | null;
+  /** Bumps when cell text may have changed (data, formats, view). */
+  readonly contentVersion: number;
+  text(sourceIndex: number, col: Col): string;
+  isSelected(sourceIndex: number): boolean;
+  readonly selectable: boolean;
+  sortStateOf(colId: string): { direction: 'asc' | 'desc'; order: number; count: number } | null;
+  /** State of the select-all checkbox, or null when there is none (single selection). */
+  readonly headerCheck: 'true' | 'false' | 'mixed' | null;
+}
+
+/** Rendered range, reported after each paint. */
+export interface RenderWindow {
+  firstRow: number;
+  lastRow: number;
+  firstCol: number;
+  lastCol: number;
+}
+
+/**
+ * Paints rows of one kind. Data rows use the built-in painter; a grouping slice registers a
+ * painter for its group rows with `Renderer.setRowPainter(kind, painter)`.
+ */
+export interface RowPainter {
+  /** Fill `rowEl` for the view row. Return true if the row is laid out as regular cells. */
+  paint(rowEl: HTMLElement, viewIndex: number, state: RenderState): void;
+}
+
+/**
+ * An internal feature layer (cell editing, range selection, header menus, ...). Layers receive
+ * input before the built-in behavior and are told about paints so overlays can follow.
+ */
+export interface GridLayer {
+  readonly name: string;
+  /** Return true when the key was handled; the grid then stops and prevents the default. */
+  keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
+  /** Return true when the pointer event was handled. */
+  pointerdown?(event: PointerEvent, hit: CellRef | null): boolean;
+  /** Called after every paint with the rendered range. */
+  afterPaint?(window: RenderWindow): void;
+  /** Called when a header cell is created, to add controls such as a menu button. */
+  headerCell?(cell: HTMLElement, col: LaidCol): void;
+  disconnect?(): void;
+}

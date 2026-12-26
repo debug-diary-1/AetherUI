@@ -1,0 +1,413 @@
+import type { AeGridColumnType } from '../types.js';
+import type { Col, ColumnLayout, LaidCol } from './contracts.js';
+import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
+import { normalizeFormat } from './format.js';
+import { describe, warn } from './warn.js';
+
+export const MAX_COLUMNS = 2000;
+export const MIN_WIDTH = 24;
+export const MAX_WIDTH = 4000;
+const DEFAULT_WIDTH = 150;
+const DEFAULT_MIN_WIDTH = 48;
+const DEFAULT_MAX_WIDTH = 2000;
+const MAX_TEXT = 200;
+export const SELECT_COLUMN_ID = 'ae-grid:select';
+const SELECT_COLUMN_WIDTH = 44;
+
+const TYPES: readonly AeGridColumnType[] = ['text', 'number', 'date', 'boolean'];
+const ALIGNS = ['left', 'center', 'right', 'start', 'end'];
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
+
+function bool(value: unknown, fallback: boolean, what: string): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value === 'boolean') return value;
+  warn(`column ${what} must be a boolean; using ${fallback}`);
+  return fallback;
+}
+
+function normalizeColumn(input: unknown, position: number): Col | null {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    warn(`columns[${position}] is not an object and was ignored`);
+    return null;
+  }
+  const raw = input as Record<string, unknown>;
+  const pick = (value: unknown) =>
+    typeof value === 'string' && value !== ''
+      ? value.slice(0, MAX_TEXT)
+      : finite(value)
+        ? String(value)
+        : '';
+  const id = pick(raw.id) || pick(raw.field);
+  if (!id || id === SELECT_COLUMN_ID) {
+    warn(`columns[${position}] has no usable id or field and was ignored`);
+    return null;
+  }
+  const field = pick(raw.field) || id;
+  let type: AeGridColumnType = 'text';
+  if (raw.type !== undefined) {
+    if (TYPES.includes(raw.type as AeGridColumnType)) type = raw.type as AeGridColumnType;
+    else warn(`column "${id}": unknown type ${describe(raw.type)}; using "text"`);
+  }
+  let minWidth = DEFAULT_MIN_WIDTH;
+  if (raw.minWidth !== undefined) {
+    if (finite(raw.minWidth)) minWidth = clamp(Math.round(raw.minWidth), MIN_WIDTH, MAX_WIDTH);
+    else warn(`column "${id}": minWidth must be a number`);
+  }
+  let maxWidth = Math.max(DEFAULT_MAX_WIDTH, minWidth);
+  if (raw.maxWidth !== undefined) {
+    if (finite(raw.maxWidth)) maxWidth = clamp(Math.round(raw.maxWidth), minWidth, MAX_WIDTH);
+    else warn(`column "${id}": maxWidth must be a number`);
+  }
+  let width = clamp(DEFAULT_WIDTH, minWidth, maxWidth);
+  if (raw.width !== undefined) {
+    if (finite(raw.width)) {
+      width = clamp(Math.round(raw.width), minWidth, maxWidth);
+      if (width !== Math.round(raw.width)) {
+        warn(`column "${id}": width ${describe(raw.width)} was clamped to ${width}`);
+      }
+    } else {
+      warn(`column "${id}": width must be a number of pixels; using ${width}`);
+    }
+  }
+  let pin: 'left' | 'right' | null = null;
+  if (raw.pin !== undefined && raw.pin !== null) {
+    if (raw.pin === 'left' || raw.pin === 'right') pin = raw.pin;
+    else warn(`column "${id}": pin must be "left" or "right"`);
+  }
+  let align = type === 'number' ? 'end' : 'start';
+  if (raw.align !== undefined) {
+    if (ALIGNS.includes(raw.align as string)) align = raw.align as string;
+    else warn(`column "${id}": unknown align ${describe(raw.align)}`);
+  }
+  const header =
+    typeof raw.header === 'string'
+      ? raw.header.slice(0, MAX_TEXT)
+      : finite(raw.header)
+        ? String(raw.header)
+        : id;
+  return {
+    id,
+    field,
+    path: field.includes('.') ? field.split('.') : null,
+    header,
+    type,
+    width,
+    minWidth,
+    maxWidth,
+    pin,
+    align,
+    sortable: bool(raw.sortable, true, `"${id}".sortable`),
+    filterable: bool(raw.filterable, true, `"${id}".filterable`),
+    resizable: bool(raw.resizable, true, `"${id}".resizable`),
+    hidden: bool(raw.hidden, false, `"${id}".hidden`),
+    format: raw.format === undefined ? null : normalizeFormat(raw.format, id),
+    special: null,
+  };
+}
+
+const SELECT_COLUMN: Col = {
+  id: SELECT_COLUMN_ID,
+  field: '',
+  path: null,
+  header: '',
+  type: 'boolean',
+  width: SELECT_COLUMN_WIDTH,
+  minWidth: SELECT_COLUMN_WIDTH,
+  maxWidth: SELECT_COLUMN_WIDTH,
+  pin: 'left',
+  align: 'center',
+  sortable: false,
+  filterable: false,
+  resizable: false,
+  hidden: false,
+  format: null,
+  special: 'select',
+};
+
+function stringList(value: unknown, what: string): string[] | null {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value)) {
+    warn(`${what} must be an array of column ids and was ignored`);
+    return null;
+  }
+  return value.filter((entry): entry is string => typeof entry === 'string').slice(0, MAX_COLUMNS);
+}
+
+/** The column part of a view, always complete. */
+export interface ColumnState {
+  columnOrder: string[];
+  columnWidths: Record<string, number>;
+  pinned: { left: string[]; right: string[] };
+  hidden: string[];
+}
+
+/**
+ * Owns column definitions and the user-adjustable state on top of them (order, widths, pins,
+ * visibility), and derives the layout the renderer and keyboard code use.
+ */
+export class ColumnModel {
+  private defs: Col[] = [];
+  private defsById = new Map<string, Col>();
+  private order: string[] | null = null;
+  private widths = new Map<string, number>();
+  private pins = new Map<string, 'left' | 'right' | null>();
+  private hiddenState = new Map<string, boolean>();
+  private selectColumn = false;
+  private cached: ColumnLayout | null = null;
+  private version = 0;
+
+  /** Replace the definitions. State for ids that still exist is kept. */
+  setDefs(input: unknown): void {
+    const defs: Col[] = [];
+    const byId = new Map<string, Col>();
+    if (Array.isArray(input)) {
+      if (input.length > MAX_COLUMNS) {
+        warn(`columns has ${input.length} entries; only the first ${MAX_COLUMNS} are used`);
+      }
+      const count = Math.min(input.length, MAX_COLUMNS);
+      for (let i = 0; i < count; i++) {
+        const col = normalizeColumn(input[i], i);
+        if (!col) continue;
+        if (byId.has(col.id)) {
+          warn(`columns[${i}] repeats the id "${col.id}" and was ignored`);
+          continue;
+        }
+        byId.set(col.id, col);
+        defs.push(col);
+      }
+    } else if (input !== undefined && input !== null) {
+      warn('columns must be an array; showing no columns');
+    }
+    this.defs = defs;
+    this.defsById = byId;
+    for (const map of [this.widths, this.pins, this.hiddenState]) {
+      for (const id of map.keys()) if (!byId.has(id)) map.delete(id);
+    }
+    if (this.order) this.order = this.order.filter((id) => byId.has(id));
+    this.invalidate();
+  }
+
+  setSelectColumn(on: boolean): void {
+    if (this.selectColumn === on) return;
+    this.selectColumn = on;
+    this.invalidate();
+  }
+
+  get(id: string): Col | undefined {
+    return this.defsById.get(id);
+  }
+
+  get all(): readonly Col[] {
+    return this.defs;
+  }
+
+  private invalidate(): void {
+    this.cached = null;
+    this.version++;
+  }
+
+  private ordered(): Col[] {
+    if (!this.order) return this.defs;
+    const seen = new Set<string>();
+    const out: Col[] = [];
+    for (const id of this.order) {
+      const col = this.defsById.get(id);
+      if (col && !seen.has(id)) {
+        seen.add(id);
+        out.push(col);
+      }
+    }
+    for (const col of this.defs) if (!seen.has(col.id)) out.push(col);
+    return out;
+  }
+
+  widthOf(col: Col): number {
+    const width = this.widths.get(col.id);
+    return width === undefined ? col.width : clamp(width, col.minWidth, col.maxWidth);
+  }
+
+  private pinOf(col: Col): 'left' | 'right' | null {
+    const pin = this.pins.get(col.id);
+    return pin === undefined ? col.pin : pin;
+  }
+
+  private hiddenOf(col: Col): boolean {
+    return this.hiddenState.get(col.id) ?? col.hidden;
+  }
+
+  /** Set a width, clamped to the column's limits. Returns the applied width, or null if unknown or unchanged. */
+  setWidth(id: string, width: number): number | null {
+    const col = this.defsById.get(id);
+    if (!col || !finite(width)) return null;
+    const next = clamp(Math.round(width), col.minWidth, col.maxWidth);
+    if (next === this.widthOf(col)) return null;
+    this.widths.set(id, next);
+    this.invalidate();
+    return next;
+  }
+
+  get layout(): ColumnLayout {
+    if (this.cached) return this.cached;
+    const left: Col[] = this.selectColumn ? [SELECT_COLUMN] : [];
+    const center: Col[] = [];
+    const right: Col[] = [];
+    for (const col of this.ordered()) {
+      if (this.hiddenOf(col)) continue;
+      const pin = this.pinOf(col);
+      (pin === 'left' ? left : pin === 'right' ? right : center).push(col);
+    }
+    const cols: LaidCol[] = [];
+    const byId = new Map<string, LaidCol>();
+    const place = (list: Col[], region: 0 | 1 | 2) => {
+      let x = 0;
+      const out: LaidCol[] = [];
+      for (const col of list) {
+        const width = col.special ? col.width : this.widthOf(col);
+        const laid: LaidCol = { col, index: cols.length, width, region, x };
+        cols.push(laid);
+        out.push(laid);
+        byId.set(col.id, laid);
+        x += width;
+      }
+      return { out, width: x };
+    };
+    const l = place(left, REGION_LEFT);
+    const c = place(center, REGION_CENTER);
+    const r = place(right, REGION_RIGHT);
+    this.cached = {
+      version: this.version,
+      cols,
+      left: l.out,
+      center: c.out,
+      right: r.out,
+      leftWidth: l.width,
+      centerWidth: c.width,
+      rightWidth: r.width,
+      totalWidth: l.width + c.width + r.width,
+      byId,
+    };
+    return this.cached;
+  }
+
+  getState(): ColumnState {
+    const ordered = this.ordered();
+    const columnWidths: Record<string, number> = {};
+    const pinned = { left: [] as string[], right: [] as string[] };
+    const hidden: string[] = [];
+    for (const col of ordered) {
+      columnWidths[col.id] = this.widthOf(col);
+      const pin = this.pinOf(col);
+      if (pin) pinned[pin].push(col.id);
+      if (this.hiddenOf(col)) hidden.push(col.id);
+    }
+    return { columnOrder: ordered.map((col) => col.id), columnWidths, pinned, hidden };
+  }
+
+  /**
+   * Replace the adjustable state. Missing parts return to what the definitions say; unknown ids,
+   * wrong types and out-of-range sizes are dropped or clamped.
+   */
+  setState(state: {
+    columnOrder?: unknown;
+    columnWidths?: unknown;
+    pinned?: unknown;
+    hidden?: unknown;
+  }): void {
+    const unknown = new Set<string>();
+    const known = (id: string) => {
+      if (this.defsById.has(id)) return true;
+      unknown.add(id);
+      return false;
+    };
+
+    const order = stringList(state.columnOrder, 'view.columnOrder');
+    this.order = order ? order.filter(known) : null;
+
+    this.widths.clear();
+    const widths = state.columnWidths;
+    if (widths !== undefined && widths !== null) {
+      if (typeof widths === 'object' && !Array.isArray(widths)) {
+        for (const id of Object.keys(widths).slice(0, MAX_COLUMNS)) {
+          if (!known(id)) continue;
+          const col = this.defsById.get(id) as Col;
+          const width = (widths as Record<string, unknown>)[id];
+          if (!finite(width)) {
+            warn(`view.columnWidths["${id}"] must be a number and was ignored`);
+            continue;
+          }
+          const next = clamp(Math.round(width), col.minWidth, col.maxWidth);
+          if (next !== Math.round(width)) {
+            warn(`view.columnWidths["${id}"] was clamped to ${next}`);
+          }
+          if (next !== col.width) this.widths.set(id, next);
+        }
+      } else {
+        warn('view.columnWidths must be an object and was ignored');
+      }
+    }
+
+    this.pins.clear();
+    const pinned = state.pinned;
+    if (pinned !== undefined && pinned !== null) {
+      if (typeof pinned === 'object' && !Array.isArray(pinned)) {
+        const sides = pinned as { left?: unknown; right?: unknown };
+        const left = (stringList(sides.left, 'view.pinned.left') ?? []).filter(known);
+        const right = (stringList(sides.right, 'view.pinned.right') ?? []).filter(known);
+        // A complete statement of pins: everything not listed is unpinned.
+        for (const col of this.defs) if (col.pin) this.pins.set(col.id, null);
+        for (const id of right) this.pins.set(id, 'right');
+        for (const id of left) this.pins.set(id, 'left');
+        for (const [id, pin] of this.pins) {
+          if ((this.defsById.get(id) as Col).pin === pin) this.pins.delete(id);
+        }
+      } else {
+        warn('view.pinned must be an object { left, right } and was ignored');
+      }
+    }
+
+    this.hiddenState.clear();
+    const hidden = stringList(state.hidden, 'view.hidden');
+    if (hidden) {
+      const set = new Set(hidden.filter(known));
+      for (const col of this.defs) {
+        if (set.has(col.id) !== col.hidden) this.hiddenState.set(col.id, set.has(col.id));
+      }
+    }
+
+    if (unknown.size) {
+      warn(`view refers to unknown columns: ${describe([...unknown].slice(0, 10))}`);
+    }
+    this.invalidate();
+  }
+}
+
+/** Index range of center columns intersecting `[x, x + width)`, widened by `overscan` columns. */
+export function centerRange(
+  layout: ColumnLayout,
+  x: number,
+  width: number,
+  overscan: number,
+): [number, number] {
+  const center = layout.center;
+  const n = center.length;
+  if (n === 0 || width <= 0) return [0, -1];
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (center[mid].x <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  const first = lo;
+  let last = first;
+  const end = x + width;
+  while (last + 1 < n && center[last + 1].x < end) last++;
+  return [Math.max(0, first - overscan), Math.min(n - 1, last + overscan)];
+}

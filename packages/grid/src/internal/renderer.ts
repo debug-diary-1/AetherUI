@@ -1,0 +1,495 @@
+import { centerRange, SELECT_COLUMN_ID } from './columns.js';
+import type { ColumnLayout, LaidCol, RenderState, RenderWindow, RowPainter } from './contracts.js';
+import { REGION_CENTER, REGION_LEFT, ROW_DATA } from './contracts.js';
+
+/** Rows rendered above and below the visible range. */
+const ROW_OVERSCAN = 4;
+/** Columns rendered before and after the visible range. */
+const COL_OVERSCAN = 2;
+const MAX_FREE_ROWS = 64;
+const MAX_FREE_CELLS = 512;
+/** `order` of the spacer that reserves the width of the unpinned region; right-pinned cells follow it. */
+const SPACER_ORDER = 100000;
+
+interface CellRec {
+  el: HTMLElement;
+  /** Text node of a regular cell or header label. */
+  text: Text;
+  shown: string;
+  laid: LaidCol;
+  owner: RowRec;
+  /** Checkbox element of the selection column. */
+  check: HTMLElement | null;
+  /** Sort indicator of a header cell. */
+  indicator: HTMLElement | null;
+}
+
+interface RowRec {
+  el: HTMLElement;
+  spacer: HTMLElement;
+  /** View index; -1 for the header row; -2 while pooled. */
+  viewIndex: number;
+  source: number;
+  kind: number;
+  y: number;
+  layoutVersion: number;
+  contentVersion: number;
+  c0: number;
+  c1: number;
+  keepId: string | null;
+  selected: boolean | null;
+  cells: Map<string, CellRec>;
+}
+
+export type HitPart = 'cell' | 'resize' | 'check';
+
+export interface Hit {
+  /** View index, or -1 for the header row. */
+  row: number;
+  col: LaidCol;
+  part: HitPart;
+  el: HTMLElement;
+}
+
+/**
+ * Keeps the DOM equal to the visible window: a bounded pool of row elements, each with a bounded
+ * set of cell elements, re-bound as the window moves. Elements are positioned with transforms and
+ * logical insets, never re-inserted, so the focused cell keeps focus while it stays rendered.
+ */
+export class Renderer {
+  private rows = new Map<number, RowRec>();
+  private freeRows: RowRec[] = [];
+  private freeCells: CellRec[] = [];
+  private header: RowRec;
+  private cellOf = new WeakMap<Element, CellRec>();
+  private painters = new Map<number, RowPainter>();
+  private activeEl: HTMLElement | null = null;
+  private headerContent = -1;
+  /** Called when a header cell is created, so layers can add controls. */
+  onHeaderCell: ((cell: HTMLElement, col: LaidCol) => void) | null = null;
+  window: RenderWindow = { firstRow: 0, lastRow: -1, firstCol: 0, lastCol: -1 };
+
+  constructor(
+    private readonly headerEl: HTMLElement,
+    private readonly bodyEl: HTMLElement,
+  ) {
+    this.header = this.createRow(true);
+    this.header.viewIndex = -1;
+    this.header.el.setAttribute('aria-rowindex', '1');
+    headerEl.appendChild(this.header.el);
+  }
+
+  /** Register the painter for a non-data row kind (group rows, detail rows, ...). */
+  setRowPainter(kind: number, painter: RowPainter): void {
+    this.painters.set(kind, painter);
+  }
+
+  private createRow(header = false): RowRec {
+    const el = document.createElement('div');
+    el.className = header ? 'row header-row' : 'row';
+    el.setAttribute('role', 'row');
+    el.setAttribute('part', header ? 'header-row' : 'row');
+    const spacer = document.createElement('div');
+    spacer.className = 'spacer';
+    spacer.setAttribute('role', 'presentation');
+    spacer.style.order = String(SPACER_ORDER);
+    el.appendChild(spacer);
+    return {
+      el,
+      spacer,
+      viewIndex: -2,
+      source: -1,
+      kind: ROW_DATA,
+      y: NaN,
+      layoutVersion: -1,
+      contentVersion: -1,
+      c0: 0,
+      c1: -1,
+      keepId: null,
+      selected: null,
+      cells: new Map(),
+    };
+  }
+
+  private createCell(owner: RowRec, laid: LaidCol): CellRec {
+    const header = owner === this.header;
+    const special = laid.col.special;
+    let rec = !header && !special ? this.freeCells.pop() : undefined;
+    if (rec) {
+      rec.owner = owner;
+      rec.laid = laid;
+    } else {
+      const el = document.createElement('div');
+      el.setAttribute('role', header ? 'columnheader' : 'gridcell');
+      el.setAttribute('part', header ? 'header-cell' : 'cell');
+      el.tabIndex = -1;
+      const text = document.createTextNode('');
+      rec = { el, text, shown: '', laid, owner, check: null, indicator: null };
+      if (special === 'select') {
+        const check = document.createElement('span');
+        check.className = 'check';
+        check.setAttribute('part', 'checkbox');
+        check.setAttribute('role', 'checkbox');
+        check.setAttribute('aria-checked', 'false');
+        check.setAttribute('aria-label', header ? 'Select all rows' : 'Select row');
+        el.appendChild(check);
+        rec.check = check;
+      } else if (header) {
+        const label = document.createElement('span');
+        label.className = 'header-label';
+        label.setAttribute('part', 'header-label');
+        label.appendChild(text);
+        const indicator = document.createElement('span');
+        indicator.className = 'sort-indicator';
+        indicator.setAttribute('part', 'sort-indicator');
+        indicator.setAttribute('aria-hidden', 'true');
+        el.append(label, indicator);
+        rec.indicator = indicator;
+        if (laid.col.resizable) {
+          const handle = document.createElement('span');
+          handle.className = 'resize-handle';
+          handle.setAttribute('part', 'resize-handle');
+          handle.setAttribute('aria-hidden', 'true');
+          el.appendChild(handle);
+        }
+        if (this.onHeaderCell) this.onHeaderCell(el, laid);
+      } else {
+        el.appendChild(text);
+      }
+      this.cellOf.set(el, rec);
+    }
+    this.place(rec);
+    owner.el.appendChild(rec.el);
+    owner.cells.set(laid.col.id, rec);
+    return rec;
+  }
+
+  /** Apply geometry and column-dependent attributes. */
+  private place(rec: CellRec): void {
+    const laid = rec.laid;
+    const header = rec.owner === this.header;
+    const base = header ? 'cell header-cell' : 'cell';
+    const align = `width:${laid.width}px;text-align:${laid.col.align};`;
+    let style: string;
+    let cls = base;
+    if (laid.region === REGION_CENTER) {
+      style = `inset-inline-start:${this.leftWidth + laid.x}px;${align}`;
+    } else if (laid.region === REGION_LEFT) {
+      cls += ' pinned pinned-left';
+      if (laid.x + laid.width === this.leftWidth) cls += ' pinned-edge';
+      style = `inset-inline-start:${laid.x}px;order:${laid.index};${align}`;
+    } else {
+      cls += ' pinned pinned-right';
+      if (laid.x === 0) cls += ' pinned-edge';
+      style = `inset-inline-end:${this.rightWidth - laid.x - laid.width}px;order:${SPACER_ORDER + 1 + laid.index};${align}`;
+    }
+    if (laid.col.special) cls += ' check-cell';
+    if (header && laid.col.sortable) cls += ' sortable';
+    if (rec.el === this.activeEl) cls += ' active';
+    rec.el.className = cls;
+    rec.el.style.cssText = style;
+    rec.el.setAttribute('aria-colindex', String(laid.index + 1));
+  }
+
+  private leftWidth = 0;
+  private rightWidth = 0;
+
+  private releaseCell(row: RowRec, id: string, rec: CellRec): void {
+    row.cells.delete(id);
+    rec.el.remove();
+    if (rec.el === this.activeEl) {
+      rec.el.tabIndex = -1;
+      this.activeEl = null;
+    }
+    if (row !== this.header && !rec.check && this.freeCells.length < MAX_FREE_CELLS) {
+      this.freeCells.push(rec);
+    }
+  }
+
+  /** Make a row hold exactly the pinned cells, the center cells in range, and `keepId`. Returns whether cells were added. */
+  private syncCells(
+    row: RowRec,
+    layout: ColumnLayout,
+    c0: number,
+    c1: number,
+    keepId: string | null,
+  ): boolean {
+    const relayout = row.layoutVersion !== layout.version;
+    if (!relayout && row.c0 === c0 && row.c1 === c1 && row.keepId === keepId) return false;
+    const header = row === this.header;
+    const leftCount = layout.left.length;
+    for (const [id, rec] of row.cells) {
+      const laid = relayout ? layout.byId.get(id) : rec.laid;
+      let keep = !!laid;
+      if (laid && laid.region === REGION_CENTER) {
+        const ci = laid.index - leftCount;
+        keep = (ci >= c0 && ci <= c1) || id === keepId;
+      }
+      // A cell whose inner structure depends on the column (header resize handle) is rebuilt.
+      if (keep && relayout && laid && header && laid.col !== rec.laid.col) keep = false;
+      if (!keep || !laid) {
+        this.releaseCell(row, id, rec);
+      } else if (relayout) {
+        rec.laid = laid;
+        this.place(rec);
+      }
+    }
+    if (relayout) {
+      row.el.style.width = `${layout.totalWidth}px`;
+      row.spacer.style.width = `${layout.centerWidth}px`;
+      row.layoutVersion = layout.version;
+    }
+    let added = false;
+    const ensure = (laid: LaidCol) => {
+      if (row.cells.has(laid.col.id)) return;
+      this.createCell(row, laid);
+      added = true;
+    };
+    for (const laid of layout.left) ensure(laid);
+    for (const laid of layout.right) ensure(laid);
+    for (let ci = c0; ci <= c1; ci++) ensure(layout.center[ci]);
+    if (keepId) {
+      const laid = layout.byId.get(keepId);
+      if (laid) ensure(laid);
+    }
+    row.c0 = c0;
+    row.c1 = c1;
+    row.keepId = keepId;
+    return added;
+  }
+
+  private fillRow(row: RowRec, state: RenderState): void {
+    const source = row.source;
+    for (const rec of row.cells.values()) {
+      if (rec.check) {
+        rec.check.setAttribute('aria-checked', row.selected ? 'true' : 'false');
+        continue;
+      }
+      const text = source < 0 ? '' : state.text(source, rec.laid.col);
+      if (text !== rec.shown) {
+        rec.text.data = text;
+        rec.shown = text;
+      }
+    }
+  }
+
+  private bindRow(viewIndex: number, state: RenderState, c0: number, c1: number): void {
+    let row = this.rows.get(viewIndex);
+    if (!row) {
+      row = this.freeRows.pop() ?? this.createRow();
+      this.rows.set(viewIndex, row);
+      if (!row.el.parentNode) this.bodyEl.appendChild(row.el);
+    }
+    const y = state.metrics.top(viewIndex) - state.scrollOffset;
+    if (row.y !== y) {
+      row.el.style.transform = `translateY(${y}px)`;
+      row.y = y;
+    }
+    const kind = state.view.kindAt(viewIndex);
+    const moved = row.viewIndex !== viewIndex;
+    if (moved) {
+      row.el.setAttribute('aria-rowindex', String(viewIndex + 2));
+      row.el.classList.toggle('alt', (viewIndex & 1) === 1);
+    }
+    if (kind !== ROW_DATA) {
+      // Rows of other kinds are owned by their painter.
+      const painter = this.painters.get(kind);
+      if (row.kind === ROW_DATA) {
+        for (const [id, rec] of row.cells) this.releaseCell(row, id, rec);
+        row.layoutVersion = -1;
+      }
+      row.kind = kind;
+      row.viewIndex = viewIndex;
+      row.contentVersion = state.contentVersion;
+      if (painter) painter.paint(row.el, viewIndex, state);
+      return;
+    }
+    if (row.kind !== ROW_DATA) {
+      row.el.replaceChildren(row.spacer);
+      row.kind = ROW_DATA;
+      row.layoutVersion = -1;
+    }
+    const dirty = moved || row.contentVersion !== state.contentVersion;
+    const source = dirty ? state.view.sourceAt(viewIndex) : row.source;
+    const keepId = viewIndex === state.activeRow ? state.activeColId : null;
+    const added = this.syncCells(row, state.layout, c0, c1, keepId);
+    if (dirty) {
+      row.viewIndex = viewIndex;
+      row.source = source;
+      row.contentVersion = state.contentVersion;
+      const selected = state.selectable ? source >= 0 && state.isSelected(source) : null;
+      if (selected !== row.selected) {
+        row.selected = selected;
+        if (selected === null) row.el.removeAttribute('aria-selected');
+        else row.el.setAttribute('aria-selected', selected ? 'true' : 'false');
+        row.el.classList.toggle('selected', selected === true);
+      }
+      this.fillRow(row, state);
+    } else if (added) {
+      this.fillRow(row, state);
+    }
+  }
+
+  private paintHeader(state: RenderState, c0: number, c1: number): void {
+    const row = this.header;
+    const layout = state.layout;
+    const relayout = row.layoutVersion !== layout.version;
+    const keepId = state.activeRow === -1 ? state.activeColId : null;
+    const added = this.syncCells(row, layout, c0, c1, keepId);
+    if (!added && !relayout && this.headerContent === state.contentVersion) return;
+    this.headerContent = state.contentVersion;
+    for (const rec of row.cells.values()) {
+      const col = rec.laid.col;
+      if (rec.check) {
+        rec.check.setAttribute('aria-checked', state.headerCheck ?? 'false');
+        rec.check.hidden = state.headerCheck === null;
+        rec.el.setAttribute('aria-label', 'Row selection');
+        continue;
+      }
+      if (rec.shown !== col.header) {
+        rec.text.data = col.header;
+        rec.shown = col.header;
+      }
+      const sort = state.sortStateOf(col.id);
+      if (col.sortable) {
+        rec.el.setAttribute(
+          'aria-sort',
+          sort && sort.order === 1
+            ? sort.direction === 'asc'
+              ? 'ascending'
+              : 'descending'
+            : 'none',
+        );
+      } else {
+        rec.el.removeAttribute('aria-sort');
+      }
+      if (rec.indicator) {
+        const mark = sort
+          ? (sort.direction === 'asc' ? '▲' : '▼') + (sort.count > 1 ? String(sort.order) : '')
+          : '';
+        if (rec.indicator.textContent !== mark) rec.indicator.textContent = mark;
+        rec.el.classList.toggle('sorted', !!sort);
+      }
+    }
+  }
+
+  /** Bring the DOM in line with `state`. Synchronous: when it returns, the active cell exists. */
+  paint(state: RenderState): RenderWindow {
+    const layout = state.layout;
+    this.leftWidth = layout.leftWidth;
+    this.rightWidth = layout.rightWidth;
+    const [c0, c1] = centerRange(
+      layout,
+      state.scrollX,
+      state.viewportWidth - layout.leftWidth - layout.rightWidth,
+      COL_OVERSCAN,
+    );
+    this.paintHeader(state, c0, c1);
+
+    const count = state.view.rowCount;
+    let first = 0;
+    let last = -1;
+    if (count > 0 && state.bodyHeight > 0) {
+      first = Math.max(0, state.metrics.indexAt(state.virtualTop) - ROW_OVERSCAN);
+      last = Math.min(
+        count - 1,
+        state.metrics.indexAt(state.virtualTop + state.bodyHeight) + ROW_OVERSCAN,
+      );
+    }
+    const active = state.activeRow;
+    for (const [viewIndex, row] of this.rows) {
+      const inWindow = viewIndex >= first && viewIndex <= last;
+      if (viewIndex >= count || (!inWindow && viewIndex !== active)) {
+        this.rows.delete(viewIndex);
+        row.viewIndex = -2;
+        this.freeRows.push(row);
+      }
+    }
+    for (let viewIndex = first; viewIndex <= last; viewIndex++) {
+      this.bindRow(viewIndex, state, c0, c1);
+    }
+    // The active row stays rendered outside the window so DOM focus survives scrolling.
+    if (active >= 0 && active < count && (active < first || active > last)) {
+      this.bindRow(active, state, c0, c1);
+    }
+    for (const row of this.freeRows) {
+      if (row.el.parentNode) row.el.remove();
+    }
+    if (this.freeRows.length > MAX_FREE_ROWS) this.freeRows.length = MAX_FREE_ROWS;
+
+    this.syncActive(state);
+    this.window = {
+      firstRow: last < first ? -1 : first,
+      lastRow: last < first ? -1 : last,
+      firstCol: c0,
+      lastCol: c1,
+    };
+    return this.window;
+  }
+
+  /** Exactly one cell is in the tab order: the active one. */
+  private syncActive(state: RenderState): void {
+    const next =
+      state.activeColId === null ? null : this.cellElement(state.activeRow, state.activeColId);
+    if (next === this.activeEl) return;
+    if (this.activeEl) {
+      this.activeEl.tabIndex = -1;
+      this.activeEl.classList.remove('active');
+    }
+    if (next) {
+      next.tabIndex = 0;
+      next.classList.add('active');
+    }
+    this.activeEl = next;
+  }
+
+  get activeElement(): HTMLElement | null {
+    return this.activeEl;
+  }
+
+  /** Element of a rendered cell; `row` is a view index or -1 for the header. */
+  cellElement(row: number, colId: string): HTMLElement | null {
+    const rec = row === -1 ? this.header : this.rows.get(row);
+    return rec?.cells.get(colId)?.el ?? null;
+  }
+
+  /** Update selection state of rendered rows without touching cell text. */
+  refreshSelection(state: RenderState): void {
+    for (const row of this.rows.values()) {
+      if (row.kind !== ROW_DATA) continue;
+      const selected = state.selectable ? row.source >= 0 && state.isSelected(row.source) : null;
+      if (selected === row.selected) continue;
+      row.selected = selected;
+      if (selected === null) row.el.removeAttribute('aria-selected');
+      else row.el.setAttribute('aria-selected', selected ? 'true' : 'false');
+      row.el.classList.toggle('selected', selected === true);
+      row.cells.get(SELECT_COLUMN_ID)?.check?.setAttribute('aria-checked', String(!!selected));
+    }
+    const all = this.header.cells.get(SELECT_COLUMN_ID)?.check;
+    if (all) {
+      all.setAttribute('aria-checked', state.headerCheck ?? 'false');
+      all.hidden = state.headerCheck === null;
+    }
+  }
+
+  /** Resolve an event target inside the grid to a cell. */
+  hit(path: EventTarget[]): Hit | null {
+    let part: HitPart = 'cell';
+    for (const target of path) {
+      if (!(target instanceof HTMLElement)) continue;
+      if (target === this.bodyEl || target === this.headerEl) return null;
+      if (target.classList.contains('resize-handle')) part = 'resize';
+      else if (target.classList.contains('check')) part = 'check';
+      const rec = this.cellOf.get(target);
+      if (rec && rec.owner.viewIndex >= -1) {
+        return { row: rec.owner.viewIndex, col: rec.laid, part, el: rec.el };
+      }
+    }
+    return null;
+  }
+
+  /** Number of rendered body rows (for diagnostics). */
+  get renderedRowCount(): number {
+    return this.rows.size;
+  }
+}
