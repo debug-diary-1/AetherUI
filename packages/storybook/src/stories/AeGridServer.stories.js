@@ -6,6 +6,7 @@ import { createRowServer } from './grid-feature-data.js';
 import {
   button,
   cellOf,
+  centreOf,
   createFakeServer,
   gridIn,
   gridOf,
@@ -216,7 +217,7 @@ export const ServerTree = {
     docs: {
       description: {
         story:
-          'With `remote.tree` the rows are a tree the server holds. The grid asks for the top rows with `parentId: null` and for the children of a row when it is opened, with `parentId` and the ids of its ancestors in `parentIds`. A row whose `childCount` field holds a number above 0 has that many children and gets a toggle. Tree rows are data rows: they can be selected and edited, and `getRow(index).tree` reports the level and the parent.',
+          'With `remote.tree` the rows are a tree the server holds. The grid asks for the top rows with `parentId: null` and for the children of a row when it is opened, with `parentId` and the ids of its ancestors in `parentIds`. A row whose `childCount` field holds a number above 0 has that many children and gets a toggle (the `tree-toggle` part). Tree rows are data rows: they can be selected and edited, and `getRow(index).tree` reports the level and the parent.',
       },
     },
   },
@@ -253,8 +254,15 @@ export const ServerTree = {
       parentId: null,
     });
 
+    // The toggle is an element of its own at the start of the cell (`tree-toggle`).
     // Opening Europe asks for its children; opening Norway for Norway's.
-    await asks(server, grid, () => grid.setRowExpanded(0, true));
+    const toggle = (await cellOf(grid, 0, 'name')).querySelector('[part~="tree-toggle"]');
+    await expect(toggle).toBeInstanceOf(HTMLElement);
+    // The press counts anywhere over the width of the toggle, so it carries its place.
+    const [clientX, clientY] = centreOf(toggle);
+    await asks(server, grid, () =>
+      userEvent.pointer({ keys: '[MouseLeft]', target: toggle, coords: { clientX, clientY } }),
+    );
     await expect(server.requests.at(-1)).toMatchObject({ parentId: 'eu', parentIds: ['eu'] });
     await expect(names()).toEqual([
       'Europe',
