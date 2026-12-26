@@ -109,19 +109,37 @@ function popup(box: HTMLElement, part: string, attributes: Record<string, string
     root.style.left = `${left}px`;
     root.style.top = `${top}px`;
   };
-  // Capturing: the grid's own scroll container scrolls the cell, and so does any ancestor.
+  // Capturing: any scrolling ancestor moves the cell. Scroll events do not leave a shadow tree,
+  // so the grid's own scroll container is heard on the shadow root, the page's on the window.
   const follow = (): void => place();
+  let scope: Node | null = null;
+  const listen = (): void => {
+    if (scope || !box.isConnected) return;
+    scope = box.getRootNode();
+    scope.addEventListener('scroll', follow, true);
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+  };
+  const unlisten = (): void => {
+    if (!scope) return;
+    scope.removeEventListener('scroll', follow, true);
+    window.removeEventListener('scroll', follow, true);
+    window.removeEventListener('resize', follow);
+    scope = null;
+  };
+  const reveal = (): void => {
+    if (!open) return;
+    listen();
+    place();
+  };
   return {
     el: root,
     get isOpen(): boolean {
       return open;
     },
     remove(): void {
-      if (open) {
-        open = false;
-        window.removeEventListener('scroll', follow, true);
-        window.removeEventListener('resize', follow);
-      }
+      open = false;
+      unlisten();
       root.remove();
     },
     show(): void {
@@ -130,16 +148,13 @@ function popup(box: HTMLElement, part: string, attributes: Record<string, string
       if (!root.isConnected) box.appendChild(root);
       root.hidden = false;
       // The editor box is put into its cell right after the control is set up.
-      if (box.isConnected) place();
-      else queueMicrotask(place);
-      window.addEventListener('scroll', follow, true);
-      window.addEventListener('resize', follow);
+      if (box.isConnected) reveal();
+      else queueMicrotask(reveal);
     },
     hide(): void {
       if (!open) return;
       open = false;
-      window.removeEventListener('scroll', follow, true);
-      window.removeEventListener('resize', follow);
+      unlisten();
       if (topLayer) {
         try {
           root.hidePopover();

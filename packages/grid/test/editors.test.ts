@@ -428,17 +428,43 @@ describe('ae-grid richer editors', () => {
     });
 
     it('follows the cell when the grid scrolls and goes away with the editor', async () => {
-      const { grid } = await mountRows(200);
+      const { grid } = await mountRows(3000);
       grid.startEditing(3, 'country');
       press(grid, 'ArrowDown');
       const popup = root(grid).querySelector('[part~="editor-popup"]') as HTMLElement;
       const before = popup.getBoundingClientRect().top;
       await scrollTo(grid, 40);
-      window.dispatchEvent(new Event('scroll'));
-      const after = popup.getBoundingClientRect().top;
-      expect(Math.round(before - after)).to.equal(40);
-      grid.stopEditing(true);
+      expect(Math.round(before - popup.getBoundingClientRect().top)).to.equal(40);
+      // Far away and back: the list is still the open list of the same editor.
+      await scrollTo(grid, 60000);
+      await scrollTo(grid, 0);
+      expect(expanded(grid)).to.equal('true');
+      expect(popup.matches(':popover-open')).to.equal(true);
+      expect(Math.round(popup.getBoundingClientRect().top)).to.equal(Math.round(before));
+      expect(root(grid).activeElement === input(grid)).to.equal(true);
+      press(grid, 'ArrowDown');
+      press(grid, 'Enter');
+      expect(grid.getRow(3)?.data).to.have.property('country', 'DK');
       expect(popup.isConnected).to.equal(false);
+      // A scroll of the page moves it too.
+      grid.startEditing(4, 'country');
+      press(grid, 'ArrowDown');
+      const next = root(grid).querySelector('[part~="editor-popup"]') as HTMLElement;
+      const top = next.getBoundingClientRect().top;
+      const spacer = document.createElement('div');
+      spacer.style.height = '3000px';
+      document.body.append(spacer);
+      try {
+        window.scrollTo(0, 30);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        expect(Math.round(top - next.getBoundingClientRect().top)).to.equal(window.scrollY);
+        expect(window.scrollY).to.be.greaterThan(0);
+      } finally {
+        window.scrollTo(0, 0);
+        spacer.remove();
+      }
+      grid.stopEditing(true);
+      expect(next.isConnected).to.equal(false);
     });
 
     describe('multiple', () => {
@@ -1430,6 +1456,32 @@ describe('ae-grid richer editors', () => {
         { startRow: 0, endRow: 4, startColumn: 'country', endColumn: 'tags' },
       ] as never;
       await grid.whenIdle();
+      // Both flavours of a Ctrl+C: plain text and the HTML table.
+      grid.clipboardOptions = { guardFormulas: true };
+      grid.focusCell(0, 'country');
+      const transfer = new DataTransfer();
+      (root(grid).activeElement as HTMLElement).dispatchEvent(
+        new ClipboardEvent('copy', {
+          clipboardData: transfer,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      const table = new DOMParser()
+        .parseFromString(transfer.getData('text/html'), 'text/html')
+        .querySelector('table') as HTMLTableElement;
+      const htmlCells = [...table.rows].map((row) => [...row.cells].map((c) => c.textContent));
+      expect(htmlCells.map((line) => line[0])).to.deep.equal([
+        "'=1+1",
+        "'+2",
+        "'-3",
+        "'@cmd",
+        'safe',
+      ]);
+      expect(htmlCells[0][2]).to.equal("'=1+1, +2");
+      expect(htmlCells[1][2]).to.equal("'-3, safe");
+      expect(transfer.getData('text/plain').split('\n')[0].split('\t')[2]).to.equal("'=1+1, +2");
       const copied = await grid.copy({ guardFormulas: true, html: true });
       const lines = copied.text.split(/\r?\n/).map((line) => line.split('\t'));
       expect(lines.map((line) => line[0])).to.deep.equal(["'=1+1", "'+2", "'-3", "'@cmd", 'safe']);

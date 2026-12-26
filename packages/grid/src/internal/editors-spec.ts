@@ -9,7 +9,7 @@
  * this slice therefore still treats the column sensibly.
  */
 import type { AeGridColumnType } from '../types.js';
-import { normalizeEditor, parseLocaleNumber, formatEditNumber } from './edit-spec.js';
+import { normalizeEditor, parseEdit, formatEditNumber } from './edit-spec.js';
 import { sameValue, toStorable } from './edit-spec.js';
 import type { EditorOption, EditorSpec, OptionValue, ParseContext, Parsed } from './edit-spec.js';
 import { toEpoch } from './format.js';
@@ -380,44 +380,38 @@ export function richNumberText(value: unknown, locale: string | undefined): stri
  * `precision` rounds the stored number.
  */
 export function parseRichNumber(spec: EditorSpec, text: string, ctx: ParseContext): Parsed {
-  const msg = ctx.msg ?? defaultMsg;
   const extra = spec.extra ?? NO_EXTRA;
   let s = text.trim();
-  if (s === '')
-    return spec.required ? fail(msg('editRequired')) : toStorable(null, ctx.storage, msg);
-  if (s.length > 64) return fail(msg('editNumber'));
-  const marks = numberMarks(ctx.locale, extra.currency);
-  let percent = false;
-  for (const sign of marks.percent) {
-    if (s.includes(sign)) {
-      percent = true;
-      s = s.split(sign).join('').trim();
-    }
-  }
-  if (extra.style === 'currency') {
-    const lower = s.toLowerCase();
-    for (const mark of marks.currency) {
-      const at = lower.indexOf(mark.toLowerCase());
-      if (at >= 0) {
-        s = (s.slice(0, at) + s.slice(at + mark.length)).trim();
-        break;
+  if (s !== '' && s.length <= 200) {
+    const marks = numberMarks(ctx.locale, extra.currency);
+    let percent = false;
+    for (const sign of marks.percent) {
+      if (s.includes(sign)) {
+        percent = true;
+        s = s.split(sign).join('').trim();
       }
     }
-  }
-  let number = parseLocaleNumber(s, ctx.locale);
-  if (number !== number) return fail(msg('editNumber'));
-  if (percent) number = shift(number, -2);
-  if (extra.precision !== null) number = round(number, extra.precision);
-  const shown = (value: number) => richNumberText(value, ctx.locale);
-  if (spec.min !== null && number < spec.min) return fail(msg('editMin', { min: shown(spec.min) }));
-  if (spec.max !== null && number > spec.max) return fail(msg('editMax', { max: shown(spec.max) }));
-  if (spec.step !== null) {
-    const steps = (number - (spec.min ?? 0)) / spec.step;
-    if (Math.abs(steps - Math.round(steps)) > 1e-9 * Math.max(1, Math.abs(steps))) {
-      return fail(msg('editStep', { step: shown(spec.step) }));
+    if (extra.style === 'currency') {
+      const lower = s.toLowerCase();
+      for (const mark of marks.currency) {
+        const at = lower.indexOf(mark.toLowerCase());
+        if (at >= 0) {
+          s = (s.slice(0, at) + s.slice(at + mark.length)).trim();
+          break;
+        }
+      }
     }
+    // The base number rules read a trailing percent sign.
+    if (percent) s += '%';
   }
-  return toStorable(number, ctx.storage, msg);
+  // Everything else (the locale's separators, bounds, step, what the column can store, exact
+  // integers) is the base editor's: this only prepares the text for it.
+  const parsed = parseEdit(spec, s, ctx);
+  if (!parsed.ok || extra.precision === null || typeof parsed.value !== 'number') return parsed;
+  const rounded = round(parsed.value, extra.precision);
+  return rounded === parsed.value
+    ? parsed
+    : toStorable(rounded, ctx.storage, ctx.msg ?? defaultMsg);
 }
 
 /**

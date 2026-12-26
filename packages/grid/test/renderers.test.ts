@@ -334,6 +334,25 @@ describe('ae-grid cell renderers', () => {
       expect((widget(named.grid, 2, 'active') as HTMLElement).getAttribute('aria-label')).to.equal(
         'Retired',
       );
+      // Names follow `messages` and `locale` when they change later.
+      const { grid: live } = await mountRows(8, { locale: 'en-US' });
+      const name = (r: number, id: string) =>
+        (widget(live, r, id) as HTMLElement).getAttribute('aria-label');
+      expect(name(3, 'stars')).to.equal('3 of 5');
+      live.messages = {
+        cellRating: '{value} von {max}',
+        cellNo: 'Nein',
+        cellSparkline: 'Verlauf, {count} Werte, zuletzt {last}',
+      };
+      await live.whenIdle();
+      expect(name(3, 'stars')).to.equal('3 von 5');
+      expect(name(2, 'active')).to.equal('Nein');
+      expect(name(3, 'trend')).to.equal('Verlauf, 4 Werte, zuletzt 8');
+      live.data = [{ id: 'x', stars: 2, trend: [1000.5, 2] }];
+      live.locale = 'de-DE';
+      live.messages = { cellSparkline: 'max {max}' };
+      await live.whenIdle();
+      expect(name(0, 'trend')).to.equal('max 1.000,5');
       const translated = await mountRows(4, { messages: { cellYes: 'Ja', cellNo: 'Nein' } });
       expect(
         (widget(translated.grid, 1, 'active') as HTMLElement).getAttribute('aria-label'),

@@ -257,11 +257,13 @@ export function createCells(): CellsPart {
               : NaN;
         if (!Number.isFinite(n)) return false;
         const stars = Math.min(spec.max, Math.max(0, Math.round(n)));
-        const key = `${stars}\n${text}`;
+        // The name is part of the key: it follows `messages` and `locale`.
+        const label = h.msg('cellRating', { value: text, max: spec.max });
+        const key = `${stars}\n${label}`;
         if (key !== rec.key) {
           rec.key = key;
           root.textContent = '★'.repeat(stars) + '☆'.repeat(spec.max - stars);
-          root.setAttribute('aria-label', h.msg('cellRating', { value: text, max: spec.max }));
+          root.setAttribute('aria-label', label);
         }
         return true;
       }
@@ -301,7 +303,9 @@ export function createCells(): CellsPart {
       case 'sparkline': {
         const values = sparkValues(value);
         if (values.length === 0) return false;
-        const key = values.join(',');
+        // The message as it stands (placeholders unfilled) and the locale are part of the key,
+        // so the name follows `messages` and `locale` without being composed for every cell.
+        const key = `${values.join(',')}\n${h.locale ?? ''}\n${h.msg('cellSparkline', undefined, values.length)}`;
         if (key !== rec.key) {
           rec.key = key;
           let low = values[0];
