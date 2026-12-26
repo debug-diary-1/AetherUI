@@ -1353,6 +1353,12 @@ export function remoteLayer(): RemoteLayer {
       cancelBlocks(s.trim(level), 'removed');
       if (total) s.total = total;
       if (level === s.root) clampPage(view);
+      // A row that was opened and has no children after all is a leaf.
+      if (level.parent && level.known && level.count === 0) {
+        const above = s.metaAt(level.parent, level.at);
+        if (above) above.kids = 0;
+        s.detach(level.parent, level.at);
+      }
     };
     const columnsChanged = takePivotColumns(view, response);
     const h = host;
