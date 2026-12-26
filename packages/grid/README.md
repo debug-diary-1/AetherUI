@@ -148,6 +148,7 @@ await grid.whenIdle();
 | `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
 | `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
+| `fillHandle` | `fill-handle` | `boolean` | `false` | Shows a fill handle at the end corner of the selected cells and enables Ctrl/⌘+D and Ctrl/⌘+R. See [Fill handle](#fill-handle). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -983,6 +984,43 @@ grid.readOnlyField = 'locked';                       // rows with locked: true a
 
 In a grid with at least one visible editable column, every data cell that cannot be edited has `aria-readonly="true"`, as the ARIA grid pattern asks; editable cells have no `aria-readonly`. A grid without editable columns has none at all.
 
+## Fill handle
+
+```js
+grid.fillHandle = true; // off by default
+grid.editMode = 'apply'; // or apply `event.detail.changes` yourself, or stage them with `editBatch`
+```
+
+With `fillHandle` on, a small square (`part="fill-handle"`) sits on the end corner of the selected cells: the last cell range, else the active cell. It is shown while the grid has an editable column and no editor is open. Dragging it along the rows or along the columns fills the cells it passes from the selected ones; whichever way the pointer went further (in pixels) decides between rows and columns. While dragging, a dashed outline (`part="fill-preview"`) shows the cells that would be filled, the grid scrolls when the pointer is held at an edge, and Escape cancels. Releasing fills.
+
+What the new cells get, per column of a fill along rows (per row of a fill along columns):
+
+| Selected cells | Filled with | With Ctrl, ⌘ or Alt held at release |
+| --- | --- | --- |
+| One cell | A copy | Numbers count up by 1, dates by one day; anything else is still copied |
+| Two or more numbers in one constant step (`1, 2` or `10, 7.5`) | The series continued (`3, 4, …`), rounded to the decimals of the source so `0.1, 0.2` goes on with `0.3` | The cells repeated as a pattern |
+| Two or more dates a constant number of days apart (`type: 'date'` columns) | The series continued by that many days (a week is seven) | The pattern |
+| Two or more dates a constant number of months apart on the same day of the month | The series continued by months; the day is kept, or the month's last day when it is shorter (`31 Jan, 29 Feb` → `31 Mar, 30 Apr`) | The pattern |
+| Anything else (text, booleans, numbers without a step, equal numbers) | The cells repeated as a pattern (`a, b` → `a, b, a, …`) | The same |
+
+Filling upwards or towards the first column continues a series backwards. A fill across columns reads a row as a series only when all selected columns have the same `type`. Group rows, the total row and rows that are not loaded take no value and no step of the series; with filters on, only the rows in the view are filled.
+
+Keyboard, the spreadsheet convention: **Ctrl/⌘+D** copies the first row of the selected range into the rest of it, **Ctrl/⌘+R** the first column. On a single row (or cell) Ctrl/⌘+D copies the data row above; on a single column Ctrl/⌘+R copies the column before. These two always copy and leave the selection as it is. The handle itself is not in the accessibility tree; the keys are the keyboard path. Both keys are the grid's only while `fillHandle` is on and the active cell is a body cell.
+
+Touch: the handle is a 44 px target below the middle of the selection, clear of the range handles at its corners.
+
+Every filled cell is a user edit, held to the same rules as a paste:
+
+- Cells the user may not edit ([read-only cells](#read-only-cells), columns without `editable`) and values the cell's editor refuses (not one of a `select`'s choices, outside `min`/`max`, off the `step`, text in a number column) are skipped and reported.
+- One **cancelable** `ae-grid-fill` event carries the whole fill: `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }`. `source` and `target` are ranges (`{ startRow, endRow, startColumn, endColumn }`), `direction` is `'down' | 'up' | 'right' | 'left'` in column order (`right` is towards the last column, also in a right-to-left grid), `mode` is `'copy' | 'series' | 'pattern' | 'mixed'`, `trigger` is `'drag' | 'keyboard'`. `changes` lists every cell to change as `{ rowId, rowIndex, columnId, value }` with the value validated and in the form it is stored; `skipped` lists the first 1,000 skipped cells as `{ rowId, rowIndex, columnId, reason: 'read-only' | 'invalid' }`, `skippedCount` counts all of them.
+- Listeners may edit `detail.changes`. Unless the event is canceled, `editMode="apply"` writes the changes as **one undo step** and sets `detail.applied`; with [batch editing](#batch-editing) they are staged as one step; with `editMode="request"` alone the grid writes nothing and you apply `detail.changes`.
+- A fill changes at most 100,000 cells. A larger target is cut to whole rows (or columns), `truncated` is `true`, and that is announced. Up to 5,000 cells are filled before the release (or key) returns; larger fills are computed and written in slices so the page stays responsive, and `detail.applied` is set when the last slice is written. A fill that is under way is abandoned when `data` is replaced.
+- After a drag, the selected range is the source and the filled cells together.
+
+The result is announced ("Filled 12 cells", "Filled 10 cells; 2 skipped because they are read-only or the value is not allowed").
+
+Not done: series in text ("Item 1, Item 2"), a custom list series (weekdays), a `fill()` method, and fill by double-clicking the handle.
+
 ## Localisation
 
 Every text the grid shows or announces comes from one table: menu items, filter panels and the filter row, validation messages, tooltips of controls, status texts and what the live region says. `grid.messages` overrides entries of it:
@@ -1320,6 +1358,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
+| `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 
 ## Rendered DOM
@@ -1387,6 +1426,8 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
+Fill handle: `fill-handle`, `fill-preview`.
+
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
@@ -1436,6 +1477,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
 | `--ae-grid-range-handle-color` | Knob of the range handles on touch screens (default: the range border color) |
 | `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
+| `--ae-grid-fill-handle-color`, `--ae-grid-fill-preview-color` | Fill handle and the outline of the cells a drag would fill (default: the range border color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1470,7 +1512,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

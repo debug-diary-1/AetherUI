@@ -32,6 +32,9 @@ src/
     messages.ts         the message table: default texts, validated overrides, placeholders and plurals
     row-features.ts     layer: row drag handles and row moves, conditional formatting, cell tooltips
     touch.ts            layer: long-press cell ranges and range handles for touch input
+    sheet.ts            layer: forwards to the fill handle, batch editing marks and cell renderers
+    fill.ts             fill handle, preview, Ctrl+D / Ctrl+R and the fill as user edits
+    fill-series.ts      what a filled source continues with: copy, linear series, pattern
     busy.ts             layer: the visible busy indicator while the pipeline works
     conditional.ts      column.conditional -> rules with a compiled test (filter semantics, one value at a time)
     column-menu.ts      layer: header menu, filter panel and filter row, column reordering, column chooser
@@ -505,6 +508,23 @@ A listener may assign `data` during that event. With sorting or filtering active
 ### The active cell while data is replaced
 
 Not part of this layer, but found by it: `_setSource()` shows an empty stand-in view while a sort, filter or grouping has yet to run on new data (`_placeholder`). `_validateActive()` then has no row to keep the active cell on and parks it on the header; it now remembers where it was (`_heldActive`: view row and source index, remapped by row id when the source is replaced again), and `_adoptView()` puts it back unless `_setActive()` moved it meanwhile. The editing layer's own `settle()` (for a listener that assigns `data` during a commit) is unchanged and still decides where Enter or Tab leads.
+
+## Fill, batch editing, richer editors and cell renderers
+
+One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it is the last entry of `layerFactories` (after `rangesLayer` and `touchLayer`, because the fill handle is placed from the ranges resolved in the same paint, and because no layer before it answers its keys). The element reaches the parts through it (`_sheet`).
+
+### Fill
+
+`fill.ts` (handle, preview, drag, keys, the fill) and `fill-series.ts` (what a run of values continues with; pure).
+
+- **Source.** The last range of the element's public `ranges`, else the active cell, as `Bounds` of view rows and layout column indices.
+- **Handle and preview** are role-less, `aria-hidden` children of `host.body`, placed in `afterPaint` from metrics and the column layout (`columnEdge`, `boxStyle`: the arithmetic of the touch handles and of the range overlay), never from rendered cells. The handle takes its own `pointerdown` and stops it; the drag runs on `window` listeners; the pointer is mapped to a cell by `cellAt` (row from `metrics.indexAt`, column by binary search in the region under the pointer); auto-scroll is `host.scrollBy` once per frame. `.body:has(.editor) > .fill-handle` hides the handle while an editor is open, so no paint is needed for that.
+- **A fill is user edits.** `run()` first turns the whole target into `{ source index, column, value }` (so a pipeline run caused by the first write cannot move rows under a positional range), asking `GridHost.checkUserEdit` for every cell: the editing layer's `check()`, which is `canEdit` plus the editor's rules, exactly what `applyUser` would decide. Then one cancelable `ae-grid-fill`; then `detail.changes`, as the listeners left it, goes to `GridHost.applyUserEdits` in chunks of 2,000.
+- **One undo step across chunks.** `applyUser(edits, { join: true })` adds its changes to the step the previous call recorded (`openStep` in `editing.ts`), if that step is still the latest.
+- **Slicing.** Above 5,000 cells both the computation and the writes yield through a `Slicer` (8 ms slices). `stale()` ends the fill when the source or the view was replaced while it waited.
+- **Series values** go through `checkUserEdit` like any value, so an editor's `step`, `min` and `max` apply; numbers are rounded to the decimals of the source values and of the step; a month step keeps the day of the month by clamping.
+
+Contract additions of the fill: `GridHost.checkUserEdit`, the `options` of `GridHost.applyUserEdits` (`join`), `EditingLayer.check`.
 
 ## Testing
 
