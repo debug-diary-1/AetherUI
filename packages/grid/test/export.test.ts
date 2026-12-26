@@ -301,7 +301,8 @@ describe('ae-grid export: CSV', () => {
       "'-dash,-0.25,+3,,false",
       "'@handle,,,,",
       "'\tcell,1,1e3,,",
-      '"\'\rcell",1," =2",,',
+      // Text in a number column that is not a number is guarded past its leading space too.
+      '"\'\rcell",1,\' =2,,',
       'a=b,1,,,',
       '',
     ]);

@@ -9,7 +9,7 @@ import {
   readMaxRequestBytes,
   RequestGuard,
 } from './stdin-guard.js';
-import type { Refusal } from './stdin-guard.js';
+import type { OutputGate, Refusal } from './stdin-guard.js';
 
 const log = (message: string): void => {
   process.stderr.write(`aetherui-mcp: ${message.slice(0, 500)}\n`);
@@ -44,9 +44,25 @@ function refuse({ id, reason }: Refusal): void {
   );
 }
 
+/**
+ * Standard output as the guard sees it. Answers that the client has not read yet wait in this
+ * process; the guard stops reading requests while too many of them do.
+ */
+const output: OutputGate = {
+  pending: () => process.stdout.writableLength,
+  whenDrained(callback) {
+    const events = ['drain', 'close', 'error'] as const;
+    const proceed = (): void => {
+      for (const event of events) process.stdout.off(event, proceed);
+      callback();
+    };
+    for (const event of events) process.stdout.on(event, proceed);
+  },
+};
+
 let inputEnded = false;
 let lastError: Error | undefined;
-const guard = new RequestGuard(maxBytes, refuse);
+const guard = new RequestGuard(maxBytes, refuse, output);
 process.stdin.once('end', () => {
   inputEnded = true;
 });

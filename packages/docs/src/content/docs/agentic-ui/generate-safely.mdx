@@ -56,9 +56,15 @@ An action maps a documented custom event to an application-owned identifier. The
 | Text child, text property | 20,000 characters |
 | All node text in a document | 200,000 characters |
 | Keys of one object | 1,000 |
+| Items of one list in a property without a schema | 10,000 |
+| Strings, numbers, booleans and nulls in all property values of a document | 250,000 (`maxValues` in the policy) |
 | Issues reported | 100 |
 
-Exceeding one gives `limit-exceeded` and nothing is rendered. Properties with a schema of their own, such as the data of a grid, have the limits listed [below](#data-grids) instead. If the document arrives as JSON text, `validateAgentUiJson(text, policy)` refuses a huge object or deep nesting before parsing it.
+Exceeding one gives `limit-exceeded` and nothing is rendered. Lengths count characters as JSON Schema does, in Unicode code points, so an emoji is one character. The limit on values holds for the whole document: two grids of 5,000 rows and 20 columns fit, a third does not, however the rows are spread over grids. Properties with a schema of their own, such as the data of a grid, have the limits listed [below](#data-grids) instead. If the document arrives as JSON text, `validateAgentUiJson(text, policy)` refuses a huge object or deep nesting before parsing it.
+
+Option lists are checked entry by entry: the `options` of `ae-select` and `ae-autocomplete`, the `items` of `ae-combo` and the `data` of `ae-treeview` hold at most 10,000 entries with the fields the component reads (text where text is shown), and a tree is at most 16 levels deep. A value of the wrong kind for a text property, such as an object as a label, is `invalid-property`.
+
+The schema file expresses most of these rules in standard keywords. The rules that only the validator checks (unique ids, references between ids, regular expressions, `Intl` names, totals over a whole value or document, URL protocols, the policy's allowed components) are listed in the file under `x-validatorOnly`.
 
 ## Ids
 
@@ -71,7 +77,7 @@ surface.querySelector(`#${idPrefix}save`);
 
 ## Data grids
 
-A document can describe a complete data grid: columns, rows, sort, filters and pinned columns. `<ae-grid>` comes from `@aetherui-kit/grid`, which the host installs and registers; `@aetherui-kit/agent` does not load it.
+A document can describe a complete data grid: columns, rows, sort, filters and pinned columns, and also groups, a tree, a pivot, grouped headers, pinned rows, a detail under each row and conditional formatting. `<ae-grid>` comes from `@aetherui-kit/grid`, which the host installs and registers; `@aetherui-kit/agent` does not load it.
 
 ```bash
 pnpm add @aetherui-kit/grid
@@ -139,6 +145,17 @@ The grid's structured properties are assigned as properties and checked in depth
 | Options of a select editor | 200 |
 | Editor `maxLength` | 10,000 |
 | Editor `pattern` | 256 characters |
+| Lines of a `textarea` editor (`rows`) | 1–20 |
+| Column `flex` | above 0, at most 1,000 |
+| Conditional rules per column | 20 |
+| Conditions in a compound filter | 2 |
+| The N of a `top` or `bottom` number filter | a whole number from 1 to 1,000,000,000 |
+| Pivot row groups, pivot columns, values | 8, 8, 20 |
+| Pivot `maxColumns` | 1–1,900 |
+| Column groups | 5 levels, 500 groups, 6,000 entries |
+| Pinned rows | 50 per band |
+| Fields of a detail | 100; `height` and `maxHeight` 48–2,000 CSS pixels |
+| Open details in `view.detailExpanded` | 500 |
 
 The validator rejects, with a code and a path such as `$.root.props.columns[2].width`:
 
@@ -146,22 +163,48 @@ The validator rejects, with a code and a path such as `$.root.props.columns[2].w
 - wrong types, unknown column types, aggregates, editor kinds and filter operators, a column without an `id`, the grid's own `{ kind: "invalid" }` filter, and values that are not JSON data (`invalid-property`);
 - sizes and numbers outside the limits above (`limit-exceeded`);
 - the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`);
-- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` is refused; `\w+@\w+\.\w+` passes, because each `\w+` ends at a literal it cannot match) (`unsafe-pattern`);
-- two columns with the same id (`duplicate-id`), a column id that starts with `ae-grid:` or `pivot:`, which the grid keeps for columns of its own (`reserved-id`), and a sort, filter, group, range or view that names a column the document does not declare (`unknown-reference`);
-- `view` together with a separate `sort`, `filters`, `quickFilter`, `group` or `grandTotal`, `view.selection` with `selectedRowIds`, and `view.ranges` with `ranges` (`conflicting-properties`): `view` replaces the whole view, so the result would depend on the order of the keys. Use `view` or the separate properties;
+- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` and `.+@.+\..+` are refused; `\w+@\w+\.\w+` and `a*b*c*` pass, because each repetition ends at a character it cannot match) (`unsafe-pattern`);
+- a `pattern` of `ae-input` that could take long to match. More passes here than in a grid editor: a repeated group when the next character says where a pass begins (`[a-z0-9]+(-[a-z0-9]+)*`) and lookaheads at the start (`(?=.*\d).{8,}`). Browsers compile an input's pattern with the `v` flag and ignore one that is not valid that way, so inside a character class write a hyphen as `\-` (`[\w.\-]+`) and escape `( ) [ ] { } / |`; a class with `&&` or `--` is rejected. Next to a `pattern`, a `value` or `defaultValue` in the document has at most 256 characters (`unsafe-pattern`, `limit-exceeded`);
+- two columns with the same id (`duplicate-id`), a column id that starts with `ae-grid:` or `pivot:`, which the grid keeps for columns of its own (`reserved-id`), and a sort, filter, group, range, aggregate, pivot field, column group or view that names a column the document does not declare (`unknown-reference`). Only `sort`, `ranges` and the column state of a view may also name the columns a pivot generates, whose ids start with `pivot:`;
+- the same thing set in `view` and as a separate property (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and likewise `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates` and `pinnedRows`, `view.selection` with `selectedRowIds`, and `view.ranges` with `ranges`. A separate property next to a `view` that does not carry that key is fine, even an empty `view`: it is applied after the view;
+- `pivot` or `view.pivot` together with `group`, `tree` or `columnGroups`, which a pivot is shown instead of, and `detail` together with `tree` (`conflicting-properties`);
+- `remote` and `messages`, which only the host application may set, and the nested grid form of `detail` (`unknown-property`);
 - a `locale`, `currency` or `timeZone` that `Intl` does not accept, such as `en_US` (`invalid-property`).
 
 ### Groups, totals and editing
 
-A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) appears on every group row once `group: [{ "column": "region" }]` is set, and on a total row with `grandTotal: true`. `tree: { "parentField": "manager" }` shows rows as a tree.
+A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) appears on every group row once `group: [{ "column": "region" }]` is set, and on a total row with `grandTotal: true`. `tree: { "parentField": "manager" }` shows rows as a tree, and so does `tree: { "pathField": "path" }` for rows that carry their own path as text (`"docs/api/grid.md"`). `aggregates: { "amount": "avg" }` chooses aggregates on top of the column definitions.
 
-`editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `maxLength`, `required`, `pattern`) make a column editable. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
+### Pivot, grouped headers, pinned rows, details and tones
 
-Cell text in a generated grid is written by a model, so grids rendered from a document always copy with `guardFormulas` on: text a spreadsheet would run as a formula is prefixed with an apostrophe. A document cannot turn this off.
+```json
+{
+  "pivot": {
+    "rows": [{ "column": "region" }],
+    "columns": [{ "column": "quarter" }],
+    "values": [{ "column": "amount", "aggregate": "sum" }],
+    "rowTotals": true
+  },
+  "sort": [{ "column": "pivot:total:amount:sum", "direction": "desc" }]
+}
+```
+
+- `pivot` turns the rows into a cross table; `sort` may name its generated columns. `sort` is one list for the table and the pivot (16 keys each): entries for the side that is not shown wait until it is, so a `pivot:` id is accepted with or without a pivot.
+- `columnGroups: [{ "id": "deal", "header": "Deal", "children": ["order", "amount"] }]` puts spanning header cells above the columns; groups nest and can be `collapsible`.
+- `pinnedRows: { "bottom": [{ "rep": "Total", "amount": 71630.5 }] }` keeps rows in view: ids of rows of `data`, or row objects of their own.
+- `detail: { "template": "keyValue", "fields": ["email", { "field": "vat", "label": "VAT number" }] }` gives every row a toggle that opens a read-only list of its fields. The nested grid form of `detail` is not available in a document: the grid would build it without the copy guard below.
+- `conditional: [{ "when": { "op": "lt", "value": 0 }, "tone": "negative", "bold": true }]` on a column marks cells by their value. A tone is one of `positive`, `negative`, `warning`, `info` and `muted`, and is shown as a mark and a description as well as a tint. With `"of": "fare"` the numbers of `when` count in units of that other column's value in the same row (`{ "when": { "op": "gte", "value": 0.2 }, "of": "fare", "tone": "positive" }`); `when` must then be one number comparison. There are no colors or styles to set.
+- `rowNumbers`, `rowDrag`, `statusBar`, `emptyValues` and `autoColumns` are plain flags.
+
+Server-side rows (`remote`) and the texts of the grid's own controls (`messages`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
+
+`editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `rows`, `maxLength`, `required`, `pattern`) make a column editable; `kind: "textarea"` edits text on several lines, and `min` and `max` take strings of digits for whole numbers beyond 2^53. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
+
+Cell text in a generated grid is written by a model, so grids rendered from a document always copy with `guardFormulas` on: text a spreadsheet would run as a formula is prefixed with an apostrophe, in a copy and in a cut. A document cannot turn this off.
 
 Give every grid an `ariaLabel`. For more rows than a model may inline, let the model describe the columns and view, and have the application assign `data` on the rendered element.
 
-Grid events map to actions like any other event: selection, cell clicks and focus, sort, filter, group and expand changes, column moves, pins, visibility and resizes, view changes, copies, pastes, exports and cell edits. The detail an action receives is a size-limited JSON copy (5,000 values, 10,000 characters per string); when something was cut, as for a paste of more than about 1,000 cells, the action carries `detailTruncated: true`. `ae-grid-render`, `ae-grid-export-progress` and `ae-grid-range-change` fire many times per gesture and cannot be mapped.
+Grid events map to actions like any other event: selection, cell clicks and focus, sort, filter, group and expand changes, column moves, pins, visibility and resizes, view changes, copies, cuts, pastes, exports, cell edits, pivot changes, detail and column group toggles, row moves and repaired tree links. The detail an action receives is a size-limited JSON copy (5,000 values, 10,000 characters per string); when something was cut, as for a paste of more than about 1,000 cells, the action carries `detailTruncated: true`. `ae-grid-render`, `ae-grid-export-progress`, `ae-grid-range-change` and `ae-grid-status-change` fire many times per gesture and cannot be mapped; neither can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer.
 
 ## Validation policy
 

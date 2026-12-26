@@ -169,7 +169,11 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       assert.deepEqual(codes({columns: [{id: 'name'}], group: [{column: 'team'}]}), ['unknown-reference']);
       assert.deepEqual(codes({filters: {name: {kind: 'invalid'}}}), ['invalid-property']);
       assert.deepEqual(codes({columns: [{id: 'ae-grid:select'}]}), ['reserved-id']);
-      assert.deepEqual(codes({sort: [], view: {}}), ['conflicting-properties']);
+      assert.deepEqual(codes({sort: [], view: {sort: []}}), ['conflicting-properties']);
+      assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], sort: [], view: {quickFilter: 'a'}})).ok, true);
+      const input = (props) => ({version: '1', root: {component: 'ae-input', props: {label: 'Code', ...props}}});
+      assert.equal(validateAgentUi(input({pattern: '[a-z0-9]+(-[a-z0-9]+)*'})).ok, true);
+      assert.deepEqual(validateAgentUi(input({pattern: '(a+)+'})).issues.map((issue) => issue.code), ['unsafe-pattern']);
       assert.deepEqual(codes({locale: 'en_US'}), ['invalid-property']);
       const button = (extra) => ({version: '1', root: {component: 'ae-button', ...extra}});
       const valid = validateAgentUi(button({id: 'save', children: ['Save']}));
