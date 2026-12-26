@@ -203,6 +203,22 @@ export interface AeGridSetFilter {
   values: Array<string | number | boolean | null>;
 }
 
+/** One condition on a column: a text, number or date filter in its usual shape. */
+export type AeGridCondition = AeGridTextFilter | AeGridNumberFilter | AeGridDateFilter;
+
+/**
+ * Two conditions on one column, joined by AND or OR:
+ * `{ kind: 'compound', join: 'and', conditions: [{ kind: 'number', op: 'gt', value: 5 }, { kind: 'number', op: 'lt', value: 10 }] }`.
+ * Both conditions are of the same kind. At most two are used; a compound of one condition is the
+ * same as that condition and is read back as it.
+ */
+export interface AeGridCompoundFilter {
+  kind: 'compound';
+  /** `'and'`: a row must pass both conditions. `'or'`: either one. */
+  join: 'and' | 'or';
+  conditions: AeGridCondition[];
+}
+
 /** A column filter. */
 /**
  * What the grid keeps in place of a filter it was given for a column but could not understand
@@ -218,6 +234,7 @@ export type AeGridFilter =
   | AeGridNumberFilter
   | AeGridDateFilter
   | AeGridSetFilter
+  | AeGridCompoundFilter
   | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */

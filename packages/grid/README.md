@@ -306,6 +306,7 @@ Users sort from the header: click, or Enter/Space on a focused header, cycles as
 | `'number'` | `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `blank`, `notBlank` | `value`; `valueTo` for `between` (inclusive). Each is a number, a numeric string (`"12.5"`, `"1e3"`, `"1234567890123456789"`) or a `BigInt`. |
 | `'date'` | `equals`, `notEquals`, `before`, `after`, `between`, `blank`, `notBlank` | `value`, `valueTo`: ISO string or epoch milliseconds. A date without time (`YYYY-MM-DD`) means that whole UTC day. `between` is inclusive. |
 | `'set'` | – | `values: (string \| number \| boolean \| null)[]`; `null` matches empty cells. At most 10,000 values. |
+| `'compound'` | – | `join: 'and' \| 'or'` and `conditions`: two text, number or date filters (the shapes above, both of the same kind) on this one column. See [Two conditions on one column](#two-conditions-on-one-column). |
 
 ```js
 grid.filters = {
@@ -318,6 +319,38 @@ grid.filters = {}; // clear
 ```
 
 Empty cells fail every comparison except `blank`, `notEquals` and `notContains`. A filter kind can be used on any column type: text filters compare the value's text (dates as ISO 8601 UTC), number filters its numeric value. Regular expressions are deliberately not supported.
+
+#### Two conditions on one column
+
+A column can hold two conditions joined by AND or OR. The single-condition shape stays as it is; the compound wraps two of them:
+
+```js
+grid.filters = {
+  // 50 < total <= 200
+  total: {
+    kind: 'compound',
+    join: 'and',
+    conditions: [
+      { kind: 'number', op: 'gt', value: 50 },
+      { kind: 'number', op: 'lte', value: 200 },
+    ],
+  },
+  // starts with "A" or is blank
+  customer: {
+    kind: 'compound',
+    join: 'or',
+    conditions: [
+      { kind: 'text', op: 'startsWith', value: 'A' },
+      { kind: 'text', op: 'blank' },
+    ],
+  },
+};
+```
+
+- `conditions` holds text, number or date filters, both of the same `kind`; a set filter or another compound inside is not a valid filter. **At most two conditions** are used (more are dropped with a warning). A compound of one condition is that condition and is read back in the single shape. Anything else malformed (an unknown `join`, no conditions, mixed kinds, an invalid condition) is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot understand.
+- It is evaluated where filters are (in the Worker from 50,000 rows), and exactly for integers beyond 2^53 in both conditions.
+- It is plain JSON in `grid.filters` and `grid.view`, and round-trips through both.
+- In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel; the header's description reads the same.
 
 **Integers beyond 2^53.** A number filter compares exactly, as integers and not as rounded doubles, whenever the column (of `type: 'number'`) holds `BigInt` values, a `BigInt64Array`/`BigUint64Array`, or decimal strings of 16 or more digits, or when the operand itself is such an integer. This holds for `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte` and `between`:
 
@@ -359,7 +392,7 @@ Sort items are missing for columns with `sortable: false`, filter items for `fil
 
 "Filter…" in the menu, a click on the filter mark, F2 on a header cell (without the filter row), or `grid.openColumnFilter(columnId)`. The panel edits exactly the [filter JSON](#filtering) of that column, in one of two ways:
 
-- **Condition**, by column type: a text condition (contains, does not contain, equals, does not equal, starts with, ends with, is blank, is not blank, and "Match case"), a number condition (equals, does not equal, less/greater than, …or equal, between, blank), or a date condition (on, not on, before, after, between, blank). A `between` filter is applied once both bounds are filled in.
+- **Condition**, by column type: a text condition (contains, does not contain, equals, does not equal, starts with, ends with, is blank, is not blank, and "Match case"), a number condition (equals, does not equal, less/greater than, …or equal, between, blank), or a date condition (on, not on, before, after, between, blank). A `between` filter is applied once both bounds are filled in. Below it, "Second condition" adds a second condition of the same kind; once one is chosen, And / Or radios between the two say how they combine, and the filter becomes `{ kind: 'compound', join, conditions }`. Choosing "No second condition" returns to the single shape. A second condition that is still incomplete changes nothing.
 - **Values**: a searchable list of the column's distinct values with their row counts, producing `{ kind: 'set', values }`. Values and counts are those of the rows that pass the other columns' filters and the quick filter, as in a spreadsheet; the column's own filter does not narrow its own list. Boolean columns only have this mode.
 
 Changes apply as you make them (text fields after a 250 ms pause, or at once on Enter). "Clear" removes the filter.

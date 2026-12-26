@@ -3,7 +3,7 @@
  * filter JSON (`AeGridFilter`); there is no second model. A column can be filtered by a condition
  * that fits its type (text, number or date) or by a set of its distinct values.
  */
-import type { AeGridFilter } from '../types.js';
+import type { AeGridCondition, AeGridFilter } from '../types.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
 import type { Col, DistinctOptions, DistinctValues } from './contracts.js';
@@ -16,6 +16,8 @@ const INPUT_DELAY = 250;
 /** Pause in typing before a search over all values of a cut list is sent. */
 const SEARCH_DELAY = 200;
 const MAX_LABEL = 200;
+/** Numbers the radio groups of the panels, so each has its own name. */
+let joinCount = 0;
 
 type Op = readonly [op: string, label: string, phrase: string];
 
@@ -106,6 +108,9 @@ export function describeFilter(filter: AeGridFilter): string {
   if (filter.kind === 'set') {
     const count = filter.values.length;
     return count === 1 ? 'one value selected' : `${count} values selected`;
+  }
+  if (filter.kind === 'compound') {
+    return filter.conditions.map(describeFilter).join(filter.join === 'and' ? ' and ' : ' or ');
   }
   const op = opsOf(filter.kind).find((entry) => entry[0] === filter.op);
   const phrase = op ? op[2] : filter.op;
@@ -203,96 +208,153 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   let resetCondition = () => {};
   if (kind) {
     const ops = opsOf(kind);
-    const op = h('select', 'popup-input', { part: 'popup-input' });
-    for (const [value, label] of ops) {
-      const option = h('option', '', { value }, label);
-      op.appendChild(option);
-    }
-    const inputType = kind === 'text' ? 'text' : kind;
-    const attributes: Record<string, string> = { part: 'popup-input', type: inputType };
-    if (kind === 'number') attributes.step = 'any';
-    const from = h('input', 'popup-input', attributes);
-    const to = h('input', 'popup-input', attributes);
-    const fromField = field('Value', from);
-    const toField = field('To', to);
-    const matchCase = h('input', '', { type: 'checkbox' });
-    const caseField = h('label', 'popup-check');
-    caseField.append(matchCase, h('span', '', undefined, 'Match case'));
-    condition.append(field('Condition', op), fromField, toField);
-    if (kind === 'text') condition.appendChild(caseField);
-
-    const sync = () => {
-      const unary = op.value === 'blank' || op.value === 'notBlank';
-      fromField.hidden = unary;
-      toField.hidden = op.value !== 'between';
-      caseField.hidden = unary;
-      fromField.firstElementChild!.textContent = op.value === 'between' ? 'From' : 'Value';
-    };
-    resetCondition = () => {
-      const filter = current && current.kind === kind ? current : undefined;
-      op.value = filter ? filter.op : ops[0][0];
-      const show = (value: string | number | bigint | undefined) =>
-        value === undefined
-          ? ''
-          : kind === 'date'
-            ? dateInputValue(value as string | number)
-            : String(value);
-      from.value = show(filter?.value);
-      to.value = show(filter && 'valueTo' in filter ? filter.valueTo : undefined);
-      matchCase.checked = !!(filter && filter.kind === 'text' && filter.caseSensitive);
-      sync();
-    };
-
-    /** The filter the controls describe; null to remove it; undefined while incomplete. */
-    const read = (): AeGridFilter | null | undefined => {
-      const name = op.value;
-      if (name === 'blank' || name === 'notBlank') return { kind, op: name } as AeGridFilter;
-      // An empty field removes the filter; text the browser cannot read as a number or a date
-      // (a lone minus sign, half a date) is still being typed and changes nothing yet.
-      if (from.value === '') return from.validity.badInput ? undefined : null;
-      if (kind === 'text') {
-        const filter: AeGridFilter = { kind, op: name as 'contains', value: from.value };
-        if (matchCase.checked) filter.caseSensitive = true;
-        return filter;
-      }
-      if (kind === 'number') {
-        const a = numberOperand(from.value);
-        if (a === null) return undefined;
-        if (name !== 'between') return { kind, op: name as 'equals', value: a };
-        const b = numberOperand(to.value);
-        if (b === null) return undefined;
-        const [low, high] = orderOperands(a, b);
-        return { kind, op: 'between', value: low, valueTo: high };
-      }
-      if (name !== 'between') return { kind, op: name as 'equals', value: from.value };
-      if (to.value === '') return undefined;
-      const [a, b] = from.value <= to.value ? [from.value, to.value] : [to.value, from.value];
-      return { kind, op: 'between', value: a, valueTo: b };
-    };
+    /** The filter both rows describe; null to remove it; undefined while incomplete. */
+    let readAll: () => AeGridFilter | null | undefined = () => undefined;
     const commit = () => {
-      const filter = read();
+      const filter = readAll();
       if (filter !== undefined) apply(filter);
     };
-    op.addEventListener('change', () => {
-      sync();
-      options.resized();
-      flush();
-      commit();
+    /**
+     * One condition: operator, operand(s) and, for text, "Match case". The second row starts
+     * with "No second condition" and only then shows nothing else.
+     */
+    const conditionRow = (second: boolean) => {
+      const row = h('div', 'filter-condition-row');
+      const op = h('select', 'popup-input', { part: 'popup-input' });
+      if (second) op.appendChild(h('option', '', { value: '' }, 'No second condition'));
+      for (const [value, label] of ops) op.appendChild(h('option', '', { value }, label));
+      const inputType = kind === 'text' ? 'text' : kind;
+      const attributes: Record<string, string> = { part: 'popup-input', type: inputType };
+      if (kind === 'number') attributes.step = 'any';
+      const from = h('input', 'popup-input', attributes);
+      const to = h('input', 'popup-input', attributes);
+      const fromField = field('Value', from);
+      const toField = field('To', to);
+      const matchCase = h('input', '', { type: 'checkbox' });
+      const caseField = h('label', 'popup-check');
+      caseField.append(matchCase, h('span', '', undefined, 'Match case'));
+      const fields = kind === 'text' ? [fromField, toField, caseField] : [fromField, toField];
+      row.appendChild(field(second ? 'Second condition' : 'Condition', op));
+      if (!second) row.append(...fields);
+
+      const sync = () => {
+        // The second row has its fields only while it has a condition.
+        if (second) {
+          if (op.value === '') for (const el of fields) el.remove();
+          else if (!fromField.isConnected) row.append(...fields);
+        }
+        const unary = op.value === '' || op.value === 'blank' || op.value === 'notBlank';
+        fromField.hidden = unary;
+        toField.hidden = op.value !== 'between';
+        caseField.hidden = unary;
+        fromField.firstElementChild!.textContent = op.value === 'between' ? 'From' : 'Value';
+      };
+      const reset = (filter: AeGridCondition | undefined) => {
+        op.value = filter ? filter.op : second ? '' : ops[0][0];
+        const show = (value: string | number | bigint | undefined) =>
+          value === undefined
+            ? ''
+            : kind === 'date'
+              ? dateInputValue(value as string | number)
+              : String(value);
+        from.value = show(filter?.value);
+        to.value = show(filter && 'valueTo' in filter ? filter.valueTo : undefined);
+        matchCase.checked = !!(filter && filter.kind === 'text' && filter.caseSensitive);
+        sync();
+      };
+      /** The condition the controls describe; null for none; undefined while incomplete. */
+      const read = (): AeGridCondition | null | undefined => {
+        const name = op.value;
+        if (name === '') return null;
+        if (name === 'blank' || name === 'notBlank') return { kind, op: name } as AeGridCondition;
+        // An empty field means no condition; text the browser cannot read as a number or a date
+        // (a lone minus sign, half a date) is still being typed and changes nothing yet.
+        if (from.value === '') return from.validity.badInput || second ? undefined : null;
+        if (kind === 'text') {
+          const filter: AeGridCondition = { kind, op: name as 'contains', value: from.value };
+          if (matchCase.checked) filter.caseSensitive = true;
+          return filter;
+        }
+        if (kind === 'number') {
+          const a = numberOperand(from.value);
+          if (a === null) return undefined;
+          if (name !== 'between') return { kind, op: name as 'equals', value: a };
+          const b = numberOperand(to.value);
+          if (b === null) return undefined;
+          const [low, high] = orderOperands(a, b);
+          return { kind, op: 'between', value: low, valueTo: high };
+        }
+        if (name !== 'between') return { kind, op: name as 'equals', value: from.value };
+        if (to.value === '') return undefined;
+        const [a, b] = from.value <= to.value ? [from.value, to.value] : [to.value, from.value];
+        return { kind, op: 'between', value: a, valueTo: b };
+      };
+      op.addEventListener('change', () => {
+        sync();
+        syncJoin();
+        options.resized();
+        flush();
+        commit();
+      });
+      for (const input of [from, to]) {
+        input.addEventListener('input', () => later(commit));
+        input.addEventListener('change', () => {
+          flush();
+          commit();
+        });
+        input.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          flush();
+          commit();
+        });
+      }
+      matchCase.addEventListener('change', commit);
+      return { el: row, op, reset, read };
+    };
+
+    const first = conditionRow(false);
+    const second = conditionRow(true);
+    // AND / OR between the two conditions, shown once there is a second one.
+    const joinName = `ae-grid-filter-join-${++joinCount}`;
+    const join = h('div', 'filter-join', {
+      role: 'radiogroup',
+      'aria-label': 'Combine conditions',
     });
-    for (const input of [from, to]) {
-      input.addEventListener('input', () => later(commit));
-      input.addEventListener('change', () => {
-        flush();
-        commit();
-      });
-      input.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        flush();
-        commit();
-      });
-    }
-    matchCase.addEventListener('change', commit);
+    const radios = (['and', 'or'] as const).map((value) => {
+      const radio = h('input', '', { type: 'radio', name: joinName, value });
+      const label = h('label', 'popup-check');
+      label.append(radio, h('span', '', undefined, value === 'and' ? 'And' : 'Or'));
+      join.appendChild(label);
+      radio.addEventListener('change', commit);
+      return radio;
+    });
+    const syncJoin = () => {
+      join.hidden = second.op.value === '';
+    };
+    condition.append(first.el, join, second.el);
+
+    readAll = () => {
+      const a = first.read();
+      const b = second.read();
+      if (a === undefined || b === undefined) return undefined;
+      if (a === null || b === null) return a ?? b;
+      return { kind: 'compound', join: radios[1].checked ? 'or' : 'and', conditions: [a, b] };
+    };
+    resetCondition = () => {
+      const parts: AeGridCondition[] =
+        current && current.kind === 'compound'
+          ? current.conditions.filter((part) => part.kind === kind)
+          : current && current.kind === kind
+            ? [current as AeGridCondition]
+            : [];
+      first.reset(parts[0]);
+      second.reset(parts[1]);
+      const or = !!current && current.kind === 'compound' && current.join === 'or';
+      radios[0].checked = !or;
+      radios[1].checked = or;
+      syncJoin();
+    };
     resetCondition();
   }
 

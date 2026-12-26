@@ -778,10 +778,17 @@ export const gridStyles = css`
   }
 
   .filter-condition,
+  .filter-condition-row,
   .filter-values {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+  }
+
+  /* AND / OR between the two conditions of a column filter. */
+  .filter-join {
+    display: flex;
+    gap: 0.75rem;
   }
 
   .popup [hidden] {

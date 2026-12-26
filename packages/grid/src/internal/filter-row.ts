@@ -70,6 +70,8 @@ function modeFor(col: Col, filter: AeGridFilter | undefined): Mode {
   if (!col.filterable) return 'none';
   // A filter the grid could not understand is shown in words; the panel replaces or clears it.
   if (filter && filter.kind === 'invalid') return 'summary';
+  // Two conditions do not fit one small control: they are shown in words and edited in the panel.
+  if (filter && filter.kind === 'compound') return 'summary';
   const unary =
     !!filter && filter.kind !== 'set' && (filter.op === 'blank' || filter.op === 'notBlank');
   switch (col.type) {

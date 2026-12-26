@@ -1,4 +1,4 @@
-import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
+import type { AeGridCompoundFilter, AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type {
   Col,
   DistinctOptions,
@@ -191,6 +191,43 @@ function exactOperand(value: unknown): number | bigint {
   return big !== null ? big : toNumber(value);
 }
 
+function isNumberCondition(filter: AeGridFilter): filter is AeGridNumberFilter {
+  return filter.kind === 'number';
+}
+
+/**
+ * The exact test of one number condition on a value that is a bigint, a number, or NaN for an
+ * empty cell. Comparing a bigint with a number by `<`, `>`, `==` is exact; `===` is never true.
+ */
+function exactTest(filter: AeGridNumberFilter): (v: number | bigint) => boolean {
+  const op = filter.op;
+  const a = exactOperand(filter.value);
+  const b = exactOperand(filter.valueTo);
+  return (v) => {
+    if (v !== v) return op === 'notEquals' || op === 'blank';
+    switch (op) {
+      case 'equals':
+        return v == a;
+      case 'notEquals':
+        return v != a;
+      case 'lt':
+        return v < a;
+      case 'lte':
+        return v <= a;
+      case 'gt':
+        return v > a;
+      case 'gte':
+        return v >= a;
+      case 'between':
+        return v >= a && v <= b;
+      case 'blank':
+        return false;
+      default:
+        return true;
+    }
+  };
+}
+
 /** Whether a number filter operand is an integer that a double cannot hold. */
 function isBigOperand(value: unknown): boolean {
   return typeof value === 'string' || typeof value === 'bigint';
@@ -252,7 +289,7 @@ export class Pipeline {
   /** Exact number filters in effect, by mask key: the filter, a signature of its operands, and the field read. */
   private masks = new Map<
     string,
-    { filter: AeGridNumberFilter; signature: string; field: string }
+    { filter: AeGridNumberFilter | AeGridCompoundFilter; signature: string; field: string }
   >();
   /** Cell editing: how often the keys behind an id were changed by edits; a hand-over under way starts over. */
   private edits = new Map<string, number>();
@@ -508,10 +545,13 @@ export class Pipeline {
    */
   private maskJob(id: string, col: Col): KeyJob {
     const source = this.source as RowSource;
-    const filter = (this.masks.get(id) as { filter: AeGridNumberFilter }).filter;
-    const op = filter.op;
-    const a = exactOperand(filter.value);
-    const b = exactOperand(filter.valueTo);
+    const filter = (this.masks.get(id) as { filter: AeGridNumberFilter | AeGridCompoundFilter })
+      .filter;
+    const tests =
+      filter.kind === 'compound'
+        ? filter.conditions.map((part) => exactTest(part as AeGridNumberFilter))
+        : [exactTest(filter)];
+    const all = filter.kind !== 'compound' || filter.join === 'and';
     const data = new Uint8Array(source.rowCount);
     return {
       key: { kind: 'n', type: 'number', data },
@@ -520,36 +560,12 @@ export class Pipeline {
         for (let i = from; i < to; i++) {
           const raw = source.value(i, col);
           const big = toBigInt(raw);
-          // Comparing a bigint with a number by `<`, `>`, `==` is exact; `===` is never true.
           const v = big !== null ? big : toNumber(raw);
-          let pass: boolean;
-          if (v !== v) {
-            pass = op === 'notEquals';
-          } else {
-            switch (op) {
-              case 'equals':
-                pass = v == a;
-                break;
-              case 'notEquals':
-                pass = v != a;
-                break;
-              case 'lt':
-                pass = v < a;
-                break;
-              case 'lte':
-                pass = v <= a;
-                break;
-              case 'gt':
-                pass = v > a;
-                break;
-              case 'gte':
-                pass = v >= a;
-                break;
-              case 'between':
-                pass = v >= a && v <= b;
-                break;
-              default:
-                pass = true;
+          let pass = all;
+          for (let k = 0; k < tests.length; k++) {
+            if (tests[k](v) !== all) {
+              pass = !all;
+              break;
             }
           }
           data[i] = pass ? 1 : 0;
@@ -582,9 +598,14 @@ export class Pipeline {
   }
 
   /** Route a number filter that needs exact comparison through a mask column. */
-  private exactFilter(col: Col, filter: AeGridNumberFilter): CoreFilter {
+  private exactFilter(col: Col, filter: AeGridNumberFilter | AeGridCompoundFilter): CoreFilter {
     const id = maskKeyId(col);
-    const signature = `${filter.op}|${String(filter.value)}|${String(filter.valueTo)}`;
+    const one = (part: AeGridNumberFilter) =>
+      `${part.op}|${String(part.value)}|${String(part.valueTo)}`;
+    const signature =
+      filter.kind === 'compound'
+        ? `${filter.join}:${filter.conditions.map((part) => one(part as AeGridNumberFilter)).join(':')}`
+        : one(filter);
     if (this.masks.get(id)?.signature !== signature) {
       // Other operands: whatever was computed or handed over for this column is void.
       this.masks.set(id, { filter, signature, field: col.field });
@@ -749,7 +770,31 @@ export class Pipeline {
     for (const spec of query.filters) {
       const { col, filter: input } = spec;
       let filter: CoreFilter | null;
-      if (
+      if (input.kind === 'compound') {
+        const numbers = col.type === 'number' && input.conditions.every(isNumberCondition);
+        const exact =
+          numbers &&
+          (input.conditions as AeGridNumberFilter[]).some(
+            (part) =>
+              part.op !== 'blank' &&
+              part.op !== 'notBlank' &&
+              (isBigOperand(part.value) || isBigOperand(part.valueTo) || this.isBig(col)),
+          );
+        if (exact) {
+          // One mask for the whole compound: both conditions are compared exactly, row by row.
+          filter = this.exactFilter(col, input);
+        } else {
+          const parts: CoreFilter[] = [];
+          for (const part of input.conditions) {
+            const core = coreFilter(col, part, col.type !== 'text');
+            if (core) parts.push(core);
+          }
+          filter =
+            parts.length === input.conditions.length
+              ? { col: keyId(col), kind: input.join === 'and' ? 'all' : 'any', op: '', parts }
+              : null;
+        }
+      } else if (
         input.kind === 'number' &&
         col.type === 'number' &&
         input.op !== 'blank' &&
@@ -1108,7 +1153,15 @@ export class Pipeline {
       if (ArrayBuffer.isView(source.column?.(col.field))) return;
       out.set(keyId(col), col);
     };
-    for (const spec of query.filters) if (spec.filter.kind === 'number') add(spec.col);
+    for (const spec of query.filters) {
+      const filter = spec.filter;
+      if (
+        filter.kind === 'number' ||
+        (filter.kind === 'compound' && filter.conditions.some(isNumberCondition))
+      ) {
+        add(spec.col);
+      }
+    }
     for (const item of query.sort) add(item.col);
     if (query.group && !query.tree) {
       for (const level of query.group.levels) add(level.col);

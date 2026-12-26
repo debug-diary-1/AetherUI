@@ -30,8 +30,10 @@ export interface KeyColumn {
 export interface CoreFilter {
   /** Key column id. */
   col: string;
-  kind: 'text' | 'number' | 'set';
+  /** 'all' and 'any' join the filters in `parts` (AND / OR) and have no operator of their own. */
+  kind: 'text' | 'number' | 'set' | 'all' | 'any';
   op: string;
+  parts?: CoreFilter[];
   /** Text needle. */
   text?: string;
   caseSensitive?: boolean;
@@ -701,20 +703,49 @@ export function pipelineCore(): PipelineCore {
   }
 
   /** Stage 1: keep rows that pass every column filter and the quick filter. */
+  /** The test of one filter, or of the filters a compound joins; null when its column is missing. */
+  function filterPredicate(f: CoreFilter, rowCount: number): ((i: number) => boolean) | null {
+    if (f.kind === 'all' || f.kind === 'any') {
+      const parts: Array<(i: number) => boolean> = [];
+      const list = f.parts || [];
+      for (let k = 0; k < list.length; k++) {
+        const part = filterPredicate(list[k], rowCount);
+        if (part) parts.push(part);
+      }
+      if (parts.length === 0) return null;
+      if (parts.length === 1) return parts[0];
+      const first = parts[0];
+      const second = parts[1];
+      if (parts.length === 2) {
+        return f.kind === 'all'
+          ? function (i) {
+              return first(i) && second(i);
+            }
+          : function (i) {
+              return first(i) || second(i);
+            };
+      }
+      const all = f.kind === 'all';
+      return function (i) {
+        for (let k = 0; k < parts.length; k++) if (parts[k](i) !== all) return !all;
+        return all;
+      };
+    }
+    const col = store[f.col];
+    if (!col) return null;
+    return f.kind === 'text'
+      ? textPredicate(col, f, rowCount)
+      : f.kind === 'set'
+        ? setPredicate(col, f)
+        : numberPredicate(col, f);
+  }
+
   function filterStage(request: CoreRequest): Uint32Array | null {
     if (request.none) return new Uint32Array(0);
     const predicates: Array<(i: number) => boolean> = [];
     for (let k = 0; k < request.filters.length; k++) {
-      const f = request.filters[k];
-      const col = store[f.col];
-      if (!col) continue;
-      predicates.push(
-        f.kind === 'text'
-          ? textPredicate(col, f, request.rowCount)
-          : f.kind === 'set'
-            ? setPredicate(col, f)
-            : numberPredicate(col, f),
-      );
+      const predicate = filterPredicate(request.filters[k], request.rowCount);
+      if (predicate) predicates.push(predicate);
     }
     if (request.quick) {
       const cols: StoredColumn[] = [];
