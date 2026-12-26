@@ -911,6 +911,29 @@ describe('ae-grid server-side rows', () => {
       expect((root(grid).activeElement as HTMLElement).textContent).to.equal(String(item(0).qty));
     });
 
+    it('keeps the rows in view where they are when the table turns out longer', async function () {
+      this.timeout(20000);
+      const { grid, server } = await remoteGrid({ total: 1_000_000 });
+      const el = viewport(grid);
+      // The middle of a scaled scroll range, assigned from outside.
+      await scrollToTop(grid, Math.round(el.scrollHeight / 2));
+      await settle(grid, server);
+      const first = rows(grid)[4];
+      const index = Number(first.getAttribute('aria-rowindex')) - 2;
+      const before = first.getBoundingClientRect().top;
+      expect(index).to.be.greaterThan(400_000);
+      // The next answer reports a longer table.
+      server.options.total = 1_300_000;
+      grid.refreshRows();
+      await settle(grid, server);
+      expect(grid.rowCount).to.equal(1_300_000);
+      expect(grid.getAttribute('aria-rowcount')).to.equal('1300001');
+      const after = row(grid, index) as HTMLElement;
+      expect(after === null).to.equal(false);
+      expect(Math.abs(after.getBoundingClientRect().top - before)).to.be.at.most(1);
+      expectRendered(grid, server);
+    });
+
     it('shows the empty state when an unknown result turns out empty, and takes a stated count', async () => {
       const grid = await mount({ columns, rowId: 'id' });
       const server = new FakeServer(grid, { total: 0, silentCount: true });
