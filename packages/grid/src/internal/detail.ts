@@ -10,6 +10,8 @@
  */
 import { announce } from './announce.js';
 import { DETAIL_COLUMN_ID } from './columns.js';
+import { DEFAULT_DETAIL_CACHE, DetailLoader, MAX_DETAIL_CACHE } from './detail-remote.js';
+import type { DetailRequester, DetailState } from './detail-remote.js';
 import type { CellRef, GridHost, GridLayer, RowSource, RowView } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 import { SparseRowMetrics } from './viewport.js';
@@ -38,6 +40,8 @@ const NESTED_HEADER = 36;
 const NESTED_ROW = 32;
 const NESTED_EMPTY = 64;
 const FIELD_ROW = 26;
+/** Server slice: height of a detail that is on its way from the server or could not be loaded. */
+const REMOTE_PENDING = 64;
 /** Up to this many open details their rows are looked up one by one; beyond, in one pass over the view. */
 const LOOKUP_EACH = 32;
 
@@ -95,6 +99,9 @@ const CONTAINED = [
   'ae-grid-fill',
   'ae-grid-aggregate-change',
   'ae-grid-formula-issues',
+  // Server slice
+  'ae-grid-rows-cancel',
+  'ae-grid-page-change',
 ];
 
 interface Config {
@@ -105,6 +112,9 @@ interface Config {
   fields: Array<{ field: string; label: string | null }>;
   height: number | null;
   maxHeight: number;
+  /** Server slice: the content is asked for when the detail is opened; details kept. */
+  remote: boolean;
+  cache: number;
 }
 
 interface Entry {
@@ -144,6 +154,11 @@ export interface DetailLayer extends GridLayer {
   element(rowId: unknown): HTMLElement | null;
   /** The grid's messages changed: the open details are built again with the new texts. */
   retext(): void;
+  // ---- server slice
+  /** How a detail that a server delivers is asked for (the remote layer's side requests). */
+  bindRequester(requester: DetailRequester): void;
+  /** Read details of the server again: one row's, or all that are kept. */
+  refresh(rowId?: unknown): void;
 }
 
 function isId(value: unknown): value is AeGridRowId {
@@ -179,7 +194,21 @@ function normalize(input: unknown): Config | null {
     fields: [],
     height: pixels(input.height, null, 'detail.height'),
     maxHeight: pixels(input.maxHeight, DEFAULT_MAX_HEIGHT, 'detail.maxHeight') as number,
+    remote: input.remote === true,
+    cache: DEFAULT_DETAIL_CACHE,
   };
+  if (input.remote !== undefined && input.remote !== null && typeof input.remote !== 'boolean') {
+    warn('detail.remote must be a boolean and was ignored');
+  }
+  const cache = input.remoteCache;
+  if (cache !== undefined && cache !== null) {
+    if (typeof cache === 'number' && Number.isFinite(cache)) {
+      config.cache = Math.min(MAX_DETAIL_CACHE, Math.max(1, Math.round(cache)));
+      if (config.cache !== cache) {
+        warn(`detail.remoteCache ${cache} was clamped to ${config.cache}`);
+      }
+    } else warn(`detail.remoteCache must be a number; using ${DEFAULT_DETAIL_CACHE}`);
+  }
   if (input.template !== undefined) {
     if (input.template !== 'keyValue') {
       warn(`detail.template ${describe(input.template)} is not known; "keyValue" is`);
@@ -206,11 +235,16 @@ function normalize(input: unknown): Config | null {
     }
     return config;
   }
-  if (typeof input.field !== 'string' || input.field === '' || !Array.isArray(input.columns)) {
+  // Server slice: the rows of a detail the server delivers are not a field of the row.
+  const fieldless = config.remote && (input.field === undefined || input.field === null);
+  if (
+    (!fieldless && (typeof input.field !== 'string' || input.field === '')) ||
+    !Array.isArray(input.columns)
+  ) {
     warn('detail needs { field, columns } or { template: "keyValue", fields } and was ignored');
     return null;
   }
-  config.field = input.field.slice(0, MAX_TEXT);
+  config.field = fieldless ? '' : (input.field as string).slice(0, MAX_TEXT);
   config.columns = input.columns as unknown[];
   return config;
 }
@@ -218,13 +252,17 @@ function normalize(input: unknown): Config | null {
 function publicConfig(config: Config): AeGridDetail {
   const out: AeGridDetail = { maxHeight: config.maxHeight };
   if (config.height !== null) out.height = config.height;
+  if (config.remote) {
+    out.remote = true;
+    out.remoteCache = config.cache;
+  }
   if (config.kind === 'fields') {
     out.template = 'keyValue';
     out.fields = config.fields.map((entry) =>
       entry.label === null ? entry.field : { field: entry.field, label: entry.label },
     );
   } else {
-    out.field = config.field;
+    if (config.field) out.field = config.field;
     out.columns = config.columns as AeGridDetail['columns'];
     if (config.rowId) out.rowId = config.rowId;
   }
@@ -251,6 +289,36 @@ export function detailLayer(): DetailLayer {
   const live = new Map<AeGridRowId, Live>();
   let serial = 0;
   let listening: HTMLElement | null = null;
+  // Server slice: details a server delivers (see internal/detail-remote.ts).
+  let requester: DetailRequester | null = null;
+  /** The detail that gets the focus when it is built again (its state changed while it had it). */
+  let focusNext: AeGridRowId | null = null;
+  const drawn = (id: AeGridRowId): boolean => live.has(id);
+  const loader = new DetailLoader(
+    () => requester,
+    (id, state) => remoteChanged(id, state),
+    () => (host ? host.msg('remoteNoRows') : ''),
+  );
+
+  /** A detail arrived or failed: it is built again, with its new height. */
+  function remoteChanged(id: AeGridRowId, state: DetailState): void {
+    const h = host;
+    if (!h || !expanded.has(id)) return;
+    remoteRedraw(id);
+    announce(
+      state.state === 'loaded'
+        ? h.msg('detailLoaded')
+        : state.state === 'error' && state.message
+          ? h.msg('detailErrorWith', { message: state.message })
+          : h.msg('detailError'),
+    );
+  }
+
+  /** The rows of a detail a server delivers; null while they are not here. */
+  function remoteRows(id: AeGridRowId): Array<Record<string, unknown>> | null {
+    const state = loader.peek(id);
+    return state && state.state === 'loaded' ? state.rows : null;
+  }
 
   // ---------------------------------------------------------------- geometry
 
@@ -258,8 +326,11 @@ export function detailLayer(): DetailLayer {
   function detailHeight(c: Config, source: RowSource, index: number): number {
     if (c.height !== null) return c.height;
     let content: number;
+    // Server slice: until its content is here a detail is as tall as its message.
+    const served = c.remote ? remoteRows(source.rowId(index)) : null;
+    if (c.remote && !served) return REMOTE_PENDING;
     if (c.kind === 'grid') {
-      const rows = source.row(index)?.[c.field];
+      const rows = served ?? source.row(index)?.[c.field];
       const count = Array.isArray(rows) ? rows.length : 0;
       content = NESTED_HEADER + (count > 0 ? count * NESTED_ROW : NESTED_EMPTY) + 2;
     } else {
@@ -402,6 +473,8 @@ export function detailLayer(): DetailLayer {
       });
     } else {
       expanded.delete(id);
+      // Server slice: nobody waits for a detail that was closed.
+      if (config.remote) loader.release(id);
     }
     version++;
     if (!h) return true;
@@ -416,7 +489,9 @@ export function detailLayer(): DetailLayer {
     h.viewChanged('detail', source);
     const detail: AeGridDetailToggleEventDetail = { rowId: id, rowIndex, expanded: on, source };
     h.emit('ae-grid-detail-toggle', detail);
-    announce(h.msg(on ? 'detailShown' : 'detailHidden'));
+    // Server slice: a detail that is still on its way says so.
+    const waits = on && config.remote && remoteRows(id) === null;
+    announce(h.msg(waits ? 'detailLoading' : on ? 'detailShown' : 'detailHidden'));
     return true;
   }
 
@@ -463,9 +538,40 @@ export function detailLayer(): DetailLayer {
     region.setAttribute('role', 'group');
     region.setAttribute('aria-label', h.msg('detailLabel'));
     region.id = `ae-grid-detail-${++serial}`;
-    const row = h.source.row(index);
+    let row = h.source.row(index);
     let content: HTMLElement;
-    if (c.kind === 'grid') {
+    // Server slice: the content comes from the server; until it is here the detail says so.
+    const state = c.remote ? loader.get(id, drawn) : null;
+    const served = state && state.state === 'loaded' ? state.rows : null;
+    if (served && c.kind === 'fields') row = served[0] ?? {};
+    if (state && state.state !== 'loaded') {
+      content = document.createElement('div');
+      if (state.state === 'loading') {
+        region.setAttribute('aria-busy', 'true');
+        content.className = 'detail-loading';
+        content.setAttribute('part', 'detail-loading');
+        content.textContent = h.msg('detailLoading');
+      } else {
+        content.className = 'detail-error';
+        content.setAttribute('part', 'detail-error');
+        const text = document.createElement('span');
+        text.textContent = state.message
+          ? h.msg('detailErrorWith', { message: state.message })
+          : h.msg('detailError');
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'detail-retry';
+        retry.setAttribute('part', 'detail-retry');
+        retry.textContent = h.msg('detailRetry');
+        retry.addEventListener('click', () => {
+          if (!expanded.has(id)) return;
+          loader.reload(id, drawn);
+          announce(h.msg('detailLoading'));
+          remoteRedraw(id);
+        });
+        content.append(text, retry);
+      }
+    } else if (c.kind === 'grid') {
       // The same element as the grid itself, so a detail is a full grid: windowed, sortable,
       // with its own keyboard handling.
       const nested = document.createElement(h.element.localName) as HTMLElement &
@@ -473,7 +579,7 @@ export function detailLayer(): DetailLayer {
       nested.className = 'detail-grid';
       nested.setAttribute('part', 'detail-grid');
       nested.setAttribute('aria-label', h.msg('detailLabel'));
-      const rows = row?.[c.field];
+      const rows = served ?? row?.[c.field];
       const outer = h.element as HTMLElement & Record<string, unknown>;
       const locale = outer.locale;
       if (typeof locale === 'string' && locale) nested.locale = locale;
@@ -551,6 +657,17 @@ export function detailLayer(): DetailLayer {
   function focusInto(id: AeGridRowId): void {
     const entry = live.get(id);
     if (!entry) return;
+    // Server slice: a detail that is on its way or failed has its message, or Retry, to focus.
+    const retry = entry.content.querySelector<HTMLElement>('.detail-retry');
+    if (retry) {
+      retry.focus({ preventScroll: true });
+      return;
+    }
+    if (entry.content.classList.contains('detail-loading')) {
+      entry.region.tabIndex = -1;
+      entry.region.focus({ preventScroll: true });
+      return;
+    }
     const content = entry.content as HTMLElement & { whenIdle?: () => Promise<void> };
     if (config && config.kind === 'grid' && typeof content.whenIdle === 'function') {
       // The nested grid may not have rendered yet.
@@ -660,6 +777,25 @@ export function detailLayer(): DetailLayer {
     }
     for (const [id, entry] of live) if (!seen.has(id)) destroy(id, entry);
     if (refocus !== null) focusInto(refocus);
+    // Server slice: a detail that had the focus when its content arrived keeps it.
+    if (focusNext !== null) {
+      const id = focusNext;
+      focusNext = null;
+      if (live.has(id)) focusInto(id);
+    }
+  }
+
+  /** Server slice: the state of a detail changed: it is built again, with its new height. */
+  function remoteRedraw(id: AeGridRowId): void {
+    const h = host;
+    const entry = live.get(id);
+    if (!h) return;
+    if (entry) {
+      if (holdsFocus(h, entry.region)) focusNext = id;
+      destroy(id, entry);
+    }
+    version++;
+    h.repaint();
   }
 
   /** A click on a toggle. The press before it made the cell active; the click itself is not a click on the row. */
@@ -705,6 +841,25 @@ export function detailLayer(): DetailLayer {
       configTick++;
       version++;
       for (const entry of expanded.values()) entry.view = null;
+      // Server slice: what was loaded belongs to the old setting.
+      loader.clear();
+      loader.limit = config ? config.cache : DEFAULT_DETAIL_CACHE;
+    },
+
+    bindRequester(next) {
+      requester = next;
+    },
+
+    refresh(rowId) {
+      if (!config || !config.remote) return;
+      const ids = rowId === undefined ? loader.ids() : isId(rowId) ? [rowId] : [];
+      for (const id of ids) {
+        // A detail that is drawn is read again now; the others when they are shown.
+        if (live.has(id) && expanded.has(id)) {
+          loader.reload(id, drawn);
+          remoteRedraw(id);
+        } else loader.release(id, true);
+      }
     },
 
     setExpanded(id, on, source) {

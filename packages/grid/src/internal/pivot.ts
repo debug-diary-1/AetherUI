@@ -141,6 +141,24 @@ export interface PivotLayer extends GridLayer {
   describeColumns(): AeGridPivotColumn[];
   /** Where a row of the pivot on display is among the row groups. */
   describeRow(sourceIndex: number): AeGridPivotRowInfo | null;
+  // ---- server slice
+  /**
+   * Show a pivot that was computed elsewhere (by a server): its value columns in display order
+   * and the source that holds its rows. Null ends it. Returns the id of each generated value
+   * column in the order given (`''` for an entry that made no column).
+   */
+  setExternal(result: ExternalPivot | null, columns: ColumnLookup): string[];
+}
+
+/** Server slice: a pivot the grid did not compute. */
+export interface ExternalPivot {
+  /** One per value column: its keys (null for a row total) and the index of its value. */
+  columns: ReadonlyArray<{ keys: AeGridGroupKey[] | null; value: number }>;
+  /** Value columns the whole pivot has; more than `columns.length` when it was cut. */
+  total: number;
+  source: RowSource;
+  /** False while the columns are not known yet (nothing is reported about the pivot then). */
+  ready: boolean;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -648,6 +666,15 @@ export function pivotLayer(): PivotLayer {
   const model = new ColumnModel();
   let table: PivotTable | null = null;
   let presentation: { columns: ColumnModel; source: RowSource } | null = null;
+  // Server slice: the columns of a pivot computed elsewhere, while one is on display.
+  let external: {
+    cols: Col[];
+    refs: Map<string, Ref>;
+    headers: Map<string, readonly ColumnGroupRef[]>;
+    total: number;
+    ready: boolean;
+  } | null = null;
+  let reportedExternal = '';
 
   // Reporting
   let reportedTable: PivotTable | null | undefined;
@@ -686,6 +713,36 @@ export function pivotLayer(): PivotLayer {
   /** Report a pivot once it is on screen: the event, the announcement and the column cap. */
   function report(): void {
     const h = host;
+    // Server slice: a pivot computed elsewhere is reported when its columns change.
+    if (h && external) {
+      if (!external.ready) return;
+      const config = resolved?.config ?? null;
+      const columnCount = external.cols.length - 1;
+      const key = `${JSON.stringify(config)}|${columnCount}|${external.total}`;
+      if (key === reportedExternal) return;
+      const configChanged = JSON.stringify(config) !== reportedJson;
+      reportedExternal = key;
+      reportedJson = JSON.stringify(config);
+      reportedShape = `${columnCount}|${external.total}`;
+      // The pivot computed here, when one follows, is reported whatever it is.
+      reportedTable = undefined;
+      const truncated = external.total > columnCount;
+      h.emit('ae-grid-pivot', {
+        pivot: config ? (JSON.parse(reportedJson) as AeGridPivot) : null,
+        rowCount: h.view.rowCount,
+        columnCount,
+        totalColumnCount: external.total,
+        truncated,
+        source: inputSource,
+      } satisfies AeGridPivotEventDetail);
+      if (truncated) {
+        announce(h.msg('pivotTruncated', { shown: columnCount, total: external.total }));
+      } else if (configChanged) {
+        announce(h.msg('pivotShown', { rows: h.view.rowCount, columns: columnCount }));
+      }
+      return;
+    }
+    reportedExternal = '';
     if (!h || table === reportedTable) return;
     reportedTable = table;
     const json = JSON.stringify(table ? (resolved?.config ?? null) : null);
@@ -760,6 +817,11 @@ export function pivotLayer(): PivotLayer {
      * rows (see `GeneratedHeaderGroups`); null while the grid shows its own columns.
      */
     headerGroups() {
+      // Server slice
+      const outside = external;
+      if (outside && presentation) {
+        return { token: outside, pathOf: (columnId) => outside.headers.get(columnId) ?? NO_HEADER };
+      }
       const shown = table;
       if (!shown || !presentation) return null;
       return { token: shown, pathOf: (columnId) => shown.headers.get(columnId) ?? NO_HEADER };
@@ -800,6 +862,9 @@ export function pivotLayer(): PivotLayer {
 
     transformView(view: RowView): RowView {
       const data = view.pivot;
+      // Server slice: the rows of a pivot computed elsewhere are shown as they are.
+      if (!data && external) return view;
+      external = null;
       if (!data) {
         table = null;
         presentation = null;
@@ -888,7 +953,7 @@ export function pivotLayer(): PivotLayer {
       };
       // The same pivot is already on display: its columns exist, so the state applies now.
       const next = normalizePivot(view.pivot, columns);
-      const now = table ? resolve(columns) : null;
+      const now = table || external ? resolve(columns) : null;
       if (next && now && JSON.stringify(next.config) === JSON.stringify(now.config)) applyHeld();
       return true;
     },
@@ -899,6 +964,23 @@ export function pivotLayer(): PivotLayer {
     },
 
     describeColumns() {
+      // Server slice
+      if (external && presentation) {
+        const outside = external;
+        const values = resolved ? resolved.values : [];
+        return outside.cols.map((col) => {
+          const ref = outside.refs.get(col.id) as Ref;
+          const value = ref.value === undefined ? null : (values[ref.value] ?? null);
+          return {
+            id: col.id,
+            kind: ref.kind,
+            keys: ref.keys ? ref.keys.slice() : null,
+            column: value ? value.col.id : null,
+            aggregate: value ? value.fn : null,
+            header: col.header,
+          };
+        });
+      }
       if (!table) return [];
       const values = table.data.query.values;
       return table.cols.map((col) => {
@@ -913,6 +995,97 @@ export function pivotLayer(): PivotLayer {
           header: col.header,
         };
       });
+    },
+
+    setExternal(result, columns) {
+      const pivot = result ? applied(columns) : null;
+      if (!result || !pivot) {
+        if (external) {
+          external = null;
+          presentation = null;
+        }
+        return [];
+      }
+      const cols: Col[] = [];
+      const refs = new Map<string, Ref>();
+      const headers = new Map<string, readonly ColumnGroupRef[]>();
+      const groups = new Map<string, ColumnGroupRef>();
+      const headerGroup = (run: string, id: string, header: string): ColumnGroupRef => {
+        let group = groups.get(run);
+        if (!group) {
+          group = { id: groups.has(`id\u0000${id}`) ? `${id}#${groups.size}` : id, header };
+          groups.set(run, group);
+          groups.set(`id\u0000${id}`, group);
+        }
+        return group;
+      };
+      const add = (col: Col, ref: Ref, header: readonly ColumnGroupRef[]): boolean => {
+        if (refs.has(col.id)) return false;
+        cols.push(col);
+        refs.set(col.id, ref);
+        headers.set(col.id, header);
+        return true;
+      };
+      const text = (key: AeGridGroupKey, col: Col): string =>
+        key === null ? msg('groupEmpty') : key === '' ? msg('groupEmptyText') : format(key, col);
+      const total = msg('total');
+      const P = pivot.columns.length;
+      const rowsHeader = pivot.rows.map((col) => col.header).join(' / ') || total;
+      add(
+        generated(PIVOT_ROWS_ID, rowsHeader, rowsHeader, null, null),
+        { kind: 'rows' },
+        pivot.columns.map((col, p) => headerGroup(`rows\u0000${p}`, `pivot:rows:${p}`, col.header)),
+      );
+      const ids: string[] = [];
+      for (const entry of result.columns) {
+        const value = pivot.values[entry.value];
+        if (!value || cols.length > HARD_MAX_COLUMNS) {
+          ids.push('');
+          continue;
+        }
+        const label = valueLabel(value, msg);
+        if (entry.keys === null) {
+          const id = `pivot:total:${valueSuffix(value)}`;
+          const made = add(
+            generated(id, `${total} / ${label}`, label, value.col, value.fn),
+            { kind: 'total', value: entry.value },
+            [headerGroup('total', 'pivot:total', total)],
+          );
+          ids.push(made ? id : '');
+          continue;
+        }
+        const keys = entry.keys.slice(0, P);
+        while (keys.length < P) keys.push(null);
+        const texts = keys.map((key, p) => text(key, pivot.columns[p]));
+        const id = `pivot:${JSON.stringify(keys.map(idKey))}:${valueSuffix(value)}`;
+        const path: ColumnGroupRef[] = [];
+        let run = '';
+        for (let p = 0; p < P; p++) {
+          run += `\u0000${keyToken(keys[p])}`;
+          path.push(
+            headerGroup(run, `pivot:${JSON.stringify(keys.slice(0, p + 1).map(idKey))}`, texts[p]),
+          );
+        }
+        const made = add(
+          generated(id, [...texts, label].join(' / '), label, value.col, value.fn),
+          { kind: 'value', keys, value: entry.value },
+          path,
+        );
+        ids.push(made ? id : '');
+      }
+      table = null;
+      external = {
+        cols,
+        refs,
+        headers,
+        total: Math.max(result.total, cols.length - 1),
+        ready: result.ready,
+      };
+      model.setGenerated(cols);
+      applyHeld();
+      presentation = { columns: model, source: result.source };
+      placeholders.clear();
+      return ids;
     },
 
     describeRow(sourceIndex) {

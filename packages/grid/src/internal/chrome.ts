@@ -20,16 +20,20 @@ export interface Chrome {
   readonly side: HTMLElement;
   /** Zero-sized cell that owns the chrome's dialogs (they are shown in the top layer). */
   readonly dialogs: HTMLElement;
-  /** Quick slice: cell under the rows, for the pager. */
-  readonly foot: HTMLElement;
-  /** Quick slice: show or hide the foot; `height` is a CSS length. */
-  setFoot(height: string | null): void;
   /** Show or hide the bar; `height` is a CSS length. */
   setBar(height: string | null): void;
   /** Show or hide the side bar; `width` is a CSS length. */
   setSide(position: 'start' | 'end', width: string | null): void;
   /** Keep the dialogs cell rendered while something is open in it. */
   setDialogs(open: boolean): void;
+  // ---- server slice
+  /**
+   * Cell below the rows, for the pager. It is in a row of its own after the rows, so that Tab
+   * reaches it after the grid.
+   */
+  readonly foot: HTMLElement;
+  /** Show or hide the cell below the rows; `height` is a CSS length. */
+  setFoot(height: string | null): void;
 }
 
 const registry = new WeakMap<HTMLElement, Chrome>();
@@ -61,10 +65,8 @@ export function chromeOf(host: GridHost): Chrome {
   const bar = h('div', 'chrome-bar', { role: 'gridcell' });
   const side = h('div', 'chrome-side', { role: 'gridcell' });
   const dialogs = h('div', 'chrome-dialogs', { role: 'gridcell' });
-  // Quick slice: the foot, under the rows and beside the side bar.
-  const foot = h('div', 'chrome-foot', { role: 'gridcell' });
-  bar.hidden = side.hidden = dialogs.hidden = foot.hidden = row.hidden = true;
-  row.append(bar, side, dialogs, foot);
+  bar.hidden = side.hidden = dialogs.hidden = row.hidden = true;
+  row.append(bar, side, dialogs);
   const root = base.parentNode as ParentNode & Node;
   // In front of everything the element's template renders, so a re-render never touches it.
   root.insertBefore(row, root.firstChild);
@@ -73,7 +75,7 @@ export function chromeOf(host: GridHost): Chrome {
   const under = base.style.getPropertyValue(FOOT);
   if (under) row.style.setProperty(FOOT, under);
   const sync = () => {
-    row.hidden = bar.hidden && side.hidden && dialogs.hidden && foot.hidden;
+    row.hidden = bar.hidden && side.hidden && dialogs.hidden;
   };
   const setVar = (name: string, value: string | null) => {
     for (const el of [row, base]) {
@@ -101,7 +103,22 @@ export function chromeOf(host: GridHost): Chrome {
   const ruler = h('div', 'chrome-side-ruler', { 'aria-hidden': 'true' });
   side.append(ruler);
   new ResizeObserver(measureSide).observe(ruler);
+  // ---- server slice: the row after the rows
+  const after = h('div', 'chrome chrome-after', { role: 'row', part: 'chrome' });
+  const foot = h('div', 'chrome-foot', { role: 'gridcell' });
+  after.hidden = foot.hidden = true;
+  after.append(foot);
+  // Behind everything the element's template renders: the template is one fixed element, which
+  // a re-render updates in place.
+  root.appendChild(after);
   const chrome: Chrome = {
+    foot,
+    setFoot(height) {
+      foot.hidden = after.hidden = height === null;
+      setVar('--_foot', height);
+      if (height === null) after.style.removeProperty('--_foot');
+      else after.style.setProperty('--_foot', height);
+    },
     bar,
     side,
     dialogs,
@@ -120,12 +137,6 @@ export function chromeOf(host: GridHost): Chrome {
     },
     setDialogs(open) {
       dialogs.hidden = !open;
-      sync();
-    },
-    foot,
-    setFoot(height) {
-      foot.hidden = height === null;
-      setVar('--_foot', height);
       sync();
     },
   };

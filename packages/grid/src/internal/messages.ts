@@ -533,6 +533,19 @@ export const DEFAULT_MESSAGES = {
   formulaNotANumber: 'The result is not a number that can be shown',
   formulaIssuesFound: '{count} calculated columns cannot be computed',
   'formulaIssuesFound#one': '{count} calculated column cannot be computed',
+  // ---- server slice
+  serverNoGroups: 'The answer held no groups.',
+  serverOpenLimit: 'At most {limit} rows can be open at once. Close some first.',
+  pagerSummary: 'Rows {from} to {to} of {total}',
+  pagerSummaryOpen: 'Rows {from} to {to}',
+  pagerEmpty: 'Rows 0 of 0',
+  pagerSize: 'Rows per page',
+  pagerAnnounceOpen: 'Page {page}',
+  detailLoading: 'Loading details',
+  detailLoaded: 'Details loaded',
+  detailError: 'The details could not be loaded.',
+  detailErrorWith: 'The details could not be loaded: {message}',
+  detailRetry: 'Retry',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;

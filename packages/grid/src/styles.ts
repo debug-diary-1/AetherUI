@@ -3722,4 +3722,231 @@ export const gridStyles = css`
   }
 
   /* ---------------------------------------------------------------- end quick slice: rows between grids */
+
+  /* ---------------------------------------------------------------- server slice */
+
+  /*
+   * The pager is a cell of a chrome row after the rows (see internal/chrome.ts and
+   * internal/pager.ts). The wrapper and the side bar give up the height it takes.
+   */
+  .base {
+    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
+  }
+
+  .chrome-side {
+    inset-block-end: var(--_foot, 0px);
+  }
+
+  .chrome-foot {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    box-sizing: border-box;
+    height: var(--_foot, 0px);
+    pointer-events: auto;
+    color: var(--ae-grid-pager-fg, var(--ae-grid-chrome-fg, var(--ae-grid-header-fg, var(--_fg))));
+    background: var(
+      --ae-grid-pager-bg,
+      var(
+        --ae-grid-chrome-bg,
+        var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
+      )
+    );
+    border-top: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 0.5rem;
+    overflow: hidden;
+    font-size: var(--ae-grid-pager-font-size, 0.8125rem);
+    white-space: nowrap;
+  }
+
+  .pager-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pager-size-label,
+  .pager-page-label,
+  .pager-nav {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .pager-size,
+  .pager-page {
+    box-sizing: border-box;
+    height: 1.75rem;
+    margin: 0;
+    padding: 0 0.25rem;
+    font: inherit;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-input-bg, var(--_bg));
+    border: 1px solid var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
+    border-radius: 3px;
+  }
+
+  .pager-page {
+    width: 3.5rem;
+    text-align: center;
+  }
+
+  .pager-button {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+
+  .pager-button:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+
+  .pager-button[aria-disabled='true'] {
+    opacity: 0.4;
+    background: none;
+    cursor: default;
+  }
+
+  .pager-size:focus-visible,
+  .pager-page:focus-visible,
+  .pager-button:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -1px;
+  }
+
+  /* A chevron that points to the end (next, last) or to the start (previous, first). */
+  .pager-glyph::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-block-end: 2px solid currentColor;
+    border-inline-end: 2px solid currentColor;
+    transform: translate(-70%, -50%) rotate(-45deg);
+  }
+
+  .pager-glyph:dir(rtl)::before {
+    transform: translate(-30%, -50%) rotate(45deg);
+  }
+
+  .pager-first .pager-glyph::before,
+  .pager-previous .pager-glyph::before {
+    transform: translate(-30%, -50%) rotate(135deg);
+  }
+
+  .pager-first .pager-glyph:dir(rtl)::before,
+  .pager-previous .pager-glyph:dir(rtl)::before {
+    transform: translate(-70%, -50%) rotate(-135deg);
+  }
+
+  /* First and last: the chevron runs into a bar. */
+  .pager-first .pager-glyph::after,
+  .pager-last .pager-glyph::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    height: 0.625rem;
+    border-inline-start: 2px solid currentColor;
+    transform: translateY(-50%);
+  }
+
+  .pager-first .pager-glyph::after {
+    inset-inline-start: 0.3125rem;
+  }
+
+  .pager-last .pager-glyph::after {
+    inset-inline-end: 0.3125rem;
+  }
+
+  /* A detail whose content is on its way from the server, or could not be loaded. */
+  .detail-loading,
+  .detail-error {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    box-sizing: border-box;
+    min-height: 3rem;
+    padding: 0.5rem var(--ae-grid-cell-padding-x, 0.75rem);
+  }
+
+  .detail-loading {
+    color: var(
+      --ae-grid-overlay-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .detail-error {
+    color: var(--ae-grid-row-error-fg, var(--ae-text-danger, var(--_fg)));
+  }
+
+  .detail-retry {
+    flex: none;
+    margin: 0;
+    padding: 0 0.5rem;
+    font: inherit;
+    line-height: 1.5;
+    color: var(--_fg);
+    background: none;
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .detail-retry:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+
+  .detail-retry:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: 1px;
+  }
+
+  @media (forced-colors: active) {
+    .chrome-foot {
+      border-color: CanvasText;
+    }
+
+    .pager-button,
+    .detail-retry {
+      border-color: ButtonText;
+    }
+
+    .pager-button[aria-disabled='true'] {
+      opacity: 1;
+      color: GrayText;
+      border-color: GrayText;
+    }
+
+    .pager-size:focus-visible,
+    .pager-page:focus-visible,
+    .pager-button:focus-visible,
+    .detail-retry:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end server slice */
 `;

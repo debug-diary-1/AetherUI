@@ -44,6 +44,8 @@ import {
   REGION_CENTER,
   ROW_GROUP,
   ROW_REMOTE_ERROR,
+  ROW_SERVER_GROUP,
+  ROW_SERVER_TOTAL,
   ROW_TOTAL,
 } from './internal/contracts.js';
 import type { DetailLayer } from './internal/detail.js';
@@ -115,6 +117,10 @@ import type {
   AeGridPinnedRows,
   AeGridRemote,
   AeGridRowsResponse,
+  AeGridRemotePageInfo,
+  AeGridRefreshOptions,
+  AeGridRowChanges,
+  AeGridRowChangesResult,
   AeGridFilterValuesResponse,
   AeGridGroupItem,
   AeGridGroupKey,
@@ -230,6 +236,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridPinnedRows} pinnedRows - Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
  * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
  * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce, timeout }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
+ * @property {number} page - Server slice: with `remote.pagination`, the page on display (zero-based)
+ * @property {number} pageSize - Server slice: with `remote.pagination`, the rows per page (1 to 1000)
  * @property {AeGridColumnGroup[]} columnGroups - Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
  * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
@@ -275,6 +283,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridDetailToggleEventDetail>} ae-grid-detail-toggle - The detail of a row was opened or closed
  * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
  * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
+ * @fires {CustomEvent<AeGridRowsCancelEventDetail>} ae-grid-rows-cancel - Server-side rows: the grid no longer waits for these rows requests (`requestIds`), so the page can stop working on them
+ * @fires {CustomEvent<AeGridPageChangeEventDetail>} ae-grid-page-change - With `remote.pagination`: the page, the page size or the number of pages changed
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  * @fires {CustomEvent<AeGridContextMenuEventDetail>} ae-grid-context-menu - The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
@@ -358,6 +368,14 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart detail-value - Value of a field in a `keyValue` detail
  * @csspart row-error - Message on a row whose block the server failed to deliver
  * @csspart retry-button - Button on such a row that asks for the rows again
+ * @csspart pager - Server slice: the strip under the rows that moves between pages
+ * @csspart pager-summary - Text of the pager that says which rows are shown
+ * @csspart pager-size - The select of the pager that sets the rows per page
+ * @csspart pager-button - A button of the pager (first, previous, next, last page)
+ * @csspart pager-page - The field of the pager that holds the page number
+ * @csspart detail-loading - Server slice: shown in a detail while its content is on the way
+ * @csspart detail-error - Server slice: message in a detail whose content could not be loaded
+ * @csspart detail-retry - Server slice: button in such a detail that asks again
  * @csspart header-group-row - A header row above the column header row: column groups, or the keys of a pivot
  * @csspart header-group-cell - The header cell of a column group or of a pivot key, spanning its columns
  * @csspart header-group-label - Text of such a header cell
@@ -521,6 +539,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-note-border-color - Border of the note popover
  * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-pager-height - Server slice: height of the pager (default 2.5rem)
+ * @cssproperty --ae-grid-pager-bg - Background of the pager
+ * @cssproperty --ae-grid-pager-fg - Text color of the pager
+ * @cssproperty --ae-grid-pager-font-size - Font size of the pager
  * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
  * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
  * @cssproperty --ae-grid-formula-error-color - Text color of a calculated cell that shows an error marker
@@ -832,6 +854,17 @@ export class AeGrid extends LitElement {
     // One header above the columns: while a pivot is on display, the header rows show the pivot
     // keys of its generated columns; the application's column groups return with its columns.
     this._colGroups.setGenerated(() => this._pivoting.headerGroups());
+    // Server slice: a detail the server delivers is asked for like rows are.
+    this._detail.bindRequester({
+      ask: (extra, handler) => this._remote.askRows(extra, handler),
+      cancel: (requestId) => this._remote.cancelAsk(requestId),
+    });
+    // Server slice: a pivot the server computed is shown through the pivot layer's columns.
+    this._remote.bindPivot((result) => {
+      const ids = this._pivoting.setExternal(result, this._userColumns);
+      this._modelsDirty = true;
+      return ids;
+    });
     // Calculated columns slice: results are computed by the pipeline; when they arrive, cells
     // that were painted without them are painted again.
     this._formulas.attach(this._pipeline, this._messages.text);
@@ -1285,13 +1318,16 @@ export class AeGrid extends LitElement {
 
   /** Expand every group. */
   expandAll(): void {
-    this._grouping.setAll(true, 'api');
+    // Server slice: the levels of a server are opened by the layer that loads them.
+    if (this._remote.levels) this._remote.setAll(true, 'api');
+    else this._grouping.setAll(true, 'api');
     this.requestUpdate();
   }
 
   /** Collapse every group. */
   collapseAll(): void {
-    this._grouping.setAll(false, 'api');
+    if (this._remote.levels) this._remote.setAll(false, 'api');
+    else this._grouping.setAll(false, 'api');
     this.requestUpdate();
   }
 
@@ -1301,6 +1337,7 @@ export class AeGrid extends LitElement {
    */
   setRowExpanded(rowIndex: number, expanded: boolean): boolean {
     if (!Number.isInteger(rowIndex)) return false;
+    if (this._remote.levels) return this._remote.setRowExpanded(rowIndex, !!expanded, 'api');
     return this._grouping.setRowExpanded(rowIndex, !!expanded, 'api');
   }
 
@@ -1310,7 +1347,8 @@ export class AeGrid extends LitElement {
    * the group appears.
    */
   setGroupExpanded(path: AeGridGroupKey[], expanded: boolean): void {
-    this._grouping.setGroupExpanded(path, !!expanded, 'api');
+    if (this._remote.levels) this._remote.setPathExpanded(path, !!expanded, 'api');
+    else this._grouping.setGroupExpanded(path, !!expanded, 'api');
     this.requestUpdate();
   }
 
@@ -1320,6 +1358,9 @@ export class AeGrid extends LitElement {
     const kind = this._view.kindAt(rowIndex);
     // Server-side rows slice: a row of a block the server failed to deliver.
     if (kind === ROW_REMOTE_ERROR) return 'error';
+    // Server slice: the groups and the total row a server delivered.
+    if (kind === ROW_SERVER_GROUP) return 'group';
+    if (kind === ROW_SERVER_TOTAL) return 'total';
     return kind === ROW_GROUP ? 'group' : kind === ROW_TOTAL ? 'total' : 'data';
   }
 
@@ -1415,7 +1456,9 @@ export class AeGrid extends LitElement {
     this._autoDirty = true;
     // A pivot is computed from all rows: it waits until rows are local again.
     const was = this._pivoting.active(this._userColumns);
-    this._pivoting.setSuspended(this._remote.config !== null);
+    // Server slice: unless the server pivots (`remote.pivot`).
+    const config = this._remote.config;
+    this._pivoting.setSuspended(config !== null && !config.pivot);
     const now = this._pivoting.active(this._userColumns);
     if (was !== now) {
       this._grouping.setPivoting(now, true);
@@ -1444,12 +1487,81 @@ export class AeGrid extends LitElement {
     return this._remote.fail(requestId, message);
   }
 
-  /** Server-side rows: forget every loaded row and ask again for the rows on screen. */
-  refreshRows(): void {
+  /**
+   * Server-side rows: forget every loaded row and ask again for the rows on screen. Server
+   * slice: with `{ groupKeys }` (the groups a level is inside; `[]` is the top level) or
+   * `{ parentId }` (tree rows), only the rows of that level and of the levels below it are read
+   * again; what is open stays open.
+   */
+  refreshRows(options?: AeGridRefreshOptions): void {
     if (!this._remote.config) return;
+    if (options !== undefined && options !== null) {
+      if (!this._remote.refreshLevel(options)) {
+        warn('refreshRows(): no loaded level matches the options; nothing was refreshed');
+      }
+      return;
+    }
     this._remote.purge();
+    // The details a server delivered are as old as the rows.
+    this._detail.refresh();
     this._pipelineDirty = true;
     this.requestUpdate();
+  }
+
+  /**
+   * Server slice: with `detail.remote`, read the detail of a row again (or, without an id, every
+   * detail that was loaded). A detail on display is asked for at once, the others when they are
+   * shown next.
+   */
+  refreshDetail(rowId?: AeGridRowId): void {
+    this._detail.refresh(rowId);
+  }
+
+  /**
+   * Server slice: show changes the server already made without reading rows again.
+   * `{ add, addIndex, groupKeys | parentId, update, remove, groups }`: `remove` takes row ids,
+   * `update` rows that replace the loaded rows with the same id, `add` rows that go into one
+   * level (the top one, the innermost group named by `groupKeys`, or the children of `parentId`)
+   * at `addIndex` (default: its end), and `groups` new counts and aggregates of group rows. The
+   * selection, the active cell and the scroll position stay with their rows. Returns
+   * `{ added, updated, removed, missed }`; rows that are not loaded are counted as `missed`.
+   */
+  applyRowChanges(changes: AeGridRowChanges): AeGridRowChangesResult {
+    if (!this._remote.config) {
+      warn('applyRowChanges() needs server-side rows (remote); assign data instead');
+      return { added: 0, updated: 0, removed: 0, missed: 0 };
+    }
+    return this._remote.applyChanges(changes);
+  }
+
+  /**
+   * Server slice: with `remote.pagination`, the page on display, zero-based. Assigning a page
+   * beyond the last one shows the last one. 0 while rows are not paged.
+   */
+  get page(): number {
+    return this._remote.pageInfo?.page ?? 0;
+  }
+
+  set page(value: number) {
+    this._remote.setPage(value, 'api');
+  }
+
+  /** Server slice: with `remote.pagination`, the rows per page (1 to 1000). 0 while rows are not paged. */
+  get pageSize(): number {
+    return this._remote.pageInfo?.pageSize ?? 0;
+  }
+
+  set pageSize(value: number) {
+    this._remote.setPageSize(value, 'api');
+  }
+
+  /**
+   * Server slice: where a paged grid is, `{ page, pageSize, pageCount, rowCount, firstRow,
+   * lastRow, pageSizes }` (`pageCount` and `rowCount` are `null` while the server has not said
+   * how many rows there are), or `null` while rows are not paged.
+   */
+  get pageInfo(): AeGridRemotePageInfo | null {
+    return this._remote.pageInfo;
   }
 
   /**
@@ -2166,6 +2278,8 @@ export class AeGrid extends LitElement {
     if (Object.keys(aggregates).length > 0) view.aggregates = aggregates;
     // Grouping slice: layers add their own keys (only when they differ from the default view).
     for (const layer of this._layers) Object.assign(view, layer.viewState?.(this._userColumns));
+    // Server slice: a later layer takes a key back by setting it to undefined.
+    if (view.expansion === undefined) delete view.expansion;
     return view;
   }
 
@@ -2300,6 +2414,11 @@ export class AeGrid extends LitElement {
     if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) return null;
     const source = this._view.sourceAt(rowIndex);
     if (source < 0) {
+      // Server slice: so do the groups and the total row a server delivered.
+      const served = this._remote.describeRow(rowIndex, (value, col) =>
+        this._formatter.text(value, col),
+      );
+      if (served) return served;
       // Grouping slice: group rows and the total row describe themselves.
       return this._grouping.describeRow(rowIndex, {
         format: (value, col) => this._formatter.text(value, col),
@@ -2310,10 +2429,12 @@ export class AeGrid extends LitElement {
       data: this._shown.row(source),
     };
     // Grouping slice: with tree data, a row also reports where it is in the tree.
-    const tree = this._grouping.treeInfo(rowIndex);
+    const tree = this._remote.treeInfo(rowIndex) ?? this._grouping.treeInfo(rowIndex);
     if (tree) info.tree = tree;
     // Pivot slice: a row of a pivot reports its row group.
-    const pivot = this._pivoting.shown ? this._pivoting.describeRow(source) : null;
+    const pivot = this._pivoting.shown
+      ? (this._remote.pivotInfo(rowIndex) ?? this._pivoting.describeRow(source))
+      : null;
     if (pivot) info.pivot = pivot;
     return info;
   }
@@ -2686,7 +2807,8 @@ export class AeGrid extends LitElement {
     this._pipelineView = null;
     // With sorting or filtering active there is nothing valid to show until the pipeline has run.
     this._view = plain
-      ? new IndexView(null, this._source.rowCount)
+      ? // Server slice: the rows of a server are laid out by its store (levels, a page).
+        ((remote ? this._remote.view : null) ?? new IndexView(null, this._source.rowCount))
       : new IndexView(new Uint32Array(0), 0);
     this._placeholder = !plain;
     this._contentVersion++;
@@ -2846,14 +2968,21 @@ export class AeGrid extends LitElement {
     // Server-side rows slice: the server answers the query, so it must get the sort and the
     // filters as they were asked for. Layers that reshape the query for a local computation (a
     // pivot moves the sort into its own request) are not asked while rows are remote.
-    const remote = this._remote.run(query, this._rowId);
+    // Server slice: the server may group, pivot or serve a tree (`remote.group`, `.pivot`, `.tree`).
+    const extras = {
+      columns: this._userColumns,
+      group: this._grouping.group(this._userColumns),
+      grandTotal: this._grouping.grandTotal,
+      pivot: this._pivoting.pivot(this._userColumns),
+    };
+    const remote = this._remote.run(query, this._rowId, extras);
     if (remote) {
+      const serves = this._remote.serves(extras);
       if (
-        this._pivoting.pivot(this._userColumns) !== null ||
-        this._grouping.group(this._userColumns).length > 0 ||
+        (extras.pivot !== null && !serves.pivot) ||
+        ((extras.group.length > 0 || extras.grandTotal) && !serves.group && !serves.pivot) ||
         this._grouping.tree !== null ||
-        this._grouping.grandTotal ||
-        Object.keys(this._userColumns.getAggregates()).length > 0
+        (Object.keys(this._userColumns.getAggregates()).length > 0 && !serves.group)
       ) {
         warn(
           'pivot, group, tree, grandTotal and aggregates are computed from all rows; they are not applied while rows are remote',
@@ -4023,6 +4152,13 @@ export class AeGrid extends LitElement {
       resetEditHistory: () => grid._editing?.forget(),
       get shownSource() {
         return grid._shownSource();
+      },
+      // Server slice
+      replaceSource: (source, view) => {
+        grid._source = source;
+        grid._selectionVersion++;
+        grid._adoptView(view);
+        grid.requestUpdate();
       },
       setCellWidget: (widget) => {
         grid._cellWidget = widget;

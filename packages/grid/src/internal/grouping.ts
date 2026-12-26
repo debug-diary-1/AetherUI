@@ -959,6 +959,12 @@ export function groupingLayer(): GroupingLayer {
   function decorate(): void {
     const h = host;
     if (!h) return;
+    // Server slice: the levels of a server are drawn and described by the remote layer.
+    if (h.view.serverLevels) {
+      for (const row of decorated) undecorate(row);
+      decorated.clear();
+      return;
+    }
     const d = live();
     const role = h.element.getAttribute('role');
     const wanted = d && d.depth > 0 ? 'treegrid' : 'grid';
@@ -1192,7 +1198,8 @@ export function groupingLayer(): GroupingLayer {
       if (!groups) {
         data = null;
         positions = leaves = null;
-        syncPinned(null);
+        // Server slice: the total row of a server's groups is the remote layer's.
+        if (!view.serverLevels) syncPinned(null);
         issues = null;
         issuesKey = '';
         return view;
