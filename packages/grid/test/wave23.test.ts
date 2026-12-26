@@ -2021,4 +2021,116 @@ describe('ae-grid second and third wave together', () => {
       expect(said.length).to.be.greaterThan(5);
     });
   });
+
+  describe('smaller meetings', () => {
+    it('sums pending values in the status bar, counts server rows as they arrive, and keeps cut off a pivot', async () => {
+      const data = orders(600);
+      const grid = await mount(
+        {
+          columns: columns(),
+          data,
+          ...EVERYTHING,
+          detail: { field: 'lines', columns: [{ id: 'no', header: 'No' }] },
+          grandTotal: true,
+        },
+        { width: 1200, height: 420 },
+      );
+      // The status bar sums what the cells show: a pending quantity counts, the calculated
+      // total beside it still shows the committed inputs.
+      const statuses = collect<{ range: { sum: number; count: number } | null }>(
+        grid,
+        'ae-grid-status-change',
+      );
+      grid.focusCell(0, 'qty');
+      grid.paste('100');
+      grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'qty', endColumn: 'total' }] as never;
+      await grid.whenIdle();
+      await wait(80);
+      expect(textAt(grid, 0, 'qty')).to.equal('100');
+      expect(textAt(grid, 0, 'total')).to.equal(String(total(data[0])));
+      expect(statuses[statuses.length - 1].range).to.include({
+        count: 4,
+        sum: 100 + total(data[0]) + data[1].qty + total(data[1]),
+      });
+      grid.ranges = [];
+      grid.discardEdits();
+      // The grid's own detail column has no value: its cell items are there, disabled.
+      const own = await openMenu(grid, 1, 'ae-grid:detail');
+      expect(own?.all).to.include.members(['Cut', 'Edit cell', 'Add note…']);
+      for (const label of ['Copy', 'Cut', 'Edit cell', 'Clear cell', 'Add note…']) {
+        expect(own?.enabled, label).to.not.include(label);
+      }
+      grid.closeContextMenu();
+      // The column menu's Aggregate choice reports like the side bar's Values zone.
+      const changes = collect<{ columnId: string; aggregate: string | null; source: string }>(
+        grid,
+        'ae-grid-aggregate-change',
+      );
+      grid.openColumnMenu('price');
+      await grid.whenIdle();
+      const aggregate = menuItem(grid, 'Aggregate');
+      aggregate.focus();
+      press(grid, 'ArrowRight');
+      await grid.whenIdle();
+      (
+        [
+          ...root(grid).querySelectorAll<HTMLElement>('[part~="submenu"] [role="menuitemradio"]'),
+        ].find((el) => labelOf(el) === 'Maximum') as HTMLElement
+      ).click();
+      await grid.whenIdle();
+      expect(changes).to.deep.equal([{ columnId: 'price', aggregate: 'max', source: 'user' }]);
+      expect(grid.aggregates).to.deep.equal({ price: 'max' });
+      grid.aggregates = { price: 'min' };
+      await grid.whenIdle();
+      expect(changes.length).to.equal(1);
+      // A cut in a pivot is a copy: nothing is emptied, nothing is staged.
+      grid.pivot = PIVOT;
+      await grid.whenIdle();
+      grid.ranges = [
+        {
+          startRow: 0,
+          endRow: 1,
+          startColumn: 'pivot:[2020]:total:sum',
+          endColumn: 'pivot:[2021]:total:sum',
+        },
+      ] as never;
+      const cuts = collect<AeGridCutEventDetail>(grid, 'ae-grid-cut');
+      const before = [0, 1].map((rowIndex) => textAt(grid, rowIndex, 'pivot:[2020]:total:sum'));
+      const cut = await grid.cut();
+      expect(cut.text.split('\n').length).to.equal(2);
+      expect(cut.cleared).to.equal(0);
+      expect(cut.requested).to.equal(0);
+      expect(cuts.length).to.equal(1);
+      expect(grid.pendingCount).to.equal(0);
+      expect(
+        [0, 1].map((rowIndex) => textAt(grid, rowIndex, 'pivot:[2020]:total:sum')),
+      ).to.deep.equal(before);
+      grid.pivot = null;
+      grid.ranges = [];
+      await grid.whenIdle();
+      // Server-side rows: the find counts the loaded rows, and counts again when more arrive.
+      const finds = collect<AeGridFindEventDetail>(grid, 'ae-grid-find');
+      grid.columns = columns().filter((column) => !column.formula);
+      grid.data = [];
+      grid.addEventListener('ae-grid-rows-request', (event) => {
+        const detail = (event as CustomEvent<AeGridRowsRequestEventDetail>).detail;
+        grid.provideRows(detail.requestId, {
+          rows: data.slice(detail.startRow, detail.endRow) as never,
+          rowCount: data.length,
+        });
+      });
+      grid.remote = { rowCount: data.length };
+      await settled(grid);
+      const first = await found(grid, 'Order');
+      expect(first.partial).to.equal(true);
+      expect(first.matchCount).to.equal(100);
+      grid.scrollToRow(400);
+      await settled(grid);
+      await wait(200);
+      const last = finds[finds.length - 1];
+      expect(last.searching).to.equal(false);
+      expect(last.matchCount).to.be.greaterThan(100);
+      expect(last.partial).to.equal(true);
+    });
+  });
 });
