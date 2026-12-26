@@ -23,6 +23,7 @@ export interface Col {
   readonly resizable: boolean;
   readonly hidden: boolean;
   readonly format: AeGridFormat | null;
+  readonly collation: 'natural' | 'locale' | 'binary';
   /** Set for columns the grid adds itself (for example the selection checkbox column). */
   readonly special: 'select' | null;
 }

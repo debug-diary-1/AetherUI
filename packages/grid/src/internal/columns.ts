@@ -86,6 +86,14 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     if (ALIGNS.includes(raw.align as string)) align = raw.align as string;
     else warn(`column "${id}": unknown align ${describe(raw.align)}`);
   }
+  let collation: Col['collation'] = 'natural';
+  if (raw.collation !== undefined) {
+    if (raw.collation === 'natural' || raw.collation === 'locale' || raw.collation === 'binary') {
+      collation = raw.collation;
+    } else {
+      warn(`column "${id}": unknown collation ${describe(raw.collation)}`);
+    }
+  }
   const header =
     typeof raw.header === 'string'
       ? raw.header.slice(0, MAX_TEXT)
@@ -108,6 +116,7 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     resizable: bool(raw.resizable, true, `"${id}".resizable`),
     hidden: bool(raw.hidden, false, `"${id}".hidden`),
     format: raw.format === undefined ? null : normalizeFormat(raw.format, id),
+    collation,
     special: null,
   };
 }
@@ -128,6 +137,7 @@ const SELECT_COLUMN: Col = {
   resizable: false,
   hidden: false,
   format: null,
+  collation: 'natural',
   special: 'select',
 };
 

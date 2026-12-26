@@ -189,6 +189,7 @@ export class Renderer {
     rec.el.className = cls;
     rec.el.style.cssText = style;
     rec.el.setAttribute('aria-colindex', String(laid.index + 1));
+    rec.el.setAttribute('data-column-id', laid.col.id);
   }
 
   private leftWidth = 0;
@@ -317,6 +318,7 @@ export class Renderer {
       row.viewIndex = viewIndex;
       row.source = source;
       row.contentVersion = state.contentVersion;
+      row.el.setAttribute('data-row-id', source < 0 ? '' : String(state.source.rowId(source)));
       const selected = state.selectable ? source >= 0 && state.isSelected(source) : null;
       if (selected !== row.selected) {
         row.selected = selected;

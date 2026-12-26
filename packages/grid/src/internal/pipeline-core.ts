@@ -39,6 +39,8 @@ export interface CoreSort {
   col: string;
   dir: 1 | -1;
   nullsFirst: boolean;
+  /** Text ordering: 'natural', 'locale' or 'binary'. */
+  collation: string;
 }
 
 export interface CoreRequest {
@@ -242,15 +244,25 @@ export function pipelineCore(): PipelineCore {
     col: StoredColumn,
     rowCount: number,
     locale: string | undefined,
+    collation: string,
   ): ArrayLike<number> {
     if (col.kind === 'n') return col.data as ArrayLike<number>;
-    const localeKey = locale || '';
-    if (col.rank && col.rankLocale === localeKey) return col.rank;
-    let collator: Intl.Collator;
-    try {
-      collator = new Intl.Collator(locale, { numeric: true });
-    } catch {
-      collator = new Intl.Collator(undefined, { numeric: true });
+    const rankKey = collation + '|' + (locale || '');
+    if (col.rank && col.rankLocale === rankKey) return col.rank;
+    let compare: (a: string, b: string) => number;
+    if (collation === 'binary') {
+      compare = function (a, b) {
+        return a < b ? -1 : a > b ? 1 : 0;
+      };
+    } else {
+      const options = { numeric: collation !== 'locale' };
+      let collator: Intl.Collator;
+      try {
+        collator = new Intl.Collator(locale, options);
+      } catch {
+        collator = new Intl.Collator(undefined, options);
+      }
+      compare = collator.compare;
     }
     const data = col.data as ArrayLike<string | null>;
     const ranks = new Map<string, number>();
@@ -263,11 +275,11 @@ export function pipelineCore(): PipelineCore {
         distinct.push(s);
       }
     }
-    distinct.sort(collator.compare);
-    // Strings the collator treats as equal share a rank, which keeps the sort stable for them.
+    distinct.sort(compare);
+    // Strings the collation treats as equal share a rank, which keeps the sort stable for them.
     let rank = 0;
     for (let j = 0; j < distinct.length; j++) {
-      if (j > 0 && collator.compare(distinct[j - 1], distinct[j]) !== 0) rank++;
+      if (j > 0 && compare(distinct[j - 1], distinct[j]) !== 0) rank++;
       ranks.set(distinct[j], rank);
     }
     const keys = new Float64Array(rowCount);
@@ -276,13 +288,94 @@ export function pipelineCore(): PipelineCore {
       keys[i] = s === null || s === undefined || s === '' ? NaN : (ranks.get(s) as number);
     }
     col.rank = keys;
-    col.rankLocale = localeKey;
+    col.rankLocale = rankKey;
     return keys;
+  }
+
+  const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+  /**
+   * Reorder `index` by one numeric key with a stable radix sort (no comparator calls): four
+   * 16-bit passes over the IEEE-754 bit patterns, skipping passes in which every key agrees.
+   * Empty keys (NaN) go to one end regardless of direction.
+   */
+  function radixPass(
+    index: Uint32Array,
+    key: ArrayLike<number>,
+    descending: boolean,
+    nullsFirst: boolean,
+  ): Uint32Array {
+    const n = index.length;
+    const values = new Float64Array(n);
+    const rows = new Uint32Array(n);
+    const empties = new Uint32Array(n);
+    let m = 0;
+    let e = 0;
+    for (let i = 0; i < n; i++) {
+      const s = index[i];
+      const v = key[s];
+      if (v !== v) {
+        empties[e++] = s;
+      } else {
+        // Adding zero turns -0 into +0 so both sort as the same number.
+        values[m] = v + 0;
+        rows[m++] = s;
+      }
+    }
+    const bits = new Uint32Array(values.buffer);
+    // Make unsigned bit patterns order like the numbers; invert them all for descending.
+    for (let j = 0; j < m; j++) {
+      let lo = bits[2 * j];
+      let hi = bits[2 * j + 1];
+      if (hi & 0x80000000) {
+        hi = ~hi;
+        lo = ~lo;
+      } else {
+        hi ^= 0x80000000;
+      }
+      if (descending) {
+        hi = ~hi;
+        lo = ~lo;
+      }
+      bits[2 * j] = lo;
+      bits[2 * j + 1] = hi;
+    }
+    let order = new Uint32Array(m);
+    for (let j = 0; j < m; j++) order[j] = j;
+    let next = new Uint32Array(m);
+    const counts = new Uint32Array(65536);
+    for (let pass = 0; pass < 4 && m > 1; pass++) {
+      const word = pass >> 1;
+      const shift = (pass & 1) * 16;
+      counts.fill(0);
+      for (let j = 0; j < m; j++) counts[(bits[2 * j + word] >>> shift) & 0xffff]++;
+      if (counts[(bits[word] >>> shift) & 0xffff] === m) continue;
+      let sum = 0;
+      for (let d = 0; d < 65536; d++) {
+        const c = counts[d];
+        counts[d] = sum;
+        sum += c;
+      }
+      for (let j = 0; j < m; j++) {
+        const slot = order[j];
+        next[counts[(bits[2 * slot + word] >>> shift) & 0xffff]++] = slot;
+      }
+      const swap = order;
+      order = next;
+      next = swap;
+    }
+    const out = new Uint32Array(n);
+    let o = 0;
+    if (nullsFirst) for (let i = 0; i < e; i++) out[o++] = empties[i];
+    for (let j = 0; j < m; j++) out[o++] = rows[order[j]];
+    if (!nullsFirst) for (let i = 0; i < e; i++) out[o++] = empties[i];
+    return out;
   }
 
   /**
    * Stage 2: order rows by the sort keys. Stable: rows that compare equal keep source order,
-   * because the incoming index is ascending and the final tie-break is the source index.
+   * because the incoming index is ascending and every pass is stable. Several keys are applied
+   * from the least to the most significant.
    */
   function sortStage(request: CoreRequest, index: Uint32Array | null): Uint32Array | null {
     const keys: Array<ArrayLike<number>> = [];
@@ -292,7 +385,7 @@ export function pipelineCore(): PipelineCore {
       const item = request.sort[k];
       const col = store[item.col];
       if (!col) continue;
-      keys.push(sortKeys(col, request.rowCount, request.locale));
+      keys.push(sortKeys(col, request.rowCount, request.locale, item.collation));
       dirs.push(item.dir);
       nullRank.push(item.nullsFirst ? -1 : 1);
     }
@@ -303,19 +396,10 @@ export function pipelineCore(): PipelineCore {
       for (let i = 0; i < out.length; i++) out[i] = i;
     }
     const levels = keys.length;
-    if (levels === 1) {
-      const key = keys[0];
-      const dir = dirs[0];
-      const nulls = nullRank[0];
-      out.sort(function (a, b) {
-        const x = key[a];
-        const y = key[b];
-        if (x === y) return a - b;
-        const xEmpty = x !== x;
-        const yEmpty = y !== y;
-        if (xEmpty || yEmpty) return xEmpty && yEmpty ? a - b : xEmpty ? nulls : -nulls;
-        return x < y ? -dir : dir;
-      });
+    if (littleEndian) {
+      for (let k = levels - 1; k >= 0; k--) {
+        out = radixPass(out, keys[k], dirs[k] < 0, nullRank[k] < 0);
+      }
       return out;
     }
     out.sort(function (a, b) {

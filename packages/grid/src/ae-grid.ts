@@ -172,6 +172,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
 export class AeGrid extends LitElement {
   static styles = gridStyles;
 
+  /** Version of `@aetherui-kit/grid` this class comes from. */
+  static readonly version: string = '0.1.0';
+
   static properties = {
     columns: { type: Array, noAccessor: true },
     data: { attribute: false, noAccessor: true },
@@ -510,6 +513,27 @@ export class AeGrid extends LitElement {
       await this.updateComplete;
       if (this._pending) await this._pending;
     } while (this._pending || this.isUpdatePending);
+    // A scroll position set from outside is rendered now rather than at the next scroll event.
+    if (this._renderer) this._onScroll();
+  }
+
+  /** The element that scrolls in both directions (also reachable as `::part(viewport)`). */
+  get scrollElement(): HTMLElement | null {
+    return this._viewport ?? null;
+  }
+
+  /**
+   * The rendered element of a cell, or null when it is outside the rendered window.
+   * `rowIndex` is an index in the current view; -1 addresses the header row.
+   */
+  getCellElement(rowIndex: number, columnId: string): HTMLElement | null {
+    return this._renderer?.cellElement(rowIndex, columnId) ?? null;
+  }
+
+  /** Index in the current view of the row with this id, or -1 when it is filtered out or unknown. */
+  indexOfRow(rowId: AeGridRowId): number {
+    if (typeof rowId !== 'string' && typeof rowId !== 'number') return -1;
+    return this._view.viewIndexOf(this._source.indexOfId(rowId));
   }
 
   /** Scroll so that the row at `rowIndex` (index in the current view) is visible. */

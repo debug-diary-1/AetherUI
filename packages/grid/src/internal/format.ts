@@ -105,6 +105,21 @@ export function toNumber(value: unknown): number {
   return NaN;
 }
 
+const BIG_INTEGER = /^[+-]?\d{16,}$/;
+
+/** A value that is an integer too large for a double: a bigint, or a string of 16 or more digits. */
+export function toBigInt(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'string' && BIG_INTEGER.test(value)) {
+    try {
+      return BigInt(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** Epoch milliseconds of a date-like cell value; NaN when it has none. */
 export function toEpoch(value: unknown): number {
   if (value instanceof Date) return value.getTime();
@@ -231,6 +246,11 @@ export class CellFormatter {
     const formatter = this.formatter(col);
     if (formatter) {
       const dateLike = format ? format.kind === 'date' : true;
+      if (!dateLike) {
+        const big = toBigInt(value);
+        // Intl.NumberFormat formats bigint exactly.
+        if (big !== null) return formatter.format(big as unknown as number);
+      }
       const number = dateLike ? toEpoch(value) : toNumber(value);
       if (number === number && (dateLike ? Math.abs(number) <= 8.64e15 : true)) {
         return formatter.format(number);

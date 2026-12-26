@@ -1,6 +1,6 @@
 import type { AeGridFilter } from '../types.js';
 import type { Col, PipelineQuery, RowSource, RowView } from './contracts.js';
-import { toEpoch, toNumber } from './format.js';
+import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
 import type { CoreFilter, CoreRequest, KeyColumn, PipelineCore } from './pipeline-core.js';
 import { IndexView } from './row-view.js';
@@ -14,6 +14,14 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 function keyId(col: Col): string {
   return `${col.type}|${col.field}`;
+}
+
+function exactKeyId(col: Col): string {
+  return `exact|${col.field}`;
+}
+
+function isBigArray(value: unknown): boolean {
+  return value instanceof BigInt64Array || value instanceof BigUint64Array;
 }
 
 function toBooleanKey(value: unknown): number {
@@ -121,16 +129,21 @@ export class Pipeline {
   private local: PipelineCore = pipelineCore();
   private localCols = new Set<string>();
   private keys = new Map<string, KeyColumn>();
+  /** Number columns holding integers beyond 2^53, which sort by exact rank instead of by double. */
+  private bigFields = new Set<string>();
+  private scanned = new Set<string>();
   private worker: Worker | null = null;
   private workerCols = new Set<string>();
   private workerBroken = false;
   private seq = 0;
   private settle: ((view: RowView | null) => void) | null = null;
-  private inFlight: { id: number; request: CoreRequest; needed: Col[] } | null = null;
+  private inFlight: { id: number; request: CoreRequest; needed: Map<string, Col> } | null = null;
 
   setSource(source: RowSource): void {
     this.source = source;
     this.keys.clear();
+    this.bigFields.clear();
+    this.scanned.clear();
     this.local.reset();
     this.localCols.clear();
     this.workerCols.clear();
@@ -183,9 +196,20 @@ export class Pipeline {
         key = { kind: 'n', type: 'number', data: stored as ArrayLike<number> };
       } else {
         const data = new Float64Array(n);
-        const convert =
-          col.type === 'number' ? toNumber : col.type === 'date' ? toEpoch : toBooleanKey;
-        for (let i = 0; i < n; i++) data[i] = convert(source.value(i, col));
+        if (col.type === 'number') {
+          let big = isBigArray(stored);
+          for (let i = 0; i < n; i++) {
+            const value = source.value(i, col);
+            data[i] = toNumber(value);
+            if (!big && (typeof value === 'bigint' || typeof value === 'string')) {
+              big = toBigInt(value) !== null;
+            }
+          }
+          if (big) this.bigFields.add(col.field);
+        } else {
+          const convert = col.type === 'date' ? toEpoch : toBooleanKey;
+          for (let i = 0; i < n; i++) data[i] = convert(source.value(i, col));
+        }
         key = { kind: 'n', type: col.type, data };
       }
     }
@@ -193,7 +217,52 @@ export class Pipeline {
     return key;
   }
 
-  private build(query: PipelineQuery): { request: CoreRequest; needed: Col[] } {
+  /**
+   * Exact sort keys for a number column that holds integers beyond 2^53: the rank of each value
+   * among the column's distinct values, compared as bigint and number without rounding.
+   */
+  private exactKeyColumn(col: Col): KeyColumn {
+    const id = exactKeyId(col);
+    let key = this.keys.get(id);
+    if (key) return key;
+    const source = this.source as RowSource;
+    const n = source.rowCount;
+    const values: Array<number | bigint | null> = Array.from({ length: n });
+    const ranks = new Map<number | bigint, number>();
+    const distinct: Array<number | bigint> = [];
+    for (let i = 0; i < n; i++) {
+      const raw = source.value(i, col);
+      const big = toBigInt(raw);
+      const number = big === null ? toNumber(raw) : NaN;
+      const value = big !== null ? big : number === number ? number : null;
+      values[i] = value;
+      if (value !== null && !ranks.has(value)) {
+        ranks.set(value, 0);
+        distinct.push(value);
+      }
+    }
+    distinct.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    let rank = 0;
+    for (let j = 0; j < distinct.length; j++) {
+      // 1 and 1n are different map keys but the same number: they share a rank.
+      if (j > 0 && distinct[j - 1] < distinct[j]) rank++;
+      ranks.set(distinct[j], rank);
+    }
+    const data = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const value = values[i];
+      data[i] = value === null ? NaN : (ranks.get(value) as number);
+    }
+    key = { kind: 'n', type: 'number', data };
+    this.keys.set(id, key);
+    return key;
+  }
+
+  private columnFor(id: string, col: Col): KeyColumn {
+    return id === exactKeyId(col) ? this.exactKeyColumn(col) : this.keyColumn(col);
+  }
+
+  private build(query: PipelineQuery): { request: CoreRequest; needed: Map<string, Col> } {
     const source = this.source as RowSource;
     const needed = new Map<string, Col>();
     const filters: CoreFilter[] = [];
@@ -213,12 +282,22 @@ export class Pipeline {
     }
     const sort = [];
     for (const item of query.sort) {
+      let id = keyId(item.col);
+      if (item.col.type === 'number') {
+        // The first look at a number column finds out whether it needs exact (bigint) ordering.
+        if (!this.scanned.has(id)) {
+          this.keyColumn(item.col);
+          this.scanned.add(id);
+        }
+        if (this.bigFields.has(item.col.field)) id = exactKeyId(item.col);
+      }
       sort.push({
-        col: keyId(item.col),
+        col: id,
         dir: item.direction === 'desc' ? (-1 as const) : (1 as const),
         nullsFirst: item.nulls === 'first',
+        collation: item.col.collation,
       });
-      needed.set(keyId(item.col), item.col);
+      needed.set(id, item.col);
     }
     return {
       request: {
@@ -229,15 +308,14 @@ export class Pipeline {
         sort,
         locale: query.locale,
       },
-      needed: [...needed.values()],
+      needed,
     };
   }
 
-  private runLocal(request: CoreRequest, needed: Col[]): RowView {
-    for (const col of needed) {
-      const id = keyId(col);
+  private runLocal(request: CoreRequest, needed: Map<string, Col>): RowView {
+    for (const [id, col] of needed) {
       if (this.localCols.has(id)) continue;
-      this.local.setColumn(id, this.keyColumn(col));
+      this.local.setColumn(id, this.columnFor(id, col));
       this.localCols.add(id);
     }
     return new IndexView(this.local.run(request).index, request.rowCount);
@@ -309,11 +387,10 @@ export class Pipeline {
     if (!worker) return this.runLocal(request, needed);
     const id = this.seq;
     try {
-      for (const col of needed) {
-        const key = keyId(col);
+      for (const [key, col] of needed) {
         if (this.workerCols.has(key)) continue;
         // Structured clone copies the keys; the caller's buffers are never transferred away.
-        worker.postMessage({ t: 'col', id: key, col: this.keyColumn(col) });
+        worker.postMessage({ t: 'col', id: key, col: this.columnFor(key, col) });
         this.workerCols.add(key);
         // The keys now live in the worker; do not hold a second copy here.
         if (!this.localCols.has(key)) this.keys.delete(key);

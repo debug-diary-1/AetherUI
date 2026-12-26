@@ -87,6 +87,12 @@ export interface AeGridColumn {
   hidden?: boolean;
   /** How values are turned into text. */
   format?: AeGridFormat;
+  /**
+   * How text is ordered when sorting. `"natural"` (default): the locale's alphabet with digit runs
+   * compared as numbers (`"item 2"` before `"item 10"`). `"locale"`: the locale's alphabet, digits
+   * as characters. `"binary"`: UTF-16 code unit order, the fastest.
+   */
+  collation?: 'natural' | 'locale' | 'binary';
 }
 
 /** One sort key. Earlier entries take precedence. */
