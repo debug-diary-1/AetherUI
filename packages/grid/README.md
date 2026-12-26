@@ -1807,7 +1807,8 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
          │        ├─ [part="editor-input"]    <input> or <select>, aria-label, aria-invalid
          │        └─ [part="editor-message"]  validation message, hidden while valid
          └─ [part="range"]      one per cell range, aria-hidden, drawn over the rows (a range that
-                                includes the grand-total row has a second one over that row)
+                                includes the grand-total row has a second one over that row, and
+                                a range across rows with open details one per run of rows)
 ```
 
 While rows are grouped the host's role is `treegrid`, and rows carry the tree attributes:

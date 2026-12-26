@@ -462,10 +462,16 @@ export function rangesLayer(): GridLayer & RangesApi {
       // detail is not part of the range: the rectangle ends with the cells of such a row and
       // goes on with the next row. Only the rows near the viewport are looked at.
       const spans: number[] = [];
+      let above = false;
+      let below = false;
       if (last >= b.top) {
         if (metrics.variable) {
           const first = Math.max(b.top, metrics.indexAt(viewTop));
           const end = Math.min(last, Math.max(first, metrics.indexAt(viewBottom)));
+          // The range goes on beyond the rows looked at: its border is open there, also when
+          // a tall detail makes that edge fall inside the viewport.
+          above = first > b.top;
+          below = end < last;
           let start = first === b.top ? top : metrics.top(first);
           for (let r = first; r <= end; r++) {
             const rowTop = metrics.top(r);
@@ -522,8 +528,8 @@ export function rangesLayer(): GridLayer & RangesApi {
         if (cutStart) cls += ' cut-start';
         if (cutEnd) cls += ' cut-end';
         // Where a detail interrupts the range, its border is open: it goes on below.
-        if (k > 0) cls += ' cut-top';
-        if (k + 2 < spans.length || split) cls += ' cut-bottom';
+        if (k > 0 || above) cls += ' cut-top';
+        if (k + 2 < spans.length || below || split) cls += ' cut-bottom';
         draw(
           `top:${y0 - h.scrollOffset}px;inset-inline-start:${x0}px;width:${x1 - x0}px;height:${y1 - y0}px`,
           cls,

@@ -397,6 +397,16 @@ describe('ae-grid fixes: a cell range across open details', () => {
     expect(Math.abs(boxes[2].top - cellsOf(5).top)).to.be.below(1.5);
     expect(Math.abs(boxes[2].bottom - cellsOf(5).bottom)).to.be.below(1.5);
 
+    // Where a detail interrupts the range, the border is open on both sides of it.
+    const pieceEls = [...root(grid).querySelectorAll<HTMLElement>('[part="range"]')].filter(
+      (el) => el.style.display !== 'none',
+    );
+    expect(pieceEls.map((el) => el.className)).to.deep.equal([
+      'range cut-bottom',
+      'range cut-top cut-bottom',
+      'range cut-top',
+    ]);
+
     // Closing a detail joins the pieces again; with none open there is one rectangle.
     grid.setDetailExpanded('o2', false);
     await grid.whenIdle();
@@ -406,6 +416,31 @@ describe('ae-grid fixes: a cell range across open details', () => {
     await grid.whenIdle();
     expect(rangeBoxes(grid).length).to.equal(1);
     expect(Math.abs(rangeBoxes(grid)[0].bottom - cellsOf(5).bottom)).to.be.below(1.5);
+  });
+
+  it('leaves the border open where the range goes on below a detail taller than the viewport', async () => {
+    const grid = await mount(
+      {
+        columns: orderColumns,
+        data: orders(40),
+        rowId: 'id',
+        detail: { ...fieldsDetail, height: 900 },
+      },
+      { width: 700, height: 300 },
+    );
+    grid.setDetailExpanded('o3', true);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 1, endRow: 20, startColumn: 'name', endColumn: 'total' }];
+    await grid.whenIdle();
+    const pieces = [...root(grid).querySelectorAll<HTMLElement>('[part="range"]')].filter(
+      (el) => el.style.display !== 'none',
+    );
+    // Rows 1 to 3 are in view; the rest of the range is far below the detail of row 3.
+    expect(pieces.length).to.equal(1);
+    const cellBox = (grid.getCellElement(3, 'name') as HTMLElement).getBoundingClientRect();
+    expect(Math.abs(pieces[0].getBoundingClientRect().bottom - cellBox.bottom)).to.be.below(1.5);
+    expect(cellBox.bottom).to.be.below(viewport(grid).getBoundingClientRect().bottom);
+    expect(pieces[0].className).to.equal('range cut-bottom');
   });
 
   it('copies, cuts and exports the cells of such a range without the content of the details', async () => {
@@ -900,6 +935,38 @@ describe('ae-grid fixes: one sort list for the table and the pivot', () => {
     expect(pivoted[0]).to.contain('unknown column noSuchColumnTwo');
     expect(pivoted[1]).to.contain('unknown column pivot:nothing:of:the:kind');
     expect(grid.sort).to.deep.equal([{ column: 'zone', direction: 'asc' }]);
+
+    // Without a pivot, an id with the pivot's prefix waits; one longer than any generated id
+    // names nothing.
+    grid.pivot = null as never;
+    await settle(grid);
+    const long = await warnings(async () => {
+      grid.sort = [
+        { column: 'pivot:rows', direction: 'asc' },
+        { column: `pivot:${'x'.repeat(20_000)}`, direction: 'asc' },
+      ];
+      await settle(grid);
+    });
+    expect(long.length).to.equal(1);
+    expect(long[0]).to.contain('unknown column pivot:xxx');
+    expect(grid.sort).to.deep.equal([{ column: 'pivot:rows', direction: 'asc' }]);
+  });
+
+  it('announces a sort when the order of the rows on display changes, not for an entry that waits', async () => {
+    const grid = await mount({ columns: tripColumns, data: trips });
+    const live = () =>
+      (document.querySelector('[data-ae-grid-announcer]') as HTMLElement).textContent ?? '';
+    grid.sort = [{ column: 'zone', direction: 'asc' }];
+    await settle(grid);
+    expect(live()).to.contain('Zone');
+    // An entry for the pivot joins the list: the rows on display are ordered as before.
+    grid.sort = [
+      { column: 'zone', direction: 'asc' },
+      { column: 'pivot:rows', direction: 'desc' },
+    ];
+    await settle(grid);
+    expect(live()).to.not.contain('cleared');
+    expect(live()).to.contain('Zone');
   });
 });
 

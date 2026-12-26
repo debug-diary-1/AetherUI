@@ -72,6 +72,8 @@ export interface Col {
 
 /** Every id of a generated pivot column starts with this; no column of the data should. */
 export const PIVOT_ID_PREFIX = 'pivot:';
+/** Longest id of a generated pivot column (its keys are data); a longer one names nothing. */
+export const MAX_PIVOT_ID_LENGTH = 20_000;
 
 export const REGION_LEFT = 0;
 export const REGION_CENTER = 1;

@@ -30,6 +30,7 @@ import type {
   SortSpec,
 } from './internal/contracts.js';
 import {
+  MAX_PIVOT_ID_LENGTH,
   PIVOT_ID_PREFIX,
   REGION_CENTER,
   ROW_GROUP,
@@ -566,6 +567,8 @@ export class AeGrid extends LitElement {
 
   // Change reporting
   private _sortBaseline = '[]';
+  /** The applied sort at the last flush: what an announcement of the sort is about. */
+  private _sortAppliedBaseline = '[]';
   private _filterBaseline = '[{},""]';
   private _viewBaseline: string | null = null;
   private _sortFlag: AeGridChangeSource | null = null;
@@ -2085,7 +2088,7 @@ export class AeGrid extends LitElement {
     const resolved = resolveSort(this._sortInput, { get: (id) => this._sortColumn(id) }, (id) =>
       pivoting
         ? this._userColumns.get(id)
-        : id.startsWith(PIVOT_ID_PREFIX)
+        : id.startsWith(PIVOT_ID_PREFIX) && id.length <= MAX_PIVOT_ID_LENGTH
           ? { id, sortable: true }
           : undefined,
     );
@@ -2316,6 +2319,9 @@ export class AeGrid extends LitElement {
     // The list, not what is applied of it: switching between the table and a pivot changes
     // which entries apply, not the sort.
     const sortJson = JSON.stringify(this._sortAll);
+    const appliedJson = JSON.stringify(this._sort);
+    const appliedChanged = appliedJson !== this._sortAppliedBaseline;
+    this._sortAppliedBaseline = appliedJson;
     if (sortJson !== this._sortBaseline) {
       this._sortBaseline = sortJson;
       reason = 'sort';
@@ -2326,19 +2332,21 @@ export class AeGrid extends LitElement {
         source,
       });
       const msg = this._messages.text;
-      announce(
-        this._sort.length
-          ? msg('sortedBy', {
-              columns: this._sort
-                .map((item) =>
-                  msg(item.direction === 'asc' ? 'sortAscending' : 'sortDescending', {
-                    column: this._columns.get(item.column)?.header ?? item.column,
-                  }),
-                )
-                .join(msg('listJoin')),
-            })
-          : msg('sortCleared'),
-      );
+      // Announced when the order of the rows on display changed, not for an entry that waits.
+      if (appliedChanged)
+        announce(
+          this._sort.length
+            ? msg('sortedBy', {
+                columns: this._sort
+                  .map((item) =>
+                    msg(item.direction === 'asc' ? 'sortAscending' : 'sortDescending', {
+                      column: this._columns.get(item.column)?.header ?? item.column,
+                    }),
+                  )
+                  .join(msg('listJoin')),
+              })
+            : msg('sortCleared'),
+        );
     }
     const filterJson = JSON.stringify([this._filters, this._quickFilter]);
     if (filterJson !== this._filterBaseline) {
