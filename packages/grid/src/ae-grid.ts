@@ -4,6 +4,7 @@ import { announce } from './internal/announce.js';
 import type { FormulasLayer } from './internal/formulas.js';
 import type { SideBarLayer } from './internal/side-bar.js';
 // Quick slice
+import type { RowTransferLayer } from './internal/row-transfer.js';
 import { PageRowMetrics } from './internal/pagination.js';
 import type { PaginationLayer } from './internal/pagination.js';
 import { columnUi } from './internal/column-menu.js';
@@ -241,6 +242,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} advancedFilterBar - Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
  * @property {AeGridRowFilter} rowFilter - Rows kept or left out by id: `{ ids, mode }`, the data form of a callback filter
  * @property {boolean | AeGridSideBar} sideBar - A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
+ * @property {boolean} rowDrop - Take rows that are dragged here from another grid (`rowDrag` there) or dropped with rows as JSON; fires `ae-grid-row-drop`. Default `false`
  * @property {boolean | AeGridPagination} pagination - Show the rows one page at a time with a pager under them: `true` or `{ pageSize, page, pageSizes, pager, keepGroups }`. Default `false`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
@@ -282,6 +284,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
  * @fires {CustomEvent<AeGridAggregateChangeEventDetail>} ae-grid-aggregate-change - The user set or removed the aggregate of a column (the column menu's Aggregate submenu, the Values zone of the Columns tool panel)
  * @fires {CustomEvent<AeGridFormulaIssuesEventDetail>} ae-grid-formula-issues - The list of calculated columns that cannot be computed changed (see `formulaIssues`)
+ * @fires {CustomEvent<AeGridRowDragStartEventDetail>} ae-grid-row-drag-start - Rows are about to be dragged by a row drag handle, or sent with the keyboard; `detail.rows` are the pressed row or the selected rows. Cancelable: the rows then stay in this grid
+ * @fires {CustomEvent<AeGridRowDropEventDetail>} ae-grid-row-drop - Rows were dropped on this grid (`rowDrop`); cancelable. With `editMode="apply"` the grid then puts copies of them into `data`
+ * @fires {CustomEvent<AeGridRowDragEndEventDetail>} ae-grid-row-drag-end - A drag of rows ended; `detail.dropped` and `detail.effect` say what became of them. Cancelable: with `editMode="apply"` the grid otherwise takes moved rows out of `data`
  * @fires {CustomEvent<AeGridPageChangeEventDetail>} ae-grid-page-change - While `pagination` is on: another page is on display, or the number of pages, the page size or the paged rows changed. `detail` is `getPage()` plus `source`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
@@ -409,6 +414,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart side-panel-content - Content of a tool panel
  * @csspart side-tools - The top area of the Columns tool panel: pivot mode, all columns, all groups
  * @csspart side-switch - The pivot-mode switch of the Columns tool panel
+ * @csspart row-drag-ghost - The label that follows the pointer while rows are dragged out of the grid
+ * @csspart row-send-menu - The menu that lists where rows can be sent (Alt+ArrowRight)
  * @csspart pager - The bar under the rows that turns the pages (`pagination`)
  * @csspart pager-size - The page-size list of the pager
  * @csspart pager-status - The "1–100 of 1,000" text of the pager
@@ -622,6 +629,7 @@ export class AeGrid extends LitElement {
     sideBar: { type: Boolean, attribute: 'side-bar', noAccessor: true },
     // Quick slice
     pagination: { type: Boolean, attribute: 'pagination', noAccessor: true },
+    rowDrop: { type: Boolean, attribute: 'row-drop', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -2070,6 +2078,27 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end quick slice: pagination
+
+  // ---------------------------------------------------------------- quick slice: rows between grids
+
+  /**
+   * Take rows that are dragged here: from the row drag handles of another grid of the page
+   * (pointer, touch, or Alt+ArrowRight there), or from any drop that carries rows as JSON. A
+   * drop fires a cancelable `ae-grid-row-drop`; with `editMode="apply"` and `data` as an array of
+   * row objects the grid then puts copies of the rows into `data`. Default `false`.
+   */
+  get rowDrop(): boolean {
+    return (this._layers.find((layer) => layer.name === 'row-transfer') as RowTransferLayer).get();
+  }
+
+  set rowDrop(value: boolean) {
+    const layer = this._layers.find((entry) => entry.name === 'row-transfer') as RowTransferLayer;
+    const old = layer.get();
+    layer.set(!!value);
+    this.requestUpdate('rowDrop', old);
+  }
+
+  // ---------------------------------------------------------------- end quick slice: rows between grids
 
   // ---------------------------------------------------------------- calculated columns slice
 

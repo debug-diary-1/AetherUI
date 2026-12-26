@@ -175,6 +175,20 @@ describe('ae-grid pagination', () => {
       expect(rendered(grid)[0]).to.equal(560);
     });
 
+    it('keeps a page that is asked for before the rows are there', async () => {
+      const grid = await mount(
+        { columns: peopleColumns, rowId: 'id', pagination: { pageSize: 50, page: 3 } },
+        { width: 900, height: 400 },
+      );
+      expect(page(grid)).to.deep.include({ page: 1, pageCount: 1, rowCount: 0 });
+      grid.view = { pagination: { page: 4 }, sort: [{ column: 'id', direction: 'asc' }] };
+      grid.data = data;
+      await grid.whenIdle();
+      expect(page(grid)).to.deep.include({ page: 4, pageCount: 12, firstRow: 150 });
+      expect(rendered(grid)[0]).to.equal(150);
+      expect(grid.view.pagination).to.deep.equal({ page: 4 });
+    });
+
     it('turns pages from code and says so once per change', async () => {
       const grid = await paged();
       const seen = events(grid);

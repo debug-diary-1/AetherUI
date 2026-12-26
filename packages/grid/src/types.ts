@@ -816,6 +816,62 @@ export interface AeGridRowMoveEventDetail {
 
 // ---------------------------------------------------------------- end row features slice
 
+// ---------------------------------------------------------------- quick slice: rows between grids
+
+/**
+ * A drag of rows by a row drag handle began (pointer or keyboard). Cancelable: the rows then
+ * cannot leave the grid (they can still be moved inside it).
+ */
+export interface AeGridRowDragStartEventDetail {
+  /** Ids of the rows that travel: the pressed row, or all selected rows when it is one of them. */
+  rowIds: AeGridRowId[];
+  /** The rows' data objects, in the order shown. */
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  /** More than 5,000 rows were selected; the rest was left out. */
+  truncated: boolean;
+  source: AeGridChangeSource;
+}
+
+/**
+ * Rows were dropped on a grid with `rowDrop`. Cancelable: the grid then takes nothing and the
+ * grid they came from keeps them. With `editMode="apply"` and `data` as an array of row objects
+ * the grid puts copies of the rows into `data`; otherwise add them yourself.
+ */
+export interface AeGridRowDropEventDetail {
+  rows: Record<string, unknown>[];
+  /** The rows' ids where they come from (their positions when the drop did not say). */
+  rowIds: AeGridRowId[];
+  rowCount: number;
+  /** View index the rows are dropped in front of; the number of rows for the end. */
+  index: number;
+  /** Id of the row they are dropped in front of; `null` at the end or in front of a group row. */
+  beforeRowId: AeGridRowId | null;
+  /** `"move"`, or `"copy"` while Ctrl/⌘ is held. */
+  effect: 'move' | 'copy';
+  /** The grid the rows come from; `null` when the drop did not start in a grid of this page. */
+  from: HTMLElement | null;
+  source: AeGridChangeSource;
+}
+
+/**
+ * A drag of rows ended. After a drop that moved them (`dropped` and `effect: "move"`) a grid with
+ * `editMode="apply"` and `data` as an array takes the rows out of `data`; cancel to keep them.
+ */
+export interface AeGridRowDragEndEventDetail {
+  rowIds: AeGridRowId[];
+  rowCount: number;
+  /** Whether something took the rows. */
+  dropped: boolean;
+  /** What the taker did with them; `"none"` when nothing took them. */
+  effect: 'move' | 'copy' | 'none';
+  /** Another grid, an element of the page, or nothing. */
+  target: 'grid' | 'element' | null;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end quick slice: rows between grids
+
 /** Columnar data: one array or typed array per field, all rows at the same index. */
 export interface AeGridColumnarData {
   columns: Record<string, ArrayLike<unknown>>;

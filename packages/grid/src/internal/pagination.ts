@@ -206,8 +206,11 @@ export function paginationLayer(): PaginationLayer {
     const size =
       setting === 'auto' ? Math.max(1, Math.floor(bodyHeight / Math.max(1, rowHeight))) : setting;
     const pageCount = Math.max(1, Math.ceil(units / size));
-    page = Math.min(pageCount, Math.max(1, page));
-    const from = (page - 1) * size;
+    const shown = Math.min(pageCount, Math.max(1, page));
+    // While the rows are not there yet (no data, or a sort or filter still running) the page
+    // that was asked for is kept for when they are.
+    if (units > 0 && !(host as GridHost).pending) page = shown;
+    const from = (shown - 1) * size;
     const to = Math.min(units, from + size);
     let firstRow = -1;
     let lastRow = -1;
@@ -216,7 +219,7 @@ export function paginationLayer(): PaginationLayer {
       lastRow = (to < units ? (list ? list.at(to) : to) : end) - 1;
     }
     return {
-      page,
+      page: shown,
       pageCount,
       pageSize: size,
       rowCount: units,
@@ -304,7 +307,7 @@ export function paginationLayer(): PaginationLayer {
       if (!config) return false;
       return {
         pageSize: sizeSetting(),
-        page,
+        page: now ? now.page : page,
         pageSizes: config.pageSizes.length > 0 ? [...config.pageSizes] : false,
         pager: config.pager,
         keepGroups: config.keepGroups,
@@ -325,7 +328,7 @@ export function paginationLayer(): PaginationLayer {
           else page = at;
         }
       }
-      if (!next) now = null;
+      now = null;
       // Turning pages on or off says nothing; what is on display afterwards is the start.
       if (was !== (next !== null)) told = '';
       syncBar();
@@ -407,7 +410,8 @@ export function paginationLayer(): PaginationLayer {
     viewState() {
       if (!config) return {};
       const state: { page?: number; pageSize?: number | 'auto' } = {};
-      if (page > 1) state.page = page;
+      const shown = now ? now.page : page;
+      if (shown > 1) state.page = shown;
       if (chosen !== null) state.pageSize = chosen;
       return state.page === undefined && state.pageSize === undefined ? {} : { pagination: state };
     },

@@ -3581,4 +3581,54 @@ export const gridStyles = css`
   }
 
   /* ---------------------------------------------------------------- end quick slice: pagination */
+
+  /* ---------------------------------------------------------------- quick slice: rows between grids */
+
+  /* While the rows are bound for another place, the grid's own drop line is not shown. */
+  .base[data-row-transfer] > .viewport .row-drop-indicator {
+    display: none;
+  }
+
+  .base[data-row-drop-target] {
+    outline: 2px solid var(--ae-grid-drop-indicator-color, var(--_accent));
+    outline-offset: -2px;
+  }
+
+  .base[data-row-drop-target] > .viewport .row-drop-indicator {
+    display: block;
+  }
+
+  .row-drag-ghost {
+    position: fixed;
+    inset: auto;
+    z-index: 10;
+    margin: 0;
+    padding: 0.125rem 0.5rem;
+    font: inherit;
+    font-size: 0.875em;
+    white-space: nowrap;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-popup-bg, var(--_bg));
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: 4px;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .row-drag-ghost[data-accepted] {
+    opacity: 1;
+    border-color: var(--ae-grid-drop-indicator-color, var(--_accent));
+  }
+
+  @media (forced-colors: active) {
+    .base[data-row-drop-target] {
+      outline-color: Highlight;
+    }
+
+    .row-drag-ghost {
+      border-color: CanvasText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end quick slice: rows between grids */
 `;
