@@ -31,6 +31,12 @@ export interface CellSnapshot {
   summary?(viewIndex: number, block: Block): boolean;
   /** Value of a cell of the row last accepted by `summary`. */
   summaryValue?(col: Col): unknown;
+  /**
+   * Depth of a row under the group rows (or tree rows) above it: 0 for an outermost row. For a
+   * row accepted by `summary` (`sourceIndex` is `SUMMARY_ROW`) it is the depth of that row.
+   * Absent: the rows are flat.
+   */
+  outline?(viewIndex: number, sourceIndex: number): number;
 }
 
 /** Source index the walkers give a sink for a row accepted by `CellSnapshot.summary`. */
@@ -63,7 +69,7 @@ export function rowTotal(blocks: readonly Block[]): number {
  * was reached).
  */
 export interface RowSink {
-  row(sourceIndex: number, block: Block): boolean | void;
+  row(sourceIndex: number, block: Block, viewIndex: number): boolean | void;
   /** Called between time slices, for sinks that have asynchronous output to flush. */
   drain?(): Promise<void>;
 }
@@ -86,7 +92,8 @@ export function walkSync(snapshot: CellSnapshot, sink: RowSink, maxRows = Infini
         if (!snapshot.summary || !snapshot.summary(v, block)) continue;
         sourceIndex = SUMMARY_ROW;
       }
-      if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
+      if (rows >= maxRows || sink.row(sourceIndex, block, v) === false)
+        return { rows, stopped: true };
       rows++;
     }
   }
@@ -117,7 +124,8 @@ export async function walkChunked(
         if (!snapshot.summary || !snapshot.summary(v, block)) continue;
         sourceIndex = SUMMARY_ROW;
       }
-      if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
+      if (rows >= maxRows || sink.row(sourceIndex, block, v) === false)
+        return { rows, stopped: true };
       rows++;
       if (++sinceCheck < every) continue;
       sinceCheck = 0;

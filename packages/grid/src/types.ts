@@ -631,7 +631,8 @@ export interface AeGridExportOptions {
   /**
    * Also write the group rows and the total row: the group's key and row count in the first column
    * without an aggregate, the aggregates in their columns. The file then holds the rows as
-   * displayed, so the rows of collapsed groups are not in it. Default `false`.
+   * displayed, so the rows of collapsed groups are not in it. In XLSX the rows also carry outline
+   * levels (group depth, or tree depth; at most 7). Default `false`.
    */
   groupRows?: boolean;
   /** Ids of the columns to write, in this order. Default: the visible columns in display order. */

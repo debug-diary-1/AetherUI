@@ -616,7 +616,8 @@ describe('ae-grid export: XLSX', () => {
     });
     expect(book.cells.get('B3')).to.deep.include({ type: 'inlineStr', value: '9007199254740993' });
     expect(book.cells.has('B4'), 'Infinity is empty').to.equal(false);
-    expect(book.cells.get('B5')).to.deep.include({ type: null, value: String(2 ** 53) });
+    // The column holds integers beyond 2^53, so all of it is text: one column, one cell type.
+    expect(book.cells.get('B5')).to.deep.include({ type: 'inlineStr', value: String(2 ** 53) });
     expect(Number(book.cells.get('C2')?.value)).to.equal(serial('2024-01-01'));
     // Dates a sheet cannot hold are not written as serial numbers.
     for (const ref of ['C3', 'C5', 'C6'])

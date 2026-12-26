@@ -39,7 +39,7 @@ import type {
 } from './contracts.js';
 import { CsvWriter } from './export-csv.js';
 import { warn } from './warn.js';
-import { XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
+import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
 const MAX_RANGES = 64;
 /** Up to this many cells a copy is built at once, inside the `copy` event. */
@@ -781,14 +781,25 @@ export function rangesLayer(): GridLayer & RangesApi {
     let label = '';
     let labelCol: Col | undefined;
     let aggregates: Record<string, unknown> = {};
+    let level = 0;
+    const groups = view.groups;
+    const tree = !!groups && !!groups.tree;
+    const depth = groups && !tree ? groups.depth : 0;
     return {
       blocks,
       view,
       source: h.source,
       format,
+      outline(viewIndex, sourceIndex) {
+        if (sourceIndex < 0) return level;
+        if (!tree) return depth;
+        const info = grid().getRow(viewIndex);
+        return info && !info.kind && info.tree ? info.tree.level : 0;
+      },
       summary(viewIndex, block) {
         const info = grid().getRow(viewIndex);
         if (!info || (info.kind !== 'group' && info.kind !== 'total')) return false;
+        level = info.kind === 'group' ? info.group.level : 0;
         const rows = info.kind === 'group' ? info.group.count : info.count;
         label = `${info.kind === 'group' ? info.group.text : 'Total'} (${raw ? rows : count(rows)})`;
         aggregates = info.kind === 'group' ? info.group.aggregates : info.aggregates;
@@ -1222,7 +1233,22 @@ export function rangesLayer(): GridLayer & RangesApi {
     downloadFileName: string | null;
     columns: number;
     rows: number;
+    /** Deepest outline level of the rows when group rows are written; 0 otherwise. */
+    outline: number;
     options: Record<string, unknown>;
+  }
+
+  /** Deepest level of the rows of a view under their group rows or tree rows; 0 when flat. */
+  function outlineDepth(view: RowView): number {
+    const groups = view.groups;
+    if (!groups) return 0;
+    if (!groups.tree) return groups.depth;
+    let deepest = 0;
+    const levels = groups.level;
+    for (let i = 0; i < groups.nodeCount && deepest < XLSX_MAX_OUTLINE; i++) {
+      if (levels[i] > deepest) deepest = levels[i];
+    }
+    return deepest;
   }
 
   function planExport(input: unknown, what: string): ExportPlan {
@@ -1264,6 +1290,7 @@ export function rangesLayer(): GridLayer & RangesApi {
     const values = pick(raw, 'values', ['raw', 'formatted'] as const, 'raw', what);
     return {
       shot: snapshot(blocks, view, values === 'raw', groupRows),
+      outline: groupRows ? outlineDepth(view) : 0,
       headers: flag(raw, 'headers', true, what),
       raw: values === 'raw',
       signal:
@@ -1339,13 +1366,15 @@ export function rangesLayer(): GridLayer & RangesApi {
       raw: plan.raw,
       compress: flag(plan.options, 'compress', true, what),
       locale: host.locale,
+      outline: plan.outline,
     });
     const slicer = new Slicer(plan.signal);
-    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const maxRows = Math.min(
       XLSX_MAX_ROWS,
       Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
     );
+    await writer.prepare(slicer, maxRows);
+    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const walked = await walkChunked(
       plan.shot,
       writer,
