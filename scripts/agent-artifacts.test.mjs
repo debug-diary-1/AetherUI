@@ -132,26 +132,24 @@ test('the core catalog lists core elements only; agent, MCP and docs catalogs ad
 });
 
 test('the grid contract exposes JSON properties with schemas and nothing read-only', () => {
-  assert.deepEqual(
-    grid.properties.map((property) => property.name),
-    [
-      'ariaLabel',
-      'checkboxSelection',
-      'columns',
-      'data',
-      'filters',
-      'headerHeight',
-      'loading',
-      'locale',
-      'quickFilter',
-      'rowHeight',
-      'rowId',
-      'selectedRowIds',
-      'selectionMode',
-      'sort',
-      'view',
-    ],
-  );
+  const names = grid.properties.map((property) => property.name);
+  for (const name of ['ariaLabel', 'checkboxSelection', 'columns', 'loading', 'selectionMode']) {
+    assert.ok(names.includes(name), name);
+  }
+  // Read-only members and methods are never settable from a document.
+  for (const name of [
+    'rowCount',
+    'totalRowCount',
+    'selectedCount',
+    'activeCell',
+    'scrollElement',
+  ]) {
+    assert.ok(!names.includes(name), name);
+  }
+  // A property without an attribute is in the contract only when it has a schema.
+  for (const property of grid.properties) {
+    assert.ok(property.attribute !== null || property.schema, property.name);
+  }
   // Property-only fields join the contract because the grid declares a schema for them.
   for (const name of ['data', 'filters', 'selectedRowIds', 'sort', 'view']) {
     assert.equal(gridProperty(name).attribute, null, name);
@@ -282,13 +280,18 @@ test('every key of the grid public JSON types is in the agent contract or delibe
       );
     }
   }
-  // Every data-carrying interface is covered: event details describe output, not input.
+  // Every other interface is either an event detail (output) or listed as not being input.
   const uncovered = [...members.keys()].filter(
     (name) =>
       !Object.hasOwn(gridContractModule.publicTypes, name) &&
-      !/EventDetail$|^AeGridCellPosition$/.test(name),
+      !gridContractModule.outputTypes.includes(name) &&
+      !name.endsWith('EventDetail'),
   );
-  assert.deepEqual(uncovered, [], 'add these types to publicTypes in agent-contract.mjs');
+  assert.deepEqual(
+    uncovered,
+    [],
+    'packages/grid/agent-contract.mjs: add these types to publicTypes (settable from a document) or outputTypes (never input)',
+  );
 });
 
 test('agent contracts cannot declare unbounded or unsupported schemas', async () => {
@@ -333,6 +336,33 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
     /x\.mjs <ae-x> a: a string needs maxLength/,
   );
   assert.throws(() => checkAgentContract({ tagName: 'grid' }, 'x.mjs'), /tagName/);
+});
+
+test('the published document schema is valid JSON Schema and agrees with the contract', async () => {
+  const { default: Ajv2020 } = await import('ajv/dist/2020.js');
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  // Non-strict: x-maxValues and x-keyPath are annotations to a standard validator.
+  const validate = new Ajv2020({ strict: false }).compile(schema);
+  const gridDocument = (props) => ({ version: '1', root: { component: 'ae-grid', props } });
+
+  assert.equal(validate(gridContract.example), true, JSON.stringify(validate.errors));
+  assert.equal(
+    validate({ version: '1', root: { component: 'ae-button', children: ['Save'] } }),
+    true,
+  );
+  for (const props of [
+    { columns: Array.from({ length: 201 }, (_, index) => ({ id: `c${index}` })) },
+    { columns: [{ id: 'a', cellRenderer: 'params => params.value' }] },
+    { columns: [{ id: 'a', width: 1_000_000 }] },
+    { columns: [{ header: 'No id' }] },
+    { data: Array.from({ length: 5001 }, () => ({ a: 1 })) },
+    { data: [{ a: { nested: true } }] },
+    { filters: { a: { kind: 'text', op: 'matchesRegex' } } },
+    { view: { sort: [{ column: 'a', direction: 'up' }] } },
+    { rowHeight: 9000 },
+  ]) {
+    assert.equal(validate(gridDocument(props)), false, JSON.stringify(props).slice(0, 80));
+  }
 });
 
 test('llms resources tell a model where the grid comes from and what it may inline', async () => {

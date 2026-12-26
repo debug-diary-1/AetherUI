@@ -179,6 +179,31 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       expect((window as unknown as { pwned?: boolean }).pwned).to.equal(undefined);
     });
 
+    it('renders with a locale the browser does not know', async () => {
+      // Models often write en_US for en-US; the grid falls back instead of failing.
+      for (const locale of ['en_US', 'not a locale', 'x'.repeat(35)]) {
+        const { element, rendered } = await render(
+          grid({
+            ariaLabel: 'Amounts',
+            locale,
+            columns: [
+              { id: 'amount', type: 'number', format: { kind: 'currency', currency: 'USD' } },
+              { id: 'day', type: 'date', format: { kind: 'date', dateStyle: 'short' } },
+              { id: 'name' },
+            ],
+            data: [
+              { amount: 2, day: '2025-01-02', name: 'b' },
+              { amount: 1, day: '2025-01-01', name: 'a' },
+            ],
+            sort: [{ column: 'name', direction: 'asc' }],
+          }),
+        );
+        expect(element.getAttribute('aria-rowcount'), locale).to.equal('3');
+        expect(cellTexts(bodyRows(element)[0])[2], locale).to.equal('a');
+        rendered.dispose();
+      }
+    });
+
     it('accepts a grid at the documented limits', () => {
       const wide = Array.from({ length: 200 }, (_, index) => ({ id: `c${index}` }));
       const row = Object.fromEntries(wide.map((column, index) => [column.id, index]));

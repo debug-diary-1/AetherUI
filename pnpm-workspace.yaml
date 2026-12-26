@@ -30,6 +30,7 @@ catalog:
   '@web/dev-server-esbuild': 2.0.1
   '@web/test-runner': 1.0.1
   '@web/test-runner-playwright': 1.0.2
+  ajv: 8.18.0
   astro: 7.5.2
   chromatic: 18.19.1
   concurrently: 10.1.0

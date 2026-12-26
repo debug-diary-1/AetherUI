@@ -64,6 +64,7 @@
     "@web/dev-server-esbuild": "catalog:",
     "@web/test-runner": "catalog:",
     "@web/test-runner-playwright": "catalog:",
+    "ajv": "catalog:",
     "chromatic": "catalog:",
     "concurrently": "catalog:",
     "http-server": "catalog:",

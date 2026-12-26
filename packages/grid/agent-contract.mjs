@@ -234,6 +234,12 @@ export const publicTypes = {
   AeGridColumnarData: data,
 };
 
+/**
+ * Interfaces of `src/types.ts` that a document never sets (the grid reports them). Event detail
+ * types (`…EventDetail`) need no entry. A new interface belongs here or in `publicTypes`.
+ */
+export const outputTypes = ['AeGridCellPosition'];
+
 const count = (value) => value.toLocaleString('en-US');
 
 export default {

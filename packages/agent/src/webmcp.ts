@@ -1,4 +1,5 @@
 import { componentCatalog } from './catalog.generated.js';
+import { boundedEventDetail } from './event-detail.js';
 import { renderAgentUi } from './render.js';
 import type {
   AgentUiAction,
@@ -70,6 +71,8 @@ const STATE_PROPERTIES = new Set([
   'selectedRowIds',
   'view',
 ]);
+/** State that can be large (a grid's selection and view) is shared as a size-limited copy. */
+const BOUNDED_STATE_PROPERTIES = new Set(['selectedRowIds', 'view']);
 const MAX_QUEUED_ACTIONS = 20;
 const DEFAULT_WAIT_SECONDS = 60;
 const MAX_WAIT_SECONDS = 300;
@@ -216,7 +219,10 @@ export async function registerAgentUiTools(
       if (Object.hasOwn(components, id)) continue;
       const state: Record<string, unknown> = {};
       for (const name of stateProperties.get(component) ?? []) {
-        const value = toJsonSafe((element as unknown as Record<string, unknown>)[name]);
+        const raw = (element as unknown as Record<string, unknown>)[name];
+        const value = BOUNDED_STATE_PROPERTIES.has(name)
+          ? boundedEventDetail(raw)
+          : toJsonSafe(raw);
         if (value !== undefined) state[name] = value;
       }
       components[id] = { component, state };
