@@ -1579,6 +1579,10 @@ export function remoteLayer(): RemoteLayer {
       return false;
     }
     if (h) {
+      // What was opened is not here yet: say that it is on its way ("Rows loaded" follows).
+      const child = expanded ? s.childOf(level, index) : undefined;
+      const head = child?.blocks.get(0);
+      if (child && (!head || head.state === LOADING)) announce(h.msg('remoteLoading'));
       h.viewChanged('expand', source);
       h.emit('ae-grid-expand', {
         rowIndex: s.viewIndexAt(level, index),

@@ -498,7 +498,7 @@ export const DEFAULT_MESSAGES = {
   pagerLabel: 'Pagination',
   pagerSummary: 'Rows {from} to {to} of {total}',
   pagerSummaryOpen: 'Rows {from} to {to}',
-  pagerEmpty: 'No rows',
+  pagerEmpty: 'Rows 0 of 0',
   pagerSize: 'Rows per page',
   pagerPage: 'Page',
   pagerOf: 'of {pages}',

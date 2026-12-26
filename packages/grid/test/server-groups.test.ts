@@ -588,12 +588,19 @@ describe('ae-grid server-side grouping', () => {
   });
 
   describe('answers that are not what was asked for', () => {
-    const hostile: Array<[string, unknown]> = [
-      ['rows instead of groups', { rows: [{ id: 'x' }] }],
-      ['groups that are not a list', { groups: 'none' }],
-      ['null', null],
-      ['a number', 7],
-      ['groups without keys', { groups: [{}, { key: {} }, null, 5, { key: [1] }], rowCount: 5 }],
+    /** What the grid shows for each answer: the rows, and whether the level failed. */
+    const hostile: Array<[string, unknown, number, string]> = [
+      ['rows instead of groups', { rows: [{ id: 'x' }] }, 1, 'error'],
+      ['groups that are not a list', { groups: 'none' }, 1, 'error'],
+      ['null', null, 1, 'error'],
+      ['a number', 7, 1, 'error'],
+      // Entries that are no groups keep their place and are shown empty.
+      [
+        'groups without keys',
+        { groups: [{}, { key: {} }, null, 5, { key: [1] }], rowCount: 5 },
+        5,
+        '',
+      ],
       [
         'absurd counts',
         {
@@ -603,8 +610,15 @@ describe('ae-grid server-side grouping', () => {
           ],
           rowCount: 1e30,
         },
+        4_294_967_295,
+        'a',
       ],
-      ['repeated keys', { groups: [{ key: 'a' }, { key: 'a' }, { key: 'a' }], rowCount: 3 }],
+      [
+        'repeated keys',
+        { groups: [{ key: 'a' }, { key: 'a' }, { key: 'a' }], rowCount: 3 },
+        3,
+        'a',
+      ],
       [
         'aggregates of the wrong shape',
         {
@@ -615,10 +629,17 @@ describe('ae-grid server-side grouping', () => {
           rowCount: 2,
           total: 'none',
         },
+        2,
+        'a',
       ],
-      ['very long keys', { groups: [{ key: 'k'.repeat(100_000) }, { key: 'fine' }], rowCount: 2 }],
+      [
+        'very long keys',
+        { groups: [{ key: 'fine' }, { key: 'k'.repeat(100_000) }], rowCount: 2 },
+        2,
+        'fine',
+      ],
     ];
-    for (const [name, response] of hostile) {
+    for (const [name, response, count, first] of hostile) {
       it(`neither throws nor hangs on ${name}`, async () => {
         const table = sales(200);
         const { grid, server } = await serverGrid(
@@ -627,7 +648,27 @@ describe('ae-grid server-side grouping', () => {
           { group: [{ column: 'region' }], grandTotal: true },
           { respond: (request) => ((request.groupKeys ?? []).length === 0 ? response : undefined) },
         );
-        expect(grid.rowCount).to.be.at.least(0);
+        expect(grid.rowCount).to.equal(count);
+        if (first === 'error') {
+          expect(grid.getRowKind(0)).to.equal('error');
+          expect(root(grid).querySelector('[part="row-error"]')?.textContent).to.contain(
+            'The answer held no groups.',
+          );
+          expect(server.requests.length).to.equal(1);
+          // Retry asks once more, and the level fails the same way.
+          grid.focusCell(0, 'id');
+          await grid.whenIdle();
+          press(grid, 'Enter');
+          await settle(grid, server);
+          expect(server.requests.length).to.equal(2);
+          expect(grid.getRowKind(0)).to.equal('error');
+        } else {
+          expect(grid.getRowKind(0)).to.equal('group');
+          const info = grid.getRow(0);
+          expect(info?.kind === 'group' ? info.group.key : undefined).to.equal(
+            first === '' ? null : first,
+          );
+        }
         for (let i = 0; i < Math.min(grid.rowCount, 6); i++) {
           grid.getRow(i);
           grid.setRowExpanded(i, true);
@@ -637,8 +678,11 @@ describe('ae-grid server-side grouping', () => {
         await settle(grid, server);
         grid.scrollToRow(grid.rowCount - 1);
         await settle(grid, server);
-        expect(server.requests.length).to.be.lessThan(60);
-        await wait(0);
+        // Never more rows than the level said, and a bounded number of requests.
+        expect(grid.rowCount).to.be.at.most(count + 2);
+        expect(server.requests.length).to.be.lessThan(40);
+        await grid.whenIdle();
+        expect(grid.isConnected).to.equal(true);
       });
     }
 
