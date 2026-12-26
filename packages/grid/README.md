@@ -1480,13 +1480,13 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 
 - **The value is untouched.** Sorting, filtering, grouping, copy, paste, fill, CSV and XLSX work on the cell's value exactly as for a text column; a copy of a rating is `4`, of a sparkline `3, 5, 4, 8`. Conditional tones, tooltips (of the cell's text), ranges, the fill handle and the pending mark of batch editing apply as usual, and an editable column opens its editor over the widget.
 - **A value the renderer cannot show is shown as text**: a refused address, a progress or rating value that is not a number, a sparkline without numbers, an empty badge.
-- **Keyboard** (the ARIA grid pattern for a cell with one widget): the cell is the stop; Enter on a `link` cell follows the link and on a `button` cell presses the button, and focus stays on the cell. Space presses a button too where rows cannot be selected (`selectionMode="none"`); otherwise Space selects the row. In an `editable` column Enter opens the editor, so do not make a link or button column editable.
+- **Keyboard** (the ARIA grid pattern for a cell with one widget): the cell is the stop; Enter on a `link` cell follows the link and on a `button` cell presses the button, and focus stays on the cell. Space presses a button too, also where rows can be selected (the row is then selected from any other cell of it); on a link cell Space selects the row. In an `editable` link or button column Enter still operates the widget, and F2 or a printable key opens the editor.
 - **Performance.** A cell's widget belongs to its cell element and is updated in place when the row is recycled: scrolling a million rows creates no elements. Images are requested as rows scroll in; give the server sensible cache headers.
 - **Bad JSON never fails**: an unknown `kind` or a wrong option is ignored or clamped with one console warning and the cell shows text.
 
 ### Renderers in code
 
-When data is not enough, register a function once and name it in the column. This is code, not data, and it is off unless the page turns it on for a grid, so a column description alone (a saved view, an AI-written document) can never run code:
+When data is not enough, register a function once and name it in the column. This is code, not data, and it is off unless the page turns it on for a grid, so a column description alone (a saved view, a generated document) can never run code:
 
 ```js
 import { AeGrid } from '@aetherui-kit/grid';
@@ -2028,6 +2028,8 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-pending-change` | `{ count, reason }` | The staged edits of [batch editing](#batch-editing) changed. |
 | `ae-grid-edits-commit` | `{ edits, count }` | `commitEdits()` is about to commit the batch. **Cancelable.** |
 | `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
+| `ae-grid-aggregate-change` | `{ columnId, aggregate, source }` | The Values zone of the side bar's Columns panel set or removed (`aggregate: null`) a column's aggregate. See [Columns panel](#columns-panel). |
+| `ae-grid-formula-issues` | `{ issues }` | The list of calculated columns that cannot be computed changed (also when it became empty). See [Limits and issues](#limits-and-issues). |
 | `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter or Space on its cell (also in an editable column, and where rows can be selected). |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 | `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |

@@ -499,7 +499,7 @@ What follows an unprevented event is `applyPaste()`: `detail.changes`, as the li
 `MAX_RANGES` 64, `SYNC_COPY_CELLS` 50,000, `MAX_COPY_CELLS` 20,000,000, `MAX_HTML_CELLS` 200,000, `MAX_PASTE_CELLS` 200,000, `MAX_PASTE_CHARS` 16,000,000, `MAX_EXPORT_CELLS` 50,000,000, `XLSX_MAX_ROWS` 1,048,576.
 ## Cell editing
 
-`internal/editing.ts` is a layer (`editingLayer`, the second entry of `layerFactories`, after grouping; see [The layers together](#the-layers-together)); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
+`internal/editing.ts` is a layer (`editingLayer`, in `layerFactories` after grouping and the context menu, find and notes layer; see [The layers together](#the-layers-together)); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
 
 ### Column data
 
@@ -552,7 +552,7 @@ Not part of this layer, but found by it: `_setSource()` shows an empty stand-in 
 
 ## Fill, batch editing, richer editors and cell renderers
 
-One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it is the last entry of `layerFactories` (after `rangesLayer` and `touchLayer`, because the fill handle is placed from the ranges resolved in the same paint, and because no layer before it answers its keys). The element reaches the parts through it (`_sheet`).
+One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it comes in `layerFactories` after `rangesLayer` and `touchLayer` and before the layers that claim no keys (because the fill handle is placed from the ranges resolved in the same paint, and because no layer before it answers its keys). The element reaches the parts through it (`_sheet`).
 
 ### Fill
 
