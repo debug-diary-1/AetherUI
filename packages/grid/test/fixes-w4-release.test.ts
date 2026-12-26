@@ -6,9 +6,10 @@
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid } from '../src/index';
-import { defineAeGrid } from '../src/index';
+import { AeGrid as AeGridClass, defineAeGrid } from '../src/index';
 import { root, rows } from './helpers';
 import { heap, keyPress } from './input';
+import { FakeServer, saleColumns, sales } from './server-fake';
 
 defineAeGrid();
 
@@ -78,7 +79,7 @@ const everything = {
   find: { query: 'n1' },
   notes: [{ rowId: 1, columnId: 'name', text: 'a note' }],
   detail: { field: 'orders', columns: [{ id: 'no' }, { id: 'sum', type: 'number' }], rowId: 'no' },
-  totalRow: true,
+  grandTotal: true,
 };
 
 describe('ae-grid: a grid that leaves the document', function () {
@@ -114,6 +115,16 @@ describe('ae-grid: a grid that leaves the document', function () {
     });
   }
 
+  it('holds nothing when it was never in a document', async () => {
+    const grown = await growth(async () => {
+      // Created and filled, and dropped: the constructor and the setters attach nothing.
+      const grid = make(everything);
+      grid.sort = [{ column: 'name', direction: 'desc' }];
+      await frame();
+    }, ROUNDS);
+    expectReleased(grown);
+  });
+
   it('is released when its properties change while it is outside the document', async () => {
     const grown = await growth(async () => {
       const grid = make(everything);
@@ -129,10 +140,19 @@ describe('ae-grid: a grid that leaves the document', function () {
     expectReleased(grown);
   });
 
-  const uses: Array<[string, object, (grid: AeGrid) => void | Promise<unknown>]> = [
-    ['the column menu', {}, (grid) => grid.openColumnMenu('name')],
-    ['a filter panel', {}, (grid) => grid.openColumnFilter('name')],
-    ['the cell context menu', {}, (grid) => void grid.openContextMenu(1, 'name')],
+  /**
+   * What a grid showed before it left: the name of the case, the properties, what was done, and
+   * a selector of what must then be on display in the grid (so that each case used its feature).
+   */
+  const uses: Array<[string, object, (grid: AeGrid) => void | Promise<unknown>, string]> = [
+    ['the column menu', {}, (grid) => grid.openColumnMenu('name'), '[role="menu"]'],
+    ['a filter panel', {}, (grid) => grid.openColumnFilter('name'), '[part~="filter-panel"]'],
+    [
+      'the cell context menu',
+      {},
+      (grid) => void grid.openContextMenu(1, 'name'),
+      '[part~="context-menu"]',
+    ],
     [
       'the find bar and a count',
       {},
@@ -140,12 +160,19 @@ describe('ae-grid: a grid that leaves the document', function () {
         grid.openFind();
         grid.find = { query: 'n1' };
       },
+      '[part~="find-bar"]',
     ],
-    ['a cell editor', { editMode: 'apply' }, (grid) => void grid.startEditing(1, 'name')],
+    [
+      'a cell editor',
+      { editMode: 'apply' },
+      (grid) => void grid.startEditing(1, 'name'),
+      '[part~="editor"]',
+    ],
     [
       'a note editor',
-      { notes: [{ rowId: 1, columnId: 'name', text: 'x' }], editableNotes: true },
+      { notes: [{ rowId: 1, columnId: 'name', text: 'x' }] },
       (grid) => void grid.editNote(2, 'name'),
+      '[part~="note-editor"]',
     ],
     [
       'a cell range and the status bar',
@@ -153,6 +180,7 @@ describe('ae-grid: a grid that leaves the document', function () {
       (grid) => {
         grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'id', endColumn: 'when' }] as never;
       },
+      '[part~="status-item"][data-item="sum"]',
     ],
     [
       'the filter row',
@@ -160,13 +188,15 @@ describe('ae-grid: a grid that leaves the document', function () {
       (grid) => {
         grid.filters = { name: { kind: 'text', op: 'contains', value: 'n1' } };
       },
+      '[part~="filter-cell"]',
     ],
-    ['the side bar', { sideBar: { open: 'columns' } }, () => {}],
-    ['pages', { pagination: true, pageSize: 20 }, (grid) => void grid.goToPage(2)],
+    ['the side bar', { sideBar: { open: 'columns' } }, () => {}, '[part~="side-panel"]'],
+    ['pages', { pagination: { pageSize: 20 } }, (grid) => void grid.goToPage(2), '[part~="pager"]'],
     [
       'groups and a total row',
-      { groupBy: [{ column: 'name' }], totalRow: true },
+      { group: [{ column: 'name' }], grandTotal: true },
       (grid) => grid.expandAll(),
+      '[part~="row"][aria-level="2"]',
     ],
     [
       'an open detail',
@@ -178,13 +208,20 @@ describe('ae-grid: a grid that leaves the document', function () {
         },
       },
       (grid) => void grid.setDetailExpanded(2, true),
+      '[part~="detail-grid"]',
     ],
     [
       'a pivot',
       { pivot: { rows: [{ column: 'name' }], values: [{ column: 'amount', aggregate: 'sum' }] } },
       () => {},
+      '[part~="header-group-row"], [part~="row"]',
     ],
-    ['an export that is running', {}, (grid) => void grid.exportCsv().catch(() => {})],
+    [
+      'an export that is running',
+      {},
+      (grid) => void grid.exportCsv().catch(() => {}),
+      '[part~="row"]',
+    ],
     [
       'row numbers, drag handles, checkboxes and a pinned row',
       {
@@ -197,6 +234,7 @@ describe('ae-grid: a grid that leaves the document', function () {
       (grid) => {
         grid.selectedRowIds = [1, 2];
       },
+      '[part~="pinned-row"]',
     ],
     [
       'tree rows',
@@ -209,10 +247,95 @@ describe('ae-grid: a grid that leaves the document', function () {
         })),
       },
       (grid) => grid.expandAll(),
+      '[part~="tree-toggle"]',
     ],
   ];
 
-  for (const [name, props, use] of uses) {
+  AeGridClass.registerStatusItem('release-test-item', {
+    create: (context) => {
+      context.element.textContent = 'item';
+    },
+  });
+  AeGridClass.registerOverlay('release-test-empty', {
+    create: (context) => {
+      context.element.textContent = 'nothing';
+    },
+  });
+  uses.push(
+    [
+      'merged cells and column groups',
+      {
+        columns: [
+          { id: 'id', type: 'number' as const },
+          { id: 'name', rowSpan: true },
+          { id: 'amount', type: 'number' as const },
+        ],
+        data: data().map((record) => ({ ...record, name: `n${Math.floor(record.id / 4)}` })),
+        columnGroups: [{ id: 'both', header: 'Both', children: ['name', 'amount'] }],
+      },
+      () => {},
+      '[part~="header-group-cell"]',
+    ],
+    [
+      'rows that can be dragged out and dropped in, and tooltips',
+      {
+        rowDrag: true,
+        rowDrop: true,
+        columns: columns.map((column) => ({ ...column, tooltip: true })),
+      },
+      () => {},
+      '[part~="row-drag-handle"]',
+    ],
+    [
+      'the fill handle and batch editing',
+      { cellSelection: 'range', fillHandle: true, editBatch: true, editMode: 'apply' },
+      (grid) => {
+        grid.ranges = [
+          { startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'amount' },
+        ] as never;
+      },
+      '[part~="fill-handle"]',
+    ],
+    [
+      'the advanced filter bar and a row filter',
+      {
+        advancedFilterBar: true,
+        advancedFilter: {
+          op: 'or',
+          conditions: [
+            { column: 'name', kind: 'set', values: ['n1', 'n2'] },
+            { column: 'amount', kind: 'number', op: 'between', value: 1, valueTo: 50 },
+          ],
+        },
+      },
+      (grid) => {
+        grid.rowFilter = { ids: [1, 2, 3, 10], mode: 'include' };
+      },
+      '[part~="advanced-filter-bar"]',
+    ],
+    [
+      'calculated columns',
+      { columns: [...columns, { id: 'twice', type: 'number' as const, formula: '[amount] * 2' }] },
+      () => {},
+      '[part~="cell"][data-col="twice"], [part~="cell"]',
+    ],
+    [
+      'components of the page in the status bar and as an overlay',
+      {
+        statusBar: true,
+        allowCustomStatusItems: true,
+        statusItems: [{ kind: 'custom', name: 'release-test-item' }],
+        allowCustomOverlays: true,
+        overlays: { empty: { kind: 'custom', name: 'release-test-empty' } },
+      },
+      (grid) => {
+        grid.data = [];
+      },
+      '[part~="overlay-custom"]',
+    ],
+  );
+
+  for (const [name, props, use, shown] of uses) {
     it(`is released after it showed ${name}`, async () => {
       const grown = await growth(async () => {
         const grid = make(props);
@@ -222,11 +345,167 @@ describe('ae-grid: a grid that leaves the document', function () {
         await use(grid);
         await grid.whenIdle();
         await frame();
+        expect(root(grid).querySelector(shown) !== null, `${shown} on display`).to.equal(true);
         // Whatever is open stays open: the grid leaves as it is.
         grid.remove();
         await frame();
         await wait(20);
       }, 3);
+      expectReleased(grown);
+    });
+  }
+
+  for (const [name, remote, props] of [
+    ['a flat list', { rowCount: 600 }, {}],
+    ['groups', { group: true }, { group: [{ column: 'region' }], grandTotal: true }],
+  ] as const) {
+    it(`is released when an answer of the server arrives after it left (${name})`, async () => {
+      let answered = 0;
+      const grown = await growth(async () => {
+        const grid = document.createElement('ae-grid') as AeGrid;
+        grid.setAttribute('aria-label', 'Test grid');
+        grid.style.cssText = 'display:block;width:780px;height:400px';
+        Object.assign(grid, { columns: saleColumns, rowId: 'id', statusBar: true, ...props });
+        document.body.appendChild(grid);
+        // The first answer comes while the grid is shown, the later ones after it left.
+        let asked = 0;
+        const server = new FakeServer(grid, sales(600), { latency: () => (asked++ ? 40 : 2) });
+        grid.remote = { debounce: 0, ...remote };
+        await grid.whenIdle();
+        await wait(25);
+        await grid.whenIdle();
+        const before = server.requests.length;
+        if (grid.group.length) grid.expandAll();
+        else grid.scrollToRow(400);
+        await grid.whenIdle();
+        await frame();
+        expect(server.requests.length).to.be.greaterThan(before);
+        grid.remove();
+        await server.quiet();
+        answered += server.requests.length - before;
+        await wait(20);
+      }, 3);
+      expect(answered).to.be.greaterThan(4);
+      expectReleased(grown);
+    });
+  }
+
+  it('is released when it leaves while its rows are being sorted in the background', async () => {
+    const many = Array.from({ length: 60_000 }, (_, i) => ({
+      id: i,
+      name: `n${(i * 7919) % 60_000}`,
+    }));
+    const grown = await growth(async () => {
+      const grid = make({ columns: [{ id: 'id', type: 'number' }, { id: 'name' }], data: many });
+      document.body.appendChild(grid);
+      await grid.whenIdle();
+      grid.sort = [{ column: 'name', direction: 'asc' }];
+      await grid.updateComplete;
+      grid.remove();
+      await grid.whenIdle();
+      await frame();
+    }, 3);
+    expectReleased(grown);
+  });
+
+  for (const count of [200, 60_000]) {
+    it(`takes a change while it is outside the document and shows it when it is put back (${count} rows)`, async () => {
+      const records = Array.from({ length: count }, (_, i) => ({ id: i, name: `n${i % 9}` }));
+      const grid = make({ columns: [{ id: 'id', type: 'number' }, { id: 'name' }], data: records });
+      document.body.appendChild(grid);
+      try {
+        await grid.whenIdle();
+        grid.remove();
+        grid.sort = [{ column: 'id', direction: 'desc' }];
+        // It answers, whether or not it computed while it was away.
+        const answered = await Promise.race([grid.whenIdle().then(() => 'idle'), wait(5000)]);
+        expect(answered).to.equal('idle');
+        grid.data = records.slice(0, count - 50);
+        expect(await Promise.race([grid.whenIdle().then(() => 'idle'), wait(5000)])).to.equal(
+          'idle',
+        );
+        document.body.appendChild(grid);
+        await grid.whenIdle();
+        await frame();
+        expect(grid.filteredRowCount).to.equal(count - 50);
+        expect(grid.getCellElement(0, 'id')?.textContent).to.equal(String(count - 51));
+        // And it goes on working.
+        grid.sort = [{ column: 'id', direction: 'asc' }];
+        await grid.whenIdle();
+        expect(grid.getCellElement(0, 'id')?.textContent).to.equal('0');
+      } finally {
+        grid.remove();
+      }
+    });
+  }
+
+  /** Methods called on a grid that was removed: the name, the properties, the call, its answer. */
+  const calls: Array<[string, object, (grid: AeGrid) => unknown, unknown]> = [
+    ['openColumnMenu()', {}, (grid) => grid.openColumnMenu('name'), undefined],
+    ['openColumnFilter()', {}, (grid) => grid.openColumnFilter('name'), undefined],
+    ['openColumnChooser()', {}, (grid) => grid.openColumnChooser(), undefined],
+    ['openContextMenu()', {}, (grid) => grid.openContextMenu(1, 'name'), false],
+    ['openFind()', {}, (grid) => grid.openFind(), undefined],
+    ['openAdvancedFilter()', {}, (grid) => grid.openAdvancedFilter(), undefined],
+    [
+      'showNote()',
+      { notes: [{ rowId: 1, columnId: 'name', text: 'x' }] },
+      (grid) => grid.showNote(1, 'name'),
+      false,
+    ],
+    ['editNote()', {}, (grid) => grid.editNote(1, 'name'), false],
+    ['startEditing()', { editMode: 'apply' }, (grid) => grid.startEditing(1, 'name'), true],
+    [
+      'setDetailExpanded()',
+      { detail: { field: 'orders', columns: [{ id: 'no' }], rowId: 'no' } },
+      (grid) => grid.setDetailExpanded(2, true),
+      true,
+    ],
+    [
+      'scrollToRow() and focusCell()',
+      {},
+      (grid) => {
+        grid.scrollToRow(150);
+        grid.focusCell(3, 'name');
+      },
+      undefined,
+    ],
+    [
+      'a cell range',
+      { cellSelection: 'range', statusBar: true },
+      (grid) => {
+        grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'id', endColumn: 'when' }] as never;
+      },
+      undefined,
+    ],
+    ['expandAll()', { group: [{ column: 'name' }] }, (grid) => grid.expandAll(), undefined],
+    ['goToPage()', { pagination: { pageSize: 20 } }, (grid) => grid.goToPage(3), true],
+    [
+      'find',
+      {},
+      (grid) => {
+        grid.find = { query: 'n1' };
+      },
+      undefined,
+    ],
+  ];
+
+  for (const [name, props, call, answer] of calls) {
+    it(`is released after ${name} on a grid that was removed`, async () => {
+      const answers: unknown[] = [];
+      const grown = await growth(async () => {
+        const grid = make(props);
+        document.body.appendChild(grid);
+        await grid.whenIdle();
+        await frame();
+        grid.remove();
+        await frame();
+        // It does not throw, whatever it can do without a document.
+        answers.push(call(grid));
+        await grid.whenIdle();
+        await wait(30);
+      }, 3);
+      expect(answers).to.deep.equal(Array.from({ length: 5 }, () => answer));
       expectReleased(grown);
     });
   }

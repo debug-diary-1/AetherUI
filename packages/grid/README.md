@@ -252,6 +252,8 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `goToPage(page)` | `boolean` | Turns to a page: its number counted from 1 (clamped to the pages there are), or `'first'`, `'previous'`, `'next'`, `'last'`. Returns whether another page is on display now. |
 | `createChart(chart?)`, `updateChart(id, changes)`, `removeChart(id)`, `getChartData(id)`, `exportChart(id, options?)`, `focusChart(id)` | see [Charts](#charts) | Add, change and remove a chart; read the numbers it draws; get it as an SVG or PNG file; move focus to its plot. |
 
+A grid that is not in a document is kept alive by nothing it attached: it holds no listeners outside itself, no observers and no worker, and can be collected once the page drops it. That is so when it was never inserted, when it is removed (also before its first render), and after anything that happens to it while it is outside: a property that is set, an answer to `ae-grid-rows-request` that arrives late, a method. Its properties and `whenIdle()` work as before, and what was asked for is on display when it is inserted again. The methods that open something (`openColumnMenu()`, `openColumnFilter()`, `openColumnChooser()`, `openContextMenu()`, `openFind()`, `openAdvancedFilter()`, `showNote()`, `editNote()`) do nothing on a grid outside a document, and those that return a boolean return `false`.
+
 ## Columns
 
 A column is a plain object. Unknown keys are ignored; there are no callbacks.

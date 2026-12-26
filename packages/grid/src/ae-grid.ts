@@ -2048,9 +2048,11 @@ export class AeGrid extends LitElement {
   /**
    * Open the context menu of a cell of the current view, as Shift+F10 does. False when it did not
    * open: no such cell, `contextMenu` is `false`, a listener cancelled `ae-grid-context-menu`, or
-   * an open editor holds an invalid value. Needs a rendered grid.
+   * an open editor holds an invalid value, or the grid is not in a document. Needs a rendered
+   * grid.
    */
   openContextMenu(rowIndex: number, columnId: string): boolean {
+    if (!this.isConnected) return false;
     return this._cfn.menu.open(rowIndex, columnId, 'api');
   }
 
@@ -2085,8 +2087,13 @@ export class AeGrid extends LitElement {
     this._cfn.finder.step(-1);
   }
 
-  /** Open the find bar, as Ctrl/⌘+F does, and move focus into it. Needs a rendered grid. */
+  /**
+   * Open the find bar, as Ctrl/⌘+F does, and move focus into it. Needs a rendered grid in a
+   * document: like the other methods that open something, it does nothing on a grid that was
+   * removed.
+   */
   openFind(): void {
+    if (!this.isConnected) return;
     this._cfn.finder.open();
   }
 
@@ -2111,13 +2118,21 @@ export class AeGrid extends LitElement {
     this.requestUpdate('notes', old);
   }
 
-  /** Show the note of a cell of the current view in its popover. False when the cell has none. */
+  /**
+   * Show the note of a cell of the current view in its popover. False when the cell has none,
+   * or the grid is not in a document.
+   */
   showNote(rowIndex: number, columnId: string): boolean {
+    if (!this.isConnected) return false;
     return this._cfn.notes.show(rowIndex, columnId);
   }
 
-  /** Open the note editor on a cell of the current view, as Shift+F2 does. */
+  /**
+   * Open the note editor on a cell of the current view, as Shift+F2 does. False when it did not
+   * open, as on a grid that is not in a document.
+   */
   editNote(rowIndex: number, columnId: string): boolean {
+    if (!this.isConnected) return false;
     return this._cfn.notes.edit(rowIndex, columnId);
   }
 
@@ -2174,8 +2189,9 @@ export class AeGrid extends LitElement {
     this._advanced.setRowFilter(value);
   }
 
-  /** Open the advanced filter builder. Needs a rendered grid. */
+  /** Open the advanced filter builder. Needs a rendered grid in a document. */
   openAdvancedFilter(): void {
+    if (!this.isConnected) return;
     this._advanced.open();
   }
 
@@ -2960,18 +2976,27 @@ export class AeGrid extends LitElement {
     resetColumnState(this._columnOps, 'api');
   }
 
-  /** Open the menu of a column, anchored to its header. Needs a rendered grid. */
+  /** Open the menu of a column, anchored to its header. Needs a rendered grid in a document. */
   openColumnMenu(columnId: string): void {
+    if (!this.isConnected) return;
     columnUi(this)?.openMenu(columnId);
   }
 
-  /** Open the filter panel of a column, anchored to its header. Needs a rendered grid. */
+  /**
+   * Open the filter panel of a column, anchored to its header. Needs a rendered grid in a
+   * document.
+   */
   openColumnFilter(columnId: string): void {
+    if (!this.isConnected) return;
     columnUi(this)?.openFilter(columnId);
   }
 
-  /** Open the column chooser: a searchable list of all columns with a checkbox each. */
+  /**
+   * Open the column chooser: a searchable list of all columns with a checkbox each. Needs a
+   * rendered grid in a document.
+   */
   openColumnChooser(): void {
+    if (!this.isConnected) return;
     columnUi(this)?.openChooser();
   }
 
@@ -4147,18 +4172,43 @@ export class AeGrid extends LitElement {
    * updates it, and either connects and paints as if the grid were shown. Safe to call twice.
    */
   private _release(): void {
-    this._resizeObserver?.disconnect();
-    this._resizeObserver = null;
-    clearTimeout(this._reanchorTimer);
-    cancelAnimationFrame(this._scrollFrame);
-    if (this._pending || this._pipeline.calcPending) {
-      // The worker is released with its result; compute again when reconnected.
-      this._pending = null;
-      this._pipelineDirty = true;
+    this._releasing = true;
+    try {
+      this._resizeObserver?.disconnect();
+      this._resizeObserver = null;
+      clearTimeout(this._reanchorTimer);
+      cancelAnimationFrame(this._scrollFrame);
+      if (this._pending || this._pipeline.calcPending) {
+        // The worker is released with its result; compute again when reconnected.
+        this._pending = null;
+        this._pipelineDirty = true;
+      }
+      this._pipeline.dispose();
+      this._memory?.release?.();
+      for (const layer of this._layers) layer.disconnect?.();
+    } finally {
+      this._releasing = false;
     }
-    this._pipeline.dispose();
-    this._memory?.release?.();
-    for (const layer of this._layers) layer.disconnect?.();
+  }
+
+  /** A release is queued (`_releaseOutside`), or under way. */
+  private _releaseQueued = false;
+  private _releasing = false;
+
+  /**
+   * After work that ran while the grid is outside the document, let go again: an update, or a
+   * paint that was asked for directly (an answer of the server that arrives late, a method
+   * called on a removed grid). Paints attach what the layers need (timers, listeners on the
+   * document), and nothing would take that away again. The release waits until the caller is
+   * through, and a paint that a layer does while it lets go asks for no further one.
+   */
+  private _releaseOutside(): void {
+    if (this.isConnected || this._releaseQueued || this._releasing) return;
+    this._releaseQueued = true;
+    queueMicrotask(() => {
+      this._releaseQueued = false;
+      if (!this.isConnected) this._release();
+    });
   }
 
   protected willUpdate(): void {
@@ -4208,7 +4258,7 @@ export class AeGrid extends LitElement {
     this._paint();
     this._flushChanges();
     // Rendered outside the document (removed before this update): nothing may stay attached.
-    if (!this.isConnected) this._release();
+    this._releaseOutside();
   }
 
   /** Several rows, or several cells (a cell range), can be selected. */
@@ -4842,6 +4892,8 @@ export class AeGrid extends LitElement {
         this.requestUpdate();
       }, CALC_REPAINT_MS);
     }
+    // Painted outside the document: what the paint attached is let go again.
+    this._releaseOutside();
   }
 
   protected render() {
