@@ -105,7 +105,10 @@ export interface FilterCellCallbacks {
 
 export interface FilterCell {
   readonly el: HTMLElement;
-  /** Show the column's current filter. A control the user is typing in is left alone. */
+  /**
+   * Show the column's current filter. A filter the control sent itself changes nothing in it; any
+   * other filter replaces what it shows, also while the user is in it.
+   */
   sync(filter: AeGridFilter | undefined): void;
   /** Move focus into the control. Returns false when the column has none. */
   focus(): boolean;
@@ -282,15 +285,20 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
     sync(next) {
       const wanted = modeFor(col, next);
       const same = JSON.stringify(next ?? null) === JSON.stringify(filter ?? null);
+      // A filter this control sent itself comes back equal to what it remembers (`commit` stores
+      // it first), so the text being typed is left alone. Anything else is a change from
+      // outside (code assigned `filters` or `view`, the panel, the menu): the control shows it,
+      // also while it has the focus, and what was typed but not applied goes with it.
       if (wanted === mode && same) return;
-      const typing = focused() && wanted === mode && mode !== 'summary';
       filter = next;
+      clearTimeout(timer);
+      timer = 0;
       if (wanted !== mode) {
         const hadFocus = focused();
         build(wanted);
         if (hadFocus && control) control.focus({ preventScroll: true });
       }
-      if (!control || typing) return;
+      if (!control) return;
       shown = display();
       if (mode === 'summary') {
         control.textContent = shown;
