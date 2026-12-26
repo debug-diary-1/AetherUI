@@ -69,6 +69,10 @@ export interface CoreGroupLevel {
   order: string;
   /** Index into `aggs` for order 'agg'. */
   agg: number;
+  /** Quick slice: keep the first `limit` groups of the level in its order; 0 or absent: all. */
+  limit?: number;
+  /** Quick slice: `limit` counts over the whole level instead of under each parent. */
+  limitLevel?: boolean;
 }
 
 export interface CoreAggregate {
@@ -1807,6 +1811,147 @@ export function pipelineCore(): PipelineCore {
   }
 
   /**
+   * Quick slice: the rows that stay when levels keep only their first `limit` groups. `rows` is
+   * in group order (by key); the answer keeps that order. Levels are limited from the outermost
+   * in, each over the rows the levels before it left. A level's groups are ranked by what orders
+   * the level (key, count or aggregate, in its direction); equal values keep key order and
+   * groups without a value come last. With `limitLevel` there is one ranking for all groups of
+   * the level, otherwise one under each parent.
+   */
+  function limitGroups(
+    request: CoreRequest,
+    input: Uint32Array,
+    keys: Array<ArrayLike<number>>,
+  ): Uint32Array {
+    const spec = request.group as CoreGroupRequest;
+    const n = request.rowCount;
+    const L = spec.levels.length;
+    let rows = input;
+    for (let k = 0; k < L; k++) {
+      const item = spec.levels[k];
+      const limit = item.limit || 0;
+      const m = rows.length;
+      if (limit < 1 || m === 0) continue;
+      // The groups of levels 0..k over the rows that are left, in order.
+      let G = 0;
+      const first = new Uint8Array(m);
+      for (let i = 0; i < m; i++) {
+        let d = k + 1;
+        if (i === 0) {
+          d = 0;
+        } else {
+          const a = rows[i - 1];
+          const b = rows[i];
+          for (let j = 0; j <= k; j++) {
+            const x = keys[j][a];
+            const y = keys[j][b];
+            if (x !== y && (x === x || y === y)) {
+              d = j;
+              break;
+            }
+          }
+        }
+        first[i] = d;
+        G += k + 1 - d;
+      }
+      const level = new Uint8Array(G);
+      const start = new Uint32Array(G);
+      const count = new Uint32Array(G);
+      const open: number[] = [];
+      let g = 0;
+      for (let i = 0; i < m; i++) {
+        for (let j = first[i]; j <= k; j++) {
+          if (i > 0) count[open[j]] = i - start[open[j]];
+          level[g] = j;
+          start[g] = i;
+          open[j] = g;
+          g++;
+        }
+      }
+      for (let j = 0; j <= k; j++) count[open[j]] = m - start[open[j]];
+      // The nodes of level k, and what ranks them.
+      const mine: number[] = [];
+      for (let c = 0; c < G; c++) if (level[c] === k) mine.push(c);
+      const scoped = !item.limitLevel && k > 0;
+      if (mine.length <= limit && !scoped) continue;
+      const value = new Float64Array(G);
+      let ranked = false;
+      if (item.order === 'count') {
+        for (let c = 0; c < G; c++) value[c] = count[c];
+        ranked = true;
+      } else if (item.order === 'agg' && spec.aggs[item.agg]) {
+        const agg = spec.aggs[item.agg];
+        const result = aggregate(agg, k, {
+          nodeCount: G,
+          level: level,
+          start: start,
+          span: count,
+          rows: rows,
+          rowCount: m,
+          sourceCount: n,
+          locale: request.locale,
+        });
+        const values = result.values;
+        const col = store[agg.col];
+        const rank =
+          result.kind === 'row' && col ? sortKeys(col, n, request.locale, agg.collation) : null;
+        for (let c = 0; c < G; c++) {
+          if (level[c] !== k) continue;
+          const v = values[c];
+          if (result.kind === 'row')
+            value[c] = rank && (v as number) >= 0 ? rank[v as number] : NaN;
+          else value[c] = v === null ? NaN : Number(v);
+        }
+        ranked = true;
+      }
+      const dir = item.dir;
+      const compare = function (a: number, b: number): number {
+        const x = value[a];
+        const y = value[b];
+        if (x !== x || y !== y) return x !== x && y !== y ? a - b : x !== x ? 1 : -1;
+        return x === y ? a - b : x < y ? -dir : dir;
+      };
+      const keep = new Uint8Array(G);
+      let kept = 0;
+      const take = function (from: number, to: number): void {
+        let list = mine;
+        let at = from;
+        if (ranked && to - from > limit) {
+          // In key order the nodes are in rank order already; otherwise a copy is ranked.
+          list = mine.slice(from, to).sort(compare);
+          at = 0;
+        }
+        for (let j = 0; j < to - from && j < limit; j++) {
+          keep[list[at + j]] = 1;
+          kept += count[list[at + j]];
+        }
+      };
+      if (!scoped) take(0, mine.length);
+      else {
+        // One ranking under each parent: the nodes of level k between two nodes of a level above.
+        let from = 0;
+        for (let j = 1; j <= mine.length; j++) {
+          if (j === mine.length || mine[j] !== mine[j - 1] + 1) {
+            take(from, j);
+            from = j;
+          }
+        }
+      }
+      if (kept === m) continue;
+      const next = new Uint32Array(kept);
+      let cursor = 0;
+      for (let j = 0; j < mine.length; j++) {
+        const c = mine[j];
+        if (!keep[c]) continue;
+        next.set(rows.subarray(start[c], start[c] + count[c]), cursor);
+        cursor += count[c];
+      }
+      rows = next;
+    }
+    return rows;
+  }
+
+  /**
    * Stage 2 when grouping: order rows by the group keys and then the sort keys, find the groups,
    * order sibling groups by count or by an aggregate where asked, and compute the aggregates.
    */
@@ -1848,7 +1993,7 @@ export function pipelineCore(): PipelineCore {
       nullRank.push(item.nullsFirst ? -1 : 1);
     }
     const ordered = orderBy(filtered, n, keys, dirs, nullRank);
-    const m = ordered ? ordered.length : n;
+    let m = ordered ? ordered.length : n;
     let rows: Uint32Array;
     if (ordered) {
       rows = ordered;
@@ -1856,6 +2001,14 @@ export function pipelineCore(): PipelineCore {
       // No grouping, sorting or filtering: the aggregates still walk every row.
       rows = new Uint32Array(m);
       for (let i = 0; i < m; i++) rows[i] = i;
+    }
+    // Quick slice: levels that keep only their first groups drop the rows of the others here.
+    for (let k = 0; k < L; k++) {
+      if ((spec.levels[k].limit || 0) > 0) {
+        rows = limitGroups(request, rows, keys);
+        m = rows.length;
+        break;
+      }
     }
 
     // Group boundaries: `first[i]` is the outermost level at which row i starts a new group.

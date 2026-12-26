@@ -282,6 +282,11 @@ export interface GroupLevelSpec {
   order: 'key' | 'count' | 'aggregate';
   /** Index into `GroupQuery.aggregates` when `order` is `aggregate`. */
   orderAggregate: number;
+  // --- quick slice
+  /** Keep the first `limit` groups of the level; absent or 0: all. */
+  limit?: number;
+  /** `limit` counts over the whole level instead of under each parent. */
+  limitLevel?: boolean;
 }
 
 export interface AggregateSpec {

@@ -1105,6 +1105,9 @@ export class Pipeline {
         collation: level.col.collation,
         order: level.order === 'aggregate' ? 'agg' : level.order,
         agg: level.orderAggregate,
+        // Quick slice
+        limit: level.limit ?? 0,
+        limitLevel: level.limitLevel === true,
       };
     });
     const aggs = group.aggregates.map((spec) => {

@@ -385,6 +385,20 @@ export interface AeGridGroupItem {
   orderColumn?: string;
   /** Default: the direction `sort` gives the grouped column, else `"asc"`. */
   direction?: 'asc' | 'desc';
+  /**
+   * Quick slice. Keep only the first `limit` groups of this level, in the order `orderBy` and
+   * `direction` give: `{ orderBy: 'aggregate', orderColumn: 'revenue', direction: 'desc', limit: 10 }`
+   * is the ten groups with the largest revenue, and `direction: 'asc'` the ten with the smallest.
+   * The rows of the other groups leave the view like filtered rows: counts, aggregates of outer
+   * groups and totals describe the rows that stay. Groups with equal values are taken in the
+   * order of their keys; groups without a value come last. An integer from 1 to 1,000,000.
+   */
+  limit?: number;
+  /**
+   * Quick slice. What `limit` counts: the groups under each parent group (`"parent"`, default) or
+   * all groups of the level whatever their parent (`"level"`): one ranking over the whole level.
+   */
+  limitScope?: 'parent' | 'level';
 }
 
 /**
