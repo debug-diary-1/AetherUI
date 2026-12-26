@@ -350,7 +350,9 @@ describe('@aetherui-kit/agent document limits', () => {
       expect(issuesOf(input({ pattern: '[A-Z]{2}\\d{4}' }))).to.deep.equal([]);
       expect(issuesOf(input({ pattern: '\\w+@\\w+\\.\\w+' }))).to.deep.equal([]);
       expect(issuesOf(input({ pattern: '[a-z0-9]+([.\\-][a-z0-9]+)*' }))).to.deep.equal([]);
-      for (const pattern of ['(a+)+$', '(a|aa)+$', 'a(?=b)', '(\\w+)\\1', '(', '[\\w.-]+']) {
+      // A browser ignores a pattern that is not valid with the "v" flag, so it never runs.
+      expect(issuesOf(input({ pattern: '[\\w.-]+' }))).to.deep.equal([]);
+      for (const pattern of ['(a+)+$', '(a|aa)+$', 'a(?=b)', '(\\w+)\\1', '(', '[a&&b]+']) {
         expect(rejection(input({ pattern })), pattern).to.equal(
           'unsafe-pattern $.root.props.pattern',
         );
@@ -370,8 +372,14 @@ describe('@aetherui-kit/agent document limits', () => {
       expect(rejection(input({ value: '1'.repeat(257), pattern }))).to.equal(
         'limit-exceeded $.root.props.value',
       );
+      // The input shows its default value when it has no value, and checks it the same way.
+      expect(issuesOf(input({ pattern, defaultValue: '1'.repeat(256) }))).to.deep.equal([]);
+      expect(rejection(input({ pattern, defaultValue: '1'.repeat(257) }))).to.equal(
+        'limit-exceeded $.root.props.defaultValue',
+      );
       // Without a pattern the text has the limit of any text.
       expect(issuesOf(input({ value: '1'.repeat(20_000) }))).to.deep.equal([]);
+      expect(issuesOf(input({ defaultValue: '1'.repeat(20_000) }))).to.deep.equal([]);
     });
   });
 

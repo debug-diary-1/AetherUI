@@ -272,7 +272,7 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
         run,
         path,
         'unsafe-pattern',
-        'Pattern must be valid with the "v" flag, which browsers use for the pattern of an input: inside a character class write a hyphen as \\- and escape ( ) [ ] { } / and |. A class must not contain && or --.',
+        'A character class in the pattern of an input must not contain && or --: browsers compile the pattern with the "v" flag, which reads them as set operations.',
       );
     } else if (verdict !== 'ok') {
       report(

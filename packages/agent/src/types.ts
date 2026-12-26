@@ -87,8 +87,9 @@ export interface AgentUiValueSchema {
   readonly 'x-numeric'?: boolean;
   /**
    * The string is a regular expression that compiles in unicode mode and can be matched in
-   * bounded time. `'grid'`: it is also one `<ae-grid>` keeps for an editor. `'input'`: it is
-   * also one a browser applies to an input (valid with the `v` flag).
+   * bounded time. `'grid'`: it is also one `<ae-grid>` keeps for an editor. `'input'`: none
+   * of its classes holds `&&` or `--`, which a browser reads as set operations in the pattern
+   * of an input.
    */
   readonly 'x-safePattern'?: true | 'grid' | 'input';
   /** The string declares an id of this kind (for example `"column"`); ids of a kind are unique within a component. */

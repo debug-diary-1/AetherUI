@@ -20,7 +20,7 @@ A property that takes structured JSON (a list of columns, a view object) is only
 - a schema for each structured property, in the JSON Schema subset listed in `packages/agent/README.md`, with a size limit on every string, list and object;
 - limits at or below what the element itself accepts, so a validated document renders as written;
 - notes for models, and an example document that the evals validate;
-- for a value that is a regular expression, `x-safePattern` (`true`, `"grid"` when `<ae-grid>` compiles it, `"input"` when a browser compiles it as the pattern of an input); for an id other values refer to, `x-defines` on the id and `x-ref` on each reference; for a field name, `x-keyPath`;
+- for a value that is a regular expression, `x-safePattern` (`true`, `"grid"` when `<ae-grid>` compiles it, `"input"` when a browser compiles it as the pattern of an input, where a class with `&&` or `--` means something else); for an id other values refer to, `x-defines` on the id and `x-ref` on each reference; for a field name, `x-keyPath`;
 - for a nested or recursive value, the schema written out once per level the element reads, with `x-maxObjects` and `x-maxListItems` for limits on the whole (the grid's column groups); for ids the element generates itself, `x-generatedPrefixes` on the references that may name them;
 - `nonActionEvents` for events that fire many times per gesture or that only code in the page can answer, and `defaults` for values the renderer should set when a document is silent (a safe default the element itself does not have);
 - `textLimits` for text that must be shorter when another property is set (`{ property, when, maxLength }`: the `value` of a text input next to a `pattern`, which the browser matches against it);

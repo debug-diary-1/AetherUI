@@ -12,9 +12,11 @@
  *   is that screen, so a pattern accepted here is one the grid keeps. The agent package cannot
  *   import the grid, which is an optional peer; `test/grid.test.ts` checks the two against
  *   each other.
- * - `'input'`: a browser compiles the `pattern` of an input with the `v` flag and ignores one
- *   that is not valid that way (`[\w.-]` is not: a hyphen in a class must be written `\-`).
- *   Such a pattern is refused, and so is a class that the `v` flag reads as a set operation.
+ * - `'input'`: a browser compiles the `pattern` of an input with the `v` flag. A pattern that
+ *   is not valid that way (`[\w.-]`: there a hyphen in a class is written `\-`) is ignored by
+ *   the browser and never runs, so it is not refused here. A class that holds `&&` or `--`
+ *   is: the `v` flag reads them as set operations, so the class can have other members than
+ *   the estimates assume.
  *
  * The count of this file is stricter than the grid's in four ways:
  * - The budget for combinations is 2^15 where the grid allows 2^20: two open-ended repetitions
@@ -64,17 +66,14 @@ function quantifierAt(source: string, at: number): Quantifier | null {
 }
 
 /** Unicode mode only: there every brace is a quantifier or an escape argument, as scanned below. */
-function compiles(source: string, flag: 'u' | 'v' = 'u'): boolean {
+function compiles(source: string): boolean {
   try {
-    new RegExp(`^(?:${source})$`, flag);
+    new RegExp(`^(?:${source})$`, 'u');
     return true;
   } catch {
     return false;
   }
 }
-
-/** Whether this engine knows the `v` flag, with which browsers compile an input's pattern. */
-const HAS_V_FLAG = compiles('a', 'v');
 
 /**
  * Whether a class holds "&&" or "--". The `v` flag reads them as set operations and the `u`
@@ -356,17 +355,15 @@ export type PatternUse = 'any' | 'grid' | 'input';
 
 /**
  * Why a pattern is refused, or `'ok'`: `'invalid'` when it is empty, too long or not a regular
- * expression in unicode mode; `'browser'` when a browser would not apply it to an input, or
- * could read one of its classes differently; `'slow'` when its matching work is not bounded.
+ * expression in unicode mode; `'browser'` when a browser could read one of its classes
+ * differently from this screen; `'slow'` when its matching work is not bounded.
  */
 export function screenPattern(
   source: string,
   use: PatternUse = 'any',
 ): 'ok' | 'invalid' | 'browser' | 'slow' {
   if (source.length === 0 || source.length > MAX_PATTERN || !compiles(source)) return 'invalid';
-  if (use === 'input' && ((HAS_V_FLAG && !compiles(source, 'v')) || hasSetOperation(source))) {
-    return 'browser';
-  }
+  if (use === 'input' && hasSetOperation(source)) return 'browser';
   if (use === 'grid' && !gridKeeps(source)) return 'slow';
   return withinCount(source) || patternCost(source) <= MAX_PATTERN_WAYS ? 'ok' : 'slow';
 }

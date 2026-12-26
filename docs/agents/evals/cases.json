@@ -7563,8 +7563,8 @@
     }
   },
   {
-    "id": "reject-input-pattern-a-browser-ignores",
-    "prompt": "Add an input for a user name of letters, digits, dots and hyphens.",
+    "id": "reject-input-pattern-a-browser-reads-differently",
+    "prompt": "Add an input for a code of letters whose pattern uses a class with \"&&\".",
     "document": {
       "version": "1",
       "root": {
@@ -7573,8 +7573,8 @@
           {
             "component": "ae-input",
             "props": {
-              "label": "User name",
-              "pattern": "[\\w.-]+"
+              "label": "Code",
+              "pattern": "[a-z&&x]+"
             }
           }
         ],

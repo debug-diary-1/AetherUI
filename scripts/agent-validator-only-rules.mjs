@@ -22,7 +22,7 @@ export const validatorOnlyRules = [
   },
   {
     id: 'safe-patterns',
-    rule: 'Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with "input" it is also valid with the `v` flag, as a browser compiles the pattern of an input.',
+    rule: 'Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with "input" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input.',
     matches: (issue) => issue.code === 'unsafe-pattern',
   },
   {

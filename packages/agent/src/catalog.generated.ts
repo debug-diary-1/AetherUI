@@ -3698,6 +3698,11 @@ export const componentCatalog = [
         "property": "value",
         "when": "pattern",
         "maxLength": 256
+      },
+      {
+        "property": "defaultValue",
+        "when": "pattern",
+        "maxLength": 256
       }
     ]
   },

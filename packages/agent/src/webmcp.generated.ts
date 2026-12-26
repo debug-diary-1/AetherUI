@@ -16,7 +16,7 @@ export const agentUiSchema = {
     },
     {
       "id": "safe-patterns",
-      "rule": "Text marked \"x-safePattern\" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With \"grid\" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with \"input\" it is also valid with the `v` flag, as a browser compiles the pattern of an input."
+      "rule": "Text marked \"x-safePattern\" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With \"grid\" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with \"input\" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input."
     },
     {
       "id": "intl",
@@ -5015,6 +5015,11 @@ export const agentUiSchema = {
           "property": "value",
           "when": "pattern",
           "maxLength": 256
+        },
+        {
+          "property": "defaultValue",
+          "when": "pattern",
+          "maxLength": 256
         }
       ],
       "allOf": [
@@ -5027,6 +5032,20 @@ export const agentUiSchema = {
           "then": {
             "properties": {
               "value": {
+                "maxLength": 256
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "pattern"
+            ]
+          },
+          "then": {
+            "properties": {
+              "defaultValue": {
                 "maxLength": 256
               }
             }
@@ -7014,7 +7033,7 @@ export const componentGuide = [
       }
     ],
     "notes": [
-      "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way, so it must be: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`. With a `pattern`, a `value` in the document is at most 256 characters (`limit-exceeded`)."
+      "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`)."
     ]
   },
   {

@@ -206,11 +206,14 @@ test('core properties that take lists of entries or a pattern have a schema', as
   const input = agentCatalog.components.find((component) => component.tagName === 'ae-input');
   assert.deepEqual(input.agent.textLimits, [
     { property: 'value', when: 'pattern', maxLength: 256 },
+    { property: 'defaultValue', when: 'pattern', maxLength: 256 },
   ]);
   assert.deepEqual(schema.$defs['ae-input.props'].allOf, [
     { if: { required: ['pattern'] }, then: { properties: { value: { maxLength: 256 } } } },
+    { if: { required: ['pattern'] }, then: { properties: { defaultValue: { maxLength: 256 } } } },
   ]);
-  // A browser compiles the pattern of an input: the screen for it also asks for the "v" flag.
+  // A browser compiles the pattern of an input with the "v" flag: the screen for it also
+  // refuses a class that flag reads as a set operation.
   assert.equal(
     input.properties.find((property) => property.name === 'pattern').schema['x-safePattern'],
     'input',

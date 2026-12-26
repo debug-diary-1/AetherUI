@@ -139,28 +139,28 @@ describe('@aetherui-kit/agent pattern screen', () => {
       }
     });
 
-    it('accepts for a text input what a browser applies', () => {
-      // A browser compiles the pattern of an input with the "v" flag and ignores one that is not
-      // valid that way, most often for a hyphen that is not escaped inside a class.
-      const notApplied = everydayPatterns.filter(([, pattern]) => !compiles(pattern, 'v'));
-      expect(notApplied.length).to.equal(25);
+    it('refuses the same two for a text input', () => {
       for (const [name, pattern] of everydayPatterns) {
         const issues = issuesOf(input(pattern));
-        if (notApplied.some(([other]) => other === name)) {
+        if (refusedAnywhere.includes(name)) {
           expect(
             issues.map((issue) => `${issue.code} ${issue.path}`),
             name,
           ).to.deep.equal(['unsafe-pattern $.root.props.pattern']);
-          expect(issues[0].message, name).to.contain('"v" flag');
-          expect(screenPattern(pattern, 'input'), name).to.equal('browser');
-        } else if (refusedAnywhere.includes(name)) {
-          expect(issues, name).to.have.length(1);
-          expect(issues[0].message, name).to.not.contain('"v" flag');
         } else {
           expect(issues, name).to.deep.equal([]);
         }
       }
-      // Written the way a browser reads them, they pass.
+      // A browser compiles the pattern of an input with the "v" flag and ignores one that is not
+      // valid that way, most often for a hyphen that is not escaped inside a class. Such a
+      // pattern never runs, so it is not refused; the input then checks nothing.
+      const notApplied = everydayPatterns.filter(([, pattern]) => !compiles(pattern, 'v'));
+      expect(notApplied.length).to.equal(25);
+      for (const [name, pattern] of notApplied) {
+        if (refusedAnywhere.includes(name)) continue;
+        expect(screenPattern(pattern, 'input'), name).to.equal('ok');
+      }
+      // Written the way a browser reads them, they pass too.
       for (const pattern of [
         String.raw`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`,
         String.raw`[\w.+\-]+@[\w\-]+\.[\w.\-]+`,

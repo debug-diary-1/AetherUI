@@ -29,7 +29,7 @@ export const limits = {
   maxTreeDepth: 16,
   /** Characters in a validation pattern. */
   maxPatternLength: 256,
-  /** Characters in the `value` of a text input that also sets `pattern`. */
+  /** Characters in the `value` or `defaultValue` of a text input that also sets `pattern`. */
   maxPatternSubjectLength: 256,
 };
 
@@ -154,9 +154,13 @@ export default [
      * The browser checks `value` against `pattern` when the input is drawn. The pattern screen
      * bounds the work for short text, so text a document supplies next to a pattern is short.
      */
-    textLimits: [{ property: 'value', when: 'pattern', maxLength: limits.maxPatternSubjectLength }],
+    textLimits: [
+      { property: 'value', when: 'pattern', maxLength: limits.maxPatternSubjectLength },
+      // The input shows its default value when it has no value, and checks it the same way.
+      { property: 'defaultValue', when: 'pattern', maxLength: limits.maxPatternSubjectLength },
+    ],
     notes: [
-      `\`pattern\` is a regular expression the browser checks the text against. A document's pattern is screened first (\`unsafe-pattern\`): at most ${limits.maxPatternLength} characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (\`(a+)+\`, \`(a|ab)*\`; \`[a-z0-9]+(-[a-z0-9]+)*\` is fine) and at most two open-ended repetitions that can trade characters with what follows them (\`[^@\\s]+@[^@\\s]+\\.[^@\\s]+\`, not \`.+@.+\\..+\`). Browsers compile the pattern with the \`v\` flag and ignore one that is not valid that way, so it must be: inside a character class write a hyphen as \`\\-\` (\`[\\w.\\-]+\`, not \`[\\w.-]+\`) and escape \`( ) [ ] { } / |\`. With a \`pattern\`, a \`value\` in the document is at most ${limits.maxPatternSubjectLength.toLocaleString('en-US')} characters (\`limit-exceeded\`).`,
+      `\`pattern\` is a regular expression the browser checks the text against. A document's pattern is screened first (\`unsafe-pattern\`): at most ${limits.maxPatternLength} characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (\`(a+)+\`, \`(a|ab)*\`; \`[a-z0-9]+(-[a-z0-9]+)*\` is fine) and at most two open-ended repetitions that can trade characters with what follows them (\`[^@\\s]+@[^@\\s]+\\.[^@\\s]+\`, not \`.+@.+\\..+\`). Browsers compile the pattern with the \`v\` flag and ignore one that is not valid that way: inside a character class write a hyphen as \`\\-\` (\`[\\w.\\-]+\`, not \`[\\w.-]+\`) and escape \`( ) [ ] { } / |\`, or the input checks nothing. A class that holds \`&&\` or \`--\` is rejected. With a \`pattern\`, a \`value\` or \`defaultValue\` in the document is at most ${limits.maxPatternSubjectLength.toLocaleString('en-US')} characters (\`limit-exceeded\`).`,
     ],
   },
 ];

@@ -148,12 +148,14 @@ test('screens the pattern of a text input through MCP validation', async () => {
     ]) {
       assert.deepEqual(await check({ pattern }), { ok: true, nodeCount: 1 }, pattern);
     }
-    // A browser ignores a pattern that is not valid with the "v" flag; the validator says so.
-    const ignored = await check({ pattern: '[\\w.-]+' });
-    assert.equal(ignored.issues.length, 1);
-    assert.equal(ignored.issues[0].code, 'unsafe-pattern');
-    assert.match(ignored.issues[0].message, /"v" flag.*hyphen/);
-    for (const pattern of ['(a+)+', '(\\w+\\s?)*', '.+@.+\\..+', 'a(?=b)', '[a&&b]']) {
+    // A browser ignores a pattern that is not valid with the "v" flag, so it never runs.
+    assert.deepEqual(await check({ pattern: '[\\w.-]+' }), { ok: true, nodeCount: 1 });
+    // One that the "v" flag reads differently is refused, and the message says why.
+    const setOperation = await check({ pattern: '[a&&b]+' });
+    assert.equal(setOperation.issues.length, 1);
+    assert.equal(setOperation.issues[0].code, 'unsafe-pattern');
+    assert.match(setOperation.issues[0].message, /"v" flag.*set operations/);
+    for (const pattern of ['(a+)+', '(\\w+\\s?)*', '.+@.+\\..+', 'a(?=b)', '[ --a]']) {
       const refused = await check({ pattern });
       assert.deepEqual(
         refused.issues.map((issue) => `${issue.code} ${issue.path}`),
@@ -167,6 +169,12 @@ test('screens the pattern of a text input through MCP validation', async () => {
         (issue) => `${issue.code} ${issue.path}`,
       ),
       ['limit-exceeded $.root.props.value'],
+    );
+    assert.deepEqual(
+      (await check({ pattern: '\\d+', defaultValue: '1'.repeat(257) })).issues.map(
+        (issue) => `${issue.code} ${issue.path}`,
+      ),
+      ['limit-exceeded $.root.props.defaultValue'],
     );
   });
 });
