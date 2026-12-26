@@ -6,7 +6,16 @@
  * the element from @aetherui-kit/grid and assigns columns and data as properties.
  */
 interface Props {
-  demo: 'basic' | 'large' | 'grouping' | 'tree' | 'editing';
+  demo:
+    | 'basic'
+    | 'large'
+    | 'grouping'
+    | 'tree'
+    | 'editing'
+    | 'pivot'
+    | 'features'
+    | 'detail'
+    | 'remote';
   label: string;
   height?: number;
 }
@@ -65,6 +74,62 @@ const { demo, label, height = 360 } = Astro.props;
         </button>
       </>
     )}
+    {demo === 'pivot' && (
+      <>
+        <button type="button" data-action="pivot" aria-pressed="true">
+          Pivot
+        </button>
+        <button type="button" data-action="expand-all">
+          Expand all
+        </button>
+        <button type="button" data-action="collapse-all">
+          Collapse all
+        </button>
+      </>
+    )}
+    {demo === 'features' && (
+      <>
+        <button type="button" data-action="row-numbers" aria-pressed="true">
+          Row numbers
+        </button>
+        <button type="button" data-action="status-bar" aria-pressed="true">
+          Status bar
+        </button>
+        <button type="button" data-action="pinned-rows" aria-pressed="true">
+          Pinned rows
+        </button>
+        <button type="button" data-action="collapse-facts" aria-pressed="false">
+          Collapse “Facts”
+        </button>
+      </>
+    )}
+    {demo === 'detail' && (
+      <>
+        <button type="button" data-action="detail-grid" aria-pressed="true">
+          Nested grid
+        </button>
+        <button type="button" data-action="detail-fields" aria-pressed="false">
+          Field list
+        </button>
+      </>
+    )}
+    {demo === 'remote' && (
+      <>
+        <input
+          class="grid-example-input"
+          type="search"
+          aria-label="Quick filter"
+          placeholder="Quick filter, e.g. oslo"
+          data-action="quick-filter"
+        />
+        <button type="button" data-action="last-row">
+          Go to the last row
+        </button>
+        <button type="button" data-action="reload">
+          Reload
+        </button>
+      </>
+    )}
     {demo === 'editing' && (
       <>
         <button type="button" data-action="undo">
@@ -84,14 +149,24 @@ const { demo, label, height = 360 } = Astro.props;
   import '@aetherui-kit/grid/define';
   import type { AeGrid } from '@aetherui-kit/grid';
   import {
+    accountColumns,
+    answerRowsRequest,
     columnarColumns,
+    createAccounts,
     createColumnarOrders,
     createOrders,
+    detailAsFields,
+    detailAsGrid,
     editingColumns,
+    featureColumnGroups,
+    featureColumns,
     groupingColumns,
     orderColumns,
+    pivotSetting,
     projectColumns,
     projectTasks,
+    remoteColumns,
+    summaryRow,
   } from '../scripts/grid-example-data';
 
   const integer = new Intl.NumberFormat('en-US');
@@ -215,6 +290,111 @@ const { demo, label, height = 360 } = Astro.props;
         on('redo', () => grid.redo());
         break;
       }
+      case 'pivot': {
+        grid.rowId = 'id';
+        grid.columns = orderColumns;
+        grid.data = createOrders(400, 14);
+        grid.pivot = pivotSetting;
+        grid.addEventListener('ae-grid-pivot', (event) => {
+          const { pivot, rowCount, columnCount } = (event as CustomEvent).detail;
+          say(
+            pivot
+              ? `Pivot: ${rowCount} rows on display, ${columnCount} generated value columns`
+              : `Pivot off: ${rows()}`,
+          );
+        });
+        on('pivot', (button) => {
+          grid.pivot = grid.pivot ? null : pivotSetting;
+          button.setAttribute('aria-pressed', String(grid.pivot !== null));
+        });
+        on('expand-all', () => grid.expandAll());
+        on('collapse-all', () => grid.collapseAll());
+        break;
+      }
+      case 'features': {
+        const orders = createOrders(80, 15);
+        const pinned = { top: [1004], bottom: [summaryRow(orders)] };
+        grid.rowId = 'id';
+        grid.columns = featureColumns;
+        grid.columnGroups = featureColumnGroups;
+        grid.data = orders;
+        grid.rowNumbers = true;
+        grid.statusBar = true;
+        grid.pinnedRows = pinned;
+        grid.addEventListener('ae-grid-status-change', (event) => {
+          const { range } = (event as CustomEvent).detail;
+          say(
+            range
+              ? `Selected cells: ${range.count} numbers, sum ${integer.format(range.sum)}`
+              : 'Select cells with Shift and the arrow keys, or drag, to see their sum in the status bar.',
+          );
+        });
+        const toggle = (action: string, change: (pressed: boolean) => void) =>
+          on(action, (button) => {
+            const pressed = button.getAttribute('aria-pressed') !== 'true';
+            button.setAttribute('aria-pressed', String(pressed));
+            change(pressed);
+          });
+        toggle('row-numbers', (pressed) => (grid.rowNumbers = pressed));
+        toggle('status-bar', (pressed) => (grid.statusBar = pressed));
+        toggle('pinned-rows', (pressed) => (grid.pinnedRows = pressed ? pinned : {}));
+        toggle('collapse-facts', (pressed) => grid.setColumnGroupCollapsed('facts', pressed));
+        grid.addEventListener('ae-grid-column-group-toggle', (event) => {
+          const { collapsedColumnGroups } = (event as CustomEvent).detail;
+          example
+            .querySelector('[data-action="collapse-facts"]')
+            ?.setAttribute('aria-pressed', String(collapsedColumnGroups.includes('facts')));
+        });
+        break;
+      }
+      case 'detail': {
+        grid.rowId = 'id';
+        grid.columns = accountColumns;
+        grid.data = createAccounts();
+        grid.detail = detailAsGrid;
+        grid.view = { detailExpanded: ['acc-1'] };
+        say('Press a toggle, or Enter on a toggle cell, to open a detail; F2 moves into it.');
+        grid.addEventListener('ae-grid-detail-toggle', (event) => {
+          const { rowId, expanded } = (event as CustomEvent).detail;
+          say(`Detail of ${rowId} ${expanded ? 'opened' : 'closed'}`);
+        });
+        const choose = (grid_: boolean) => {
+          grid.detail = grid_ ? detailAsGrid : detailAsFields;
+          example
+            .querySelector('[data-action="detail-grid"]')
+            ?.setAttribute('aria-pressed', String(grid_));
+          example
+            .querySelector('[data-action="detail-fields"]')
+            ?.setAttribute('aria-pressed', String(!grid_));
+        };
+        on('detail-grid', () => choose(true));
+        on('detail-fields', () => choose(false));
+        break;
+      }
+      case 'remote': {
+        // The "server": an array that only this handler reads, answering after a delay.
+        const serverRows = createOrders(5000, 16);
+        grid.rowId = 'id';
+        grid.columns = remoteColumns;
+        grid.rowNumbers = true;
+        grid.remote = { rowCount: serverRows.length };
+        grid.addEventListener('ae-grid-rows-request', (event) => {
+          const request = (event as CustomEvent).detail;
+          window.setTimeout(() => {
+            const page = answerRowsRequest(serverRows, request);
+            grid.provideRows(request.requestId, page);
+            say(
+              `Last answer: rows ${integer.format(request.startRow + 1)} to ${integer.format(request.startRow + page.rows.length)} of ${integer.format(page.rowCount)}`,
+            );
+          }, 150);
+        });
+        on('quick-filter', (input) => {
+          grid.quickFilter = (input as HTMLInputElement).value;
+        });
+        on('last-row', () => grid.scrollToRow(grid.rowCount - 1));
+        on('reload', () => grid.refreshRows());
+        break;
+      }
     }
   }
 
@@ -310,5 +490,10 @@ const { demo, label, height = 360 } = Astro.props;
     --ae-grid-input-bg: var(--sl-color-bg);
     --ae-grid-input-border-color: var(--sl-color-gray-5);
     --ae-grid-checkbox-border-color: var(--sl-color-gray-5);
+    --ae-grid-pinned-row-bg: var(--sl-color-gray-2);
+    --ae-grid-detail-bg: var(--sl-color-bg-offset);
+    --ae-grid-tooltip-bg: var(--sl-color-text);
+    --ae-grid-tooltip-fg: var(--sl-color-bg);
+    --ae-grid-skeleton-color: color-mix(in srgb, var(--sl-color-text) 14%, var(--sl-color-bg));
   }
 </style>

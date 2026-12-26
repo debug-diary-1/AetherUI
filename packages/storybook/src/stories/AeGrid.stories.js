@@ -36,7 +36,7 @@ The grid needs a height: give the host one, or it is \`24rem\` tall (\`--ae-grid
 
 These stories cover windowed rendering of large data, multi-column sorting, column filters and the quick filter, the column menu, filter row and column chooser, pinned columns, grouping with aggregates and a grand total, tree data, cell editing with validation and undo/redo, cell ranges with copy and CSV/XLSX export, row selection, view state as JSON, the keyboard model, theming through tokens, and a grid described as an agent JSON document.
 
-The grid also has pivot tables, a status bar, server-side rows, master/detail, pinned rows, column groups (multi-row headers), row numbers and row moves, conditional formats, cell tooltips, touch range selection and replaceable texts (\`messages\`). They have no stories yet; the package README describes each.
+The grid also has pivot tables, a status bar, server-side rows, master/detail, pinned rows, column groups (multi-row headers), row numbers and row moves, conditional tones, cell tooltips, flex columns, compound and top N filters, cut, a textarea editor, columns generated from the data and replaceable texts (\`messages\`), also right to left. Each has a story under **Components / Grid Features**.
 
 **Not yet supported:** a fill handle for cell ranges, more than two conditions per column filter, text wrapping with automatic row heights, server-side grouping, pivoting and tree data, and custom cell renderers.
 

@@ -1,7 +1,13 @@
 // Sample data for the live <ae-grid> examples on the Grid page.
 // Deterministic: a fixed seed, no Math.random() and no clock.
 
-import type { AeGridColumn, AeGridColumnarData } from '@aetherui-kit/grid';
+import type {
+  AeGridColumn,
+  AeGridColumnGroup,
+  AeGridColumnarData,
+  AeGridDetail,
+  AeGridPivot,
+} from '@aetherui-kit/grid';
 
 const DAY = 86_400_000;
 
@@ -301,3 +307,190 @@ export const projectColumns: AeGridColumn[] = [
   { id: 'status', header: 'Status', width: 130 },
   { id: 'hours', header: 'Hours', type: 'number', width: 90 },
 ];
+
+// ── Pivot, column groups, pinned rows, tones ─────────────────────────────────
+
+export const pivotSetting: AeGridPivot = {
+  rows: [{ column: 'country' }, { column: 'city' }],
+  columns: [{ column: 'status' }],
+  values: [{ column: 'total', aggregate: 'sum' }],
+  rowTotals: true,
+  grandTotal: true,
+};
+
+/** Order columns that fit the page: a tooltip on the customer and tones on the total. */
+const FEATURE_WIDTHS: Record<string, number> = {
+  id: 90,
+  customer: 124,
+  country: 108,
+  city: 108,
+  status: 98,
+  quantity: 78,
+  total: 110,
+};
+
+export const featureColumns: AeGridColumn[] = orderColumns
+  .filter((column) => column.id in FEATURE_WIDTHS)
+  .map((column) => ({
+    ...column,
+    width: FEATURE_WIDTHS[column.id],
+    ...(column.id === 'customer' ? { tooltip: true } : {}),
+    ...(column.id === 'total'
+      ? {
+          conditional: [
+            { when: { op: 'gte', value: 1500 }, tone: 'positive', bold: true },
+            { when: { op: 'lt', value: 250 }, tone: 'warning' },
+          ],
+        }
+      : {}),
+  }));
+
+export const featureColumnGroups: AeGridColumnGroup[] = [
+  { id: 'order', header: 'Order', children: ['id', 'customer'] },
+  {
+    id: 'place',
+    header: 'Place',
+    collapsible: true,
+    collapsedShows: ['country'],
+    children: ['country', 'city'],
+  },
+  {
+    id: 'facts',
+    header: 'Facts',
+    collapsible: true,
+    collapsedShows: ['total'],
+    children: ['status', 'quantity', 'total'],
+  },
+];
+
+/** A row of its own for the bottom band: the totals of the rows given. */
+export function summaryRow(rows: Order[]): Record<string, unknown> {
+  return {
+    customer: `${rows.length} orders`,
+    quantity: rows.reduce((sum, row) => sum + row.quantity, 0),
+    total: Math.round(rows.reduce((sum, row) => sum + row.total, 0) * 100) / 100,
+  };
+}
+
+// ── Accounts with their orders (master/detail) ───────────────────────────────
+
+export type Account = {
+  id: string;
+  name: string;
+  country: string;
+  email: string;
+  vat: string;
+  orderCount: number;
+  revenue: number;
+  orders: Record<string, unknown>[];
+};
+
+const ACCOUNTS: [name: string, country: string, code: string][] = [
+  ['Alpine Tools', 'Switzerland', 'CH'],
+  ['Atlas Cycles', 'Netherlands', 'NL'],
+  ['Brightside Cafe', 'Ireland', 'IE'],
+  ['Cobalt Labs', 'Germany', 'DE'],
+  ['Fjord Supply', 'Norway', 'NO'],
+  ['Harbor Foods', 'Denmark', 'DK'],
+];
+
+export function createAccounts(): Account[] {
+  const orders = createOrders(36, 21);
+  return ACCOUNTS.map(([name, country, code], index) => {
+    const own = orders.filter((_, position) => position % ACCOUNTS.length === index);
+    return {
+      id: `acc-${index + 1}`,
+      name,
+      country,
+      email: `orders@${name.toLowerCase().replace(/[^a-z]+/g, '')}.example`,
+      vat: `${code}${100200300 + index * 7919}`,
+      orderCount: own.length,
+      revenue: Math.round(own.reduce((sum, order) => sum + order.total, 0) * 100) / 100,
+      orders: own.map(({ id, placed, status, total }) => ({ no: id, placed, status, total })),
+    };
+  });
+}
+
+export const accountColumns: AeGridColumn[] = [
+  { id: 'name', header: 'Account', width: 190 },
+  { id: 'country', header: 'Country', width: 140 },
+  { id: 'orderCount', header: 'Orders', type: 'number', width: 100 },
+  {
+    id: 'revenue',
+    header: 'Revenue',
+    type: 'number',
+    width: 140,
+    format: { kind: 'currency', currency: 'USD' },
+  },
+  { id: 'email', header: 'E-mail', hidden: true },
+];
+
+export const detailAsGrid: AeGridDetail = {
+  field: 'orders',
+  rowId: 'no',
+  maxHeight: 200,
+  columns: [
+    { id: 'no', header: 'Order', type: 'number', width: 90 },
+    {
+      id: 'placed',
+      header: 'Placed',
+      type: 'date',
+      width: 140,
+      format: { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' },
+    },
+    { id: 'status', header: 'Status', width: 120 },
+    {
+      id: 'total',
+      header: 'Total',
+      type: 'number',
+      width: 120,
+      format: { kind: 'currency', currency: 'USD' },
+    },
+  ],
+};
+
+export const detailAsFields: AeGridDetail = {
+  template: 'keyValue',
+  fields: ['email', { field: 'vat', label: 'VAT number' }, 'country'],
+};
+
+// ── Server-side rows ─────────────────────────────────────────────────────────
+
+/** The columns of the server-side example. The example's "server" sorts and searches; it has no column filters. */
+export const remoteColumns: AeGridColumn[] = orderColumns
+  .filter((column) => column.id !== 'placed' && column.id !== 'paid')
+  .map((column) => ({
+    ...column,
+    filterable: false,
+    pin: column.id === 'id' ? 'left' : undefined,
+  }));
+
+type RowsRequest = {
+  startRow: number;
+  endRow: number;
+  sort: { column: string; direction: 'asc' | 'desc' }[];
+  quickFilter: string;
+};
+
+/** Answers one request for rows from an array, as an endpoint would from a database. */
+export function answerRowsRequest(rows: Order[], request: RowsRequest) {
+  const words = request.quickFilter.toLowerCase().split(/\s+/).filter(Boolean);
+  let result = rows.filter((row) => {
+    const text = `${row.id} ${row.customer} ${row.country} ${row.city} ${row.status}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  if (request.sort.length > 0) {
+    result = result.toSorted((a, b) => {
+      for (const { column, direction } of request.sort) {
+        const [x, y] = [a[column as keyof Order], b[column as keyof Order]];
+        const order =
+          typeof x === 'number' && typeof y === 'number'
+            ? x - y
+            : String(x).localeCompare(String(y), 'en');
+        if (order !== 0) return direction === 'desc' ? -order : order;
+      }
+      return 0;
+    });
+  }
+  return { rows: result.slice(request.startRow, request.endRow), rowCount: result.length };
+}

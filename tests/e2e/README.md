@@ -158,6 +158,7 @@ npx playwright show-trace test-results/path/to/trace.zip
 - Popover
 - Menu
 - Grid (single tab stop and arrow keys, header sort, filter row, cell editing with validation and undo, group toggle, CSV download, light/dark tokens)
+- Grid features (pivot totals, a detail row with a nested grid, server-side blocks while scrolling, column group collapse, moving a row by keyboard and by its handle, right to left, cut to the clipboard)
 
 ### 🔄 Priority for Additional Coverage
 Add more tests as bugs are discovered or for critical user flows.

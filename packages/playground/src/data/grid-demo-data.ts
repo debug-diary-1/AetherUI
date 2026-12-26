@@ -1,7 +1,12 @@
 // Dataset for the Grid demo: a shipment list shaped like an operations table.
 // Deterministic (fixed seed, no Math.random(), no clock), so every visit shows the same rows.
 
-import type { AeGridColumn } from '@aetherui-kit/grid';
+import type {
+  AeGridColumn,
+  AeGridColumnGroup,
+  AeGridDetail,
+  AeGridPivot,
+} from '@aetherui-kit/grid';
 
 // A type alias (not an interface), so rows are assignable to the grid's row type.
 export type Shipment = {
@@ -15,6 +20,10 @@ export type Shipment = {
   weight: number;
   cost: number;
   insured: boolean;
+  // Not columns: the detail row shows these.
+  contact: string;
+  reference: string;
+  instructions: string;
 };
 
 const DAY = 86_400_000;
@@ -54,6 +63,14 @@ const CUSTOMERS = [
   'Tidewater Marine',
 ];
 
+const INSTRUCTIONS = [
+  'Deliver to the loading dock',
+  'Call before delivery',
+  'Signature required',
+  'Leave with reception',
+  'Weekdays only, 8 to 16',
+];
+
 export const CARRIERS = ['Northline', 'Skyfreight', 'Harbor Express', 'Continental Rail'];
 export const SHIPMENT_STATUSES = ['Booked', 'In transit', 'Delivered', 'Delayed'];
 
@@ -76,9 +93,10 @@ export function createShipments(count = 2000, seed = 21): Shipment[] {
   for (let i = 0; i < count; i++) {
     const [region, country] = pick(DESTINATIONS);
     const weight = Math.round((5 + random() * 995) * 10) / 10;
+    const customer = pick(CUSTOMERS);
     rows.push({
       id: `SHP-${10001 + i}`,
-      customer: pick(CUSTOMERS),
+      customer,
       region,
       country,
       carrier: pick(CARRIERS),
@@ -89,6 +107,9 @@ export function createShipments(count = 2000, seed = 21): Shipment[] {
       weight,
       cost: Math.round(weight * (1.5 + random() * 3) * 100) / 100,
       insured: random() < 0.6,
+      contact: `logistics@${customer.toLowerCase().replace(/[^a-z]+/g, '')}.example`,
+      reference: `PO-${48000 + ((i * 7919) % 9000)}`,
+      instructions: INSTRUCTIONS[i % INSTRUCTIONS.length],
     });
   }
   return rows;
@@ -159,8 +180,74 @@ export const shipmentColumns: AeGridColumn[] = [
   },
 ];
 
-/** Markup of the demo; `gridAttributes` varies between the variants. */
-export const gridDemoHtml = (gridAttributes = '') =>
+/** Header cells above the columns. A collapsed group keeps the columns named in `collapsedShows`. */
+export const shipmentColumnGroups: AeGridColumnGroup[] = [
+  { id: 'shipment', header: 'Shipment', children: ['id', 'customer'] },
+  {
+    id: 'destination',
+    header: 'Destination',
+    collapsible: true,
+    collapsedShows: ['country'],
+    children: ['region', 'country'],
+  },
+  {
+    id: 'handling',
+    header: 'Handling',
+    collapsible: true,
+    collapsedShows: ['status'],
+    children: ['carrier', 'status', 'shipped'],
+  },
+  {
+    id: 'load',
+    header: 'Load',
+    collapsible: true,
+    collapsedShows: ['cost'],
+    children: ['weight', 'cost', 'insured'],
+  },
+];
+
+/** Cost by destination and status: row groups open like a tree, statuses become columns. */
+export const shipmentPivot: AeGridPivot = {
+  rows: [{ column: 'region' }, { column: 'country' }],
+  columns: [{ column: 'status' }],
+  values: [{ column: 'cost', aggregate: 'sum' }],
+  rowTotals: true,
+  grandTotal: true,
+};
+
+/** The detail under a row: fields of the row that are not columns, as text. */
+export const shipmentDetail: AeGridDetail = {
+  template: 'keyValue',
+  fields: [
+    { field: 'contact', label: 'Contact' },
+    { field: 'reference', label: 'Customer reference' },
+    { field: 'instructions', label: 'Delivery instructions' },
+  ],
+};
+
+/** The switches of the demo, by id. */
+export type GridDemoOption =
+  | 'pivot'
+  | 'column-groups'
+  | 'status-bar'
+  | 'row-numbers'
+  | 'detail'
+  | 'rtl';
+
+const OPTIONS: [id: GridDemoOption, label: string][] = [
+  ['pivot', 'Pivot'],
+  ['column-groups', 'Column groups'],
+  ['status-bar', 'Status bar'],
+  ['row-numbers', 'Row numbers'],
+  ['detail', 'Detail rows'],
+  ['rtl', 'Right to left'],
+];
+
+/**
+ * Markup of the demo. `gridAttributes` and the switches that start checked
+ * (`options`) vary between the variants.
+ */
+export const gridDemoHtml = (gridAttributes = '', options: GridDemoOption[] = []) =>
   `<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px;">
   <ae-input id="grid-quick-filter" type="search" aria-label="Quick filter" placeholder="Quick filter"></ae-input>
   <ae-button id="grid-group" variant="secondary" size="sm">Group by region</ae-button>
@@ -168,6 +255,12 @@ export const gridDemoHtml = (gridAttributes = '') =>
   <ae-button id="grid-redo" variant="secondary" size="sm">Redo</ae-button>
   <ae-button id="grid-export-csv" variant="secondary" size="sm">Export CSV</ae-button>
   <ae-button id="grid-export-xlsx" variant="secondary" size="sm">Export XLSX</ae-button>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px;">
+${OPTIONS.map(
+  ([id, label]) =>
+    `  <ae-switch id="grid-${id}" size="sm"${options.includes(id) ? ' checked' : ''}>${label}</ae-switch>`,
+).join('\n')}
 </div>
 <ae-grid id="shipments" aria-label="Shipments" locale="en-US" row-id="id" edit-mode="apply" filter-row${
     gridAttributes ? ` ${gridAttributes}` : ''
@@ -187,6 +280,11 @@ function toSource(value: unknown): string {
 
 const listSource = (items: unknown[]) =>
   `[\n${items.map((item) => `  ${toSource(item)},`).join('\n')}\n]`;
+
+const objectSource = (value: object) =>
+  `{\n${Object.entries(value)
+    .map(([key, item]) => `  ${key}: ${toSource(item)},`)
+    .join('\n')}\n}`;
 
 /**
  * The script shown in the code panel. It is generated from the real column
@@ -219,4 +317,23 @@ document.querySelector('#grid-export-xlsx').addEventListener('click', () => {
 });
 grid.addEventListener('ae-grid-render', () => {
   status.textContent = grid.filteredRowCount + ' of ' + grid.totalRowCount + ' shipments';
-});`;
+});
+
+// The switches. Each setting is plain data on the grid; a switch that starts
+// checked is applied at once.
+const columnGroups = ${listSource(shipmentColumnGroups)};
+const pivot = ${objectSource(shipmentPivot)};
+const detail = ${objectSource(shipmentDetail)};
+
+const option = (id, apply) => {
+  const control = document.querySelector('#' + id);
+  apply(control.hasAttribute('checked'));
+  control.addEventListener('ae-switch-change', (event) => apply(event.detail.checked));
+};
+// A pivot shows aggregates: editing, row selection and detail rows are off while it is on.
+option('grid-pivot', (on) => (grid.pivot = on ? pivot : null));
+option('grid-column-groups', (on) => (grid.columnGroups = on ? columnGroups : []));
+option('grid-status-bar', (on) => (grid.statusBar = on));
+option('grid-row-numbers', (on) => (grid.rowNumbers = on));
+option('grid-detail', (on) => (grid.detail = on ? detail : null));
+option('grid-rtl', (on) => (grid.dir = on ? 'rtl' : 'ltr'));`;

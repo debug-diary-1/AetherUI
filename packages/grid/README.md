@@ -813,6 +813,8 @@ An error in one part makes the whole row's result that error. In a number, date 
 
 A formula has at most 1,000 characters and 500 parts (values, operators and calls), parentheses and calls nest at most 48 deep, a function takes at most 50 arguments, at most 16 calculated columns may build on one another, and a grid computes at most 64 calculated columns (the first 64 in `columns`). A formula outside these limits, with a mistake, or that refers to itself (directly or through other columns) is not computed: every cell of the column shows a marker, and `grid.formulaIssues` lists the column.
 
+**Known problem: these limits do not bound the work a formula does.** A formula inside every limit above can still make the page stop answering for seconds or longer, for example one that builds long text and reads it again in many nested text functions over many rows. Until that is fixed, treat formulas as code you wrote, not as input from your users. Documents validated by `@aetherui-kit/agent` are checked against a budget of formula work first (see [AI-generated UI](#ai-generated-ui)); formulas a page sets itself are not.
+
 | `code` | Marker | Meaning |
 | --- | --- | --- |
 | `syntax` | `#ERROR` | The formula cannot be read; `position` is the character (from 1) where reading stopped. |
