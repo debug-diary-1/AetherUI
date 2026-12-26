@@ -174,16 +174,18 @@ function tasks() {
 
 /**
  * A refusal is an estimate, so it is there in a moment whatever the work refused would take:
- * 9 to 28 ms were measured for the cases of this file, with a second copy of the whole suite
- * running beside it on four cores and on two cores with two busy loops on them (30 to 130 ms
- * for a million rows, in the heavy run). The bound is a hundred times that. What it tells
- * apart is a refusal from the work itself: the shapes refused here take minutes, or do not end.
+ * 9 to 28 ms were measured for the cases of this file with a second copy of the whole suite
+ * running beside it on four cores, and 19 to 47 ms held to two cores with two busy loops on
+ * them (30 to 130 ms for a million rows, in the heavy run). The bound is sixty times that.
+ * What it tells apart is a refusal from the work itself: the shapes refused here take
+ * minutes, or do not end.
  */
 const REFUSED_MS = 3000;
 /**
- * No task anywhere near a second while a refusal is found. Under the same load no task of
- * 50 ms was reported at all, so the bound is twenty times what would have been seen. A page
- * that had started on the refused work would not answer for many seconds.
+ * No task anywhere near a second while a refusal is found. Under the same load the longest
+ * task the browser reported was 65 ms, once, on the two busy cores, so the bound is fifteen
+ * times what was seen. A page that had started on the refused work would not answer for many
+ * seconds.
  */
 const TASK_MS = 1000;
 
@@ -467,14 +469,16 @@ describe('what calculated columns cost', () => {
   describe('formulas whose work or text would be too much are refused before computing', () => {
     it('refuses 64 columns of nested changes of case over long text', async () => {
       // 132 changes of case of 10,000 characters a row are 1.3 million steps a row, within
-      // what one row may take, and over 10,000 rows 13 billion: each column alone is more
+      // what one row may take, and over 60,000 rows 79 billion: each column alone is more
       // than the grid computes for all of them. (At a million rows the same columns pass the
-      // bound with 1,000 characters a row.)
+      // bound with 1,000 characters a row.) From 50,000 rows on the grid measures the text a
+      // stretch of rows at a time, as it does for a million: measured short, by its first
+      // stretch alone, the first column would be within the bound.
       const long = 'lorem ipsum '.repeat(834).slice(0, 10_000);
       const { grid } = await refuses(
         list(64, (i) => ({ id: `c${i}`, formula: NESTED_CASE })),
         long,
-        10_000,
+        60_000,
         list(64, (i) => `c${i}: too-expensive`),
         /would take more than 10000000000 steps of work/,
       );

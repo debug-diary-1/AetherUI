@@ -81,12 +81,12 @@ function watch() {
  * refused or computed, in ms. The budget of the grid is 50 ms. `FRAMES` allows twice that and
  * is for a quiet machine. `EVERY_RUN` is a second: with a second copy of the whole suite
  * running beside it on four cores the longest wait measured was 54 ms and no task reached
- * 50 ms; held to two cores with two busy loops on them, 67 ms. So the bound is fifteen times
+ * 50 ms; held to two cores with two busy loops on them, 76 ms. So the bound is thirteen times
  * what a loaded machine shows, and it still tells a page that answers from one that does the
  * work in one piece: the shapes of this file took ten seconds to minutes that way.
  *
  * `refused`: how long a refusal may take from the data to an idle grid, in ms. 8 to 180 ms
- * were measured under that load and 243 ms on the two busy cores, for work of ten seconds and
+ * were measured under that load and 261 ms on the two busy cores, for work of ten seconds and
  * more.
  */
 export interface FormulaTimeBounds {

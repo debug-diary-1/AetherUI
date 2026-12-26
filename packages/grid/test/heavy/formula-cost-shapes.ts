@@ -346,52 +346,63 @@ export function formulaCostHeavy(): void {
       expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);
     });
 
-    it('stops a column whose text turns out three times its estimate, at the bound', async function () {
-      this.timeout(180000);
-      const rows = 18_500;
-      // "ΐ" is three characters in capitals, and the estimate takes text in capitals for as
-      // long as it was: 10,000 of them a row are 370,296,000 bytes by the estimate (two a
-      // character and 16 a cell), so the column is accepted. The text itself is 30,000
-      // characters a row, 1,110,296,000 bytes: the grid counts it while it computes and stops
-      // the column at the bound. (Counted in characters, 555 million, it would not.)
-      const text = 'ΐ'.repeat(10_000);
-      const grid = await mount({}, { width: 800, height: 400 });
-      const warnings: string[] = [];
-      const warn = console.warn;
-      console.warn = (...args: unknown[]) => {
-        warnings.push(String(args[0]));
-      };
-      try {
-        grid.columns = [
-          { id: 'id', type: 'number', width: 80 },
-          { id: 't', width: 120 },
-          { id: 'shout', type: 'text', formula: 'UPPER([t])', width: 200 },
-          { id: 'length', formula: 'LEN([t])', width: 100 },
-        ] as never;
-        grid.data = list(rows, (i) => ({ id: i, t: text })) as never;
-        await grid.updateComplete;
-        await frame();
-        expect(shown(grid, 0, 'id')).to.equal('0');
-        // Accepted by the estimate: nothing is refused before the text is there.
-        expect(codes(grid.formulaIssues)).to.deep.equal([]);
-        const busy = watch();
-        await grid.whenIdle();
-        const blocked = await busy.stop();
-        // eslint-disable-next-line no-console
-        console.log(
-          `[formula cost] ${rows} rows, text three times its estimate: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
-        );
-        expect(codes(grid.formulaIssues)).to.deep.equal(['shout: too-expensive']);
-        expect(shown(grid, 0, 'shout')).to.equal('#ERROR');
-        expect(shown(grid, 0, 'length')).to.equal('10000');
-        expect(warnings.filter((line) => line.includes('not computed'))[0]).to.match(
-          /"shout" not computed: .* would take more than 1073741824 bytes of memory/,
-        );
-        expect(blocked.task, 'longest task').to.be.lessThan(COLLECT_MS);
-        expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);
-      } finally {
-        console.warn = warn;
-      }
-    });
+    // 18,500 rows are computed on the page and 60,000 in the Worker, which counts the text it
+    // makes and says so with every stretch of rows it hands over.
+    for (const [rows, length] of [
+      [18_500, 10_000],
+      [60_000, 3_300],
+    ]) {
+      it(`stops a column whose text turns out three times its estimate, at the bound, over ${rows.toLocaleString('en-US')} rows`, async function () {
+        this.timeout(180000);
+        // "ΐ" is three characters in capitals, and the estimate takes text in capitals for as
+        // long as it was: 10,000 of them a row over 18,500 rows are 370,296,000 bytes by the
+        // estimate (two a character and 16 a cell), and 3,300 over 60,000 rows 396,960,000, so
+        // the column is accepted. The text itself is three times as long, 1,110,296,000 and
+        // 1,188,960,000 bytes: the grid counts it while it computes and stops the column at the
+        // bound. (Counted in characters, 555 and 594 million, it would not.)
+        const text = 'ΐ'.repeat(length);
+        // (The grid says a thing on the console once, so each case has a column of its own name.)
+        const shout = `shout${rows}`;
+        const grid = await mount({}, { width: 800, height: 400 });
+        const warnings: string[] = [];
+        const warn = console.warn;
+        console.warn = (...args: unknown[]) => {
+          warnings.push(String(args[0]));
+        };
+        try {
+          grid.columns = [
+            { id: 'id', type: 'number', width: 80 },
+            { id: 't', width: 120 },
+            { id: shout, type: 'text', formula: 'UPPER([t])', width: 200 },
+            { id: 'length', formula: 'LEN([t])', width: 100 },
+          ] as never;
+          grid.data = list(rows, (i) => ({ id: i, t: text })) as never;
+          await grid.updateComplete;
+          await frame();
+          expect(shown(grid, 0, 'id')).to.equal('0');
+          // Accepted by the estimate: nothing is refused before the text is there.
+          expect(codes(grid.formulaIssues)).to.deep.equal([]);
+          const busy = watch();
+          await grid.whenIdle();
+          const blocked = await busy.stop();
+          // eslint-disable-next-line no-console
+          console.log(
+            `[formula cost] ${rows} rows, text three times its estimate: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+          );
+          expect(codes(grid.formulaIssues)).to.deep.equal([`${shout}: too-expensive`]);
+          expect(shown(grid, 0, shout)).to.equal('#ERROR');
+          expect(shown(grid, 0, 'length')).to.equal(String(length));
+          expect(warnings.filter((line) => line.includes('not computed'))[0]).to.match(
+            new RegExp(
+              `"${shout}" not computed: .* would take more than 1073741824 bytes of memory`,
+            ),
+          );
+          expect(blocked.task, 'longest task').to.be.lessThan(COLLECT_MS);
+          expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);
+        } finally {
+          console.warn = warn;
+        }
+      });
+    }
   });
 }
