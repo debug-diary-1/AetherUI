@@ -92,6 +92,23 @@ function categoryLimit(spec: ChartSpec, visible: number): number {
   );
 }
 
+const isPie = (spec: ChartSpec): boolean => spec.type === 'pie' || spec.type === 'donut';
+
+/**
+ * The series of a chart that are not drawn: those switched off, and in a pie or donut every
+ * series but the first that is left, because a circle holds the shares of one series. What is
+ * not drawn is told apart here, once, so that the title, the names for assistive technology, the
+ * table, the files and the mark budget all describe the drawing.
+ */
+function hiddenOf(spec: ChartSpec, ids: readonly string[]): Set<string> {
+  const hidden = new Set(spec.hiddenSeries);
+  if (isPie(spec)) {
+    const drawn = ids.find((id) => !hidden.has(id));
+    for (const id of ids) if (id !== drawn) hidden.add(id);
+  }
+  return hidden;
+}
+
 function seriesLabel(h: GridHost, spec: ChartSpec, col: Col): string {
   const name = col.header || col.id;
   const key = AGG_NAMES[spec.aggregate];
@@ -105,18 +122,33 @@ function finish(h: GridHost, model: ChartModel): ChartModel {
   for (const series of model.series) series.label = clip(series.label);
   model.categoryLabel = clip(model.categoryLabel);
   const shown = model.series.filter((series) => !series.hidden);
+  const pie = isPie(spec);
   if (model.title === '') {
     const names =
       shown.length === 1
         ? shown[0].label
         : h.msg('chartSeriesCount', { count: shown.length }, shown.length);
-    if (spec.source === 'pivot') model.title = h.msg('chartTitlePivot');
-    else if (model.categoryLabel !== '') {
+    // A pie is of one series, also when it is cut from a pivot: its title names that series.
+    if (spec.source === 'pivot' && !(pie && shown.length === 1)) {
+      model.title = h.msg('chartTitlePivot');
+    } else if (model.categoryLabel !== '') {
       model.title = h.msg('chartTitleBy', { series: names, category: model.categoryLabel });
     } else model.title = names;
   }
   if (model.empty === '' && model.series.length === 0) model.empty = h.msg('chartNoSeries');
   else if (model.empty === '' && model.categories.length === 0) model.empty = h.msg('chartEmpty');
+  if (pie && shown.length === 1) {
+    // Series the description asks for and a pie cannot show: said under the chart and to the
+    // author, never drawn or counted as if they were there.
+    const asked = new Set(spec.hiddenSeries);
+    const left = model.series.filter((series) => series.hidden && !asked.has(series.id)).length;
+    if (left > 0) {
+      model.notes.push(h.msg('chartPieSeries', { series: shown[0].label }));
+      warn(
+        `chart "${spec.id}": a pie or donut draws one series; "${shown[0].label.slice(0, 60)}" is drawn and ${left} more ${left === 1 ? 'is' : 'are'} left out (hide or reorder the series to draw another)`,
+      );
+    }
+  }
   if (model.partial) model.notes.push(h.msg('chartPartial'));
   if (!spec.live) model.notes.push(h.msg('chartFrozen'));
   return model;
@@ -155,7 +187,10 @@ function rowsModel(h: GridHost, spec: ChartSpec, category: Col | null, cols: Col
   }
   model.categoryCol = xCol;
   model.categoryLabel = xCol ? xCol.header || xCol.id : '';
-  const hidden = new Set(spec.hiddenSeries);
+  const hidden = hiddenOf(
+    spec,
+    yCols.map((col) => col.id),
+  );
   model.series = yCols.map((col, slot) => ({
     id: col.id,
     label: col.header || col.id,
@@ -238,7 +273,10 @@ function pivotModel(h: GridHost, spec: ChartSpec): ChartModel {
     if (cols.length < MAX_CHART_SERIES) cols.push(col);
     else more++;
   }
-  const hidden = new Set(spec.hiddenSeries);
+  const hidden = hiddenOf(
+    spec,
+    cols.map((col) => col.id),
+  );
   model.series = cols.map((col, slot) => ({
     id: col.id,
     label: col.header || col.id,
@@ -404,7 +442,10 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   }
   model.categoryCol = category;
   model.categoryLabel = category.header || category.id;
-  const hidden = new Set(spec.hiddenSeries);
+  const hidden = hiddenOf(
+    spec,
+    cols.map((col) => col.id),
+  );
   model.series = cols.map((col, slot) => ({
     id: col.id,
     label: seriesLabel(h, spec, col),
@@ -416,9 +457,17 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   const fn: AeGridAggregate =
     spec.aggregate === 'none' || spec.type === 'scatter' ? 'sum' : spec.aggregate;
   const limit = categoryLimit(spec, model.series.filter((series) => !series.hidden).length);
+  // "By value" is by the first series; in a pie that is the series the slices are of.
+  const lead = isPie(spec)
+    ? Math.max(
+        0,
+        model.series.findIndex((series) => !series.hidden),
+      )
+    : 0;
+  const asked = lead === 0 ? cols : [cols[lead], ...cols.filter((_col, at) => at !== lead)];
   const pending = h.chartData({
     category,
-    series: cols.map((col) => ({ col, fn })),
+    series: asked.map((col) => ({ col, fn })),
     rows: spec.rows && !pivoting ? { top: spec.rows.start, bottom: spec.rows.end } : null,
     limit,
     order: spec.order,
@@ -436,7 +485,7 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
     );
   }
   for (let s = 0; s < model.series.length; s++) {
-    model.series[s].values = Array.from(values.values[s]);
+    model.series[s].values = Array.from(values.values[asked.indexOf(cols[s])]);
   }
   model.rowCount = values.rows;
   model.total = values.total;

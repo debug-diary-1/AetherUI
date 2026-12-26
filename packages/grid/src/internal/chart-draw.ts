@@ -385,7 +385,6 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
   // ---------------------------------------------------------------- pie and donut
   if (type === 'pie' || type === 'donut') {
     const series = shown[0];
-    if (shown.length > 1) drawn.notes.push(o.msg('chartPieSeries', { series: series.label }));
     const slices: Array<{ label: string; value: number; category: number; folded: number }> = [];
     let skipped = 0;
     for (let c = 0; c < model.categories.length; c++) {

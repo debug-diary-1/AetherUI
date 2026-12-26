@@ -316,7 +316,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridRowsCancelEventDetail>} ae-grid-rows-cancel - Server-side rows: the grid no longer waits for these rows requests (`requestIds`), so the page can stop working on them
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridChartChangeEventDetail>} ae-grid-chart-change - A chart was created, changed or removed, or `charts` was assigned
- * @fires {CustomEvent<AeGridChartRenderEventDetail>} ae-grid-chart-render - A chart was drawn with new values
+ * @fires {CustomEvent<AeGridChartRenderEventDetail>} ae-grid-chart-render - A chart was drawn: once per drawing, with new values or with the same values drawn another way
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  * @fires {CustomEvent<AeGridContextMenuEventDetail>} ae-grid-context-menu - The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
  * @fires {CustomEvent<AeGridContextMenuActionEventDetail>} ae-grid-context-menu-action - An item of the context menu was chosen; cancelable (a built-in item then does nothing)
@@ -2304,6 +2304,8 @@ export class AeGrid extends LitElement {
   /**
    * The charts of the grid, as data: `[{ id, type, category, series, aggregate, stack, rows,
    * placement, ... }]`, at most 8. Assigning replaces them all; `[]` removes them. Part of `view`.
+   * Read back, a chart has its `id` and the keys that differ from their defaults, and no others
+   * (a column chart has no `type`).
    */
   get charts(): AeGridChart[] {
     return this._charts.get();

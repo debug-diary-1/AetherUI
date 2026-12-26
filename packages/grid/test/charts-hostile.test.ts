@@ -561,7 +561,8 @@ describe('ae-grid charts: large and hostile input', () => {
         expect(text.length).to.be.lessThan(4000);
         for (const chart of charts) {
           expect(typeof chart.id).to.equal('string');
-          expect(['column', 'bar', 'line', 'area', 'pie', 'donut', 'scatter']).to.include(
+          // A column chart reads back without a type, like every key that has its default.
+          expect([undefined, 'bar', 'line', 'area', 'pie', 'donut', 'scatter']).to.include(
             chart.type,
           );
           expect(

@@ -131,6 +131,8 @@ function dataKey(spec: ChartSpec): string {
     spec.order,
     spec.maxCategories,
     spec.type === 'scatter',
+    // A pie draws one series: which series are drawn, and so the title, depend on it.
+    spec.type === 'pie' || spec.type === 'donut',
     spec.hiddenSeries,
     spec.live,
   ]);
@@ -239,6 +241,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     let running = false;
     let again = false;
     let wait: { promise: Promise<void>; resolve(): void } | null = null;
+    /** Render events that are due once the change that caused their drawing has been reported. */
+    let reports = 0;
     let frame = 0;
     let active: [number, number] | null = null;
     let settingsOpen = false;
@@ -281,7 +285,10 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     const tooltip = h('div', 'chart-tooltip', { part: 'chart-tooltip', role: 'tooltip' });
     tooltip.hidden = true;
     plot.append(svg, tooltip);
-    const legend = h('div', 'chart-legend', { part: 'chart-legend', role: 'group' });
+    const legend = h('div', 'chart-legend', { part: 'chart-legend' });
+    legend.hidden = true;
+    /** The series whose legend entry is the legend's one tab stop. */
+    let legendStop = '';
     const note = h('div', 'chart-note', { part: 'chart-note', id: `${uid}-note` });
     const hint = h('span', 'chart-hint', { id: `${uid}-hint` });
     const tableWrap = h('div', 'chart-table-wrap', {
@@ -359,7 +366,6 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     function retext(): void {
       tools.setAttribute('aria-label', msg('chartTools'));
-      legend.setAttribute('aria-label', msg('chartLegend'));
       hint.textContent = msg('chartHint');
       plot.setAttribute('aria-roledescription', msg('chartRole'));
       typeSelect.setAttribute('aria-label', msg('chartType'));
@@ -541,16 +547,58 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (frame || destroyed) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        draw();
+        draw(false);
       });
     }
 
-    function draw(): void {
+    /**
+     * Draw the chart as its model and description are now, and say so: one
+     * `ae-grid-chart-render` per call, whatever made the drawing new (numbers, the description,
+     * the room, the colours). `later` puts the event behind the `ae-grid-chart-change` of the
+     * update that is being applied, which is emitted when this returns.
+     */
+    function draw(later: boolean): void {
       if (destroyed || !model) return;
+      const current = model;
+      paint(current);
+      // The legend, the notes and the table are laid out after the drawing and take their room
+      // from the plot: the drawing is made once more for the room that is left, before anyone
+      // is told about it.
+      const box = plot.getBoundingClientRect();
+      if (
+        box.width > 0 &&
+        box.height > 0 &&
+        (Math.abs(box.width - width) >= 1 || Math.abs(box.height - height) >= 1)
+      ) {
+        paint(current);
+      }
+      const detail: AeGridChartRenderEventDetail = {
+        chartId: current.spec.id,
+        type: current.spec.type,
+        categories: current.categories.length,
+        series: current.series.filter((series) => !series.hidden).length,
+        marks: drawn ? drawn.count : 0,
+        rowCount: current.rowCount,
+        totalCategories: current.total,
+        truncated: current.truncated,
+      };
+      if (!later) {
+        host.emit('ae-grid-chart-render', detail);
+        return;
+      }
+      reports++;
+      hold();
+      queueMicrotask(() => {
+        reports--;
+        if (!destroyed) host.emit('ae-grid-chart-render', detail);
+        settle();
+      });
+    }
+
+    function paint(current: ChartModel): void {
       const box = plot.getBoundingClientRect();
       width = box.width > 0 ? box.width : 480;
       height = box.height > 0 ? box.height : 260;
-      const current = model;
       titleEl.textContent = current.title;
       drawn = drawChart(svg, current, drawOptions(current));
       svg.appendChild(cursor);
@@ -573,6 +621,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         if (notes !== '') announce(notes);
       }
       drawTable(current);
+      legendFlow();
       // The point the keyboard was on stays the point, when it still exists.
       if (active && !markAt(active[0], active[1])) active = null;
       showActive(false);
@@ -640,18 +689,31 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         focused instanceof HTMLElement && legend.contains(focused)
           ? focused.dataset.key
           : undefined;
+      const scrolled = legend.scrollTop;
       legend.textContent = '';
       const entries = result.legend;
       legend.hidden = !current.spec.legend || entries.length < 2;
       if (legend.hidden) return;
+      // Entries that switch a series are a toolbar with one tab stop; the slices of a pie are a
+      // list, named after what the slices are.
+      const switches = entries.some((entry) => entry.key !== '');
+      legend.setAttribute('role', switches ? 'toolbar' : 'list');
+      legend.setAttribute(
+        'aria-label',
+        switches ? msg('chartLegend') : current.categoryLabel || msg('chartCategoryColumn'),
+      );
+      if (!entries.some((entry) => entry.key !== '' && entry.key === legendStop)) {
+        legendStop = entries.find((entry) => entry.key !== '')?.key ?? '';
+      }
       for (const entry of entries) {
         const item = entry.key
           ? h('button', 'chart-legend-item', {
               type: 'button',
               part: 'chart-legend-item',
               'aria-pressed': String(!entry.hidden),
+              tabindex: entry.key === legendStop ? '0' : '-1',
             })
-          : h('span', 'chart-legend-item', { part: 'chart-legend-item' });
+          : h('span', 'chart-legend-item', { part: 'chart-legend-item', role: 'listitem' });
         item.dataset.key = entry.key;
         item.append(swatch(entry), h('span', '', {}, entry.label));
         if (entry.key) {
@@ -672,7 +734,49 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
           item.focus({ preventScroll: true });
         }
       }
+      // Built again, the list is where the reader had scrolled it.
+      legend.scrollTop = scrolled;
     }
+
+    /**
+     * A legend with more entries than its room scrolls. Say that there is more below, and make
+     * a list without controls of its own a stop for the keyboard, which scrolls it.
+     */
+    function legendFlow(): void {
+      if (legend.hidden) return;
+      const over = legend.scrollHeight - legend.clientHeight > 1;
+      const more = over && legend.scrollTop + legend.clientHeight < legend.scrollHeight - 1;
+      legend.toggleAttribute('data-more', more);
+      if (over && !legend.querySelector('button')) legend.setAttribute('tabindex', '0');
+      else legend.removeAttribute('tabindex');
+    }
+    legend.addEventListener('scroll', legendFlow, { passive: true });
+    legend.addEventListener('focusin', (event) => {
+      const item = event.target instanceof HTMLElement ? event.target : null;
+      if (!item || item === legend || !item.dataset.key || item.dataset.key === legendStop) return;
+      for (const other of legend.querySelectorAll('button')) other.tabIndex = -1;
+      item.tabIndex = 0;
+      legendStop = item.dataset.key;
+    });
+    legend.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const items = [...legend.querySelectorAll<HTMLElement>('button')];
+      const at = items.indexOf(root.activeElement as HTMLElement);
+      if (at < 0) return;
+      const forward = rtl() ? 'ArrowLeft' : 'ArrowRight';
+      const backward = rtl() ? 'ArrowRight' : 'ArrowLeft';
+      let next = -1;
+      if (event.key === forward || event.key === 'ArrowDown') next = (at + 1) % items.length;
+      else if (event.key === backward || event.key === 'ArrowUp') {
+        next = (at - 1 + items.length) % items.length;
+      } else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = items.length - 1;
+      if (next < 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // Focus moves the tab stop (see `focusin`) and scrolls the entry into the legend's box.
+      items[next].focus();
+    });
 
     function drawTable(current: ChartModel): void {
       tableWrap.hidden = !current.spec.table;
@@ -859,15 +963,26 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     // ---- computing
 
+    /** `settled()` stays pending from here until `settle()` finds nothing left to do. */
+    function hold(): void {
+      if (wait) return;
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      wait = { promise, resolve };
+    }
+
+    function settle(): void {
+      if (running || timer || reports > 0) return;
+      const done = wait;
+      wait = null;
+      done?.resolve();
+    }
+
     function schedule(): void {
       if (destroyed) return;
-      if (!wait) {
-        let resolve!: () => void;
-        const promise = new Promise<void>((done) => {
-          resolve = done;
-        });
-        wait = { promise, resolve };
-      }
+      hold();
       if (running) {
         again = true;
         return;
@@ -884,29 +999,14 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         if (destroyed) return;
         if (computed && computed.spec === spec) {
           model = computed;
-          draw();
-          const detail: AeGridChartRenderEventDetail = {
-            chartId: spec.id,
-            type: spec.type,
-            categories: computed.categories.length,
-            series: computed.series.filter((series) => !series.hidden).length,
-            marks: drawn ? drawn.count : 0,
-            rowCount: computed.rowCount,
-            totalCategories: computed.total,
-            truncated: computed.truncated,
-          };
-          host.emit('ae-grid-chart-render', detail);
+          draw(false);
         } else if (computed) again = true;
       } catch (error) {
         warn(`chart "${spec.id}" could not be computed: ${String(error)}`);
       } finally {
         running = false;
         if (again && !destroyed) timer = setTimeout(() => void run(), SETTLE_MS);
-        else {
-          const done = wait;
-          wait = null;
-          done?.resolve();
-        }
+        else settle();
       }
     }
 
@@ -1123,7 +1223,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         else {
           model = { ...model, spec: next, title: next.title || (before.title ? '' : model.title) };
           if (model.title === '') schedule();
-          else draw();
+          else draw(true);
         }
       },
       stale(columnsOnly) {
