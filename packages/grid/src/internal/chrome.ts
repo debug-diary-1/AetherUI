@@ -26,6 +26,14 @@ export interface Chrome {
   setSide(position: 'start' | 'end', width: string | null): void;
   /** Keep the dialogs cell rendered while something is open in it. */
   setDialogs(open: boolean): void;
+  // ---- server slice
+  /**
+   * Cell below the rows, for the pager. It is in a row of its own after the rows, so that Tab
+   * reaches it after the grid.
+   */
+  readonly foot: HTMLElement;
+  /** Show or hide the cell below the rows; `height` is a CSS length. */
+  setFoot(height: string | null): void;
 }
 
 const registry = new WeakMap<HTMLElement, Chrome>();
@@ -53,7 +61,22 @@ export function chromeOf(host: GridHost): Chrome {
       else el.style.setProperty(name, value);
     }
   };
+  // ---- server slice: the row after the rows
+  const after = h('div', 'chrome chrome-after', { role: 'row', part: 'chrome' });
+  const foot = h('div', 'chrome-foot', { role: 'gridcell' });
+  after.hidden = foot.hidden = true;
+  after.append(foot);
+  // Behind everything the element's template renders: the template is one fixed element, which
+  // a re-render updates in place.
+  root.appendChild(after);
   const chrome: Chrome = {
+    foot,
+    setFoot(height) {
+      foot.hidden = after.hidden = height === null;
+      setVar('--_foot', height);
+      if (height === null) after.style.removeProperty('--_foot');
+      else after.style.setProperty('--_foot', height);
+    },
     bar,
     side,
     dialogs,

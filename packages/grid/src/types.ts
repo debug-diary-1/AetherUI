@@ -637,6 +637,10 @@ export interface AeGridView {
   advancedFilter?: AeGridAdvancedFilter;
   /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
   sideBar?: { open: AeGridSideBarPanel };
+  /** Server slice: the page on display (zero-based). Present only with `remote.pagination`, when not 0. */
+  page?: number;
+  /** Server slice: rows per page. Present only when it differs from `remote.pagination.pageSize`. */
+  pageSize?: number;
 }
 
 // ---------------------------------------------------------------- column groups slice
@@ -805,7 +809,9 @@ export interface AeGridViewChangeEventDetail {
     // column groups slice
     | 'column-groups'
     // Side bar slice
-    | 'side-bar';
+    | 'side-bar'
+    // server slice
+    | 'page';
   source: AeGridChangeSource;
 }
 
@@ -1165,6 +1171,45 @@ export interface AeGridRemote {
    * Default 30000.
    */
   timeout?: number;
+  // ---- server slice: what else the server does
+  /**
+   * The server groups: while `group` (or `grandTotal`) is set, the grid asks for the groups of
+   * one level at a time (`groupKeys` in the request) and for the rows of a group when it is
+   * opened. Group counts and aggregates are the server's. Default `false`: `group` is not applied.
+   */
+  group?: boolean;
+  /**
+   * The server pivots: while `pivot` is set, the grid asks for the row groups of one level at a
+   * time and the server names the generated columns (`pivotColumns` in the response). Default
+   * `false`: `pivot` is not applied.
+   */
+  pivot?: boolean;
+  /**
+   * The rows are a tree the server holds: the grid asks for the top rows, and for the children
+   * of a row when it is opened (`parentId` in the request). `childCountField` names the field of
+   * a row that says whether it has children: a number above 0 (that many), or `true` (some).
+   * Default field `"childCount"`. `true` is `{}`. Default `false`.
+   */
+  tree?: boolean | { childCountField?: string };
+  /**
+   * Show the result in pages: only the rows of `grid.page` are displayed, with a pager under the
+   * rows. `pageSize` 1 to 10000 (default 100); `pageSizes` are the sizes the pager offers (at
+   * most 12, default 25, 50, 100, 250). `true` is `{}`. Default `false`.
+   */
+  pagination?: boolean | { pageSize?: number; pageSizes?: number[] };
+}
+
+/** One entry of `pivotSort` in a rows request: what a sort on a generated pivot column means. */
+export interface AeGridRowsPivotSort {
+  /** `rows`: by the row group's key. `value`: by one pivot cell. `total`: by a row total. */
+  by: 'rows' | 'value' | 'total';
+  /** `value`: the keys of the pivot column, one per entry of `pivot.columns`. */
+  keys?: AeGridGroupKey[];
+  /** `value` and `total`: the value column and its aggregate. */
+  column?: string;
+  aggregate?: AeGridAggregate;
+  direction: 'asc' | 'desc';
+  nulls: 'first' | 'last';
 }
 
 /** Detail of `ae-grid-rows-request`: the grid needs the rows `startRow` (inclusive) to `endRow` (exclusive). */
@@ -1187,17 +1232,161 @@ export interface AeGridRowsRequestEventDetail {
    * when no row filter is set.
    */
   rowFilter?: AeGridRowFilterInfo;
+  // ---- server slice. `startRow` and `endRow` then count inside the level that is asked for.
+  /** `remote.group`: the group levels, outermost first. Present while the server groups. */
+  group?: AeGridGroupItem[];
+  /**
+   * `remote.group` and `remote.pivot`: the keys of the groups this level is inside, outermost
+   * first. `[]`: the top level. With `group`, a level `groupKeys.length < group.length` is made
+   * of groups (answer with `groups`), the level below the innermost group of rows (`rows`).
+   */
+  groupKeys?: AeGridGroupKey[];
+  /** `remote.group`: the aggregates the group rows show, one per column that has one. */
+  aggregates?: Array<{ column: string; aggregate: AeGridAggregate }>;
+  /** `remote.group`: the grand-total row is shown; answer the top level with `total`. */
+  grandTotal?: true;
+  /** `remote.tree`: id of the row whose children are asked for; `null` for the top rows. */
+  parentId?: AeGridRowId | null;
+  /** `remote.tree`: ids of that row's ancestors and its own, outermost first. */
+  parentIds?: AeGridRowId[];
+  /** `remote.pivot`: the pivot. Answer with `groups` and `pivotColumns`. */
+  pivot?: AeGridPivot;
+  /** `remote.pivot`: the entries of `sort` that name generated columns, read back. */
+  pivotSort?: AeGridRowsPivotSort[];
+  /** `remote.pagination`: the page on display (zero-based) and its size. The rows asked for are inside it. */
+  page?: number;
+  pageSize?: number;
+  /**
+   * `detail.remote`: this request is for the detail of the row with this id, not for a block
+   * of rows. Answer with the detail's rows (a nested grid) or one row (`keyValue`).
+   */
+  detailOf?: AeGridRowId;
+}
+
+/** One group in a rows response. */
+export interface AeGridRowsGroup {
+  /** The group's key: the value its rows share in the level's column. */
+  key: AeGridGroupKey;
+  /** Data rows in the group; shown after its label. Left out: not shown. */
+  count?: number;
+  /**
+   * Direct children (nested groups, or rows for the innermost level). 0: the group cannot be
+   * opened. Left out: the grid learns it when the group is opened.
+   */
+  childCount?: number;
+  /** `remote.group`: aggregate value by column id. */
+  aggregates?: Record<string, unknown>;
+  /** `remote.pivot`: the row group's cells, by the `field` of a pivot column. */
+  values?: Record<string, unknown>;
+}
+
+/** One generated column of a server's pivot. */
+export interface AeGridRowsPivotColumn {
+  /** The key of `values` in each group that holds this column's cell. */
+  field: string;
+  /** One key per entry of `pivot.columns`, outermost first. Not for a row total. */
+  keys?: AeGridGroupKey[];
+  /** A row total: the value over all pivot columns. */
+  total?: boolean;
+  /** The entry of `pivot.values` the column shows: its column id and aggregate. */
+  column?: string;
+  aggregate?: AeGridAggregate;
 }
 
 /** What `provideRows()` takes. */
 export interface AeGridRowsResponse {
-  /** The rows from `startRow` on, at most as many as were asked for. */
-  rows: ReadonlyArray<Record<string, unknown>>;
+  /** The rows from `startRow` on, at most as many as were asked for. Not for a level of groups. */
+  rows?: ReadonlyArray<Record<string, unknown>>;
   /**
    * Number of rows in the whole result under the request's filters. Give it whenever it may differ
    * from what the grid assumes (after a filter change, or once the end of an unknown result is known).
+   * Server slice: for a level, the number of rows (or groups) of that level.
    */
   rowCount?: number;
+  // ---- server slice
+  /** A level of groups (`remote.group`) or of pivot row groups (`remote.pivot`), from `startRow` on. */
+  groups?: readonly AeGridRowsGroup[];
+  /** `grandTotal`: the count and aggregates of the grand-total row. */
+  total?: { count?: number; aggregates?: Record<string, unknown> };
+  /** `remote.pivot`: the generated columns in display order (at most `pivot.maxColumns`). */
+  pivotColumns?: readonly AeGridRowsPivotColumn[];
+  /** `remote.pivot`: how many columns the pivot has in all, when `pivotColumns` was cut. */
+  pivotColumnCount?: number;
+}
+
+/** Detail of `ae-grid-rows-cancel`: the grid no longer waits for these requests. */
+export interface AeGridRowsCancelEventDetail {
+  /** Ids of rows requests that need no answer; an answer is ignored. */
+  requestIds: number[];
+  /**
+   * `view`: the sort, a filter or what the server computes changed. `refresh`: `refreshRows()`.
+   * `evicted`: the rows scrolled away and their block was dropped. `timeout`: `remote.timeout`
+   * passed. `removed`: the rows are gone (a count shrank, rows were removed, a detail closed).
+   */
+  reason: 'view' | 'refresh' | 'evicted' | 'timeout' | 'removed';
+}
+
+/** What `refreshRows()` takes to read one level again instead of everything. */
+export interface AeGridRefreshOptions {
+  /** `remote.group` and `remote.pivot`: the level inside these groups; `[]` is the top level. */
+  groupKeys?: AeGridGroupKey[];
+  /** `remote.tree`: the children of this row. */
+  parentId?: AeGridRowId;
+}
+
+/** What `applyRowChanges()` takes: changes the server already made, to show without reading again. */
+export interface AeGridRowChanges {
+  /** Rows to put in (at most 10,000). They go into one level: the top one, or `groupKeys` / `parentId`. */
+  add?: ReadonlyArray<Record<string, unknown>>;
+  /** Position in that level of the first added row. Default: after its last row. */
+  addIndex?: number;
+  /** `remote.group`: the keys of the group the added rows belong to, one per group level. */
+  groupKeys?: AeGridGroupKey[];
+  /** `remote.tree`: id of the row the added rows are children of. */
+  parentId?: AeGridRowId;
+  /** Rows that replace the loaded rows with the same id (at most 10,000). */
+  update?: ReadonlyArray<Record<string, unknown>>;
+  /** Ids of rows to take out (at most 10,000). */
+  remove?: readonly AeGridRowId[];
+  /** `remote.group`: new counts and aggregates of loaded groups, by key path. */
+  groups?: ReadonlyArray<{
+    groupKeys: AeGridGroupKey[];
+    count?: number;
+    aggregates?: Record<string, unknown>;
+  }>;
+}
+
+/** What `applyRowChanges()` returns. */
+export interface AeGridRowChangesResult {
+  added: number;
+  /** Rows and groups that were replaced. */
+  updated: number;
+  removed: number;
+  /** Entries that named no loaded row, group or level, or were not objects. */
+  missed: number;
+}
+
+/** Where a paged grid is (`grid.pageInfo`). */
+export interface AeGridPageInfo {
+  /** Zero-based. */
+  page: number;
+  pageSize: number;
+  /** `null` while the number of rows is unknown. */
+  pageCount: number | null;
+  rowCount: number | null;
+  /** One-based positions of the page's first and last row in the result; 0 while it is empty. */
+  firstRow: number;
+  lastRow: number;
+  pageSizes: number[];
+}
+
+/** Detail of `ae-grid-page-change`. */
+export interface AeGridPageChangeEventDetail {
+  page: number;
+  pageSize: number;
+  pageCount: number | null;
+  rowCount: number | null;
+  source: AeGridChangeSource;
 }
 
 /** Detail of `ae-grid-filter-values-request`: a filter panel needs the distinct values of a column. */
@@ -1259,6 +1448,15 @@ export interface AeGridDetail {
   height?: number;
   /** Largest height of a detail whose height follows its content, 48 to 2000. Default 320. */
   maxHeight?: number;
+  /**
+   * Server slice: the detail is loaded when it is opened. The grid asks with
+   * `ae-grid-rows-request` (`detailOf` is the row's id) and the page answers with `provideRows()`
+   * (`rows`: the nested grid's rows, or one row whose fields the `keyValue` template shows) or
+   * `failRows()`. Needs `rowId`. Default `false`.
+   */
+  remote?: boolean;
+  /** `remote`: details kept after they were loaded, 1 to 500; the least recently shown go. Default 50. */
+  remoteCache?: number;
 }
 
 export interface AeGridDetailToggleEventDetail {

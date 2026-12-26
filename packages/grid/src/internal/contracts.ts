@@ -145,6 +145,12 @@ export interface RowSource {
   set?(sourceIndex: number, col: Col, value: unknown): boolean;
   /** Pivot slice: the rows are computed from other rows; nothing can be written or pasted. */
   readonly derived?: boolean;
+  /**
+   * Server slice: source indices are not all below `rowCount` (the rows of a level a server
+   * delivers on demand have indices of their own). One past the largest index there can be; code
+   * that bounds a remembered source index uses it instead of `rowCount`.
+   */
+  readonly indexSpace?: number;
   // ---- server-side rows slice
   /**
    * Distinct values of a column when the rows are not all here: the source asks whoever has them.
@@ -166,6 +172,12 @@ export const ROW_GROUP = 1;
 export const ROW_TOTAL = 2;
 /** Server-side rows slice: a row of a block the server failed to deliver (message and retry). */
 export const ROW_REMOTE_ERROR = 10;
+/**
+ * Server slice: a group row and the total row of groups the server computed. Kinds of their own,
+ * because a kind has one painter and the grouping layer's reads the pipeline's group data.
+ */
+export const ROW_SERVER_GROUP = 11;
+export const ROW_SERVER_TOTAL = 12;
 
 /**
  * The flattened list of rows the grid shows, after filter, sort and (later) grouping.
@@ -197,6 +209,12 @@ export interface RowView {
    * `aria-rowcount` is -1 as ARIA prescribes.
    */
   readonly openEnded?: boolean;
+  /**
+   * Server slice: the rows are levels a server delivers on demand (its groups, a tree, the row
+   * groups of its pivot). The remote layer then gives the rows their treegrid attributes and
+   * shows the total row; the grouping layer, which does both for rows it laid out, stands back.
+   */
+  readonly serverLevels?: boolean;
 }
 
 /** One applied column filter, resolved against the column model. */
@@ -847,6 +865,15 @@ export interface GridHost {
   readonly shownSource: RowSource;
   /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
   setCellWidget(widget: CellWidget | null): void;
+  // ---- server slice
+  /**
+   * The rows of the source changed places (rows were added or removed inside a server's result):
+   * `source` stands for the same rows under their new indices and replaces the grid's source, and
+   * `view` is adopted. Everything that keys state on the identity of the source (the undo
+   * history, an open editor, staged edits) lets go or finds its rows again by id, as for any new
+   * source. The caller moves the active cell.
+   */
+  replaceSource(source: RowSource, view: RowView): void;
 }
 
 // ---- fill, batch editing, richer editors and cell renderers slice
