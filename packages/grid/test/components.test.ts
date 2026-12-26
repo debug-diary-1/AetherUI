@@ -80,6 +80,17 @@ async function warnings(run: () => Promise<void> | void): Promise<string[]> {
   return seen;
 }
 
+/**
+ * Wait for something the grid does after it is idle (a status report, a request): until `test`
+ * holds, at most three seconds. The assertion that follows says what was expected.
+ */
+async function until(test: () => boolean, ms = 3000): Promise<void> {
+  const end = performance.now() + ms;
+  while (!test() && performance.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 const q = <T extends HTMLElement = HTMLElement>(grid: AeGrid, selector: string) =>
   root(grid).querySelector<T>(selector);
 const qa = (grid: AeGrid, selector: string) => [
@@ -499,7 +510,8 @@ describe('ae-grid components', () => {
       await expect(grid).to.be.accessible();
       grid.quickFilter = 'oslo';
       await grid.whenIdle();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await until(() => item.textContent === `rows ${grid.filteredRowCount}`);
+      expect(grid.filteredRowCount).to.be.lessThan(40);
       expect(item.textContent).to.equal(`rows ${grid.filteredRowCount}`);
       expect(log.created).to.equal(1);
     });
@@ -927,7 +939,60 @@ describe('ae-grid components', () => {
       expect(grid.rowCount).to.equal(0);
     });
 
-    it('takes a top N filter and a set filter from a component, and equals a reference', async () => {
+    it('filters by every kind of built-in filter a component can name, exactly as that filter alone', async () => {
+      const name = unique('filter');
+      AeGridClass.registerFilter(name, { create() {} });
+      const data = people(400);
+      const column = (id: string) => withColumn(id, { filterPanel: { kind: 'custom', name } });
+      const cases: Array<[string, AeGridFilter]> = [
+        ['city', { kind: 'text', op: 'startsWith', value: 'L' }],
+        ['amount', { kind: 'number', op: 'between', value: 10, valueTo: 60 }],
+        ['amount', { kind: 'number', op: 'top', value: 7 }],
+        ['amount', { kind: 'number', op: 'bottom', value: 5 }],
+        ['joined', { kind: 'date', op: 'after', value: '2021-06-01' }],
+        ['city', { kind: 'set', values: ['Oslo', 'Pune'] }],
+        ['active', { kind: 'set', values: [true] }],
+        [
+          'name',
+          {
+            kind: 'compound',
+            join: 'or',
+            conditions: [
+              { kind: 'text', op: 'contains', value: 'a' },
+              { kind: 'text', op: 'endsWith', value: 'n' },
+            ],
+          },
+        ],
+      ];
+      for (const [id, filter] of cases) {
+        const label = `${id} ${JSON.stringify(filter)}`;
+        const plain = await mount({ columns: COLUMNS, data, rowId: 'id' });
+        plain.filters = { [id]: filter };
+        await plain.whenIdle();
+        expect(plain.filters[id], label).to.deep.equal(filter);
+        const reference = plain.getRowIds();
+        // The filter is a real one: it keeps some rows and leaves some out.
+        expect(reference.length, label).to.be.greaterThan(0);
+        expect(reference.length, label).to.be.lessThan(400);
+        plain.remove();
+        for (const allowed of [true, false]) {
+          const grid = await mount({
+            columns: column(id),
+            data,
+            rowId: 'id',
+            allowCustomFilters: allowed,
+          });
+          const custom = { kind: 'custom', name, model: { any: 'state' }, filter } as AeGridFilter;
+          grid.filters = { [id]: custom };
+          await grid.whenIdle();
+          expect(grid.getRowIds(), `${label}, switch ${allowed}`).to.deep.equal(reference);
+          expect(grid.filters[id], label).to.deep.equal(custom);
+          grid.remove();
+        }
+      }
+    });
+
+    it('filters with a compound from a component next to a quick filter and a sort, and round-trips in getView()', async () => {
       const name = unique('filter');
       AeGridClass.registerFilter(name, { create() {} });
       const data = people(500);
@@ -1786,10 +1851,10 @@ describe('ae-grid components', () => {
         // data update the status item and the overlay (which still has no rows to show).
         grid.filters = { name: { kind: 'text', op: 'contains', value: 'a' } };
         await grid.whenIdle();
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        await until(() => logs.header.destroyed === 1 && logs.panel.destroyed === 1);
         grid.data = people(10);
         await grid.whenIdle();
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        await until(() => logs.status.destroyed === 1 && logs.overlay.destroyed === 1);
       });
       for (const [kind, log] of Object.entries(logs)) {
         expect(log.updated, `${kind}: update was reached`).to.be.greaterThan(0);
@@ -2205,6 +2270,131 @@ describe('ae-grid components', () => {
       await expect(grid).to.be.accessible();
     });
 
+    it('works right to left in the filter panel, the tool panel, the menu and the overlays', async () => {
+      const log = ledger();
+      const name = unique('rtl');
+      const two = (context: { element: HTMLElement }) => {
+        if (context.element.firstChild) return;
+        for (const label of ['first', 'second']) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = label;
+          context.element.appendChild(button);
+        }
+      };
+      AeGridClass.registerFilter(name, tracked(log, two));
+      AeGridClass.registerToolPanel(name, tracked(log, two));
+      AeGridClass.registerMenuItem(
+        name,
+        tracked<AeGridMenuItemContext>(log, (context) => {
+          context.element.textContent = `${context.label} →`;
+        }),
+      );
+      AeGridClass.registerOverlay(
+        name,
+        tracked<AeGridOverlayContext>(log, (context) => {
+          context.element.textContent = context.state;
+        }),
+      );
+      const data = people(30);
+      const grid = await mount(
+        {
+          columns: withColumn('city', { filterPanel: { kind: 'custom', name } }),
+          data,
+          rowId: 'id',
+          dir: 'rtl',
+          sideBar: { panels: [{ kind: 'custom', name, label: 'لوحة' }, 'filters'], open: name },
+          contextMenu: {
+            items: ['copy', { id: 'go', label: 'اذهب', content: { kind: 'custom', name } }],
+          },
+          overlays: { loading: { kind: 'custom', name }, empty: { kind: 'custom', name } },
+          allowCustomFilters: true,
+          allowCustomToolPanels: true,
+          allowCustomMenuItems: true,
+          allowCustomOverlays: true,
+        },
+        { width: 900, height: 420 },
+      );
+      const box = (element: Element) => element.getBoundingClientRect();
+      const inside = (inner: DOMRect, outer: DOMRect) =>
+        inner.left >= outer.left - 1 &&
+        inner.right <= outer.right + 1 &&
+        inner.top >= outer.top - 1 &&
+        inner.bottom <= outer.bottom + 1;
+      const rightToLeft = (element: HTMLElement) => {
+        expect(getComputedStyle(element).direction).to.equal('rtl');
+        const [first, second] = [...element.querySelectorAll('button')];
+        expect(box(first).left, 'the first control is on the right').to.be.greaterThan(
+          box(second).left,
+        );
+      };
+      const whole = box(grid);
+
+      // Tool panel: the side bar is at the inline end, which is the left edge now.
+      const panel = q(grid, '[part="side-custom"]') as HTMLElement;
+      rightToLeft(panel);
+      expect(inside(box(panel), whole)).to.equal(true);
+      const rows = box(q(grid, '[part="viewport"]') as HTMLElement);
+      expect(box(panel).right, 'left of the rows').to.be.lessThan(rows.left + 1);
+      const tab = qa(grid, '[role="tab"]')[0];
+      expect(tab.textContent).to.equal('لوحة');
+      (panel.querySelector('button') as HTMLElement).focus();
+      press(grid, 'Escape');
+      expect(active(grid) === tab).to.equal(true);
+
+      // Filter panel: in the Filters tool panel's section and in the header popup.
+      grid.openColumnFilter('city');
+      const popup = filterPopup(grid) as HTMLElement;
+      const body = popup.querySelector('[part="filter-custom"]') as HTMLElement;
+      rightToLeft(body);
+      expect(inside(box(body), box(popup))).to.equal(true);
+      expect(inside(box(popup), whole), 'the popup stays inside the grid').to.equal(true);
+      expect(active(grid) === body.querySelector('button')).to.equal(true);
+      await expect(grid).to.be.accessible();
+      press(grid, 'Escape');
+      expect(
+        (active(grid) as HTMLElement).getAttribute('data-column-id'),
+        'focus is back on the header',
+      ).to.equal('city');
+
+      // Menu item content: inside its item, which reads right to left.
+      grid.focusCell(2, 'name');
+      expect(grid.openContextMenu(2, 'name')).to.equal(true);
+      const item = qa(grid, '[part~="context-menu"] [role="menuitem"]')[1];
+      const content = item.querySelector('[part="menu-custom"]') as HTMLElement;
+      expect(getComputedStyle(content).direction).to.equal('rtl');
+      expect(content.textContent).to.equal('اذهب →');
+      expect(inside(box(content), box(item))).to.equal(true);
+      expect(inside(box(q(grid, '[part~="context-menu"]') as HTMLElement), whole)).to.equal(true);
+      await expect(grid).to.be.accessible();
+      press(grid, 'Escape');
+      expect(active(grid) === grid.getCellElement(2, 'name')).to.equal(true);
+
+      // Overlays: over the rows, not over the side bar.
+      for (const state of ['loading', 'empty'] as const) {
+        if (state === 'loading') grid.loading = true;
+        else {
+          grid.loading = false;
+          grid.quickFilter = 'nothing has this text';
+        }
+        await grid.whenIdle();
+        const overlay = q(grid, '[part="overlay-custom"]') as HTMLElement;
+        expect(overlay.textContent).to.equal(state);
+        expect(getComputedStyle(overlay).direction).to.equal('rtl');
+        const row = overlay.closest('[role="row"]') as HTMLElement;
+        expect(inside(box(row), rows), `${state}: over the rows`).to.equal(true);
+        expect(box(row).left, `${state}: not over the side bar`).to.be.greaterThan(
+          box(panel).right - 1,
+        );
+        // Centred in the rows.
+        const middle = (box(overlay).left + box(overlay).right) / 2;
+        expect(Math.abs(middle - (box(row).left + box(row).right) / 2)).to.be.lessThan(2);
+        await expect(grid).to.be.accessible();
+      }
+      grid.remove();
+      expect(log.created).to.equal(log.destroyed);
+    });
+
     it('keeps header content through column moves, pins and hides, and on grouped and pivoted grids', async () => {
       const log = ledger();
       const name = unique('cross');
@@ -2288,7 +2478,11 @@ describe('ae-grid components', () => {
         },
       };
       await grid.whenIdle();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      const asked = () =>
+        requests.length > 0 &&
+        requests[requests.length - 1].filters !== undefined &&
+        Object.keys(requests[requests.length - 1].filters as object).length === 1;
+      await until(asked);
       const last = requests[requests.length - 1];
       expect(last.filters).to.deep.equal({ city: { kind: 'set', values: ['Oslo'] } });
       // The grid's own filter model still is the custom one.
@@ -2635,7 +2829,8 @@ describe('ae-grid components', () => {
       });
       grid.ranges = [{ startRow: 0, endRow: 4, startColumn: 'amount', endColumn: 'amount' }];
       await grid.whenIdle();
-      await pause(60);
+      const item = q(grid, '[part~="status-custom"]') as HTMLElement;
+      await until(() => item.textContent !== 'none');
       let sum = 0;
       let count = 0;
       for (const person of data.slice(0, 5)) {
@@ -2644,11 +2839,10 @@ describe('ae-grid components', () => {
           count++;
         }
       }
-      const item = q(grid, '[part~="status-custom"]') as HTMLElement;
       expect(item.textContent).to.equal(`sum ${sum} of ${count}`);
       grid.ranges = [];
       await grid.whenIdle();
-      await pause(60);
+      await until(() => item.textContent === 'none');
       expect(item.textContent).to.equal('none');
     });
 
