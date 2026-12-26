@@ -61,6 +61,8 @@ export class DetailLoader {
       // Shown last: the last to go.
       this.entries.delete(id);
       this.entries.set(id, known);
+      // Details that were on display together may be more than are kept: the rest goes now.
+      this.trim((other) => other === id || keep(other));
       return known;
     }
     return this.load(id, keep);
@@ -84,7 +86,8 @@ export class DetailLoader {
     else entry = { state: 'loading', request };
     this.entries.delete(id);
     this.entries.set(id, entry);
-    this.trim(keep);
+    // The one that was just asked for is about to be drawn: it never goes.
+    this.trim((other) => other === id || keep(other));
     return entry;
   }
 

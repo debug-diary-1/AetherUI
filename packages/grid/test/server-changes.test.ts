@@ -134,6 +134,42 @@ describe('ae-grid server-side row changes', () => {
       );
     });
 
+    it('changes the page on display, and reads only that page again when a row moved onto it', async () => {
+      const table = sales(60);
+      const { grid, server } = await serverGrid(table, { pagination: { pageSize: 5 } });
+      expect(ids(grid)).to.deep.equal(['s0', 's1', 's2', 's3', 's4']);
+      const before = server.requests.length;
+      // Added at the top: the page shows the new row and loses its last one. Nothing is asked for.
+      server.table = [fresh('a'), ...table];
+      expect(grid.applyRowChanges({ add: [fresh('a')], addIndex: 0 }).added).to.equal(1);
+      await settle(grid, server);
+      expect(ids(grid)).to.deep.equal(['a', 's0', 's1', 's2', 's3']);
+      expect(grid.pageInfo?.rowCount).to.equal(61);
+      expect(grid.pageInfo?.pageCount).to.equal(13);
+      expect(server.requests.length).to.equal(before);
+      // Removed from the page: the first row of the next page moves up. It was pushed there by
+      // the row that was added, so it is here already.
+      server.table = server.table.filter((entry) => entry.id !== 's1');
+      expect(grid.applyRowChanges({ remove: ['s1'] }).removed).to.equal(1);
+      await settle(grid, server);
+      expect(ids(grid)).to.deep.equal(['a', 's0', 's2', 's3', 's4']);
+      expect(server.requests.length).to.equal(before);
+      // Another one goes: the row that moves up was never loaded, so the page is read again, once.
+      server.table = server.table.filter((entry) => entry.id !== 's0');
+      expect(grid.applyRowChanges({ remove: ['s0'] }).removed).to.equal(1);
+      await settle(grid, server);
+      expect(ids(grid)).to.deep.equal(['a', 's2', 's3', 's4', 's5']);
+      expect(grid.pageInfo?.rowCount).to.equal(59);
+      expect(grid.pageInfo?.pageCount).to.equal(12);
+      expect(server.since(before).map((request) => [request.page, request.startRow])).to.deep.equal(
+        [[0, 0]],
+      );
+      // The other pages are as the server has them.
+      grid.page = 1;
+      await settle(grid, server);
+      expect(ids(grid)).to.deep.equal(server.table.slice(5, 10).map((entry) => entry.id));
+    });
+
     it('adds at the end by default, where the rows are read when they are shown', async () => {
       const table = sales(30);
       const { grid, server } = await serverGrid(table, { blockSize: 50 });

@@ -172,6 +172,29 @@ describe('ae-grid details loaded from the server', () => {
     expect(grid.detail?.remoteCache).to.equal(2);
   });
 
+  it('loads every detail on display, also more of them than are kept', async () => {
+    const { grid, server } = await detailGrid({}, { ...DETAIL, remoteCache: 1 });
+    grid.setDetailExpanded('s0', true);
+    grid.setDetailExpanded('s1', true);
+    grid.setDetailExpanded('s2', true);
+    await settle(grid, server);
+    expect(details(server).map((request) => request.detailOf)).to.deep.equal(['s0', 's1', 's2']);
+    expect(server.cancels.length).to.equal(0);
+    for (const id of ['s0', 's1', 's2']) {
+      expect(await nestedRows(grid, id)).to.deep.equal(orders(id));
+    }
+    expect(root(grid).querySelectorAll('[part="detail-loading"]').length).to.equal(0);
+    // Closed, only the last one shown is kept.
+    for (const id of ['s0', 's1', 's2']) grid.setDetailExpanded(id, false);
+    await settle(grid, server);
+    grid.setDetailExpanded('s2', true);
+    await settle(grid, server);
+    expect(details(server).length).to.equal(3);
+    grid.setDetailExpanded('s0', true);
+    await settle(grid, server);
+    expect(details(server).length).to.equal(4);
+  });
+
   it('gives up the request of a detail that is closed before it arrived', async () => {
     const { grid, server } = await detailGrid({
       holds: (request) => request.detailOf !== undefined,

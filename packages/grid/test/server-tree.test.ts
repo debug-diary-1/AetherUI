@@ -290,6 +290,41 @@ describe('ae-grid server-side tree', () => {
     expect(grid.selectedRowIds).to.deep.equal(['n0.0', 'n0']);
   });
 
+  it('refuses to open more rows than it can hold open, and says so', async () => {
+    // 2,100 rows with one child each; a block holds 1,000 of them.
+    const table = treeTable(2100, 1, 2);
+    const { grid, server } = await treeGrid(table, { blockSize: 1000, maxBlocks: 100 });
+    grid.expandAll();
+    await settle(grid, server);
+    // Every block of top rows is brought in: its rows open as they arrive, until 2,000 are open.
+    // The first 1,000 rows are open with their child under them; the next block starts after them.
+    expect(grid.rowCount).to.equal(3100);
+    grid.scrollToRow(2500);
+    await settle(grid, server);
+    grid.scrollToRow(grid.rowCount - 1);
+    await settle(grid, server);
+    let open = 0;
+    let closed = -1;
+    for (let i = 0; i < grid.rowCount; i++) {
+      const tree = grid.getRow(i)?.tree;
+      if (!tree || tree.level !== 0) continue;
+      if (tree.expanded) open++;
+      else if (tree.childCount !== 0) closed = i;
+    }
+    expect(open).to.equal(2000);
+    expect(closed).to.be.greaterThan(-1);
+    const rows = grid.rowCount;
+    expect(grid.setRowExpanded(closed, true)).to.equal(false);
+    await settle(grid, server);
+    expect(announced()).to.equal('At most 2000 rows can be open at once. Close some first.');
+    expect(grid.getRow(closed)?.tree?.expanded).to.equal(false);
+    expect(grid.rowCount).to.equal(rows);
+    // Room is made by closing one.
+    expect(grid.setRowExpanded(0, false)).to.equal(true);
+    await settle(grid, server);
+    expect(grid.setRowExpanded(closed - 1, true)).to.equal(true);
+  });
+
   describe('answers that are not what was asked for', () => {
     it('does not loop on a row that names itself as its child', async () => {
       const table = treeTable(2, 2, 2);

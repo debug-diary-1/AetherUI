@@ -1229,7 +1229,7 @@ grid.remote = { tree: true };   // or { tree: { childCountField: 'kids' } }
 // 'a' is opened: { startRow: 0, endRow: 100, parentId: 'a', parentIds: ['a'], … } → { rows: [...], rowCount: 44 }
 ```
 
-A row whose `childCountField` holds a number above 0 has that many children, `true` means "some" (the grid learns how many when the row is opened), anything else is a leaf. Tree rows are data rows: they are selectable, editable and take details, and their first data column shows the indentation and the toggle (`tree-toggle` part). `getRow(index).tree` reports `{ level, expandable, expanded, childCount }`. `setRowExpanded(rowId, expanded)`, `expandAll()` (rows open as they load), `collapseAll()` and `view.expansion` work as with `tree`; the keyboard and ARIA are those of groups. `grid.tree` is not needed and not read: the server holds the hierarchy. Sorting and filtering are sent with every level; how a filter treats ancestors is the server's decision.
+A row whose `childCountField` holds a number above 0 has that many children, `true` means "some" (the grid learns how many when the row is opened), anything else is a leaf. Tree rows are data rows: they are selectable, editable and take details, and their first data column shows the indentation and the toggle (`tree-toggle` part). `getRow(index).tree` reports `{ level, childCount, descendantCount, expanded, parentId }` (`childCount` is `-1` while the server has only said "some", `descendantCount` is always `-1`: the grid does not know it). `setRowExpanded(rowId, expanded)`, `expandAll()` (rows open as they load), `collapseAll()` and `view.expansion` work as with `tree`; the keyboard and ARIA are those of groups. `grid.tree` is not needed and not read: the server holds the hierarchy. Sorting and filtering are sent with every level; how a filter treats ancestors is the server's decision.
 
 ### A pivot from the server
 
@@ -1287,7 +1287,7 @@ const result = grid.applyRowChanges({
 
 - Needs `rowId`. Each list takes at most 10,000 entries. `missed` counts entries that named no loaded row, group or level, or were not objects; they are skipped.
 - **Add** puts rows into one level at `addIndex`; the rows after them move down and the level's count, and the counts of the groups around it, grow. Rows added to a level that is not loaded are counted only (they will be read when it is opened). **Remove** takes rows out wherever they are loaded and lowers the counts on the way up. **Update** replaces loaded rows in place; it does not move a row whose sort or group value changed (remove and add it, or refresh the level).
-- No request is made for what is on display. When a removal pulls rows that were not loaded into view, those rows (and only those) are asked for.
+- No request is made for rows that are loaded. When a removal pulls rows that were never loaded into view, the block that holds them (with `pagination`, the page) is read again, once; its loaded rows stay on display meanwhile.
 - The **selection** keeps its rows (removed ids are dropped from it), the **active cell** stays on its row (or on the row that took its place when it was removed), the **scroll position** keeps the top row where it is, and open groups stay open.
 - Aggregates are the server's: pass the new ones in `groups`, or refresh the group.
 - `refreshRows({ groupKeys })` or `refreshRows({ parentId })` reads **one level** again (and the open levels below it), keeping what is open; `refreshRows()` reads everything.
