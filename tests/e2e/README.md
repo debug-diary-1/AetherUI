@@ -157,6 +157,7 @@ npx playwright show-trace test-results/path/to/trace.zip
 - Drawer
 - Popover
 - Menu
+- Grid (single tab stop and arrow keys, header sort, filter row, cell editing with validation and undo, group toggle, CSV download, light/dark tokens)
 
 ### 🔄 Priority for Additional Coverage
 Add more tests as bugs are discovered or for critical user flows.
