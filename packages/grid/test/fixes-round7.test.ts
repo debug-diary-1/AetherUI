@@ -604,3 +604,152 @@ describe('ae-grid evaluation fixes: every row of the view shows its number', () 
     });
   }
 });
+
+describe('ae-grid evaluation fixes: the first pivot of a grid', () => {
+  const count = 1_000_000;
+  const segments = Array.from({ length: 300 }, (_, i) => `Segment number ${i} of the list`);
+
+  /**
+   * Rows whose fields are accessors that count how many rows are read without the event loop
+   * getting a turn (a message-channel ping marks every turn).
+   */
+  function countedRows() {
+    const stats = { reads: 0, burst: 0, maxBurst: 0, turn: 0, lastTurn: -1, work: 0 };
+    const read = () => {
+      stats.reads++;
+      // A read costs a little, as reading a real row does.
+      let work = stats.work;
+      for (let k = 0; k < 150; k++) work = (work * 31 + k) | 0;
+      stats.work = work;
+      if (stats.lastTurn !== stats.turn) {
+        stats.lastTurn = stats.turn;
+        stats.burst = 0;
+      }
+      if (++stats.burst > stats.maxBurst) stats.maxBurst = stats.burst;
+    };
+    class Row {
+      constructor(readonly id: number) {}
+      get region(): string {
+        read();
+        return ['North', 'South', 'East', 'West'][this.id & 3];
+      }
+      get segment(): string {
+        read();
+        return segments[(Math.imul(this.id + 1, 2654435761) >>> 8) % segments.length];
+      }
+      get price(): number {
+        read();
+        return (Math.imul(this.id + 7, 40503) >>> 0) % 10_000;
+      }
+      get qty(): number {
+        read();
+        return this.id % 50;
+      }
+    }
+    const rows: Row[] = [];
+    for (let i = 0; i < count; i++) rows[i] = new Row(i);
+    const channel = new MessageChannel();
+    let running = true;
+    channel.port1.onmessage = () => {
+      stats.turn++;
+      if (running) channel.port2.postMessage(0);
+    };
+    channel.port2.postMessage(0);
+    return {
+      rows,
+      stats,
+      reset() {
+        stats.reads = stats.burst = stats.maxBurst = 0;
+      },
+      stop() {
+        running = false;
+        channel.port1.close();
+      },
+    };
+  }
+  const pivotColumns: AeGridColumn[] = [
+    { id: 'region', header: 'Region' },
+    { id: 'segment', header: 'Segment' },
+    { id: 'price', header: 'Price', type: 'number' },
+    { id: 'qty', header: 'Qty', type: 'number' },
+  ];
+  const firstPivot = {
+    rows: ['region'],
+    columns: ['segment'],
+    values: [
+      { column: 'price', aggregate: 'sum' as const },
+      { column: 'qty', aggregate: 'avg' as const },
+    ],
+  };
+
+  it('reads its fields and its values in slices, never a whole column in one turn', async function () {
+    this.timeout(180000);
+    const counted = countedRows();
+    try {
+      const grid = await mount({ columns: pivotColumns, data: counted.rows });
+      await grid.whenIdle();
+      counted.reset();
+      grid.pivot = firstPivot;
+      await grid.whenIdle();
+      // Four columns of a million rows were read...
+      expect(counted.stats.reads).to.be.at.least(4 * count);
+      // ...and never a large part of one of them without the event loop getting a turn.
+      expect(counted.stats.maxBurst).to.be.at.most(500_000);
+      // The result is right: the total of the price over all rows.
+      let total = 0;
+      for (let i = 0; i < count; i++) total += (Math.imul(i + 7, 40503) >>> 0) % 10_000;
+      expect(grid.rowCount).to.equal(4);
+      grid.pivot = {
+        rows: ['region'],
+        values: [{ column: 'price', aggregate: 'sum' }],
+        grandTotal: true,
+      };
+      await grid.whenIdle();
+      const totalRow = root(grid).querySelector('.total-row') as HTMLElement;
+      expect((totalRow.textContent ?? '').replace(/\D/g, '')).to.contain(String(total));
+      // A later pivot over the same columns reads nothing again.
+      counted.reset();
+      grid.pivot = { rows: ['segment'], columns: ['region'], values: firstPivot.values };
+      await grid.whenIdle();
+      expect(counted.stats.reads).to.be.lessThan(1000);
+      expect(grid.rowCount).to.equal(segments.length);
+    } finally {
+      counted.stop();
+    }
+  });
+
+  it('causes no long main-thread task at one million rows', async function () {
+    this.timeout(180000);
+    const data = Array.from({ length: count }, (_, i) => ({
+      region: ['North', 'South', 'East', 'West'][i & 3],
+      segment: segments[(Math.imul(i + 1, 2654435761) >>> 8) % segments.length],
+      price: (Math.imul(i + 7, 40503) >>> 0) % 10_000,
+      qty: i % 50,
+    }));
+    const grid = await mount({ columns: pivotColumns, data });
+    await grid.whenIdle();
+    await wait(300);
+    const tasks: number[] = [];
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) tasks.push(entry.duration);
+    });
+    observer.observe({ entryTypes: ['longtask'] });
+    // The change starts in a task of its own, as a click would.
+    await new Promise<void>((resolve) => {
+      setTimeout(async () => {
+        grid.pivot = firstPivot;
+        await wait(0);
+        await grid.whenIdle();
+        await wait(60);
+        resolve();
+      }, 30);
+    });
+    for (const entry of observer.takeRecords()) tasks.push(entry.duration);
+    observer.disconnect();
+    expect(grid.rowCount).to.equal(4);
+    // A long task is one of 50 ms. The test machine is shared, so a task may take up to twice
+    // that before this fails; the slicing itself is checked without a clock in the test above.
+    const worst = tasks.length ? Math.max(...tasks) : 0;
+    expect(worst, `long tasks observed: ${tasks.map(Math.round).join(', ')}`).to.be.lessThan(100);
+  });
+});

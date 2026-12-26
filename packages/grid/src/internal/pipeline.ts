@@ -1316,7 +1316,15 @@ export class Pipeline {
         add(spec.col);
       }
     }
-    if (query.group && !query.tree) {
+    if (query.pivot) {
+      // Pivot slice: the fields and the values of a pivot are asked the same question. Without
+      // this the first pivot over a number column read all of it in one task.
+      for (const col of query.pivot.rows) add(col);
+      for (const col of query.pivot.columns) add(col);
+      for (const spec of query.pivot.values) add(spec.col);
+    } else if (query.tree) {
+      for (const spec of query.tree.aggregates ?? []) add(spec.col);
+    } else if (query.group) {
       for (const level of query.group.levels) add(level.col);
       for (const spec of query.group.aggregates) add(spec.col);
     }
