@@ -369,6 +369,10 @@ Text rules (`formattedText`, `rawText`) return the text and whether it is `typed
 
 `copyCells()` decides by size. Up to 50,000 cells it builds synchronously and, for a `copy` event, uses `event.clipboardData.setData()`. Above that it prevents the event's default, builds with `walkChunked`, and calls `navigator.clipboard.write()` immediately with a `ClipboardItem` whose values are promises of the blobs, so the call happens inside the user's gesture. `writeDeferred()` falls back to `writeText()` when rich content is refused or promise values are not supported, and resolves `false` rather than rejecting. A new copy aborts one that is still running. The `copy` and `paste` listeners are on the element (not the shadow root) and ignore events that do not come from the body or that come from an editable element.
 
+### Cut
+
+`onCut` (the `cut` clipboard event on the element) and `cut()` run `cutCells()`: it refuses selections above `MAX_CLEAR_CELLS` (in `contracts.ts`, shared with Delete), calls `copyCells(…, quiet)` and, once the copy is known to be written and `selectionKey()` (ranges and active cell) is unchanged, asks the editing layer through `host.clearUserCells()`. That is `clearForCut()` in `editing.ts`, a thin wrapper around `clearSelected()`, the loop Delete uses (`clearCells()` is the other wrapper and keeps Delete's announcement). The ranges layer announces and emits `ae-grid-cut`; the editing layer emits the `ae-grid-cell-edit` events and records the undo step.
+
 ### Paste
 
 `parseDelimited()` is a small state machine (quoted fields, CR/LF/CRLF, a cap on cells). `ValueParser` reads `Intl` once per paste for the locale's separators, digits and date order. The layer computes the target rectangle and the fill, builds `changes` and `rejected`, and dispatches a cancelable `ae-grid-paste`.

@@ -452,6 +452,28 @@ export interface GridHost {
   applyUserEdits(
     edits: readonly UserEdit[],
   ): { applied: number; rejected: UserEditRejection[] } | null;
+  /**
+   * Cut: empty the cells of the selected ranges (else the active cell) that the user may edit,
+   * the way Delete does: each change is asked for with `ae-grid-cell-edit`, and with
+   * `editMode="apply"` the cells that were not refused are written as one undo step. Nothing is
+   * announced. Null when there is no cell to act on or more than `MAX_CLEAR_CELLS` are selected.
+   */
+  clearUserCells(): UserClearResult | null;
+}
+
+/** Most cells one Delete or one cut clears. */
+export const MAX_CLEAR_CELLS = 100_000;
+
+/** What became of the cells a Delete or a cut was asked to empty. */
+export interface UserClearResult {
+  /** Cells the grid emptied (`editMode="apply"`). */
+  cleared: number;
+  /** Changes asked for with `ae-grid-cell-edit` that no listener canceled. */
+  requested: number;
+  /** Cells that may not be edited: the column, the row or the cell is read-only. */
+  readOnly: number;
+  /** Cells that cannot be empty: the editor requires a value, or it is a checkbox. */
+  required: number;
 }
 
 // ---- column menus slice

@@ -17,10 +17,11 @@ import type {
   GridLayer,
   LaidCol,
   RowSource,
+  UserClearResult,
   UserEdit,
   UserEditRejection,
 } from './contracts.js';
-import { ROW_DATA } from './contracts.js';
+import { MAX_CLEAR_CELLS, ROW_DATA } from './contracts.js';
 import {
   formatEditNumber,
   parseEdit,
@@ -41,7 +42,6 @@ const MAX_HISTORY_CELLS = 200_000;
 /** Edits one `applyEdits()` call may carry. */
 const MAX_BULK_EDITS = 100_000;
 /** Delete clears at most this many cells at once; a larger selection is left alone. */
-const MAX_CLEAR_CELLS = 100_000;
 /** `applyEdits()` calls made before the grid rendered wait for it; at most this many. */
 const MAX_QUEUED_CALLS = 100;
 const MAX_REJECTED = 1000;
@@ -59,6 +59,8 @@ export interface EditingLayer extends GridLayer {
    * editor, as one undo step. Nothing is dispatched: the caller has asked already.
    */
   applyUser(edits: readonly UserEdit[]): { applied: number; rejected: UserEditRejection[] };
+  /** Cut: empty the selected cells the way Delete does, without announcing (see `GridHost.clearUserCells`). */
+  clearForCut(): UserClearResult | null;
   undo(fromKeyboard: boolean): boolean;
   redo(fromKeyboard: boolean): boolean;
   start(rowIndex: unknown, columnId: unknown): boolean;
@@ -961,30 +963,38 @@ export function editingLayer(): EditingLayer {
   }
 
   /**
-   * Delete: empty the selected cells the user may edit, as edits. Each cell is asked for with
+   * Empty the selected cells the user may edit, as edits. Each cell is asked for with
    * `ae-grid-cell-edit` like a committed editor; in `apply` mode the cells that were not refused
    * are written as one undo step. Checkbox cells keep their value: they have no empty state.
+   * Null when too many cells are selected.
    */
-  function clearCells(h: GridHost, active: CellRef): boolean {
-    if (!gridEditable(h)) return false;
+  function clearSelected(
+    h: GridHost,
+    active: CellRef,
+  ): (UserClearResult & { invalid: number }) | null {
     const cells = selectedCells(h, active);
-    if (!cells) {
-      announce(`Too many cells are selected to clear at once; the limit is ${MAX_CLEAR_CELLS}`);
-      return true;
-    }
+    if (!cells) return null;
     const data = h.source;
     const applies = props(h).editMode === 'apply';
     const items: Item[] = [];
-    let refused = 0;
+    const done = { cleared: 0, requested: 0, readOnly: 0, required: 0, invalid: 0 };
     for (const [row, col] of cells) {
       if (h.source !== data) break;
       const source = h.view.kindAt(row) === ROW_DATA ? h.view.sourceAt(row) : -1;
       if (source < 0 || col.special || !h.source.isLoaded(source)) continue;
-      if (!canEdit(h, source, col) || col.editor.kind === 'boolean') continue;
+      if (!canEdit(h, source, col)) {
+        done.readOnly++;
+        continue;
+      }
+      if (col.editor.kind === 'boolean') {
+        done.required++;
+        continue;
+      }
       const old = h.source.value(source, col);
       const parsed = validated(h, source, col, null, '');
       if (!parsed.ok) {
-        refused++;
+        done.required++;
+        done.invalid++;
         continue;
       }
       if (sameValue(old, parsed.value)) continue;
@@ -997,20 +1007,46 @@ export function editingLayer(): EditingLayer {
         source: 'user',
       };
       if (!h.emit('ae-grid-cell-edit', detail, true)) continue;
+      done.requested++;
       items.push({ source, col, value: parsed.value });
     }
-    let cleared = 0;
     if (applies && h.source === data && items.length > 0) {
       syncHistory(h);
-      const done = write(h, items);
-      record(done);
-      cleared = done.length;
+      const written = write(h, items);
+      record(written);
+      done.cleared = written.length;
     }
-    if (applies || refused > 0) {
-      const what = `${cleared} ${cleared === 1 ? 'cell' : 'cells'} cleared`;
-      announce(refused > 0 ? `${what}; ${refused} must have a value` : what);
+    return done;
+  }
+
+  /** Delete: empty the selected cells (see `clearSelected`) and say what happened. */
+  function clearCells(h: GridHost, active: CellRef): boolean {
+    if (!gridEditable(h)) return false;
+    const done = clearSelected(h, active);
+    if (!done) {
+      announce(`Too many cells are selected to clear at once; the limit is ${MAX_CLEAR_CELLS}`);
+      return true;
+    }
+    if (props(h).editMode === 'apply' || done.invalid > 0) {
+      const what = `${done.cleared} ${done.cleared === 1 ? 'cell' : 'cells'} cleared`;
+      announce(done.invalid > 0 ? `${what}; ${done.invalid} must have a value` : what);
     }
     return true;
+  }
+
+  /** Cut: the same clearing as Delete, counted for the caller, which announces it. */
+  function clearForCut(): UserClearResult | null {
+    const h = host;
+    const active = h ? h.active : null;
+    if (!h || !active || active.row < 0) return null;
+    const done = clearSelected(h, active);
+    if (!done) return null;
+    return {
+      cleared: done.cleared,
+      requested: done.requested,
+      readOnly: done.readOnly,
+      required: done.required,
+    };
   }
 
   // ---------------------------------------------------------------- input
@@ -1271,6 +1307,7 @@ export function editingLayer(): EditingLayer {
 
     apply,
     applyUser,
+    clearForCut,
     undo: (fromKeyboard) => replay('undo', fromKeyboard),
     redo: (fromKeyboard) => replay('redo', fromKeyboard),
     start: (rowIndex, columnId) => begin(rowIndex, columnId, 'all'),

@@ -185,6 +185,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `selectAll()` | `void` | Selects every row of the current view (`selectionMode="multiple"`). |
 | `clearSelection()` | `void` | Deselects every row. |
 | `copy(options?)` | `Promise<AeGridCopyResult>` | Copies the selected ranges (or the active cell) to the clipboard. Resolves with `{ text, rowCount, columnCount, cellCount, written, truncated }`; `written` is `false` when the browser refused the clipboard, and `text` is complete either way. See [Copy](#copy). |
+| `cut(options?)` | `Promise<AeGridCutResult>` | Copies like `copy()`, then empties the editable cells the way Delete does. Resolves with the copy result plus `{ cleared, requested, readOnly, required }`. See [Cut](#cut). |
 | `paste(text, options?)` | `AeGridPasteEventDetail \| null` | Parses `text` and fires `ae-grid-paste`, as Ctrl/⌘+V does; returns the event's detail, or `null` when there is nothing to paste or nowhere to paste it. With `editMode="apply"` the changes are then written, and `detail.applied` says how many. See [Paste](#paste). |
 | `exportCsv(options?)` | `Promise<Blob>` | The current view or the selected ranges as CSV. See [Export](#export). |
 | `exportXlsx(options?)` | `Promise<Blob>` | The current view or the selected ranges as an XLSX workbook. See [Export](#export). |
@@ -690,6 +691,28 @@ button.addEventListener('click', async () => {
 });
 ```
 
+### Cut
+
+Ctrl/⌘+X, or `grid.cut()`, is a copy followed by a Delete of the same cells:
+
+1. The selected ranges (or the active cell) are copied exactly as Ctrl/⌘+C does, with `clipboardOptions`; `ae-grid-copy` fires.
+2. If the copy reached the clipboard, the cells are emptied through the same path as [Delete](#delete): every cell the user may edit is asked for with a cancelable `ae-grid-cell-edit` (`source: 'user'`), and with `editMode="apply"` the cells that were not refused are written as **one undo step**. With `editMode="request"` the grid writes nothing and your listeners apply the changes.
+3. `ae-grid-cut` fires and the outcome is announced, for example "Cut 4 cells; 5 cannot be edited and were left".
+
+Cells that are not emptied are untouched and counted: `readOnly` (the column is not editable, or the row or cell is read-only, or it is the row id) and `required` (the editor requires a value, or the cell is a checkbox, which has no empty state). In a grid without editable columns a cut is a copy and says that the cells cannot be edited.
+
+```js
+const result = await grid.cut();
+// { text, rowCount, columnCount, cellCount, written, truncated,   as for copy()
+//   cleared: 4,     cells the grid emptied (editMode="apply")
+//   requested: 4,   changes asked for that no listener canceled
+//   readOnly: 5, required: 0 }
+```
+
+- Nothing is cleared when the clipboard refused the copy (`written: false`), or when the selection changed while a large copy was being built: a cut never loses values that are not on the clipboard.
+- At most 100,000 cells are cut at once (the limit of Delete). A larger selection is refused as a whole, with an announcement: nothing is copied and nothing is cleared.
+- Inside a filter input, a popup or a cell editor, Ctrl/⌘+X cuts that control's own text.
+
 ### Paste
 
 Ctrl/⌘+V, or `grid.paste(text)`, reads tab-separated text (what spreadsheets put on the clipboard) and fires a cancelable `ae-grid-paste` event that lists what should change. Who writes the changes follows `editMode`, like for a committed editor (see [Who writes the data](#who-writes-the-data)):
@@ -979,6 +1002,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+Arrow keys, Shift+Home/End, Shift+PageUp/PageDown | Extend a cell range from the active cell (add Ctrl/⌘ to go to the edge) |
 | Escape | Clear the cell ranges (an open popup or editor takes Escape first) |
 | Ctrl/⌘+C | Copy the ranges, or the active cell |
+| Ctrl/⌘+X | Cut: copy the ranges (or the active cell), then empty the cells that can be edited. See [Cut](#cut). |
 | Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`; written by the grid with `editMode="apply"`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
 | ArrowRight on a group row | Expand the group; when it is expanded, move to its first child row |
@@ -1032,6 +1056,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
 | `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges, or the number of cells in them, changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or column layout cut or dropped a range or changed its `cellCount`. |
 | `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |
+| `ae-grid-cut` | `{ rowCount, columnCount, cellCount, written, truncated, cleared, requested, readOnly, required, source }` | A cut finished: what was copied (as in `ae-grid-copy`, which fires too) and what became of the cells. See [Cut](#cut). |
 | `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** With `editMode="request"` the grid does not apply the changes; with `"apply"` it writes them after the event unless a listener called `preventDefault()`, and adds `applied` (see [Paste](#paste)). |
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |

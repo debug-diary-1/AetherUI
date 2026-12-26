@@ -12,6 +12,8 @@ import type {
   AeGridCopyOptions,
   AeGridCopyResult,
   AeGridCsvExportOptions,
+  AeGridCutEventDetail,
+  AeGridCutResult,
   AeGridExportEventDetail,
   AeGridExportProgressEventDetail,
   AeGridPasteChange,
@@ -37,6 +39,7 @@ import type {
   RowView,
   UserEdit,
 } from './contracts.js';
+import { MAX_CLEAR_CELLS } from './contracts.js';
 import { CsvWriter } from './export-csv.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
@@ -92,6 +95,7 @@ export interface RangesApi {
   getRanges(): AeGridResolvedRange[];
   setRanges(value: unknown, source: AeGridChangeSource): void;
   copy(options?: AeGridCopyOptions): Promise<AeGridCopyResult>;
+  cut(options?: AeGridCopyOptions): Promise<AeGridCutResult>;
   paste(text: unknown, options?: AeGridPasteOptions): AeGridPasteEventDetail | null;
   exportCsv(options?: AeGridCsvExportOptions): Promise<Blob>;
   exportXlsx(options?: AeGridXlsxExportOptions): Promise<Blob>;
@@ -891,7 +895,7 @@ export function rangesLayer(): GridLayer & RangesApi {
     return plain();
   }
 
-  function reportCopy(result: AeGridCopyResult, source: AeGridChangeSource): void {
+  function reportCopy(result: AeGridCopyResult, source: AeGridChangeSource, quiet = false): void {
     const h = host as GridHost;
     const detail: AeGridCopyEventDetail = {
       rowCount: result.rowCount,
@@ -902,6 +906,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       source,
     };
     h.emit('ae-grid-copy', detail);
+    if (quiet) return;
     if (!result.written) {
       announce('Copy failed: the browser did not allow access to the clipboard');
     } else if (result.truncated) {
@@ -917,11 +922,15 @@ export function rangesLayer(): GridLayer & RangesApi {
     }
   }
 
-  /** Copy the selected cells. `event` is the `copy` event when the user pressed Ctrl/⌘+C. */
+  /**
+   * Copy the selected cells. `event` is the `copy` (or `cut`) event when the user pressed
+   * Ctrl/⌘+C (or X). `quiet`: the caller announces the outcome itself.
+   */
   function copyCells(
     input: unknown,
     source: AeGridChangeSource,
     event?: ClipboardEvent,
+    quiet = false,
   ): Promise<AeGridCopyResult> | null {
     if (!host) return null;
     const options = copyOptions(input, copyOptions(clipboardDefaults));
@@ -965,7 +974,7 @@ export function rangesLayer(): GridLayer & RangesApi {
         written,
         truncated: built.truncated,
       };
-      reportCopy(done, source);
+      reportCopy(done, source, quiet);
       return done;
     };
     copyAbort?.abort();
@@ -1027,6 +1036,92 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (event.defaultPrevented || !forCells(event)) return;
     // A rejected large copy has been announced; there is nobody to hand the error to.
     copyCells(undefined, 'user', event)?.catch(() => undefined);
+  };
+
+  // ---------------------------------------------------------------- cut
+
+  /** What is selected, to tell whether it is still the same when a large copy has finished. */
+  function selectionKey(): string {
+    const active = host ? host.active : null;
+    return JSON.stringify([stored, active ? [active.row, active.col.col.id] : null]);
+  }
+
+  /**
+   * Cut = copy, then empty the editable cells through the editing layer, the way Delete does.
+   * Nothing is cleared unless the copy reached the clipboard and the selection is still the one
+   * that was copied.
+   */
+  function cutCells(
+    input: unknown,
+    source: AeGridChangeSource,
+    event?: ClipboardEvent,
+  ): Promise<AeGridCutResult> | null {
+    if (!host) return null;
+    const h = host;
+    const none = { cleared: 0, requested: 0, readOnly: 0, required: 0 };
+    let cells = 0;
+    for (const block of selectionBlocks()) {
+      cells += Math.max(0, block.bottom - block.top + 1) * block.cols.length;
+    }
+    if (cells > MAX_CLEAR_CELLS) {
+      // Half a cut (copied, not cleared) would be worse than none.
+      if (event) event.preventDefault();
+      announce(`Too many cells are selected to cut at once; the limit is ${MAX_CLEAR_CELLS}`);
+      return Promise.resolve({
+        text: '',
+        rowCount: 0,
+        columnCount: 0,
+        cellCount: 0,
+        written: false,
+        truncated: false,
+        ...none,
+      });
+    }
+    const key = selectionKey();
+    const copied = copyCells(input, source, event, true);
+    if (!copied) return null;
+    return copied.then((result) => {
+      if (result.cellCount === 0) return { ...result, ...none };
+      let counts = none;
+      let text: string;
+      if (!result.written) {
+        text = 'Cut failed: the browser did not allow access to the clipboard; nothing was cleared';
+      } else if (host !== h || selectionKey() !== key) {
+        text = 'Copied; the selection changed meanwhile, so nothing was cleared';
+      } else {
+        counts = h.clearUserCells() ?? none;
+        const cell = (n: number) => `${count(n)} ${n === 1 ? 'cell' : 'cells'}`;
+        text =
+          grid().editMode === 'apply'
+            ? `Cut ${cell(counts.cleared)}`
+            : `Copied ${cell(result.cellCount)}; ${count(counts.requested)} ${
+                counts.requested === 1 ? 'change' : 'changes'
+              } requested`;
+        if (counts.readOnly > 0) {
+          text += `; ${count(counts.readOnly)} cannot be edited and ${
+            counts.readOnly === 1 ? 'was' : 'were'
+          } left`;
+        }
+        if (counts.required > 0) text += `; ${count(counts.required)} must have a value`;
+      }
+      const detail: AeGridCutEventDetail = {
+        rowCount: result.rowCount,
+        columnCount: result.columnCount,
+        cellCount: result.cellCount,
+        written: result.written,
+        truncated: result.truncated,
+        ...counts,
+        source,
+      };
+      h.emit('ae-grid-cut', detail);
+      announce(text);
+      return { ...result, ...counts };
+    });
+  }
+
+  const onCut = (event: ClipboardEvent): void => {
+    if (event.defaultPrevented || !forCells(event)) return;
+    cutCells(undefined, 'user', event)?.catch(() => undefined);
   };
 
   // ---------------------------------------------------------------- paste
@@ -1400,6 +1495,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       h.body.addEventListener('mousedown', onMouseDown);
       // On the element, so that they survive the element being moved in the document.
       h.element.addEventListener('copy', onCopy as EventListener);
+      h.element.addEventListener('cut', onCut as EventListener);
       h.element.addEventListener('paste', onPaste as EventListener);
       if (stored.length > 0) changed('api');
     },
@@ -1463,6 +1559,12 @@ export function rangesLayer(): GridLayer & RangesApi {
 
     copy(options?: AeGridCopyOptions): Promise<AeGridCopyResult> {
       const result = copyCells(options, 'api');
+      if (!result) return Promise.reject(new Error('[ae-grid] the grid has not rendered yet'));
+      return result;
+    },
+
+    cut(options?: AeGridCopyOptions): Promise<AeGridCutResult> {
+      const result = cutCells(options, 'api');
       if (!result) return Promise.reject(new Error('[ae-grid] the grid has not rendered yet'));
       return result;
     },

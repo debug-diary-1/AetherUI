@@ -594,6 +594,24 @@ export interface AeGridCopyEventDetail {
   source: AeGridChangeSource;
 }
 
+/** What a cut did to the cells after copying them. */
+export interface AeGridCutCounts {
+  /** Cells the grid emptied (`editMode="apply"`). */
+  cleared: number;
+  /** Changes asked for with `ae-grid-cell-edit` that no listener canceled (both edit modes). */
+  requested: number;
+  /** Cells left alone because they may not be edited (read-only column, row or cell). */
+  readOnly: number;
+  /** Cells left alone because they cannot be empty (a required value, a checkbox). */
+  required: number;
+}
+
+/** What `cut()` resolves to: the copy, and what was cleared. */
+export interface AeGridCutResult extends AeGridCopyResult, AeGridCutCounts {}
+
+/** Detail of `ae-grid-cut`. */
+export interface AeGridCutEventDetail extends AeGridCopyEventDetail, AeGridCutCounts {}
+
 /** One cell a paste wants to change. Same member names as an edit: `rowId`, `columnId`, `value`. */
 export interface AeGridPasteChange {
   rowId: AeGridRowId;

@@ -59,6 +59,7 @@ import type {
   AeGridColumnResizeEventDetail,
   AeGridCopyOptions,
   AeGridCopyResult,
+  AeGridCutResult,
   AeGridCsvExportOptions,
   AeGridData,
   AeGridEdit,
@@ -186,6 +187,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridExportEventDetail>} ae-grid-export - An export finished
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
+ * @fires {CustomEvent<AeGridCutEventDetail>} ae-grid-cut - Cells were cut: copied, and the editable ones emptied or asked to be
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  * @fires {CustomEvent<AeGridTreeIssues>} ae-grid-tree-issues - Tree data: parent links were repaired (missing parent, own parent, loop), or the repairs changed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
@@ -1230,6 +1232,20 @@ export class AeGrid extends LitElement {
       return this._ranges.copy(options);
     }
     return this._rangesReady().then((ranges) => ranges.copy(options));
+  }
+
+  /**
+   * Cut the selected ranges (or the active cell), as Ctrl/⌘+X does: copy them like `copy()`, then
+   * empty the cells the user may edit the way Delete does (each change is asked for with
+   * `ae-grid-cell-edit`; with `editMode="apply"` the grid writes them as one undo step). Cells
+   * that are read-only or must have a value are left and counted in the result. Nothing is
+   * cleared when the clipboard refused the copy. Fires `ae-grid-copy` and `ae-grid-cut`.
+   */
+  cut(options?: AeGridCopyOptions): Promise<AeGridCutResult> {
+    if (this._renderer && !this._pending && !this.isUpdatePending) {
+      return this._ranges.cut(options);
+    }
+    return this._rangesReady().then((ranges) => ranges.cut(options));
   }
 
   /**
@@ -2284,6 +2300,7 @@ export class AeGrid extends LitElement {
       // --- cell editing (it also uses `column` above)
       applyUserEdits: (edits) =>
         grid._editing && grid._editMode === 'apply' ? grid._editing.applyUser(edits) : null,
+      clearUserCells: () => (grid._editing ? grid._editing.clearForCut() : null),
       suspendKeys: (suspended) => {
         grid._keysSuspended = suspended;
       },
