@@ -518,5 +518,34 @@ describe('fixes: calculated columns and the page', () => {
       await grid.whenIdle();
       expect(shown(grid, 0, 'p')).to.equal('89');
     });
+
+    it('joins many small pieces of text without a pause for the memory they leave', async function () {
+      this.timeout(120000);
+      // Fifty numbers written out and joined, in each of 11 columns: 5,500,000 pieces. A
+      // result is one piece of text, so the pieces are gone as soon as it is made.
+      const grid = await mount({}, { width: 1000, height: 400 });
+      const busy = watch();
+      grid.columns = [
+        { id: 'n', type: 'number', width: 90 },
+        { id: 'length', formula: 'LEN([c10])', width: 90 },
+        ...list(11, (i) => ({
+          id: `c${i}`,
+          type: 'text',
+          formula: `CONCAT(${list(50, () => '[n] / 3').join(',')})`,
+          width: 110,
+        })),
+      ] as never;
+      grid.data = list(ROWS, (row) => ({ n: row + 1 })) as never;
+      await grid.whenIdle();
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[fixes formulas] numbers joined as text: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      expect(shown(grid, 0, 'length')).to.equal(String(50 * String(1 / 3).length));
+      expect(shown(grid, 2, 'length')).to.equal('50');
+      expect(blocked.task, 'longest task').to.be.lessThan(BLOCK_MS);
+    });
   });
 });

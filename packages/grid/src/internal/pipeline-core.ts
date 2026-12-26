@@ -3133,12 +3133,18 @@ export function pipelineCore(): PipelineCore {
         };
       case 'CONCAT':
         return function (i) {
-          let out = '';
+          const parts: string[] = [];
+          let length = 0;
           for (let k = 0; k < count; k++) {
-            out += calcText(args[k](i));
-            if (out.length > CALC_MAX_TEXT) return calcCapped(out);
+            const part = calcText(args[k](i));
+            length += part.length;
+            if (length > CALC_MAX_TEXT) {
+              calcError = 2;
+              return '';
+            }
+            parts.push(part);
           }
-          return out;
+          return parts.join('');
         };
       case 'LEFT':
       case 'RIGHT': {
