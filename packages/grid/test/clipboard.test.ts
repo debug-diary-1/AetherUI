@@ -1,0 +1,665 @@
+import { expect } from '@open-wc/testing';
+import type {
+  AeGrid,
+  AeGridCopyEventDetail,
+  AeGridPasteChange,
+  AeGridPasteEventDetail,
+} from '../src/index';
+import { columnar, mount, nextEvent, people, peopleColumns, root } from './helpers';
+
+const live = () => (document.querySelector('[data-ae-grid-announcer]') as HTMLElement).textContent;
+
+/** Dispatch a clipboard event the way the browser does for Ctrl/⌘+C and Ctrl/⌘+V. */
+function clipboardEvent(type: 'copy' | 'paste', target: Element, text?: string) {
+  const data = new DataTransfer();
+  if (text !== undefined) data.setData('text/plain', text);
+  const event = new ClipboardEvent(type, {
+    clipboardData: data,
+    bubbles: true,
+    composed: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+const focusedCell = (grid: AeGrid) => root(grid).activeElement as HTMLElement;
+
+/** The reference: tab-separated text of a rectangle, from what the grid reports for each row. */
+function reference(
+  grid: AeGrid,
+  startRow: number,
+  endRow: number,
+  ids: string[],
+  text: (value: unknown, id: string) => string,
+): string {
+  const lines: string[] = [];
+  for (let r = startRow; r <= endRow; r++) {
+    const data = grid.getRow(r)?.data as Record<string, unknown>;
+    lines.push(ids.map((id) => text(data[id], id)).join('\t'));
+  }
+  return lines.join('\n');
+}
+
+/** Replace the browser clipboard for one test, recording what is written. */
+function fakeClipboard(mode: 'ok' | 'refuse' | 'text-only') {
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
+  const written: { text: string | null; html: string | null; calls: number } = {
+    text: null,
+    html: null,
+    calls: 0,
+  };
+  const fake = {
+    async write(items: ClipboardItem[]) {
+      written.calls++;
+      if (mode !== 'ok') throw new DOMException('Write permission denied.', 'NotAllowedError');
+      const item = items[0];
+      written.text = await (await item.getType('text/plain')).text();
+      written.html = item.types.includes('text/html')
+        ? await (await item.getType('text/html')).text()
+        : null;
+    },
+    async writeText(text: string) {
+      written.calls++;
+      if (mode === 'refuse') throw new DOMException('Write permission denied.', 'NotAllowedError');
+      written.text = text;
+    },
+  };
+  Object.defineProperty(navigator, 'clipboard', { value: fake, configurable: true });
+  return {
+    written,
+    restore() {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+      if (original) Object.defineProperty(Navigator.prototype, 'clipboard', original);
+    },
+  };
+}
+
+const usColumns = [
+  { id: 'id', header: 'ID', width: 90 },
+  { id: 'name', header: 'Name', width: 140 },
+  {
+    id: 'amount',
+    header: 'Amount',
+    type: 'number' as const,
+    format: { kind: 'currency' as const, currency: 'USD' },
+  },
+  {
+    id: 'joined',
+    header: 'Joined',
+    type: 'date' as const,
+    format: { kind: 'date' as const, dateStyle: 'medium' as const, timeZone: 'UTC' },
+  },
+  {
+    id: 'active',
+    header: 'Active',
+    type: 'boolean' as const,
+    format: { kind: 'boolean' as const, trueText: 'Yes', falseText: 'No' },
+  },
+  { id: 'city', header: 'City', width: 110 },
+];
+
+describe('ae-grid clipboard: copy', () => {
+  it('copies the range as formatted tab-separated text and an HTML table in the copy event', async () => {
+    const grid = await mount({
+      columns: usColumns,
+      data: people(40),
+      rowId: 'id',
+      locale: 'en-US',
+      sort: [{ column: 'amount', direction: 'desc' }],
+    });
+    grid.ranges = [{ startRow: 2, endRow: 5, startColumn: 'name', endColumn: 'active' }];
+    grid.focusCell(2, 'name');
+    const copied = nextEvent<AeGridCopyEventDetail>(grid, 'ae-grid-copy');
+    const event = clipboardEvent('copy', focusedCell(grid));
+    expect(event.defaultPrevented).to.equal(true);
+
+    // What the cells show, read from the DOM, is the reference.
+    const shown: string[] = [];
+    for (let r = 2; r <= 5; r++) {
+      shown.push(
+        ['name', 'amount', 'joined', 'active']
+          .map((id) => grid.getCellElement(r, id)?.textContent ?? '')
+          .join('\t'),
+      );
+    }
+    const text = event.clipboardData?.getData('text/plain');
+    expect(text).to.equal(shown.join('\n'));
+    expect(text).to.match(/\$\d/);
+    expect(text).to.match(/, 2024/);
+
+    const html = event.clipboardData?.getData('text/html') as string;
+    const table = new DOMParser().parseFromString(html, 'text/html').querySelector('table');
+    const cells = [...(table as HTMLTableElement).rows].map((row) =>
+      [...row.cells].map((cell) => cell.textContent).join('\t'),
+    );
+    expect(cells.join('\n')).to.equal(text);
+
+    expect((await copied).detail).to.deep.equal({
+      rowCount: 4,
+      columnCount: 4,
+      cellCount: 16,
+      written: true,
+      truncated: false,
+      source: 'user',
+    });
+    expect(live()).to.equal('Copied 4 rows and 4 columns');
+  });
+
+  it('copies the active cell when there is no range, and leaves other targets alone', async () => {
+    const grid = await mount({
+      columns: usColumns,
+      data: people(10),
+      rowId: 'id',
+      locale: 'en-US',
+    });
+    grid.focusCell(3, 'city');
+    const event = clipboardEvent('copy', focusedCell(grid));
+    expect(event.clipboardData?.getData('text/plain')).to.equal(people(10)[3].city);
+
+    // The header row has nothing to copy, and editors inside the grid keep their own clipboard.
+    grid.focusCell(-1, 'city');
+    expect(clipboardEvent('copy', focusedCell(grid)).defaultPrevented).to.equal(false);
+    const input = document.createElement('input');
+    (root(grid).querySelector('[part="body"]') as HTMLElement).append(input);
+    expect(clipboardEvent('copy', input).defaultPrevented).to.equal(false);
+    expect(clipboardEvent('paste', input, 'x').defaultPrevented).to.equal(false);
+    input.remove();
+    // A copy outside the grid is not touched.
+    expect(clipboardEvent('copy', document.body).defaultPrevented).to.equal(false);
+  });
+
+  it('quotes tabs, line breaks and quotes, and never writes HTML from cell text', async () => {
+    const data = [
+      { a: 'plain', b: 'tab\there' },
+      { a: 'two\nlines', b: 'say "hi"' },
+      { a: '"quoted"', b: 'cr\r\nlf' },
+      { a: '<img src=x onerror=alert(1)>', b: '&amp;' },
+    ];
+    const grid = await mount({ columns: [{ id: 'a' }, { id: 'b' }], data });
+    grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'a', endColumn: 'b' }];
+    grid.focusCell(0, 'a');
+    const event = clipboardEvent('copy', focusedCell(grid));
+    expect(event.clipboardData?.getData('text/plain')).to.equal(
+      [
+        'plain\t"tab\there"',
+        '"two\nlines"\t"say ""hi"""',
+        '"""quoted"""\t"cr\r\nlf"',
+        '<img src=x onerror=alert(1)>\t&amp;',
+      ].join('\n'),
+    );
+    const html = event.clipboardData?.getData('text/html') as string;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelector('img')).to.equal(null);
+    expect(doc.querySelectorAll('td')[6].textContent).to.equal('<img src=x onerror=alert(1)>');
+    expect(doc.querySelectorAll('td')[7].textContent).to.equal('&amp;');
+    // The text survives a round trip through paste.
+    grid.ranges = [];
+    grid.focusCell(0, 'a');
+    const pasted = grid.paste(event.clipboardData?.getData('text/plain') as string);
+    expect(pasted?.changes.map((change) => change.value)).to.deep.equal(
+      data.flatMap((row) => [row.a, row.b]),
+    );
+  });
+
+  it('copies raw values, headers and guarded formulas on request', async () => {
+    const grid = await mount({
+      columns: usColumns,
+      data: [
+        {
+          id: '=1+1',
+          name: '-minus',
+          amount: -1234.5,
+          joined: '2024-03-05',
+          active: true,
+          city: '@x',
+        },
+        { id: 'p1', name: null, amount: null, joined: null, active: false, city: '+1 555' },
+      ],
+      locale: 'en-US',
+    });
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'city' }];
+    const clipboard = fakeClipboard('ok');
+    try {
+      const formatted = await grid.copy();
+      expect(formatted.text).to.equal(
+        ['=1+1\t-minus\t-$1,234.50\tMar 5, 2024\tYes\t@x', 'p1\t\t\t\tNo\t+1 555'].join('\n'),
+      );
+      expect(formatted.written).to.equal(true);
+      expect(clipboard.written.text).to.equal(formatted.text);
+      expect(clipboard.written.html).to.contain('<td>-$1,234.50</td>');
+
+      const raw = await grid.copy({ values: 'raw', headers: true, html: false });
+      expect(raw.text).to.equal(
+        [
+          'ID\tName\tAmount\tJoined\tActive\tCity',
+          '=1+1\t-minus\t-1234.5\t2024-03-05\ttrue\t@x',
+          'p1\t\t\t\tfalse\t+1 555',
+        ].join('\n'),
+      );
+      expect(raw).to.deep.include({ rowCount: 2, columnCount: 6, cellCount: 12, truncated: false });
+      expect(clipboard.written.html).to.equal(null);
+
+      // Text cells are guarded, numbers are not.
+      const guarded = await grid.copy({ values: 'raw', guardFormulas: true });
+      expect(guarded.text).to.equal(
+        ["'=1+1\t'-minus\t-1234.5\t2024-03-05\ttrue\t'@x", "p1\t\t\t\tfalse\t'+1 555"].join('\n'),
+      );
+
+      // The same options as defaults for Ctrl+C; unknown values are ignored.
+      grid.clipboardOptions = { values: 'raw', headers: 'yes', nonsense: 1 } as never;
+      expect(grid.clipboardOptions).to.deep.equal({
+        values: 'raw',
+        headers: false,
+        html: true,
+        guardFormulas: false,
+      });
+      grid.focusCell(0, 'amount');
+      grid.ranges = [{ startRow: 0, startColumn: 'amount' }];
+      const event = clipboardEvent('copy', focusedCell(grid));
+      expect(event.clipboardData?.getData('text/plain')).to.equal('-1234.5');
+      for (const bad of [null, 5, 'raw', []]) grid.clipboardOptions = bad as never;
+      expect(grid.clipboardOptions.values).to.equal('formatted');
+    } finally {
+      clipboard.restore();
+    }
+  });
+
+  it('copies several ranges one under the other', async () => {
+    const grid = await mount({ columns: peopleColumns, data: people(20), rowId: 'id' });
+    grid.ranges = [
+      { startRow: 1, endRow: 2, startColumn: 'id', endColumn: 'name' },
+      { startRow: 7, endRow: 7, startColumn: 'city', endColumn: 'city' },
+    ];
+    grid.focusCell(1, 'id');
+    const event = clipboardEvent('copy', focusedCell(grid));
+    const rows = people(20);
+    expect(event.clipboardData?.getData('text/plain')).to.equal(
+      [`p1\t${rows[1].name ?? ''}`, `p2\t${rows[2].name ?? ''}`, rows[7].city].join('\n'),
+    );
+  });
+
+  it('still returns the text when the browser refuses the clipboard', async () => {
+    const grid = await mount({ columns: peopleColumns, data: people(5), rowId: 'id' });
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'id' }];
+    const refused = fakeClipboard('refuse');
+    try {
+      const copied = nextEvent<AeGridCopyEventDetail>(grid, 'ae-grid-copy');
+      const result = await grid.copy();
+      expect(result).to.deep.equal({
+        text: 'p0\np1',
+        rowCount: 2,
+        columnCount: 1,
+        cellCount: 2,
+        written: false,
+        truncated: false,
+      });
+      expect((await copied).detail).to.deep.include({ written: false, source: 'api' });
+      expect(live()).to.equal('Copy failed: the browser did not allow access to the clipboard');
+      // Both ways of writing were tried.
+      expect(refused.written.calls).to.equal(2);
+    } finally {
+      refused.restore();
+    }
+    // Falls back to plain text when rich content is refused.
+    const textOnly = fakeClipboard('text-only');
+    try {
+      const result = await grid.copy();
+      expect(result.written).to.equal(true);
+      expect(textOnly.written.text).to.equal('p0\np1');
+    } finally {
+      textOnly.restore();
+    }
+    // No clipboard at all (an insecure context).
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    try {
+      expect((await grid.copy()).written).to.equal(false);
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+    }
+    // Nothing selected and no active data cell: nothing to copy.
+    grid.ranges = [];
+    grid.focusCell(-1, 'id');
+    expect(await grid.copy()).to.deep.include({ text: '', cellCount: 0, written: false });
+  });
+
+  it('copies 1,000,000 rows by 5 columns in slices without freezing the page', async function () {
+    this.timeout(120000);
+    const { data, columns } = columnar(1_000_000, 5);
+    const grid = await mount({ data, columns });
+    grid.focusCell(0, 'c0');
+    grid.ranges = [{ startRow: 0, endRow: 999_999, startColumn: 'c0', endColumn: 'c4' }];
+    const clipboard = fakeClipboard('ok');
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 5);
+    const progress: number[] = [];
+    grid.addEventListener('ae-grid-export-progress', (event) =>
+      progress.push((event as CustomEvent).detail.rowsDone),
+    );
+    try {
+      // Through the copy event, as Ctrl+C does: too large to build inside the event.
+      const copied = nextEvent<AeGridCopyEventDetail>(grid, 'ae-grid-copy');
+      const event = clipboardEvent('copy', focusedCell(grid));
+      expect(event.defaultPrevented).to.equal(true);
+      expect(event.clipboardData?.getData('text/plain')).to.equal('');
+      // The clipboard was asked inside the event, before the text existed.
+      expect(clipboard.written.calls).to.equal(1);
+      expect(live()).to.equal('Copying 1,000,000 rows…');
+      const detail = (await copied).detail;
+      clearInterval(timer);
+      expect(detail).to.deep.equal({
+        rowCount: 1_000_000,
+        columnCount: 5,
+        cellCount: 5_000_000,
+        written: true,
+        truncated: false,
+        source: 'user',
+      });
+      // Timers kept firing while the copy ran, and progress was reported.
+      expect(ticks).to.be.greaterThan(10);
+      expect(progress.length).to.be.greaterThan(2);
+      expect(progress[progress.length - 1]).to.be.lessThan(1_000_001);
+
+      const text = clipboard.written.text as string;
+      expect(clipboard.written.html, 'no HTML for a copy this large').to.equal(null);
+      const cols = data.columns as Record<string, Float64Array>;
+      const line = (i: number) => [0, 1, 2, 3, 4].map((c) => String(cols[`c${c}`][i])).join('\t');
+      const lines = text.split('\n');
+      expect(lines.length).to.equal(1_000_000);
+      for (const i of [0, 1, 4999, 500_000, 999_998, 999_999]) expect(lines[i]).to.equal(line(i));
+      expect(live()).to.equal('Copied 1,000,000 rows and 5 columns');
+    } finally {
+      clearInterval(timer);
+      clipboard.restore();
+    }
+  });
+});
+
+describe('ae-grid clipboard: paste', () => {
+  const columns = [
+    { id: 'id' },
+    { id: 'name' },
+    { id: 'amount', type: 'number' as const },
+    { id: 'joined', type: 'date' as const },
+    {
+      id: 'active',
+      type: 'boolean' as const,
+      format: { kind: 'boolean' as const, trueText: 'Ja', falseText: 'Nein' },
+    },
+  ];
+  const rows = () => [
+    { id: 'a', name: 'Ada', amount: 1, joined: '2024-01-01', active: true },
+    { id: 'b', name: 'Bob', amount: 2, joined: '2024-01-02', active: false },
+    { id: 'c', name: 'Cy', amount: 3, joined: '2024-01-03', active: null },
+    { id: 'd', name: 'Di', amount: 4, joined: '2024-01-04', active: true },
+  ];
+
+  it('turns pasted text into typed changes and does not touch the data', async () => {
+    const data = rows();
+    const before = JSON.stringify(data);
+    const grid = await mount({ columns, data, rowId: 'id', locale: 'en-US' });
+    grid.focusCell(1, 'name');
+    const pasted = nextEvent<AeGridPasteEventDetail>(grid, 'ae-grid-paste');
+    const event = clipboardEvent(
+      'paste',
+      focusedCell(grid),
+      'Zed\t1,234.5\t3/5/2024\tyes\r\nYan\t(7)\t2024-12-31\tNein\r\n',
+    );
+    expect(event.defaultPrevented).to.equal(true);
+    const detail = (await pasted).detail;
+    expect(detail.changes).to.deep.equal([
+      { rowId: 'b', rowIndex: 1, columnId: 'name', value: 'Zed', text: 'Zed' },
+      { rowId: 'b', rowIndex: 1, columnId: 'amount', value: 1234.5, text: '1,234.5' },
+      { rowId: 'b', rowIndex: 1, columnId: 'joined', value: '2024-03-05', text: '3/5/2024' },
+      { rowId: 'b', rowIndex: 1, columnId: 'active', value: true, text: 'yes' },
+      { rowId: 'c', rowIndex: 2, columnId: 'name', value: 'Yan', text: 'Yan' },
+      { rowId: 'c', rowIndex: 2, columnId: 'amount', value: -7, text: '(7)' },
+      { rowId: 'c', rowIndex: 2, columnId: 'joined', value: '2024-12-31', text: '2024-12-31' },
+      { rowId: 'c', rowIndex: 2, columnId: 'active', value: false, text: 'Nein' },
+    ]);
+    expect(detail.rejected).to.deep.equal([]);
+    expect(detail.range).to.deep.equal({
+      startRow: 1,
+      endRow: 2,
+      startColumn: 'name',
+      endColumn: 'active',
+    });
+    expect(detail).to.deep.include({ truncated: false, source: 'user' });
+    // The grid changes nothing itself.
+    expect(JSON.stringify(data)).to.equal(before);
+    expect(grid.getCellElement(1, 'name')?.textContent).to.equal('Bob');
+    // The pasted rectangle becomes the range.
+    expect(grid.ranges).to.deep.equal([detail.range]);
+  });
+
+  it('reports cells that are not values of the column type', async () => {
+    const grid = await mount({ columns, data: rows(), rowId: 'id', locale: 'en-US' });
+    grid.focusCell(0, 'amount');
+    const detail = grid.paste(
+      'abc\t31/31/2024\tmaybe\n\t\t\n1,5\t2024-02-30\t1',
+    ) as AeGridPasteEventDetail;
+    expect(detail.source).to.equal('api');
+    expect(detail.rejected).to.deep.equal([
+      { rowId: 'a', rowIndex: 0, columnId: 'amount', text: 'abc', reason: 'not-a-number' },
+      { rowId: 'a', rowIndex: 0, columnId: 'joined', text: '31/31/2024', reason: 'not-a-date' },
+      { rowId: 'a', rowIndex: 0, columnId: 'active', text: 'maybe', reason: 'not-a-boolean' },
+      { rowId: 'c', rowIndex: 2, columnId: 'amount', text: '1,5', reason: 'not-a-number' },
+      { rowId: 'c', rowIndex: 2, columnId: 'joined', text: '2024-02-30', reason: 'not-a-date' },
+    ]);
+    // Empty text clears a typed cell; valid cells of the same paste are kept.
+    expect(detail.changes).to.deep.equal([
+      { rowId: 'b', rowIndex: 1, columnId: 'amount', value: null, text: '' },
+      { rowId: 'b', rowIndex: 1, columnId: 'joined', value: null, text: '' },
+      { rowId: 'b', rowIndex: 1, columnId: 'active', value: null, text: '' },
+      { rowId: 'c', rowIndex: 2, columnId: 'active', value: true, text: '1' },
+    ]);
+    expect(live()).to.equal('5 pasted values do not fit the column and were skipped');
+  });
+
+  it('reads numbers and dates the way the locale writes them', async () => {
+    const parse = async (locale: string, texts: string[], column = 'amount') => {
+      const data = [...rows(), ...rows(), ...rows()].map((row, i) => ({ ...row, id: `r${i}` }));
+      const grid = await mount({ columns, data, rowId: 'id', locale });
+      grid.focusCell(0, column);
+      const detail = grid.paste(texts.join('\n')) as AeGridPasteEventDetail;
+      return texts.map((text, index) => {
+        const change = detail.changes.find((entry) => entry.rowIndex === index);
+        return change ? change.value : `rejected:${text}`;
+      });
+    };
+    expect(
+      await parse('en-US', ['1,234,567.25', '-0.5', '$12', '50%', '1e3', '+7', '−3', '12,34']),
+    ).to.deep.equal([1234567.25, -0.5, 12, 0.5, 1000, 7, -3, 'rejected:12,34']);
+    expect(await parse('de-DE', ['1.234.567,25', '-0,5', '12 €', '1234.5'])).to.deep.equal([
+      1234567.25, -0.5, 12, 1234.5,
+    ]);
+    expect(await parse('fr-FR', ['1 234,5', '1\u202f234,5', '12,5 %'])).to.deep.equal([
+      1234.5, 1234.5, 0.125,
+    ]);
+    expect(await parse('en-IN', ['12,34,567.5'])).to.deep.equal([1234567.5]);
+    expect(await parse('ar-EG', ['١٢٣٤٫٥'])).to.deep.equal([1234.5]);
+    // Integers too large for a double stay exact, as text.
+    expect(await parse('en-US', ['12345678901234567890'])).to.deep.equal(['12345678901234567890']);
+
+    expect(
+      await parse(
+        'en-US',
+        ['3/5/2024', '12/31/99', 'Mar 5, 2024', '2024-03-05T10:20:30Z'],
+        'joined',
+      ),
+    ).to.deep.equal(['2024-03-05', '1999-12-31', '2024-03-05', '2024-03-05T10:20:30Z']);
+    expect(
+      await parse('de-DE', ['5.3.2024', '05.03.2024 14:30', '2024-03-05'], 'joined'),
+    ).to.deep.equal(['2024-03-05', '2024-03-05T14:30:00', '2024-03-05']);
+    expect(await parse('en-GB', ['5/3/2024', '31/12/2024'], 'joined')).to.deep.equal([
+      '2024-03-05',
+      '2024-12-31',
+    ]);
+
+    // A date keeps the representation the cell already has.
+    const epochs = await mount({
+      columns: [{ id: 'when', type: 'date' as const }],
+      data: [{ when: 0 }, { when: new Date(0) }, { when: null }],
+      locale: 'en-US',
+    });
+    epochs.focusCell(0, 'when');
+    const values = (
+      epochs.paste('2024-03-05\n2024-03-05\n2024-03-05') as AeGridPasteEventDetail
+    ).changes.map((change) => change.value);
+    expect(values[0]).to.equal(Date.UTC(2024, 2, 5));
+    expect(values[1]).to.be.instanceOf(Date);
+    expect((values[1] as Date).getTime()).to.equal(Date.UTC(2024, 2, 5));
+    expect(values[2]).to.equal('2024-03-05');
+  });
+
+  it('fills a larger selection with repeats of the block, like a spreadsheet', async () => {
+    const grid = await mount({ columns, data: rows(), rowId: 'id', locale: 'en-US' });
+    const cellsOf = (detail: AeGridPasteEventDetail | null) =>
+      (detail as AeGridPasteEventDetail).changes.map(
+        (change) => `${change.rowIndex}:${change.columnId}=${String(change.value)}`,
+      );
+    // One value into a 3 x 2 selection.
+    grid.ranges = [{ startRow: 0, endRow: 2, startColumn: 'id', endColumn: 'name' }];
+    expect(cellsOf(grid.paste('x'))).to.deep.equal([
+      '0:id=x',
+      '0:name=x',
+      '1:id=x',
+      '1:name=x',
+      '2:id=x',
+      '2:name=x',
+    ]);
+    // A 2 x 1 block into a 4 x 2 selection: repeated down and across.
+    grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'id', endColumn: 'name' }];
+    expect(cellsOf(grid.paste('p\nq'))).to.deep.equal([
+      '0:id=p',
+      '0:name=p',
+      '1:id=q',
+      '1:name=q',
+      '2:id=p',
+      '2:name=p',
+      '3:id=q',
+      '3:name=q',
+    ]);
+    // A selection that is not a whole multiple gets the block once, from its top left.
+    grid.ranges = [{ startRow: 0, endRow: 2, startColumn: 'id', endColumn: 'id' }];
+    const once = grid.paste('p\tq\nr\ts') as AeGridPasteEventDetail;
+    expect(cellsOf(once)).to.deep.equal(['0:id=p', '0:name=q', '1:id=r', '1:name=s']);
+    expect(once.range).to.deep.equal({
+      startRow: 0,
+      endRow: 1,
+      startColumn: 'id',
+      endColumn: 'name',
+    });
+    // The block is cut at the edges of the grid.
+    grid.ranges = [];
+    grid.focusCell(3, 'joined');
+    const cut = grid.paste(
+      '2024-05-05\tja\textra\n2024-06-06\tnein\textra',
+    ) as AeGridPasteEventDetail;
+    expect(cellsOf(cut)).to.deep.equal(['3:joined=2024-05-05', '3:active=true']);
+    expect(cut.range).to.deep.equal({
+      startRow: 3,
+      endRow: 3,
+      startColumn: 'joined',
+      endColumn: 'active',
+    });
+    // Short lines leave the cells beyond their end alone.
+    grid.ranges = [];
+    grid.focusCell(0, 'id');
+    expect(cellsOf(grid.paste('a\tb\nc'))).to.deep.equal(['0:id=a', '0:name=b', '1:id=c']);
+  });
+
+  it('parses quoted fields and comma-separated text with quotes', async () => {
+    const grid = await mount({
+      columns: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      data: Array.from({ length: 6 }, () => ({})),
+    });
+    const values = (text: string, options?: { delimiter: 'auto' | ',' | ';' | '\t' }) => {
+      grid.ranges = [];
+      grid.focusCell(0, 'a');
+      const detail = grid.paste(text, options);
+      const out: string[][] = [];
+      for (const change of (detail as AeGridPasteEventDetail).changes) {
+        (out[change.rowIndex] ??= []).push(change.value as string);
+      }
+      return out;
+    };
+    expect(values('"a\tb"\t"say ""hi"""\t"two\nlines"\nx\t\tz')).to.deep.equal([
+      ['a\tb', 'say "hi"', 'two\nlines'],
+      ['x', '', 'z'],
+    ]);
+    // Prose with commas is one cell; quoted comma-separated fields are split.
+    expect(values('Hello, world')).to.deep.equal([['Hello, world']]);
+    expect(values('"Doe, Jane",42,"x ""y"""\r\n"Roe, Rick",7,z')).to.deep.equal([
+      ['Doe, Jane', '42', 'x "y"'],
+      ['Roe, Rick', '7', 'z'],
+    ]);
+    expect(values('a;b;c', { delimiter: ';' })).to.deep.equal([['a', 'b', 'c']]);
+    expect(values('a,b', { delimiter: ',' })).to.deep.equal([['a', 'b']]);
+    expect(values('a,b', { delimiter: 'nope' as never })).to.deep.equal([['a,b']]);
+    // Mixed line endings, an unterminated quote and a trailing line break.
+    expect(values('a\rb\r\nc\n')).to.deep.equal([['a'], ['b'], ['c']]);
+    expect(values('"open\tend')).to.deep.equal([['open\tend']]);
+    for (const nothing of ['', null, undefined, 5, {}]) {
+      expect(grid.paste(nothing as never), String(nothing)).to.equal(null);
+    }
+  });
+
+  it('can be canceled, and hands changes to applyEdits when the grid has it', async () => {
+    const grid = await mount({ columns, data: rows(), rowId: 'id', locale: 'en-US' });
+    grid.focusCell(0, 'id');
+    grid.addEventListener('ae-grid-paste', (event) => event.preventDefault(), { once: true });
+    const canceled = grid.paste('x\ty\nz\tw') as AeGridPasteEventDetail;
+    expect(canceled.changes.length).to.equal(4);
+    expect(grid.ranges, 'a canceled paste selects nothing').to.deep.equal([]);
+
+    const applied: AeGridPasteChange[][] = [];
+    (grid as unknown as { applyEdits: unknown }).applyEdits = function (
+      this: AeGrid,
+      changes: AeGridPasteChange[],
+    ) {
+      expect(this).to.equal(grid);
+      applied.push(changes);
+    };
+    grid.addEventListener('ae-grid-paste', (event) => event.preventDefault(), { once: true });
+    grid.paste('x');
+    expect(applied.length).to.equal(0);
+    const detail = grid.paste('x\t5') as AeGridPasteEventDetail;
+    expect(applied).to.deep.equal([detail.changes]);
+    // No header row target and no columns: nothing happens.
+    grid.focusCell(-1, 'id');
+    grid.ranges = [];
+    expect(grid.paste('x')).to.equal(null);
+  });
+
+  it('bounds the work of a paste into a huge selection', async function () {
+    this.timeout(60000);
+    const grid = await mount(columnar(1_000_000, 5));
+    grid.focusCell(0, 'c0');
+    grid.ranges = [{ startRow: 0, endRow: 999_999, startColumn: 'c0', endColumn: 'c4' }];
+    const detail = grid.paste('7') as AeGridPasteEventDetail;
+    expect(detail.truncated).to.equal(true);
+    expect(detail.changes.length).to.equal(200_000);
+    expect(detail.changes[199_999]).to.deep.equal({
+      rowId: 39_999,
+      rowIndex: 39_999,
+      columnId: 'c4',
+      value: 7,
+      text: '7',
+    });
+    expect(detail.range).to.deep.equal({
+      startRow: 0,
+      endRow: 39_999,
+      startColumn: 'c0',
+      endColumn: 'c4',
+    });
+    expect(live()).to.equal('Paste was limited to 200,000 cells');
+    // A huge clipboard is cut the same way.
+    grid.ranges = [];
+    grid.focusCell(10, 'c1');
+    const big = grid.paste(Array.from({ length: 300_000 }, (_, i) => String(i)).join('\n'));
+    expect(big?.truncated).to.equal(true);
+    expect(big?.changes.length).to.equal(200_000);
+    expect(big?.changes[199_999]).to.deep.include({ rowIndex: 200_009, value: 199_999 });
+  });
+});

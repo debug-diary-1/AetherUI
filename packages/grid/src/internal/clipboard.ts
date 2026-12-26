@@ -394,7 +394,11 @@ export class ValueParser {
     const exact = ISO_DATE.exec(text);
     if (exact) {
       const normalized = exact[4] === undefined ? text : text.replace(' ', 'T');
-      if (Date.parse(normalized) === Date.parse(normalized)) iso = normalized;
+      // Date.parse rolls February 30 over into March; a pasted date has to exist.
+      const day = new Date(Date.UTC(Number(exact[1]), Number(exact[2]) - 1, Number(exact[3])));
+      const real =
+        day.getUTCMonth() === Number(exact[2]) - 1 && day.getUTCDate() === Number(exact[3]);
+      if (real && Date.parse(normalized) === Date.parse(normalized)) iso = normalized;
     } else {
       const numeric = NUMERIC_DATE.exec(text);
       if (numeric) {
