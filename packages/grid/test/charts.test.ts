@@ -582,7 +582,7 @@ describe('ae-grid charts', () => {
       );
       expect(marks(grid, id).length).to.equal(0);
       expect(emptyText(grid, id)).to.equal('A pie needs at least one value above zero');
-      // A negative total (-5) is no pie either, whatever the single values are.
+      // A negative total (-8 and 3): the pie is of the values above zero and says what it left out.
       grid.data = [
         { name: 'a', n: -8 },
         { name: 'b', n: 3 },
