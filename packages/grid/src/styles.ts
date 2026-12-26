@@ -362,6 +362,25 @@ export const gridStyles = css`
     background: inherit;
   }
 
+  /* The pane of the pinned columns: what scrolls between the panes passes under it. */
+  .group-pin-fill {
+    position: absolute;
+    top: 0;
+    box-sizing: border-box;
+    height: 100%;
+    background: inherit;
+  }
+
+  .group-pin-start .group-pin-fill {
+    inset-inline-start: 0;
+    border-inline-end: 1px solid var(--ae-grid-pinned-border-color, var(--_border));
+  }
+
+  .group-pin-end .group-pin-fill {
+    inset-inline-end: 0;
+    border-inline-start: 1px solid var(--ae-grid-pinned-border-color, var(--_border));
+  }
+
   .group-lead {
     position: sticky;
     inset-inline-start: 0;

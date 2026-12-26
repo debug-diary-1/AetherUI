@@ -275,4 +275,102 @@ describe('fixes: third wave, second batch', () => {
       expect(grid.rowCount).to.equal(11);
     });
   });
+
+  describe('group and total rows with pinned columns', () => {
+    const wide = Array.from({ length: 40 }, (_, i) => ({
+      id: `w${i}`,
+      name: `Order ${i}`,
+      status: ['open', 'closed'][i % 2],
+      a: i * 1000 + 1,
+      b: i * 2000 + 2,
+      c: i * 3000 + 3,
+      d: i * 4000 + 4,
+      e: i,
+    }));
+    const sum = { type: 'number' as const, width: 120, aggregate: 'sum' as const };
+    const wideColumns = (pinnedAggregate: boolean) => [
+      { id: 'name', width: 140, pin: 'left' as const },
+      { id: 'status', width: 110 },
+      { id: 'a', ...sum },
+      { id: 'b', ...sum },
+      { id: 'c', ...sum },
+      { id: 'd', ...sum },
+      pinnedAggregate
+        ? { id: 'e', ...sum, width: 110, pin: 'right' as const }
+        : { id: 'e', type: 'number' as const, width: 110, pin: 'right' as const },
+    ];
+
+    /**
+     * Sweep the grid sideways. At every stop, in the first group row and in the total row, the
+     * points inside the panes of the pinned columns must not show an aggregate of a column that
+     * scrolls. Returns what was found in the wrong pane, and how often a scrolling aggregate
+     * was seen between the panes (so the check is known to look at something).
+     */
+    async function sweep(grid: AeGrid, rtl: boolean) {
+      const shadow = root(grid);
+      const view = shadow.querySelector('[part="viewport"]') as HTMLElement;
+      const wrong: string[] = [];
+      let between = 0;
+      for (const left of [0, 60, 150, 260, 320]) {
+        await scrollTo(grid, 0, rtl ? -left : left);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const start = (grid.getCellElement(-1, 'name') as HTMLElement).getBoundingClientRect();
+        const end = (grid.getCellElement(-1, 'e') as HTMLElement).getBoundingClientRect();
+        for (const selector of ['.group-row', '.total-row']) {
+          const box = (shadow.querySelector(selector) as HTMLElement).getBoundingClientRect();
+          const y = box.top + box.height / 2;
+          const at = (x: number) => {
+            const el = shadow.elementFromPoint(x, y);
+            return el?.closest('.group-value')?.getAttribute('data-column-id') ?? null;
+          };
+          for (const pane of [start, end]) {
+            for (let x = pane.left + 4; x < pane.right - 2; x += 12) {
+              const id = at(x);
+              if (id !== null && id !== 'e' && id !== 'name') {
+                wrong.push(`${selector} at scroll ${left}: ${id} in the pane of a pinned column`);
+              }
+            }
+          }
+          const from = Math.min(start.right, end.right);
+          const to = Math.max(start.left, end.left);
+          for (let x = from + 6; x < to - 6; x += 12) if (at(x) !== null) between++;
+        }
+      }
+      return { wrong, between };
+    }
+
+    for (const dir of ['ltr', 'rtl'] as const) {
+      for (const pinnedAggregate of [false, true]) {
+        const what = pinnedAggregate ? 'with' : 'without';
+        it(`keeps scrolling aggregates out of the pinned panes (${dir}, pinned column ${what} an aggregate)`, async () => {
+          const grid = await mount(
+            {
+              columns: wideColumns(pinnedAggregate),
+              data: wide,
+              rowId: 'id',
+              group: [{ column: 'status' }],
+              grandTotal: true,
+            },
+            { width: 520, height: 300 },
+          );
+          grid.setAttribute('dir', dir);
+          await settle(grid);
+          const { wrong, between } = await sweep(grid, dir === 'rtl');
+          expect(wrong).to.deep.equal([]);
+          expect(between).to.be.greaterThan(20);
+          if (pinnedAggregate) {
+            // The aggregate of the pinned column is in its pane, under its header.
+            const value = root(grid).querySelector(
+              '.total-row .group-value[data-column-id="e"]',
+            ) as HTMLElement;
+            const header = (grid.getCellElement(-1, 'e') as HTMLElement).getBoundingClientRect();
+            const box = value.getBoundingClientRect();
+            expect(Math.abs(box.left - header.left)).to.be.below(1.5);
+            expect(Math.abs(box.right - header.right)).to.be.below(1.5);
+            expect(value.textContent).to.contain('780');
+          }
+        });
+      }
+    }
+  });
 });

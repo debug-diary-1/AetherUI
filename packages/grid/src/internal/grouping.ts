@@ -738,6 +738,15 @@ export function groupingLayer(): GroupingLayer {
     return el;
   }
 
+  /** The backdrop of a pane of pinned columns in a group row or the total row. */
+  function paneFill(width: number): HTMLElement {
+    const fill = document.createElement('span');
+    fill.className = 'group-pin-fill';
+    fill.setAttribute('aria-hidden', 'true');
+    fill.style.width = `${width}px`;
+    return fill;
+  }
+
   /** Fill the full-width cell of a group row or of the total row. */
   function paint(cell: HTMLElement, viewIndex: number, state: RenderState): void {
     const d = live();
@@ -778,6 +787,11 @@ export function groupingLayer(): GroupingLayer {
     const pinEnd = document.createElement('span');
     pinEnd.className = 'group-pin group-pin-end';
     const layout = state.layout;
+    // The panes of the pinned columns are opaque in these rows too: the aggregates of the
+    // columns between them scroll under a backdrop, as the cells of a data row scroll under its
+    // pinned cells. The backdrop comes first in its holder, under what the holder shows.
+    if (layout.leftWidth > 0) pinStart.append(paneFill(layout.leftWidth));
+    if (layout.rightWidth > 0) pinEnd.append(paneFill(layout.rightWidth));
     // Row features slice: a group row and the total row are rows of the view and show their
     // number in the row number column, like data rows; the label starts after that column.
     const numbers = layout.cols.find((laid) => laid.col.special === 'rownum');
