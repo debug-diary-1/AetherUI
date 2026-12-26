@@ -1,7 +1,10 @@
 /**
  * Status bar slice: an optional bar under the rows (`grid.statusBar = true`) with the row counts
  * (total, filtered, selected) and, while cells are selected, the count, sum, average, minimum and
- * maximum of the numbers among them.
+ * maximum of the numbers among them, and the count, the earliest and the latest of the dates. What
+ * a cell is follows from the type of its column: the cells of a date column are dates however they
+ * are stored (epoch numbers too) and are never added up, and the cells of a yes/no column are
+ * neither numbers nor dates.
  *
  * The counts are properties the grid already has. The numbers of a selection are read in slices
  * between tasks, so a selection of a million cells never blocks a frame; a new selection or new
@@ -16,6 +19,7 @@ import { announce } from './announce.js';
 import { setStatusBarHeight } from './chrome.js';
 import type { MessageKey } from './messages.js';
 import type { Col, GridHost, GridLayer } from './contracts.js';
+import { toEpoch } from './format.js';
 import { distinctCells } from './range-parts.js';
 
 /** Cells read per slice, and in total for one selection. */
@@ -62,6 +66,8 @@ export function statusBarLayer(): GridLayer {
   /** Identifies the run in progress; a newer one makes it stop. */
   let run = 0;
   let stats: AeGridRangeStats | null = null;
+  /** The earliest and the latest date of `stats` as their columns show them. */
+  let dateTexts: { earliest: string; latest: string } | null = null;
   let reported = '';
   let announceTimer: ReturnType<typeof setTimeout> | undefined;
   /** Watches the height of the bar while there is one. */
@@ -128,6 +134,7 @@ export function statusBarLayer(): GridLayer {
     bar = countsEl = rangeEl = null;
     countsKey = rangeKey = reported = '';
     stats = null;
+    dateTexts = null;
   }
 
   /** Tell the application (and, for a selection, assistive technology) what the bar shows. */
@@ -161,8 +168,16 @@ export function statusBarLayer(): GridLayer {
     const children: HTMLElement[] = [];
     for (const [key, label] of ITEMS) {
       const value = s[key] as number | null;
-      if (key !== 'count' && value === null) continue;
+      // A selection of dates alone says nothing about numbers, not even that there are none.
+      if (key === 'count' ? value === 0 && !!s.dates : value === null) continue;
       children.push(item(key, msg(label), number(value as number)));
+    }
+    if (s.dates && dateTexts) {
+      children.push(
+        item('dates', msg('statusDates'), number(s.dates.count)),
+        item('earliest', msg('statusEarliest'), dateTexts.earliest),
+        item('latest', msg('statusLatest'), dateTexts.latest),
+      );
     }
     if (s.truncated) {
       children.push(
@@ -183,17 +198,34 @@ export function statusBarLayer(): GridLayer {
   function announceStats(): void {
     clearTimeout(announceTimer);
     const s = stats;
-    if (!s || s.count === 0) return;
+    const texts = dateTexts;
+    if (!s || (s.count === 0 && !s.dates)) return;
     announceTimer = setTimeout(() => {
-      if (stats !== s || s.sum === null) return;
+      if (stats !== s) return;
       const msg = (host as GridHost).msg;
-      let text = msg('statusAnnounce', {
-        count: number(s.count),
-        sum: number(s.sum),
-        avg: number(s.avg as number),
-        min: number(s.min as number),
-        max: number(s.max as number),
-      });
+      const parts: string[] = [];
+      if (s.sum !== null) {
+        parts.push(
+          msg('statusAnnounce', {
+            count: number(s.count),
+            sum: number(s.sum),
+            avg: number(s.avg as number),
+            min: number(s.min as number),
+            max: number(s.max as number),
+          }),
+        );
+      }
+      if (s.dates && texts) {
+        parts.push(
+          msg('statusAnnounceDates', {
+            count: number(s.dates.count),
+            earliest: texts.earliest,
+            latest: texts.latest,
+          }),
+        );
+      }
+      if (parts.length === 0) return;
+      let text = parts.join('. ');
       if (s.truncated) {
         text = msg('statusAnnounceTruncated', { text, cells: number(MAX_STATUS_CELLS) });
       }
@@ -208,6 +240,11 @@ export function statusBarLayer(): GridLayer {
     const mine = ++run;
     const view = h.view;
     const cols: Col[] = h.layout.cols.map((laid) => laid.col);
+    let dates = 0;
+    let earliest = Infinity;
+    let latest = -Infinity;
+    let earliestCol: Col | null = null;
+    let latestCol: Col | null = null;
     let count = 0;
     let sum = 0;
     let compensation = 0;
@@ -252,6 +289,23 @@ export function statusBarLayer(): GridLayer {
           }
           if (seen) continue;
           const raw = h.value(source, col);
+          // What a cell is follows from its column, not from how the value is stored: a date
+          // kept as epoch milliseconds is a date, and a yes/no kept as 0 or 1 is not a number.
+          if (col.type === 'date') {
+            const epoch = toEpoch(raw);
+            if (!Number.isFinite(epoch)) continue;
+            dates++;
+            if (epoch < earliest) {
+              earliest = epoch;
+              earliestCol = col;
+            }
+            if (epoch > latest) {
+              latest = epoch;
+              latestCol = col;
+            }
+            continue;
+          }
+          if (col.type === 'boolean') continue;
           const value = typeof raw === 'bigint' ? Number(raw) : raw;
           if (typeof value !== 'number' || !Number.isFinite(value)) continue;
           count++;
@@ -276,7 +330,13 @@ export function statusBarLayer(): GridLayer {
       max: count ? max : null,
       truncated,
       ...(partial ? { partial: true as const } : {}),
+      ...(dates ? { dates: { count: dates, earliest, latest } } : {}),
     };
+    // Each as its own column writes dates.
+    dateTexts =
+      earliestCol && latestCol
+        ? { earliest: h.format(earliest, earliestCol), latest: h.format(latest, latestCol) }
+        : null;
     showStats();
     report();
     announceStats();
@@ -361,6 +421,7 @@ export function statusBarLayer(): GridLayer {
         run++;
         clearTimeout(announceTimer);
         stats = null;
+        dateTexts = null;
         showStats();
       } else {
         // A cell in several ranges counts once, here as in the numbers.

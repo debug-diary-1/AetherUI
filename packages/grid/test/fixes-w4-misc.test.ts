@@ -6,6 +6,7 @@ import { expect } from '@open-wc/testing';
 import type {
   AeGrid,
   AeGridFilterValuesRequestEventDetail,
+  AeGridStatusEventDetail,
   AeGridRowsCancelEventDetail,
   AeGridRowsRequestEventDetail,
 } from '../src/index';
@@ -494,6 +495,187 @@ describe('ae-grid fourth-round fixes', () => {
       expect(lines(grid, 1)[0]).to.equal(
         `fare: ${new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' }).format(50)}`,
       );
+    });
+  });
+
+  describe('the numbers of a selection by column type', () => {
+    const DAY = 86_400_000;
+    const T0 = Date.UTC(2019, 0, 1, 8, 30);
+    const when = { kind: 'date' as const, dateStyle: 'medium' as const, timeZone: 'UTC' };
+    const statColumns = [
+      { id: 'n', type: 'number' as const, width: 80 },
+      { id: 'pickup', type: 'date' as const, width: 150, format: when },
+      { id: 'dropoff', type: 'date' as const, width: 150, format: when },
+      { id: 'paid', type: 'boolean' as const, width: 80 },
+      { id: 'fare', type: 'number' as const, width: 90 },
+      { id: 'zone', width: 90 },
+      { id: 'twice', formula: '[fare] * 2', width: 90 },
+    ];
+    /** Dates stored as epoch numbers in typed arrays, as a large table holds them. */
+    const typed = (count: number) => ({
+      rowCount: count,
+      columns: {
+        n: Float64Array.from({ length: count }, (_, i) => i + 1),
+        pickup: Float64Array.from({ length: count }, (_, i) => T0 + i * DAY),
+        dropoff: Float64Array.from({ length: count }, (_, i) => T0 + i * DAY + 3_600_000),
+        paid: Uint8Array.from({ length: count }, (_, i) => i % 2),
+        fare: Float64Array.from({ length: count }, (_, i) => 10 + i),
+        zone: Array.from({ length: count }, (_, i) => `Z${i}`),
+      },
+    });
+    const bar = (grid: AeGrid) => root(grid).querySelector('[part="status-range"]') as HTMLElement;
+    const shown = (grid: AeGrid): string[] =>
+      [...bar(grid).querySelectorAll('[data-item]')].map(
+        (el) => `${el.getAttribute('data-item')}=${el.querySelector('.status-value')?.textContent}`,
+      );
+    const spoken = () => document.querySelector('[data-ae-grid-announcer]')?.textContent ?? '';
+    const day = (epoch: number) =>
+      new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(epoch);
+
+    /** Select a range and wait for the numbers the bar reports for it. */
+    async function select(
+      grid: AeGrid,
+      range: { startRow: number; endRow: number; startColumn: string; endColumn: string },
+    ): Promise<AeGridStatusEventDetail['range']> {
+      let reported: AeGridStatusEventDetail | null = null;
+      const listen = (event: Event) => {
+        reported = (event as CustomEvent<AeGridStatusEventDetail>).detail;
+      };
+      grid.addEventListener('ae-grid-status-change', listen);
+      grid.ranges = [range];
+      for (let i = 0; i < 300; i++) {
+        await wait(10);
+        const now = reported as AeGridStatusEventDetail | null;
+        if (now && now.range) break;
+      }
+      grid.removeEventListener('ae-grid-status-change', listen);
+      const now = reported as AeGridStatusEventDetail | null;
+      return now ? now.range : null;
+    }
+
+    it('dates are counted and have an earliest and a latest, never a sum', async () => {
+      const grid = await mount({
+        columns: statColumns,
+        data: typed(50),
+        statusBar: true,
+        locale: 'en-US',
+      });
+      const range = await select(grid, {
+        startRow: 2,
+        endRow: 6,
+        startColumn: 'pickup',
+        endColumn: 'dropoff',
+      });
+      expect(range).to.deep.equal({
+        cellCount: 10,
+        count: 0,
+        sum: null,
+        avg: null,
+        min: null,
+        max: null,
+        truncated: false,
+        dates: { count: 10, earliest: T0 + 2 * DAY, latest: T0 + 6 * DAY + 3_600_000 },
+      });
+      expect(shown(grid)).to.deep.equal([
+        'dates=10',
+        `earliest=${day(T0 + 2 * DAY)}`,
+        `latest=${day(T0 + 6 * DAY)}`,
+      ]);
+      // It is said, too: a selection of dates used to be passed over in silence.
+      const said = `Selected dates: count 10, earliest ${day(T0 + 2 * DAY)}, latest ${day(T0 + 6 * DAY)}.`;
+      for (let i = 0; i < 200 && spoken() !== said; i++) await wait(10);
+      expect(spoken()).to.equal(said);
+    });
+
+    it('a mixed range keeps numbers and dates apart and sums no yes/no cells', async () => {
+      const grid = await mount({
+        columns: statColumns,
+        data: typed(50),
+        statusBar: true,
+        locale: 'en-US',
+      });
+      // Rows 0 to 3 of every column: n 1..4, fare 10..13, twice 20..26, two date columns, a
+      // yes/no column stored as 0 and 1, and text.
+      const range = await select(grid, {
+        startRow: 0,
+        endRow: 3,
+        startColumn: 'n',
+        endColumn: 'twice',
+      });
+      expect(range).to.deep.equal({
+        cellCount: 28,
+        count: 12,
+        sum: 10 + 46 + 92,
+        avg: 148 / 12,
+        min: 1,
+        max: 26,
+        truncated: false,
+        dates: { count: 8, earliest: T0, latest: T0 + 3 * DAY + 3_600_000 },
+      });
+      expect(shown(grid)).to.deep.equal([
+        'count=12',
+        'sum=148',
+        'avg=12.3333',
+        'min=1',
+        'max=26',
+        'dates=8',
+        `earliest=${day(T0)}`,
+        `latest=${day(T0 + 3 * DAY)}`,
+      ]);
+      const said =
+        'Selected numbers: count 12, sum 148, average 12.3333, minimum 1, maximum 26. ' +
+        `Selected dates: count 8, earliest ${day(T0)}, latest ${day(T0 + 3 * DAY)}.`;
+      for (let i = 0; i < 200 && spoken() !== said; i++) await wait(10);
+      expect(spoken()).to.equal(said);
+    });
+
+    it('reads dates however they are stored, and skips what is not a date', async () => {
+      const grid = await mount({
+        columns: statColumns,
+        data: [
+          { n: 1, pickup: new Date(T0 + 5 * DAY), paid: true, fare: 3 },
+          { n: 2, pickup: '2019-01-03T08:30:00Z', paid: false, fare: 4 },
+          { n: 3, pickup: T0 + 9 * DAY, paid: true, fare: 5 },
+          { n: 4, pickup: 'not a date', paid: true, fare: 6 },
+          { n: 5, pickup: null, paid: false, fare: 7 },
+          { n: 6, pickup: new Date(Number.NaN), paid: false, fare: 8 },
+        ],
+        statusBar: true,
+        locale: 'en-US',
+      });
+      const range = await select(grid, {
+        startRow: 0,
+        endRow: 5,
+        startColumn: 'pickup',
+        endColumn: 'paid',
+      });
+      expect(range).to.deep.equal({
+        cellCount: 18,
+        count: 0,
+        sum: null,
+        avg: null,
+        min: null,
+        max: null,
+        truncated: false,
+        dates: { count: 3, earliest: T0 + 2 * DAY, latest: T0 + 9 * DAY },
+      });
+      // No dates and no numbers: the count alone, as before.
+      const none = await select(grid, {
+        startRow: 0,
+        endRow: 5,
+        startColumn: 'paid',
+        endColumn: 'paid',
+      });
+      expect(none).to.deep.equal({
+        cellCount: 6,
+        count: 0,
+        sum: null,
+        avg: null,
+        min: null,
+        max: null,
+        truncated: false,
+      });
+      expect(shown(grid)).to.deep.equal(['count=0']);
     });
   });
 });

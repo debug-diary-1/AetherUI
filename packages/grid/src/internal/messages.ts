@@ -160,6 +160,10 @@ export const DEFAULT_MESSAGES = {
   statusAvg: 'Average',
   statusMin: 'Min',
   statusMax: 'Max',
+  /** The dates among the selected cells: how many, and the first and the last in time. */
+  statusDates: 'Dates',
+  statusEarliest: 'Earliest',
+  statusLatest: 'Latest',
   /** Label and value of the note that the numbers cover a part of the selected cells. */
   statusTruncatedLabel: 'Of the first',
   statusTruncatedValue: '{cells} cells',
@@ -167,6 +171,7 @@ export const DEFAULT_MESSAGES = {
   statusPartialValue: 'the loaded rows',
   statusAnnounce:
     'Selected numbers: count {count}, sum {sum}, average {avg}, minimum {min}, maximum {max}',
+  statusAnnounceDates: 'Selected dates: count {count}, earliest {earliest}, latest {latest}',
   statusAnnounceTruncated: '{text}, of the first {cells} cells',
   statusAnnouncePartial: '{text}, of the loaded rows',
   // ---- server-side rows

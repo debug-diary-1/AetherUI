@@ -1410,11 +1410,18 @@ export interface AeGridApplyEditsResult {
 
 // ---------------------------------------------------------------- status bar slice
 
-/** The numbers among the selected cells, as the status bar shows them. */
+/**
+ * The numbers and the dates among the selected cells, as the status bar shows them. What a cell
+ * is follows from the type of its column: a cell of a `date` column is a date however it is stored
+ * (epoch milliseconds too) and is never added up, and a cell of a `boolean` column is neither.
+ */
 export interface AeGridRangeStats {
   /** Cells in the selected ranges; a cell in several ranges counts once per range here. */
   cellCount: number;
-  /** Cells that hold a finite number (each counted once). */
+  /**
+   * Cells that hold a finite number (each counted once), outside `date` and `boolean` columns.
+   * `sum`, `avg`, `min` and `max` are over these cells only.
+   */
   count: number;
   /** `null` when `count` is 0. */
   sum: number | null;
@@ -1428,6 +1435,11 @@ export interface AeGridRangeStats {
    * not loaded, so the numbers are those of the loaded rows.
    */
   partial?: true;
+  /**
+   * Present when cells of `date` columns hold a date: how many (each counted once), and the
+   * earliest and the latest as epoch milliseconds. Dates have no sum and no average.
+   */
+  dates?: { count: number; earliest: number; latest: number };
 }
 
 /** Detail of `ae-grid-status-change`: what the status bar shows. */

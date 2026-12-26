@@ -143,15 +143,33 @@ describe('ae-grid status bar', () => {
     });
     const events = collect(grid);
     // Names, amounts and dates of rows 3 to 42: only the amounts are numbers; some are empty.
+    // The dates are counted on their own, with the earliest and the latest.
     grid.ranges = [{ startRow: 3, endRow: 42, startColumn: 'name', endColumn: 'joined' }];
     const want = reference(
       data.slice(3, 43).map((person) => person.amount),
       40 * 3,
     );
+    const joined = data
+      .slice(3, 43)
+      .map((person) => (person.joined === null ? Number.NaN : Date.parse(person.joined)))
+      .filter((epoch) => Number.isFinite(epoch));
     const got = await settled(events, (detail) => detail.range !== null);
-    expect(got.range).to.deep.equal(want);
+    expect(got.range).to.deep.equal({
+      ...want,
+      dates: { count: joined.length, earliest: Math.min(...joined), latest: Math.max(...joined) },
+    });
     expect(want.count).to.be.within(30, 39);
-    expect(items(grid)).to.deep.equal(['rows', 'count', 'sum', 'avg', 'min', 'max']);
+    expect(items(grid)).to.deep.equal([
+      'rows',
+      'count',
+      'sum',
+      'avg',
+      'min',
+      'max',
+      'dates',
+      'earliest',
+      'latest',
+    ]);
     expect(itemText(grid, 'count')).to.equal(String(want.count));
     expect(itemText(grid, 'sum')).to.equal(
       new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(want.sum as number),

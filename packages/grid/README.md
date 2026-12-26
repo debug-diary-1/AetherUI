@@ -1199,11 +1199,12 @@ grid.pivot = null;   // back to the rows
 
 - **Row counts:** `Rows` (`totalRowCount`), `Filtered` (`filteredRowCount`, while it differs) and `Selected` (`selectedCount`, while `selectionMode` is not `none`).
 - **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once, in these numbers and in the reported `cellCount`; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data. They are the numbers the cells show: results of [calculated columns](#calculated-columns), the values behind [renderers](#cell-renderers), aggregates in a pivot, and pending values of a [batch](#batch-editing).
+- **What a cell is follows from the type of its column**, not from how its value is stored. The cells of a `date` column are dates, also when they are stored as epoch milliseconds: they are never added up or averaged, and the bar shows `Dates` (how many cells hold a date), `Earliest` and `Latest` for them, written as the column of that cell writes dates. The cells of a `boolean` column (also stored as 0 and 1) are neither numbers nor dates and take no part. A range across columns of several types keeps the kinds apart: `Count`, `Sum`, `Average`, `Min` and `Max` are over its numbers alone, `Dates`, `Earliest` and `Latest` over its dates alone, and each group of items is shown only when the range holds that kind (a range with neither shows `Count: 0`).
 - Large selections are read in slices of 20,000 cells between tasks, so the page stays responsive; a new selection abandons the one being read. At most **2,000,000 cells** are read; beyond that the bar says "Of the first 2,000,000 cells" and the result has `truncated: true`. Sums use compensated (Neumaier) summation.
-- `ae-grid-status-change` reports what the bar shows: `{ rowCount, filteredRowCount, selectedCount, range }` with `range: { cellCount, count, sum, avg, min, max, truncated } | null`.
+- `ae-grid-status-change` reports what the bar shows: `{ rowCount, filteredRowCount, selectedCount, range }` with `range: { cellCount, count, sum, avg, min, max, truncated, dates? } | null`; `dates` is `{ count, earliest, latest }` (epoch milliseconds) and is present when the selection holds dates.
 - With [server-side rows](#server-side-rows) the grid only has the rows that are loaded: `Rows` is the number of rows of the server's result (as far as known), the bar adds `Loaded` (`loadedRowCount` in the event), and the numbers of a selection that spans rows that are not loaded are those of its loaded rows: the bar says "Of the loaded rows" and the result has `partial: true`. The bar never asks the server for rows.
 - The grid is `role="grid"` and may only own rows, so the bar is `aria-hidden`; the numbers of a selection are announced politely through the live region once they stand still for half a second.
-- Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `loaded`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max`, `truncated` or `partial`); height `--ae-grid-status-bar-height` (default `2rem`).
+- Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `loaded`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max`, `dates`, `earliest`, `latest`, `truncated` or `partial`); height `--ae-grid-status-bar-height` (default `2rem`).
 - In a narrow grid the items wrap onto more lines, each drawn whole, and the bar grows to hold them (up to half of the grid's height; `--ae-grid-status-bar-height` is its least height). The rows get what is left. An item that is wider than the bar breaks between its label and its value; a label or value that is wider still is cut with an ellipsis, and the item then has its whole text as a tooltip (`title`).
 - The bar runs across the whole width of the grid, under the rows and under the [side bar](#side-bar): an open tool panel takes width from the rows, not from the bar.
 
@@ -2902,11 +2903,15 @@ grid.messages = {
 | `statusAvg` | `Average` |
 | `statusMin` | `Min` |
 | `statusMax` | `Max` |
+| `statusDates` | `Dates` |
+| `statusEarliest` | `Earliest` |
+| `statusLatest` | `Latest` |
 | `statusTruncatedLabel` | `Of the first` |
 | `statusTruncatedValue` | `{cells} cells` |
 | `statusPartialLabel` | `Of` |
 | `statusPartialValue` | `the loaded rows` |
 | `statusAnnounce` | `Selected numbers: count {count}, sum {sum}, average {avg}, minimum {min}, maximum {max}` |
+| `statusAnnounceDates` | `Selected dates: count {count}, earliest {earliest}, latest {latest}` |
 | `statusAnnounceTruncated` | `{text}, of the first {cells} cells` |
 | `statusAnnouncePartial` | `{text}, of the loaded rows` |
 | **Server-side rows** | |
