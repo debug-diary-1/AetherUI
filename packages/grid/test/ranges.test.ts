@@ -386,6 +386,42 @@ describe('ae-grid cell ranges', () => {
     expect(grid.ranges).to.deep.equal([]);
   });
 
+  it('leaves Ctrl+click to row selection, and adds a range only when dragged', async () => {
+    const grid = await mount({
+      columns: peopleColumns,
+      data: people(30),
+      rowId: 'id',
+      selectionMode: 'multiple',
+    });
+    const click = (el: HTMLElement, init: MouseEventInit) => {
+      const [x, y] = center(el);
+      pointer('pointerdown', el, x, y, init);
+      pointer('pointerup', window, x, y);
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, ...init }));
+    };
+    for (const index of [2, 5, 7]) click(cell(grid, index, 2) as HTMLElement, { ctrlKey: true });
+    expect(grid.selectedRowIds).to.deep.equal(['p2', 'p5', 'p7']);
+    expect(grid.ranges, 'toggling rows makes no cell ranges').to.deep.equal([]);
+    expect(overlays(grid).length).to.equal(0);
+    expect(root(grid).querySelectorAll('[role="gridcell"][aria-selected]').length).to.equal(0);
+    // A Ctrl+drag does add one, next to an existing range.
+    grid.ranges = [{ startRow: 0, startColumn: 'id' }];
+    dragBetween(grid, cell(grid, 3, 3), cell(grid, 4, 4), { ctrlKey: true });
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: 0, startColumn: 'id', endColumn: 'id' },
+      { startRow: 3, endRow: 4, startColumn: 'amount', endColumn: 'joined' },
+    ]);
+    // A plain click selects its row and clears the ranges; Shift+click extends rows and cells alike.
+    click(cell(grid, 1, 2) as HTMLElement, {});
+    expect(grid.selectedRowIds).to.deep.equal(['p1']);
+    expect(grid.ranges).to.deep.equal([]);
+    click(cell(grid, 3, 4) as HTMLElement, { shiftKey: true });
+    expect(grid.selectedRowIds).to.deep.equal(['p1', 'p2', 'p3']);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 3, startColumn: 'name', endColumn: 'joined' },
+    ]);
+  });
+
   it('scrolls while a drag is held at an edge', async () => {
     const grid = await mount(columnar(2000, 30), { width: 600, height: 300 });
     const box = viewport(grid).getBoundingClientRect();

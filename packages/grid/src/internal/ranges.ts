@@ -599,6 +599,11 @@ export function rangesLayer(): GridLayer & RangesApi {
     return { row, col: layout.cols[index] };
   }
 
+  function addRange(range: StoredRange): void {
+    stored.push(range);
+    if (stored.length > MAX_RANGES) stored.shift();
+  }
+
   function endDrag(): void {
     if (!drag) return;
     if (drag.frame) cancelAnimationFrame(drag.frame);
@@ -654,7 +659,7 @@ export function rangesLayer(): GridLayer & RangesApi {
           focusRow: cell.row,
           focusCol: id,
         };
-        stored.push(drag.range);
+        addRange(drag.range);
         changed('user');
       }
     } else if (drag.range.focusRow !== cell.row || drag.range.focusCol !== id) {
@@ -725,10 +730,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     }
     if (event.ctrlKey || event.metaKey) {
       // A further range; the pressed cell becomes the active cell through the grid's own handling.
-      const range = { anchorRow: hit.row, anchorCol: id, focusRow: hit.row, focusCol: id };
-      stored.push(range);
-      if (stored.length > MAX_RANGES) stored.shift();
-      changed('user');
+      // With row selection on, Ctrl+click toggles a row, so only a drag adds a range there.
+      let range: StoredRange | null = null;
+      if (grid().selectionMode === 'none') {
+        range = { anchorRow: hit.row, anchorCol: id, focusRow: hit.row, focusCol: id };
+        addRange(range);
+        changed('user');
+      }
       startDrag(event, range, hit);
       return false;
     }
@@ -1060,12 +1068,8 @@ export function rangesLayer(): GridLayer & RangesApi {
       composed: true,
       cancelable: true,
     });
+    // The grid never writes data: whoever listens applies `detail.changes`.
     if (!h.element.dispatchEvent(event)) return detail;
-    // The grid never writes data. When the editing slice is present, its applyEdits() takes the
-    // changes as they are; without it, the application applies them from the event.
-    const apply = (h.element as unknown as { applyEdits?: (edits: AeGridPasteChange[]) => unknown })
-      .applyEdits;
-    if (typeof apply === 'function' && changes.length > 0) apply.call(h.element, changes);
     if (mode === 'range' && (outRows > 1 || outCols > 1 || target)) {
       stored = [
         {

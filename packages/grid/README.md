@@ -327,7 +327,7 @@ With `cellSelection="range"` (the default) people select ranges like in a spread
 | Any navigation key without Shift | Move the active cell and clear the ranges |
 | Drag | Select from the pressed cell to the cell under the pointer. Held at an edge, the grid scrolls. |
 | Shift+press | Extend the range from the active cell to the pressed cell |
-| Ctrl/⌘+press, Ctrl/⌘+drag | Start a further range (up to 64) |
+| Ctrl/⌘+drag | Start a further range (up to 64). Without row selection, Ctrl/⌘+press alone adds the pressed cell. |
 | Press | Clear the ranges and make the cell active |
 
 While a range is extended, the **active cell stays where it is and keeps DOM focus**: it is the corner the range grows from, and the next plain arrow key moves from it. The other corner is scrolled into view, and the size of the selection is announced ("3 rows by 2 columns selected"). Touch input scrolls and does not select ranges. `cell-selection="none"` turns the keyboard and pointer behaviour off; `ranges` can still be assigned, and copy, paste and export keep working.
@@ -336,7 +336,7 @@ Rules:
 
 - A range is a rectangle of **positions**, like a spreadsheet selection: sorting or filtering changes which rows are inside it. When the view gets shorter the range is cut to the rows that exist, and it is dropped when it starts beyond them or when one of its corner columns is hidden or removed. Ranges assigned before the grid has rows are applied when the rows arrive.
 - The checkbox column is never part of a range.
-- Row selection and cell ranges are independent. A click with `selectionMode` set still selects rows as described under [Selection](#selection); Shift+click then extends both the row selection and the cell range.
+- Row selection and cell ranges are independent. A click with `selectionMode` set still selects rows as described under [Selection](#selection), and Ctrl/⌘+click only toggles a row. Shift+click extends both the row selection and the cell range; set `cell-selection="none"` if a grid should select rows only.
 - Invalid input is ignored with one console warning each: entries that are not objects, row numbers that are not finite numbers, unknown column ids, more than 64 ranges.
 
 Each range is drawn as one rectangle (`::part(range)`) over the rows, positioned from the row and column geometry rather than from rendered cells, so it is correct for a million rows and across pinned columns. Rendered cells inside a range have `aria-selected="true"`, the other rendered cells `aria-selected="false"`, and the host has `aria-multiselectable="true"`; without a range, cells carry no `aria-selected`.
@@ -345,7 +345,7 @@ Each range is drawn as one rectangle (`::part(range)`) over the rows, positioned
 
 Ctrl/⌘+C, or `grid.copy()`, copies the selected ranges, or the active cell when there is no range.
 
-- **`text/plain`**: tab-separated values, one line per row, lines separated by `\n`. A value that contains a tab, a line break or a double quote is wrapped in double quotes with quotes doubled, as spreadsheets expect.
+- **`text/plain`**: tab-separated values, one line per row, lines separated by `\n`. Text is copied whole, also where the cell shows it cut at 2,000 characters. A value that contains a tab, a line break or a double quote is wrapped in double quotes with quotes doubled, as spreadsheets expect.
 - **`text/html`**: the same cells as a `<table>`, for spreadsheets that prefer it. Cell text is escaped. Left out above 200,000 cells.
 - Several ranges are copied one under the other, in the order they were made. Rows that are not data rows are skipped.
 

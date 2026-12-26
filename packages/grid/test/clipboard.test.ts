@@ -265,6 +265,21 @@ describe('ae-grid clipboard: copy', () => {
     }
   });
 
+  it('copies and exports all of a long text, not the cut the cell shows', async () => {
+    const long = 'x'.repeat(5000);
+    const grid = await mount({
+      columns: [{ id: 'a' }, { id: 'n', type: 'number' }],
+      data: [{ a: long, n: 1 }],
+    });
+    expect(grid.getCellElement(0, 'a')?.textContent?.length).to.equal(2001);
+    grid.focusCell(0, 'a');
+    const event = clipboardEvent('copy', focusedCell(grid));
+    expect(event.clipboardData?.getData('text/plain')).to.equal(long);
+    expect(await (await grid.exportCsv({ values: 'formatted', headers: false })).text()).to.equal(
+      `${long},1\r\n`,
+    );
+  });
+
   it('copies several ranges one under the other', async () => {
     const grid = await mount({ columns: peopleColumns, data: people(20), rowId: 'id' });
     grid.ranges = [
@@ -605,28 +620,32 @@ describe('ae-grid clipboard: paste', () => {
     }
   });
 
-  it('can be canceled, and hands changes to applyEdits when the grid has it', async () => {
-    const grid = await mount({ columns, data: rows(), rowId: 'id', locale: 'en-US' });
+  it('can be canceled, and leaves applying the changes to the listener', async () => {
+    const data = rows();
+    const grid = await mount({ columns, data, rowId: 'id', locale: 'en-US' });
     grid.focusCell(0, 'id');
     grid.addEventListener('ae-grid-paste', (event) => event.preventDefault(), { once: true });
     const canceled = grid.paste('x\ty\nz\tw') as AeGridPasteEventDetail;
     expect(canceled.changes.length).to.equal(4);
     expect(grid.ranges, 'a canceled paste selects nothing').to.deep.equal([]);
 
-    const applied: AeGridPasteChange[][] = [];
-    (grid as unknown as { applyEdits: unknown }).applyEdits = function (
-      this: AeGrid,
-      changes: AeGridPasteChange[],
-    ) {
-      expect(this).to.equal(grid);
-      applied.push(changes);
-    };
-    grid.addEventListener('ae-grid-paste', (event) => event.preventDefault(), { once: true });
-    grid.paste('x');
-    expect(applied.length).to.equal(0);
-    const detail = grid.paste('x\t5') as AeGridPasteEventDetail;
-    expect(applied).to.deep.equal([detail.changes]);
-    // No header row target and no columns: nothing happens.
+    // What a listener does with the changes: the field names are those of an edit.
+    const byId = new Map(data.map((row) => [row.id, row as Record<string, unknown>]));
+    grid.addEventListener('ae-grid-paste', (event) => {
+      const changes: AeGridPasteChange[] = (event as CustomEvent<AeGridPasteEventDetail>).detail
+        .changes;
+      for (const { rowId, columnId, value } of changes) {
+        (byId.get(rowId as string) as Record<string, unknown>)[columnId] = value;
+      }
+      grid.data = [...data];
+    });
+    grid.focusCell(1, 'name');
+    grid.paste('Zed\t99');
+    await grid.whenIdle();
+    expect(grid.getCellElement(1, 'name')?.textContent).to.equal('Zed');
+    expect(grid.getCellElement(1, 'amount')?.textContent).to.equal('99');
+    expect(data[1]).to.deep.include({ name: 'Zed', amount: 99 });
+    // No header row target: nothing happens.
     grid.focusCell(-1, 'id');
     grid.ranges = [];
     expect(grid.paste('x')).to.equal(null);

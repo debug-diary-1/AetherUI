@@ -131,8 +131,12 @@ const out: CellText = { text: '', typed: false };
  * Text of a value as shown in the grid. The returned object is reused by the next call.
  */
 export function formattedText(snapshot: CellSnapshot, value: unknown, col: Col): CellText {
-  out.text = snapshot.format(value, col);
   const kind = typeof value;
+  // The grid cuts long text for display; a copy or an export gets all of it.
+  out.text =
+    kind === 'string' && col.type === 'text' && col.format === null
+      ? (value as string)
+      : snapshot.format(value, col);
   out.typed =
     kind === 'number' ||
     kind === 'bigint' ||

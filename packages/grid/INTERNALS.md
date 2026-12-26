@@ -236,7 +236,7 @@ Text rules (`formattedText`, `rawText`) return the text and whether it is `typed
 
 `parseDelimited()` is a small state machine (quoted fields, CR/LF/CRLF, a cap on cells). `ValueParser` reads `Intl` once per paste for the locale's separators, digits and date order. The layer computes the target rectangle and the fill, builds `changes` and `rejected`, and dispatches a cancelable `ae-grid-paste`. It never writes data.
 
-Merge point with cell editing: after an event that was not canceled, the layer calls `host.element.applyEdits(detail.changes)` **if the element has such a method**. The changes use the edit field names (`rowId`, `columnId`, `value`). If the editing slice's method has another name or signature, change that one call in `pasteText()`.
+Merge point with cell editing: the layer does not call into the editing slice. `detail.changes` uses the edit field names (`rowId`, `columnId`, `value`), so an `ae-grid-paste` listener in the editing slice (or one line after `dispatchEvent` in `pasteText()`) can pass it to `applyEdits(changes)` unchanged. Do one of the two, not both.
 
 ### Export
 
