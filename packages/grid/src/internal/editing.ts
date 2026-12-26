@@ -10,7 +10,16 @@ import type {
   AeGridRowId,
 } from '../types.js';
 import { announce } from './announce.js';
-import type { CellRef, Col, GridHost, GridLayer, LaidCol, RowSource } from './contracts.js';
+import type {
+  CellRef,
+  Col,
+  GridHost,
+  GridLayer,
+  LaidCol,
+  RowSource,
+  UserEdit,
+  UserEditRejection,
+} from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 import {
   formatEditNumber,
@@ -20,7 +29,7 @@ import {
   toIsoDay,
   toStorable,
 } from './edit-spec.js';
-import type { EditorSpec, Storage } from './edit-spec.js';
+import type { EditorSpec, Parsed, Storage } from './edit-spec.js';
 import { warn } from './warn.js';
 
 /** Undo steps kept; the oldest are dropped. */
@@ -29,6 +38,10 @@ const MAX_HISTORY_STEPS = 100;
 const MAX_HISTORY_CELLS = 200_000;
 /** Edits one `applyEdits()` call may carry. */
 const MAX_BULK_EDITS = 100_000;
+/** Delete clears at most this many cells at once; a larger selection is left alone. */
+const MAX_CLEAR_CELLS = 100_000;
+/** `applyEdits()` calls made before the grid rendered wait for it; at most this many. */
+const MAX_QUEUED_CALLS = 100;
 const MAX_REJECTED = 1000;
 /** Rows Tab looks through for the next editable cell before it gives up. */
 const MAX_ROW_SCAN = 100;
@@ -37,6 +50,11 @@ const MAX_NUMBER_TEXT = 64;
 /** What the element calls for its public editing methods. */
 export interface EditingLayer extends GridLayer {
   apply(edits: unknown): AeGridApplyEditsResult;
+  /**
+   * Write values the user gave many cells at once (a paste), under the rules of each cell's
+   * editor, as one undo step. Nothing is dispatched: the caller has asked already.
+   */
+  applyUser(edits: readonly UserEdit[]): { applied: number; rejected: UserEditRejection[] };
   undo(fromKeyboard: boolean): boolean;
   redo(fromKeyboard: boolean): boolean;
   start(rowIndex: unknown, columnId: unknown): boolean;
@@ -92,7 +110,17 @@ interface GridProps {
   readOnlyField?: unknown;
   rowId?: unknown;
   locale?: unknown;
+  /** The selected cell ranges (range selection slice), as the element reports them. */
+  ranges?: unknown;
   whenIdle?: () => Promise<void>;
+}
+
+/** A cell range as the element reports it. */
+interface RangeLike {
+  startRow: number;
+  endRow: number;
+  startColumn: string;
+  endColumn: string;
 }
 
 const isTrue = (value: unknown) => value === true || value === 1 || value === 'true';
@@ -120,6 +148,8 @@ export function editingLayer(): EditingLayer {
   let paintedEditable: boolean | null = null;
 
   const fieldCols = new Map<string, Col>();
+  /** `applyEdits()` calls made before the grid rendered, in order. */
+  let queued: unknown[][] = [];
 
   // ---------------------------------------------------------------- the editor element
 
@@ -687,7 +717,12 @@ export function editingLayer(): EditingLayer {
     const result: AeGridApplyEditsResult = { applied: 0, rejected: [] };
     const h = host;
     if (!h) {
-      warn('applyEdits() was called before the grid rendered; nothing was written');
+      // Before the first render there is no data to write into yet: the call waits for it.
+      if (Array.isArray(input)) {
+        if (queued.length < MAX_QUEUED_CALLS) queued.push(input.slice(0, MAX_BULK_EDITS));
+        else
+          warn('applyEdits() was called too often before the grid rendered; the call is ignored');
+      }
       return result;
     }
     if (!Array.isArray(input)) {
@@ -751,6 +786,173 @@ export function editingLayer(): EditingLayer {
     record(done);
     result.applied = done.length;
     return result;
+  }
+
+  // ---------------------------------------------------------------- changes without an editor
+
+  /**
+   * What a control of this editor would hold for a value: the `raw` that `parseEdit` validates.
+   * `undefined` when the editor has no state for it (a checkbox cannot be empty, a select has no
+   * such option).
+   */
+  function rawFor(h: GridHost, spec: EditorSpec, value: unknown, text: string): Raw | undefined {
+    const empty = value === null || value === undefined || value === '';
+    switch (spec.kind) {
+      case 'boolean':
+        return empty ? undefined : isTrue(value);
+      case 'select': {
+        if (empty) return -1;
+        const at = spec.options.findIndex(
+          (option) =>
+            sameValue(option.value, value) ||
+            String(option.value) === text ||
+            option.label === text,
+        );
+        return at < 0 ? undefined : at;
+      }
+      case 'number':
+        return empty ? '' : typeof value === 'number' ? formatEditNumber(value, locale(h)) : text;
+      case 'date':
+        return empty ? '' : toIsoDay(value);
+      default:
+        return empty ? '' : typeof value === 'string' ? value : text;
+    }
+  }
+
+  /** Validate a value for a cell the way its editor would. */
+  function validated(h: GridHost, source: number, col: Col, value: unknown, text: string): Parsed {
+    const raw = rawFor(h, col.editor, value, text);
+    if (raw === undefined) {
+      return {
+        ok: false,
+        message: col.editor.kind === 'select' ? 'Not one of the choices' : 'A value is required',
+      };
+    }
+    return parseEdit(col.editor, raw, {
+      locale: locale(h),
+      storage: storageOf(h.source.column?.(col.field)),
+      oldValue: h.source.value(source, col),
+    });
+  }
+
+  function applyUser(edits: readonly UserEdit[]): {
+    applied: number;
+    rejected: UserEditRejection[];
+  } {
+    const rejected: UserEditRejection[] = [];
+    const h = host;
+    if (!h) return { applied: 0, rejected };
+    if (edit && !finish('none')) close();
+    syncHistory(h);
+    const items: Item[] = [];
+    const origin = new Map<Item, UserEdit>();
+    for (const entry of edits) {
+      if (!canEdit(h, entry.source, entry.col)) {
+        rejected.push({ edit: entry, reason: 'read-only', message: 'The cell is read-only' });
+        continue;
+      }
+      const parsed = validated(h, entry.source, entry.col, entry.value, entry.text);
+      if (!parsed.ok) {
+        rejected.push({ edit: entry, reason: 'invalid', message: parsed.message });
+        continue;
+      }
+      const item = { source: entry.source, col: entry.col, value: parsed.value };
+      items.push(item);
+      origin.set(item, entry);
+    }
+    const done = write(h, items, (item) => {
+      const from = origin.get(item);
+      if (from) {
+        rejected.push({
+          edit: from,
+          reason: 'read-only',
+          message: 'The value could not be stored',
+        });
+      }
+    });
+    record(done);
+    return { applied: done.length, rejected };
+  }
+
+  /** The cells Delete acts on: every cell of the selected ranges, else the active cell. */
+  function selectedCells(h: GridHost, active: CellRef): Array<[row: number, col: Col]> | null {
+    const cells: Array<[number, Col]> = [];
+    const ranges = props(h).ranges;
+    const list = Array.isArray(ranges) ? (ranges as RangeLike[]) : [];
+    if (list.length === 0) return [[active.row, active.col.col]];
+    const seen = new Set<string>();
+    const cols = h.layout.cols;
+    for (const range of list) {
+      const from = h.layout.byId.get(range.startColumn);
+      const to = h.layout.byId.get(range.endColumn);
+      if (!from || !to) continue;
+      const bottom = Math.min(range.endRow, h.view.rowCount - 1);
+      if ((bottom - range.startRow + 1) * (to.index - from.index + 1) > MAX_CLEAR_CELLS)
+        return null;
+      for (let row = range.startRow; row <= bottom; row++) {
+        for (let c = from.index; c <= to.index; c++) {
+          const key = list.length > 1 ? `${row}|${c}` : '';
+          if (key && seen.has(key)) continue;
+          if (key) seen.add(key);
+          cells.push([row, cols[c].col]);
+          if (cells.length > MAX_CLEAR_CELLS) return null;
+        }
+      }
+    }
+    return cells;
+  }
+
+  /**
+   * Delete: empty the selected cells the user may edit, as edits. Each cell is asked for with
+   * `ae-grid-cell-edit` like a committed editor; in `apply` mode the cells that were not refused
+   * are written as one undo step. Checkbox cells keep their value: they have no empty state.
+   */
+  function clearCells(h: GridHost, active: CellRef): boolean {
+    if (!gridEditable(h)) return false;
+    const cells = selectedCells(h, active);
+    if (!cells) {
+      announce(`Too many cells are selected to clear at once; the limit is ${MAX_CLEAR_CELLS}`);
+      return true;
+    }
+    const data = h.source;
+    const applies = props(h).editMode === 'apply';
+    const items: Item[] = [];
+    let refused = 0;
+    for (const [row, col] of cells) {
+      if (h.source !== data) break;
+      const source = h.view.kindAt(row) === ROW_DATA ? h.view.sourceAt(row) : -1;
+      if (source < 0 || col.special || !h.source.isLoaded(source)) continue;
+      if (!canEdit(h, source, col) || col.editor.kind === 'boolean') continue;
+      const old = h.source.value(source, col);
+      const parsed = validated(h, source, col, null, '');
+      if (!parsed.ok) {
+        refused++;
+        continue;
+      }
+      if (sameValue(old, parsed.value)) continue;
+      const detail: AeGridCellEditEventDetail = {
+        rowId: h.source.rowId(source),
+        rowIndex: row,
+        columnId: col.id,
+        oldValue: old,
+        newValue: parsed.value,
+        source: 'user',
+      };
+      if (!h.emit('ae-grid-cell-edit', detail, true)) continue;
+      items.push({ source, col, value: parsed.value });
+    }
+    let cleared = 0;
+    if (applies && h.source === data && items.length > 0) {
+      syncHistory(h);
+      const done = write(h, items);
+      record(done);
+      cleared = done.length;
+    }
+    if (applies || refused > 0) {
+      const what = `${cleared} ${cleared === 1 ? 'cell' : 'cells'} cleared`;
+      announce(refused > 0 ? `${what}; ${refused} must have a value` : what);
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- input
@@ -888,6 +1090,8 @@ export function editingLayer(): EditingLayer {
           return begin(active.row, colId, 'end');
         case 'Backspace':
           return begin(active.row, colId, 'replace', '');
+        case 'Delete':
+          return !event.shiftKey && clearCells(h, active);
         default:
           // Space belongs to row selection; named keys ("ArrowUp") are longer than one character.
           if (event.key === ' ' || [...event.key].length !== 1) return false;
@@ -931,6 +1135,12 @@ export function editingLayer(): EditingLayer {
     afterPaint(): void {
       const h = host;
       if (!h || painting) return;
+      if (queued.length > 0) {
+        // `applyEdits()` calls made before the first render: the data is there now.
+        const calls = queued;
+        queued = [];
+        for (const edits of calls) apply(edits);
+      }
       // Rows painted before the grid became editable (or stopped being) carry stale aria-readonly.
       const now = gridEditable(h);
       if (paintedEditable === null) paintedEditable = now;
@@ -1002,6 +1212,7 @@ export function editingLayer(): EditingLayer {
     },
 
     apply,
+    applyUser,
     undo: (fromKeyboard) => replay('undo', fromKeyboard),
     redo: (fromKeyboard) => replay('redo', fromKeyboard),
     start: (rowIndex, columnId) => begin(rowIndex, columnId, 'all'),

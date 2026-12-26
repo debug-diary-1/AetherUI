@@ -377,6 +377,10 @@ export class AeGrid extends LitElement {
 
   // Active cell
   private _activeRow = HEADER_ROW;
+  /** The view is an empty stand-in for rows the pipeline has not produced yet. */
+  private _placeholder = false;
+  /** Where the active cell was when the stand-in view took its row away: view row and source index. */
+  private _heldActive: { row: number; source: number } | null = null;
   private _activeColId: string | null = null;
   /** Source index of the active data row, so it can be followed through sort and filter. */
   private _activeSource = -1;
@@ -1152,6 +1156,8 @@ export class AeGrid extends LitElement {
   private _setSource(): void {
     const previous = this._source;
     const activeId = this._activeSource >= 0 ? previous.rowId(this._activeSource) : null;
+    const held = this._heldActive;
+    const heldId = held && held.source >= 0 ? previous.rowId(held.source) : null;
     const selectedIds =
       this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
     this._source = createRowSource(this._dataInput, this._rowId);
@@ -1164,6 +1170,7 @@ export class AeGrid extends LitElement {
     }
     this._selectionVersion++;
     if (activeId !== null) this._activeSource = this._source.indexOfId(activeId);
+    if (held) held.source = heldId !== null ? this._source.indexOfId(heldId) : -1;
     const plain =
       !this._modelsDirty &&
       this._sort.length === 0 &&
@@ -1176,6 +1183,7 @@ export class AeGrid extends LitElement {
     this._view = plain
       ? new IndexView(null, this._source.rowCount)
       : new IndexView(new Uint32Array(0), 0);
+    this._placeholder = !plain;
     this._contentVersion++;
     this._pipelineDirty = true;
   }
@@ -1293,7 +1301,16 @@ export class AeGrid extends LitElement {
 
   /** A new view arrived from the pipeline: keep the active cell on its row. */
   private _adoptView(pipelineView: RowView): void {
-    const previousRow = this._activeRow;
+    let previousRow = this._activeRow;
+    // The active cell was parked on the header while there was nothing to show (see
+    // `_validateActive`): it goes back to its row, unless it was moved meanwhile.
+    const held = this._heldActive;
+    this._heldActive = null;
+    this._placeholder = false;
+    if (held && previousRow === HEADER_ROW) {
+      previousRow = held.row;
+      this._activeSource = held.source;
+    }
     this._pipelineView = pipelineView;
     let view = pipelineView;
     for (const layer of this._layers) {
@@ -1481,6 +1498,12 @@ export class AeGrid extends LitElement {
     }
     const count = this._view.rowCount;
     if (this._activeRow >= count) {
+      // New data with a sort, filter or grouping in effect shows no rows until the pipeline has
+      // run (in a Worker for large data, so for several frames). The active cell has to be
+      // somewhere meanwhile, but where it was is remembered and restored with the new view.
+      if (this._placeholder && this._activeRow >= 0 && !this._heldActive) {
+        this._heldActive = { row: this._activeRow, source: this._activeSource };
+      }
       this._activeRow = count - 1;
       this._activeSource = this._activeRow >= 0 ? this._view.sourceAt(this._activeRow) : -1;
     }
@@ -1525,6 +1548,7 @@ export class AeGrid extends LitElement {
   /** Change the active cell, bring it into view, render it and optionally focus it. */
   private _setActive(row: number, colId: string, focus: boolean, reveal = true): void {
     const changed = row !== this._activeRow || colId !== this._activeColId;
+    this._heldActive = null;
     this._activeRow = row;
     this._activeColId = colId;
     this._activeSource = row >= 0 ? this._view.sourceAt(row) : -1;
@@ -2067,6 +2091,8 @@ export class AeGrid extends LitElement {
         grid.requestUpdate();
       },
       // --- cell editing (it also uses `column` above)
+      applyUserEdits: (edits) =>
+        grid._editing && grid._editMode === 'apply' ? grid._editing.applyUser(edits) : null,
       suspendKeys: (suspended) => {
         grid._keysSuspended = suspended;
       },

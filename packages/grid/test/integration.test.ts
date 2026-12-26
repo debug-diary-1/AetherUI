@@ -2071,3 +2071,961 @@ describe('ae-grid integration: one million grouped rows', () => {
     bounded();
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Cell editing with ranges, clipboard, export, grouping, column menus and filters.
+// ---------------------------------------------------------------------------------------------
+
+interface Order {
+  id: string;
+  item: string;
+  qty: number | null;
+  city: string;
+  day: string | null;
+  paid: boolean;
+  locked: boolean;
+  note: string;
+}
+
+const ORDER_CITIES = ['Lima', 'Oslo', 'Pune'];
+
+function orders(count: number): Order[] {
+  const out: Order[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push({
+      id: `o${i}`,
+      item: `Item ${i}`,
+      qty: (i * 7) % 40,
+      city: ORDER_CITIES[i % 3],
+      day: `2024-05-${String((i % 28) + 1).padStart(2, '0')}`,
+      paid: i % 2 === 0,
+      locked: i % 10 === 9,
+      note: `note ${i}`,
+    });
+  }
+  return out;
+}
+
+const orderColumns = [
+  { id: 'id', header: 'ID', width: 70 },
+  {
+    id: 'item',
+    header: 'Item',
+    width: 130,
+    editable: true,
+    editor: { required: true, maxLength: 20 },
+  },
+  {
+    id: 'qty',
+    header: 'Qty',
+    type: 'number' as const,
+    width: 90,
+    editable: true,
+    editor: { min: 0, max: 1000 },
+    aggregate: 'sum' as const,
+  },
+  {
+    id: 'city',
+    header: 'City',
+    width: 110,
+    editable: true,
+    editor: {
+      kind: 'select' as const,
+      required: true,
+      options: ORDER_CITIES.map((value) => ({ value })),
+    },
+  },
+  { id: 'day', header: 'Day', type: 'date' as const, width: 130, editable: true },
+  { id: 'paid', header: 'Paid', type: 'boolean' as const, width: 80, editable: true },
+  { id: 'note', header: 'Note', width: 110 },
+];
+
+const editorEl = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[part="editor"]');
+const editing = (grid: AeGrid) => editorEl(grid) !== null;
+const editorInput = (grid: AeGrid) =>
+  root(grid).querySelector('[part="editor"] [part="editor-input"]') as HTMLInputElement;
+
+/** Replace the text of the open editor the way typing does. */
+function typeInEditor(grid: AeGrid, text: string): void {
+  const el = editorInput(grid);
+  el.value = text;
+  el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+}
+
+interface CellEdit {
+  rowId: string | number;
+  columnId: string;
+  oldValue: unknown;
+  newValue: unknown;
+  source: string;
+}
+
+async function mountOrders(count = 60, props: Record<string, unknown> = {}) {
+  const list = orders(count);
+  const grid = await mount(
+    { columns: orderColumns, data: list, rowId: 'id', readOnlyField: 'locked', ...props },
+    { width: 900, height: 400 },
+  );
+  return { grid, list };
+}
+
+/** Reference: rows and the sum of `qty` per city. */
+function orderTotals(list: Order[]) {
+  const out = new Map<string, { count: number; sum: number }>();
+  for (const order of list) {
+    const entry = out.get(order.city) ?? { count: 0, sum: 0 };
+    entry.count++;
+    entry.sum += order.qty ?? 0;
+    out.set(order.city, entry);
+  }
+  return out;
+}
+
+/** What the grid reports for its groups and its total row. */
+function shownTotals(grid: AeGrid) {
+  const out = new Map<string, { count: number; sum: number }>();
+  let total: { count: number; sum: number } | null = null;
+  for (let i = 0; i < grid.rowCount; i++) {
+    const info = grid.getRow(i);
+    if (info?.kind === 'group') {
+      out.set(String(info.group.key), {
+        count: info.group.count,
+        sum: info.group.aggregates.qty as number,
+      });
+    } else if (info?.kind === 'total') {
+      total = { count: info.count, sum: info.aggregates.qty as number };
+    }
+  }
+  return { groups: out, total };
+}
+
+describe('ae-grid integration: who gets a key when cells can be edited', () => {
+  it('leaves group rows to grouping, starts edits on data cells, and never on headers', async () => {
+    const { grid } = await mountOrders(60, {
+      editMode: 'apply',
+      group: [{ column: 'city' }],
+      grandTotal: true,
+      filterRow: true,
+    });
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    const expands = collect<{ expanded: boolean }>(grid, 'ae-grid-expand');
+    const edits = collect<CellEdit>(grid, 'ae-grid-cell-edit');
+    const total = grid.rowCount - 1;
+
+    // A group row: Enter and Space toggle it, the arrows open and close it. No editor, ever.
+    grid.focusCell(0, 'item');
+    for (const [key, expanded] of [
+      ['Enter', false],
+      [' ', true],
+      ['ArrowLeft', false],
+      ['ArrowRight', true],
+    ] as const) {
+      expect(press(grid, key), key).to.equal(false);
+      await grid.whenIdle();
+      expect(expands[expands.length - 1].expanded, key).to.equal(expanded);
+      expect(editing(grid), key).to.equal(false);
+    }
+    for (const key of ['F2', 'x', '5', 'Backspace']) {
+      press(grid, key);
+      expect(editing(grid), key).to.equal(false);
+    }
+    press(grid, 'Delete');
+    expect(edits.length).to.equal(0);
+    expect(expands.length).to.equal(4);
+    expect(grid.getRowKind(0)).to.equal('group');
+
+    // The total row has nothing to edit either.
+    grid.focusCell(total, 'qty');
+    for (const key of ['Enter', 'F2', 'x']) {
+      press(grid, key);
+      expect(editing(grid), key).to.equal(false);
+    }
+
+    // A data cell: Enter, F2 and a printable key open the editor before ranges sees the key.
+    grid.focusCell(1, 'item');
+    for (const [key, value] of [
+      ['Enter', 'Item 0'],
+      ['F2', 'Item 0'],
+      ['Q', 'Q'],
+    ] as const) {
+      expect(press(grid, key), key).to.equal(false);
+      expect(editing(grid), key).to.equal(true);
+      expect(editorInput(grid).value, key).to.equal(value);
+      expect(
+        (editorEl(grid) as HTMLElement).parentElement?.getAttribute('data-column-id'),
+      ).to.equal('item');
+      editorInput(grid).dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      expect(editing(grid), key).to.equal(false);
+    }
+    expect(grid.ranges).to.deep.equal([]);
+    expect(expands.length).to.equal(4);
+
+    // A header cell: its keys are the header's and the column menu's.
+    const sorts = collect<unknown>(grid, 'ae-grid-sort');
+    grid.focusCell(-1, 'item');
+    press(grid, 'x');
+    press(grid, 'Backspace');
+    press(grid, 'Delete');
+    expect(editing(grid)).to.equal(false);
+    press(grid, 'Enter');
+    await grid.whenIdle();
+    expect(sorts.length).to.equal(1);
+    press(grid, 'ArrowDown', { altKey: true });
+    await grid.whenIdle();
+    expect(isOpen(grid)).to.equal(true);
+    // Letters typed in the menu move among its items.
+    press(grid, 'h');
+    expect(root(grid).activeElement?.textContent).to.equal('Hide column');
+    expect(editing(grid)).to.equal(false);
+    press(grid, 'Escape');
+    expect(isOpen(grid)).to.equal(false);
+    // F2 on a header goes to its filter input, which is not a cell editor.
+    press(grid, 'F2');
+    const input = filterInput(grid, 'item');
+    expect(root(grid).activeElement === input).to.equal(true);
+    for (const key of ['Enter', 'F2', 'x', 'Delete', 'Backspace']) {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }),
+      );
+      expect(editing(grid), key).to.equal(false);
+    }
+    await typeAndEnter(grid, input, 'Item 1');
+    expect(grid.filters.item).to.deep.include({ kind: 'text' });
+    expect(edits.length).to.equal(0);
+  });
+
+  it('gives every key and clipboard event to an open editor', async () => {
+    const { grid, list } = await mountOrders(60, {
+      editMode: 'apply',
+      selectionMode: 'multiple',
+      group: [{ column: 'city' }],
+    });
+    grid.expandAll();
+    await grid.whenIdle();
+    grid.focusCell(2, 'item');
+    press(grid, 'ArrowDown', { shiftKey: true });
+    press(grid, 'ArrowRight', { shiftKey: true });
+    const range = [{ startRow: 2, endRow: 3, startColumn: 'item', endColumn: 'qty' }];
+    expect(grid.ranges).to.deep.equal(range);
+    const events: string[] = [];
+    for (const name of [
+      'ae-grid-range-change',
+      'ae-grid-copy',
+      'ae-grid-paste',
+      'ae-grid-expand',
+      'ae-grid-selection-change',
+      'ae-grid-sort',
+      'ae-grid-cell-edit',
+    ]) {
+      grid.addEventListener(name, () => events.push(name));
+    }
+    // F2 opens the editor on the anchor; the range stays where it is.
+    expect(press(grid, 'F2')).to.equal(false);
+    expect(editing(grid)).to.equal(true);
+    expect(grid.ranges).to.deep.equal(range);
+    const control = editorInput(grid);
+    const before = snapshot(grid);
+    const keys: Array<[string, KeyboardEventInit?]> = [
+      ['ArrowLeft'],
+      ['ArrowRight'],
+      ['ArrowUp'],
+      ['ArrowDown'],
+      ['ArrowLeft', { shiftKey: true }],
+      ['ArrowDown', { shiftKey: true }],
+      ['ArrowRight', { ctrlKey: true, shiftKey: true }],
+      ['Home'],
+      ['End'],
+      ['Home', { ctrlKey: true }],
+      ['PageDown'],
+      [' '],
+      ['a'],
+      ['a', { ctrlKey: true }],
+      ['c', { ctrlKey: true }],
+      ['v', { ctrlKey: true }],
+      ['z', { ctrlKey: true }],
+      ['y', { ctrlKey: true }],
+      ['Delete'],
+      ['Backspace'],
+      ['F2'],
+      ['ArrowDown', { altKey: true }],
+      ['F10', { shiftKey: true }],
+    ];
+    for (const [key, init] of keys) {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        ...init,
+      });
+      control.dispatchEvent(event);
+      const name = `${key} ${JSON.stringify(init ?? {})}`;
+      expect(event.defaultPrevented, name).to.equal(false);
+      expect(editing(grid), name).to.equal(true);
+      expect(root(grid).activeElement === control, name).to.equal(true);
+    }
+    // Copy and paste inside the editor are the control's own.
+    expect(clipboardEvent('copy', control).defaultPrevented).to.equal(false);
+    expect(clipboardEvent('paste', control, 'x\ty').defaultPrevented).to.equal(false);
+    await grid.whenIdle();
+    expect(snapshot(grid)).to.equal(before);
+    expect(isOpen(grid)).to.equal(false);
+    expect(events).to.deep.equal([]);
+    expect(list[0].item).to.equal('Item 0');
+
+    // Escape: first the editor (the change is discarded), then the range.
+    typeInEditor(grid, 'Changed');
+    control.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    expect(editing(grid)).to.equal(false);
+    expect(grid.ranges).to.deep.equal(range);
+    expect(events).to.deep.equal([]);
+    expect(press(grid, 'Escape')).to.equal(false);
+    expect(grid.ranges).to.deep.equal([]);
+  });
+});
+
+describe('ae-grid integration: paste, Delete and undo', () => {
+  it('reports a paste and writes nothing while the application applies edits', async () => {
+    const { grid, list } = await mountOrders();
+    const before = JSON.stringify(list);
+    const pastes = collect<{ changes: unknown[]; applied?: number }>(grid, 'ae-grid-paste');
+    grid.focusCell(1, 'item');
+    const event = clipboardEvent('paste', root(grid).activeElement as Element, 'New\t5\nOther\t6');
+    expect(event.defaultPrevented).to.equal(true);
+    await grid.whenIdle();
+    expect(pastes.length).to.equal(1);
+    expect(pastes[0].changes).to.deep.equal([
+      { rowId: 'o1', rowIndex: 1, columnId: 'item', value: 'New', text: 'New' },
+      { rowId: 'o1', rowIndex: 1, columnId: 'qty', value: 5, text: '5' },
+      { rowId: 'o2', rowIndex: 2, columnId: 'item', value: 'Other', text: 'Other' },
+      { rowId: 'o2', rowIndex: 2, columnId: 'qty', value: 6, text: '6' },
+    ]);
+    expect('applied' in pastes[0]).to.equal(false);
+    expect(JSON.stringify(list)).to.equal(before);
+    expect(grid.undo()).to.equal(false);
+    // Delete asks for each cell and writes nothing either.
+    const edits = collect<CellEdit>(grid, 'ae-grid-cell-edit');
+    press(grid, 'Delete');
+    expect(edits).to.deep.equal([
+      { rowId: 'o1', rowIndex: 1, columnId: 'qty', oldValue: 7, newValue: null, source: 'user' },
+      { rowId: 'o2', rowIndex: 2, columnId: 'qty', oldValue: 14, newValue: null, source: 'user' },
+    ]);
+    expect(JSON.stringify(list)).to.equal(before);
+    // The changes of a paste are edits: handing them to applyEdits writes them, as one step.
+    expect(grid.applyEdits(pastes[0].changes as never)).to.deep.equal({ applied: 4, rejected: [] });
+    expect(list[1].item).to.equal('New');
+    expect(list[2].qty).to.equal(6);
+    expect(grid.undo()).to.equal(true);
+    expect(JSON.stringify(list)).to.equal(before);
+  });
+
+  it("applies an unprevented paste as one undo step under the editors' rules", async () => {
+    const { grid, list } = await mountOrders(60, { editMode: 'apply' });
+    const original = JSON.stringify(list);
+    const edits = collect<CellEdit>(grid, 'ae-grid-cell-edit');
+    grid.focusCell(7, 'item');
+    // Rows 7 to 9 (row 9 is locked), columns Item to Note.
+    const text = [
+      ['Seven', '70', 'Oslo', '2025-01-02', 'true', 'n'],
+      ['x'.repeat(21), '5000', 'Rome', 'not a date', 'false', 'n'],
+      ['Nine', '9', 'Pune', '2025-01-03', 'true', 'n'],
+    ]
+      .map((line) => line.join('\t'))
+      .join('\n');
+    const detail = grid.paste(text) as {
+      changes: unknown[];
+      rejected: Array<{ rowId: string; columnId: string; reason: string }>;
+      applied: number;
+    };
+    await grid.whenIdle();
+    // Row 7: every editable cell that changes. `city` was Oslo already, `paid` false -> true.
+    expect(list[7]).to.deep.include({
+      item: 'Seven',
+      qty: 70,
+      city: 'Oslo',
+      day: '2025-01-02',
+      paid: true,
+    });
+    expect(list[7].note).to.equal('note 7');
+    // Row 8: only `paid` passes the rules (true -> false).
+    expect(list[8]).to.deep.include({
+      item: 'Item 8',
+      qty: 16,
+      city: 'Pune',
+      day: '2024-05-09',
+      paid: false,
+    });
+    // Row 9 is read-only.
+    expect(JSON.stringify(list[9])).to.equal(JSON.stringify(orders(10)[9]));
+    expect(detail.applied).to.equal(5);
+    expect(
+      detail.rejected.map((entry) => `${entry.rowId}.${entry.columnId}:${entry.reason}`).sort(),
+    ).to.deep.equal(
+      [
+        'o7.note:read-only',
+        'o8.item:invalid',
+        'o8.qty:invalid',
+        'o8.city:invalid',
+        'o8.day:not-a-date',
+        'o8.note:read-only',
+        'o9.item:read-only',
+        'o9.qty:read-only',
+        'o9.city:read-only',
+        'o9.day:read-only',
+        'o9.paid:read-only',
+        'o9.note:read-only',
+      ].sort(),
+    );
+    expect(live()).to.contain('5 cells pasted');
+    // The paste was asked for as a whole: no event per cell.
+    expect(edits.length).to.equal(0);
+    // The pasted rectangle is selected, and copying it gives the edited values back.
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 7, endRow: 9, startColumn: 'item', endColumn: 'note' },
+    ]);
+    const copy = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    expect(copy.text.split('\n')[0]).to.equal('Seven\t70\tOslo\t2025-01-02\ttrue\tnote 7');
+    const csv = await (await grid.exportCsv({ columns: ['id', 'item', 'qty'] })).text();
+    expect(csv.split('\r\n')[8]).to.equal('o7,Seven,70');
+
+    // One undo takes the whole paste back (asking for each cell), one redo repeats it.
+    const pasted = JSON.stringify(list);
+    expect(grid.undo()).to.equal(true);
+    expect(JSON.stringify(list)).to.equal(original);
+    expect(edits.length).to.equal(5);
+    expect(edits.every((edit) => edit.source === 'undo')).to.equal(true);
+    expect(grid.undo()).to.equal(false);
+    expect(grid.redo()).to.equal(true);
+    expect(JSON.stringify(list)).to.equal(pasted);
+    grid.undo();
+
+    // Ctrl+V does the same; a listener can take changes out, or refuse the paste.
+    grid.addEventListener(
+      'ae-grid-paste',
+      (event) => {
+        const changes = (event as CustomEvent<{ changes: Array<{ columnId: string }> }>).detail
+          .changes;
+        changes.splice(
+          changes.findIndex((change) => change.columnId === 'qty'),
+          1,
+        );
+      },
+      { once: true },
+    );
+    press(grid, 'Escape');
+    grid.focusCell(0, 'item');
+    clipboardEvent('paste', root(grid).activeElement as Element, 'Zero\t1');
+    await grid.whenIdle();
+    expect(list[0]).to.deep.include({ item: 'Zero', qty: 0 });
+    grid.addEventListener('ae-grid-paste', (event) => event.preventDefault(), { once: true });
+    clipboardEvent('paste', root(grid).activeElement as Element, 'Never\t2');
+    await grid.whenIdle();
+    expect(list[0]).to.deep.include({ item: 'Zero', qty: 0 });
+    expect(grid.undo()).to.equal(true);
+    expect(JSON.stringify(list)).to.equal(original);
+  });
+
+  it('clears the selected editable cells with Delete as one undo step', async () => {
+    const { grid, list } = await mountOrders(60, { editMode: 'apply' });
+    const original = JSON.stringify(list);
+    const edits = collect<CellEdit>(grid, 'ae-grid-cell-edit');
+    // One cell.
+    grid.focusCell(3, 'qty');
+    expect(press(grid, 'Delete')).to.equal(false);
+    expect(list[3].qty).to.equal(null);
+    expect(edits).to.deep.equal([
+      { rowId: 'o3', rowIndex: 3, columnId: 'qty', oldValue: 21, newValue: null, source: 'user' },
+    ]);
+    expect(editing(grid)).to.equal(false);
+    expect(focused(grid)).to.deep.equal([5, 3]);
+    // A required cell keeps its value, and says why.
+    grid.focusCell(3, 'item');
+    press(grid, 'Delete');
+    expect(list[3].item).to.equal('Item 3');
+    expect(live()).to.contain('must have a value');
+    expect(grid.undo()).to.equal(true);
+    expect(JSON.stringify(list)).to.equal(original);
+
+    // A range: rows 7 to 9, Item to Note. Item and City are required, Paid is a checkbox, Note
+    // is not editable and row 9 is locked, so Qty and Day of rows 7 and 8 are cleared.
+    edits.length = 0;
+    grid.ranges = [{ startRow: 7, endRow: 9, startColumn: 'item', endColumn: 'note' }];
+    grid.focusCell(7, 'item');
+    grid.ranges = [{ startRow: 7, endRow: 9, startColumn: 'item', endColumn: 'note' }];
+    press(grid, 'Delete');
+    await grid.whenIdle();
+    expect(edits.map((edit) => `${edit.rowId}.${edit.columnId}`)).to.deep.equal([
+      'o7.qty',
+      'o7.day',
+      'o8.qty',
+      'o8.day',
+    ]);
+    expect(list[7]).to.deep.include({ item: 'Item 7', qty: null, day: null, paid: false });
+    expect(list[8]).to.deep.include({ qty: null, day: null, city: 'Pune' });
+    expect(JSON.stringify(list[9])).to.equal(JSON.stringify(orders(10)[9]));
+    expect(live()).to.contain('4 cells cleared');
+    // The range is still selected; one undo restores all four cells.
+    expect(grid.ranges.length).to.equal(1);
+    expect(grid.undo()).to.equal(true);
+    expect(JSON.stringify(list)).to.equal(original);
+    expect(grid.undo()).to.equal(false);
+
+    // A listener can refuse single cells.
+    grid.addEventListener('ae-grid-cell-edit', (event) => {
+      if ((event as CustomEvent<CellEdit>).detail.rowId === 'o7') event.preventDefault();
+    });
+    press(grid, 'Delete');
+    expect(list[7].qty).to.equal(9);
+    expect(list[8].qty).to.equal(null);
+
+    // A grid without editable columns does not claim the key.
+    const plain = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    plain.focusCell(1, 'name');
+    expect(press(plain, 'Delete')).to.equal(true);
+  });
+
+  it('applies edits requested before the first render', async () => {
+    const list = orders(20);
+    const grid = document.createElement('ae-grid') as AeGrid;
+    grid.setAttribute('aria-label', 'Early edits');
+    grid.style.cssText = 'display:block;width:800px;height:300px';
+    Object.assign(grid, { columns: orderColumns, data: list, rowId: 'id' });
+    document.body.append(grid);
+    try {
+      expect(grid.applyEdits([{ rowId: 'o3', columnId: 'qty', value: 99 }])).to.deep.equal({
+        applied: 0,
+        rejected: [],
+      });
+      grid.applyEdits([{ rowId: 'o4', columnId: 'item', value: 'Early' }]);
+      await grid.whenIdle();
+      expect(list[3].qty).to.equal(99);
+      expect(list[4].item).to.equal('Early');
+      expect(grid.getCellElement(3, 'qty')?.textContent).to.equal('99');
+      // Each call is its own undo step, as it is after the first render.
+      expect(grid.undo()).to.equal(true);
+      expect(list[4].item).to.equal('Item 4');
+      expect(list[3].qty).to.equal(99);
+      expect(grid.undo()).to.equal(true);
+      expect(list[3].qty).to.equal(21);
+    } finally {
+      grid.remove();
+    }
+  });
+});
+
+describe('ae-grid integration: edits under grouping, sorting and filters', () => {
+  it('updates aggregates and the total, and moves a row whose group value was edited', async () => {
+    const { grid, list } = await mountOrders(60, {
+      editMode: 'apply',
+      group: [{ column: 'city' }],
+      grandTotal: true,
+    });
+    grid.expandAll();
+    await grid.whenIdle();
+    const view = JSON.stringify(grid.getView({ ranges: true }));
+    const check = () => {
+      const want = orderTotals(list);
+      const shown = shownTotals(grid);
+      expect([...shown.groups.keys()]).to.deep.equal([...want.keys()].sort());
+      for (const [city, entry] of want) expect(shown.groups.get(city), city).to.deep.equal(entry);
+      expect(shown.total).to.deep.equal({
+        count: list.length,
+        sum: list.reduce((sum, order) => sum + (order.qty ?? 0), 0),
+      });
+    };
+    check();
+
+    // An aggregated column, through the editor.
+    expect(grid.getRow(1)?.rowId).to.equal('o0');
+    expect(grid.startEditing(1, 'qty')).to.equal(true);
+    typeInEditor(grid, '500');
+    editorInput(grid).dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await grid.whenIdle();
+    expect(list[0].qty).to.equal(500);
+    check();
+    const groupValue = (row(grid, 0) as Element).querySelector(
+      '[part="group-value"][data-column-id="qty"]',
+    ) as HTMLElement;
+    expect((groupValue.lastChild as Text).data).to.equal(
+      String(orderTotals(list).get('Lima')?.sum),
+    );
+
+    // The grouped column, through the select editor: the row moves to its new group.
+    const from = grid.indexOfRow('o3');
+    expect(grid.startEditing(from, 'city')).to.equal(true);
+    const select = editorInput(grid) as unknown as HTMLSelectElement;
+    expect(select.localName).to.equal('select');
+    select.selectedIndex = ORDER_CITIES.indexOf('Pune');
+    select.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    select.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await grid.whenIdle();
+    expect(list[3].city).to.equal('Pune');
+    check();
+    const to = grid.indexOfRow('o3');
+    expect(to).to.not.equal(from);
+    let group = to;
+    while (grid.getRowKind(group) !== 'group') group--;
+    expect(grid.getRow(group)).to.deep.nested.include({ 'group.key': 'Pune' });
+    expect(editing(grid)).to.equal(false);
+
+    // A paste and a Delete over rows of two groups.
+    grid.focusCell(1, 'qty');
+    grid.paste('1\n2\n3');
+    await grid.whenIdle();
+    check();
+    grid.ranges = [
+      { startRow: 0, endRow: grid.rowCount - 1, startColumn: 'qty', endColumn: 'qty' },
+    ];
+    press(grid, 'Delete');
+    await grid.whenIdle();
+    check();
+    expect(shownTotals(grid).total?.sum).to.equal(
+      list.filter((order) => order.locked).reduce((sum, order) => sum + (order.qty ?? 0), 0),
+    );
+    // Undo and redo run the aggregates again.
+    for (let i = 0; i < 4; i++) {
+      expect(grid.undo()).to.equal(true);
+      await grid.whenIdle();
+      check();
+    }
+    expect(JSON.stringify(list)).to.equal(JSON.stringify(orders(60)));
+    expect(grid.undo()).to.equal(false);
+    grid.redo();
+    await grid.whenIdle();
+    check();
+    // Nothing of this is part of the view.
+    press(grid, 'Escape');
+    expect(JSON.stringify(grid.getView({ ranges: true }))).to.equal(
+      view.replace('"ranges":[]', `"ranges":${JSON.stringify(grid.ranges)}`),
+    );
+    expect(JSON.stringify(grid.view)).to.equal(
+      JSON.stringify(JSON.parse(view), (k, v) => (k === 'ranges' ? undefined : v)),
+    );
+  });
+
+  it('marks cells read-only and selected at once, and is accessible while editing in a treegrid', async () => {
+    const { grid } = await mountOrders(60, {
+      editMode: 'apply',
+      group: [{ column: 'city' }],
+      grandTotal: true,
+      filterRow: true,
+    });
+    grid.expandAll();
+    await grid.whenIdle();
+    // Row 4 of the view is o9 (locked) in the first group: Lima holds o0, o3, o6, o9, ...
+    const locked = grid.indexOfRow('o9');
+    grid.ranges = [
+      { startRow: locked - 1, endRow: locked, startColumn: 'item', endColumn: 'note' },
+    ];
+    await grid.whenIdle();
+    const attributes = (rowIndex: number, id: string) => {
+      const el = grid.getCellElement(rowIndex, id) as HTMLElement;
+      return [el.getAttribute('aria-readonly'), el.getAttribute('aria-selected')];
+    };
+    expect(attributes(locked - 1, 'item')).to.deep.equal([null, 'true']);
+    expect(attributes(locked - 1, 'note')).to.deep.equal(['true', 'true']);
+    expect(attributes(locked, 'item')).to.deep.equal(['true', 'true']);
+    expect(attributes(locked, 'id')).to.deep.equal(['true', 'false']);
+    expect(attributes(locked - 2, 'qty')).to.deep.equal([null, 'false']);
+    expect(grid.getAttribute('role')).to.equal('treegrid');
+    await expect(grid).to.be.accessible();
+
+    // With an editor open, valid and invalid.
+    expect(grid.startEditing(locked - 1, 'qty')).to.equal(true);
+    await expect(grid).to.be.accessible();
+    typeInEditor(grid, '5000');
+    editorInput(grid).dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    expect(editing(grid)).to.equal(true);
+    expect(editorInput(grid).getAttribute('aria-invalid')).to.equal('true');
+    await expect(grid).to.be.accessible();
+    expect(grid.stopEditing(true)).to.equal(true);
+    // A locked cell does not open, also not from a range.
+    expect(grid.startEditing(locked, 'qty')).to.equal(false);
+    grid.focusCell(locked, 'qty');
+    press(grid, 'Enter');
+    expect(editing(grid)).to.equal(false);
+  });
+
+  it('keeps the active cell on its row when large data is replaced under a sort', async () => {
+    const big = columnar(60_000, 3);
+    const grid = await mount({
+      columns: big.columns,
+      data: big.data,
+      sort: [{ column: 'c1', direction: 'asc' }],
+    });
+    grid.focusCell(7, 'c1');
+    const id = grid.getRow(7)?.rowId;
+    expect(grid.activeCell).to.deep.include({ rowIndex: 7, rowId: id });
+    // The same rows again, as an application does after it saved an edit.
+    const next = columnar(60_000, 3);
+    grid.data = next.data;
+    await grid.whenIdle();
+    expect(grid.activeCell).to.deep.include({ rowIndex: 7, rowId: id, columnId: 'c1' });
+    expect(focused(grid)).to.deep.equal([9, 2]);
+    // With row ids the cell follows its row to wherever the new data sorts it.
+    const rowsOf = (count: number, bump: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `r${i}`,
+        value: ((Math.imul(i + 1, 2654435761) >>> 0) % 100000) + (i === 12345 ? bump : 0),
+      }));
+    const keyed = await mount({
+      columns: [
+        { id: 'id', width: 120 },
+        { id: 'value', type: 'number', width: 120 },
+      ],
+      data: rowsOf(60_000, 0),
+      rowId: 'id',
+      sort: [{ column: 'value', direction: 'asc' }],
+    });
+    const at = keyed.indexOfRow('r12345');
+    keyed.focusCell(at, 'value');
+    keyed.data = rowsOf(60_000, 1_000_000);
+    await keyed.whenIdle();
+    expect(keyed.activeCell).to.deep.include({ rowIndex: 59_999, rowId: 'r12345' });
+    expect(focused(keyed)).to.deep.equal([60_001, 2]);
+    // The header stays the header.
+    keyed.focusCell(-1, 'value');
+    keyed.data = rowsOf(60_000, 0);
+    await keyed.whenIdle();
+    expect(keyed.activeCell).to.deep.include({ rowIndex: -1 });
+  });
+});
+
+describe('ae-grid integration: edits while a column is on its way to the Worker', () => {
+  it('sorts by the edited value when the edit arrives during the hand-over', async function () {
+    this.timeout(60_000);
+    const count = 400_000;
+    const name: string[] = [];
+    for (let i = 0; i < count; i++) name.push(`n${String((i * 7919) % count).padStart(7, '0')}`);
+    const grid = await mount({
+      columns: [
+        { id: 'name', width: 200, editable: true },
+        { id: 'other', width: 100 },
+      ],
+      data: { columns: { name, other: new Float64Array(count) }, rowCount: count },
+      editMode: 'apply',
+    });
+    // Row 5 is in the first slice of the column, which is sent before the first pause.
+    grid.sort = [{ column: 'name', direction: 'asc' }];
+    for (let i = 0; i < 5 && grid.getAttribute('aria-busy') !== 'true'; i++) await wait(0);
+    expect(grid.getAttribute('aria-busy')).to.equal('true');
+    expect(grid.applyEdits([{ rowId: 5, columnId: 'name', value: 'a first' }])).to.deep.include({
+      applied: 1,
+    });
+    // And one more while the second attempt is under way.
+    await wait(5);
+    const busy = grid.getAttribute('aria-busy') === 'true';
+    grid.applyEdits([{ rowId: 399_990, columnId: 'name', value: 'a second' }]);
+    await grid.whenIdle();
+    expect(grid.getRow(0)?.rowId).to.equal(5);
+    if (busy) expect(grid.getRow(1)?.rowId).to.equal(399_990);
+    expect(grid.getCellElement(0, 'name')?.textContent).to.equal('a first');
+    // The filter list counts the edited values too.
+    grid.filters = { name: { kind: 'text', op: 'startsWith', value: 'a ' } };
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(2);
+  });
+});
+
+describe('ae-grid integration: editing one million grouped, sorted and filtered rows', () => {
+  const n = 1_000_000;
+  const id = new Float64Array(n);
+  const low = new Uint8Array(n);
+  const value = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const h = Math.imul(i + 1, 2654435761) >>> 0;
+    id[i] = i;
+    low[i] = h % 7;
+    value[i] = (h >>> 8) % 4001;
+  }
+  const columns = [
+    { id: 'id', type: 'number' as const, width: 100 },
+    {
+      id: 'low',
+      type: 'number' as const,
+      width: 100,
+      editable: true,
+      editor: { min: 0, max: 6, step: 1 },
+    },
+    {
+      id: 'value',
+      type: 'number' as const,
+      width: 140,
+      editable: true,
+      aggregate: 'sum' as const,
+    },
+  ];
+
+  it('re-sorts, re-filters and re-aggregates after edits, a paste and an undo', async function () {
+    this.timeout(180_000);
+    const grid = await mount({
+      columns,
+      data: { columns: { id, low, value }, rowCount: n },
+      editMode: 'apply',
+      group: [{ column: 'low' }],
+      grandTotal: true,
+      sort: [{ column: 'value', direction: 'desc' }],
+      filters: { value: { kind: 'number', op: 'gte', value: 100 } },
+    });
+    const bounded = () => {
+      expect(rows(grid).length).to.be.below(60);
+      expect(root(grid).querySelectorAll('*').length).to.be.below(1500);
+    };
+    const reference = () => {
+      const count = new Float64Array(7);
+      const sum = new Float64Array(7);
+      for (let i = 0; i < n; i++) {
+        // (An emptied cell of a Float64Array is NaN, which passes no filter.)
+        if (!(value[i] >= 100)) continue;
+        count[low[i]]++;
+        sum[low[i]] += value[i];
+      }
+      return { count, sum };
+    };
+    const check = () => {
+      const want = reference();
+      let total = 0;
+      let rowsLeft = 0;
+      for (let g = 0, i = 0; i < grid.rowCount; i++) {
+        const info = grid.getRow(i);
+        if (info?.kind === 'group') {
+          expect(info.group.key).to.equal(g);
+          expect(info.group.count, `count of ${g}`).to.equal(want.count[g]);
+          expect(info.group.aggregates.value, `sum of ${g}`).to.equal(want.sum[g]);
+          total += want.sum[g];
+          rowsLeft += want.count[g];
+          g++;
+          // Skip the rows of an open group.
+          if (info.group.expanded) i += info.group.count;
+        } else if (info?.kind === 'total') {
+          expect(info.aggregates.value).to.equal(total);
+          expect(info.count).to.equal(rowsLeft);
+        }
+      }
+      expect(grid.filteredRowCount).to.equal(rowsLeft);
+    };
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    check();
+    bounded();
+
+    // Through the editor: the largest value of group 0 becomes small but still passes the filter.
+    const first = grid.getRow(1)?.rowId as number;
+    expect(value[first]).to.equal(4000);
+    expect(grid.startEditing(1, 'value')).to.equal(true);
+    typeInEditor(grid, '150');
+    editorInput(grid).dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await grid.whenIdle();
+    expect(value[first]).to.equal(150);
+    check();
+    // The row moved down in its group to where 150 sorts.
+    const moved = grid.indexOfRow(first);
+    expect(moved).to.be.greaterThan(1000);
+    const valueAt = (index: number) => {
+      const info = grid.getRow(index);
+      return info && info.data ? (info.data as { value: number }).value : NaN;
+    };
+    expect(valueAt(moved - 1)).to.be.at.least(150);
+    expect(valueAt(moved + 1)).to.be.at.most(150);
+    bounded();
+
+    // Below the filter: the row leaves the view, the group and the total.
+    const second = grid.getRow(1)?.rowId as number;
+    grid.applyEdits([{ rowId: second, columnId: 'value', value: 5 }]);
+    await grid.whenIdle();
+    expect(grid.indexOfRow(second)).to.equal(-1);
+    check();
+
+    // The grouped column: the row moves to another group.
+    const third = grid.getRow(1)?.rowId as number;
+    expect(low[third]).to.equal(0);
+    expect(grid.startEditing(1, 'low')).to.equal(true);
+    typeInEditor(grid, '3');
+    editorInput(grid).dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await grid.whenIdle();
+    expect(low[third]).to.equal(3);
+    check();
+    bounded();
+
+    // A paste over three rows and a Delete of a range, then everything undone.
+    grid.focusCell(2, 'value');
+    const pasted = grid.paste('3999\n3998\n3997') as { applied: number };
+    expect(pasted.applied).to.equal(3);
+    await grid.whenIdle();
+    check();
+    grid.ranges = [{ startRow: 5, endRow: 204, startColumn: 'value', endColumn: 'value' }];
+    grid.focusCell(5, 'value');
+    grid.ranges = [{ startRow: 5, endRow: 204, startColumn: 'value', endColumn: 'value' }];
+    press(grid, 'Delete');
+    await grid.whenIdle();
+    check();
+    bounded();
+    for (let i = 0; i < 5; i++) {
+      expect(grid.undo(), `undo ${i}`).to.equal(true);
+      await grid.whenIdle();
+    }
+    expect(grid.undo()).to.equal(false);
+    check();
+    expect(value[first]).to.equal(4000);
+    expect(low[third]).to.equal(0);
+    expect(grid.getRow(1)?.rowId).to.equal(first);
+    // Copy and export read the edited data.
+    grid.applyEdits([{ rowId: first, columnId: 'value', value: 4000.5 }]);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'value' }];
+    const copy = (await grid.copy({ values: 'raw', groupRows: true })) as AeGridCopyResult;
+    const want = reference();
+    expect(copy.text).to.equal(`0 (${want.count[0]})\t\t${want.sum[0]}\n${first}\t0\t4000.5`);
+    bounded();
+  });
+});

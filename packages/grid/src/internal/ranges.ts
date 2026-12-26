@@ -35,6 +35,7 @@ import type {
   GridLayer,
   LaidCol,
   RowView,
+  UserEdit,
 } from './contracts.js';
 import { CsvWriter } from './export-csv.js';
 import { warn } from './warn.js';
@@ -1130,8 +1131,10 @@ export function rangesLayer(): GridLayer & RangesApi {
       composed: true,
       cancelable: true,
     });
-    // The grid never writes data: whoever listens applies `detail.changes`.
+    // In `editMode="request"` the grid never writes data: whoever listens applies
+    // `detail.changes`. In `editMode="apply"` an unprevented paste is written here.
     if (!h.element.dispatchEvent(event)) return detail;
+    const written = applyPaste(detail);
     if (mode === 'range' && (outRows > 1 || outCols > 1 || target)) {
       stored = [
         {
@@ -1145,6 +1148,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     }
     if (truncated) {
       announce(`Paste was limited to ${count(MAX_PASTE_CELLS)} cells`);
+    } else if (written) {
+      const skipped = detail.rejected.length;
+      announce(
+        `${count(detail.applied ?? 0)} ${detail.applied === 1 ? 'cell' : 'cells'} pasted${
+          skipped > 0 ? `; ${count(skipped)} could not be changed` : ''
+        }`,
+      );
     } else if (rejected.length > 0) {
       announce(
         `${count(rejected.length)} pasted ${
@@ -1153,6 +1163,45 @@ export function rangesLayer(): GridLayer & RangesApi {
       );
     }
     return detail;
+  }
+
+  /**
+   * The default of an unprevented paste where the grid applies edits (`editMode="apply"`): the
+   * changes, as the listeners left them, go through the editing layer, which holds every cell to
+   * its editor's rules and writes them as one undo step. Cells it refuses join `detail.rejected`.
+   * Returns false, and writes nothing, where the application applies edits itself.
+   */
+  function applyPaste(detail: AeGridPasteEventDetail): boolean {
+    const h = host as GridHost;
+    const edits: UserEdit[] = [];
+    const origin = new Map<UserEdit, AeGridPasteChange>();
+    const list = Array.isArray(detail.changes) ? detail.changes.slice(0, MAX_PASTE_CELLS) : [];
+    for (const change of list) {
+      if (change === null || typeof change !== 'object') continue;
+      const id = change.rowId;
+      const source = typeof id === 'string' || typeof id === 'number' ? h.source.indexOfId(id) : -1;
+      const col = typeof change.columnId === 'string' ? h.column(change.columnId) : undefined;
+      if (source < 0 || !col || col.special) continue;
+      const text = typeof change.text === 'string' ? change.text : String(change.value ?? '');
+      const edit = { source, col, value: change.value, text };
+      edits.push(edit);
+      origin.set(edit, change);
+    }
+    const result = h.applyUserEdits(edits);
+    if (!result) return false;
+    detail.applied = result.applied;
+    for (const refusal of result.rejected) {
+      const change = origin.get(refusal.edit) as AeGridPasteChange;
+      detail.rejected.push({
+        rowId: change.rowId,
+        rowIndex: change.rowIndex,
+        columnId: change.columnId,
+        text: refusal.edit.text,
+        reason: refusal.reason,
+        message: refusal.message,
+      });
+    }
+    return true;
   }
 
   const onPaste = (event: ClipboardEvent): void => {

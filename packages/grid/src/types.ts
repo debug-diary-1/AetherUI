@@ -575,7 +575,14 @@ export interface AeGridPasteRejection {
   rowIndex: number;
   columnId: string;
   text: string;
-  reason: 'not-a-number' | 'not-a-date' | 'not-a-boolean';
+  /**
+   * The text is not a value of the column's type (`not-a-…`), or, where the grid applies the
+   * paste itself (`editMode="apply"`), the cell may not be edited (`read-only`) or its editor's
+   * rules refuse the value (`invalid`).
+   */
+  reason: 'not-a-number' | 'not-a-date' | 'not-a-boolean' | 'read-only' | 'invalid';
+  /** Why the value was refused, for `read-only` and `invalid`. */
+  message?: string;
 }
 
 export interface AeGridPasteEventDetail {
@@ -586,6 +593,11 @@ export interface AeGridPasteEventDetail {
   /** Whether cells were left out because the paste was larger than the limit. */
   truncated: boolean;
   source: AeGridChangeSource;
+  /**
+   * Cells the grid wrote. Set after the event, and only with `editMode="apply"` when no listener
+   * called `preventDefault()`; `paste()` returns the detail with it.
+   */
+  applied?: number;
 }
 
 export interface AeGridPasteOptions {

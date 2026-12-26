@@ -424,6 +424,14 @@ export interface GridHost {
    * repaints.
    */
   cellsChanged(col: Col, sourceIndices: readonly number[]): void;
+  /**
+   * Write values the user gave cells without an editor (a paste) under the rules of each cell's
+   * editor, as one undo step. Null, and nothing is written, unless the grid is the one that
+   * applies edits (`editMode="apply"`).
+   */
+  applyUserEdits(
+    edits: readonly UserEdit[],
+  ): { applied: number; rejected: UserEditRejection[] } | null;
 }
 
 // ---- column menus slice
@@ -476,4 +484,24 @@ export interface GridLayer {
   viewState?(columns: ColumnLookup): Record<string, unknown>;
   /** A view was assigned: take the layer's keys (absent keys mean the default). Return true when the pipeline must run again. */
   applyView?(view: Record<string, unknown>): boolean;
+}
+
+// ---- cell editing
+
+/** A value the user gave a cell without an editor: a pasted cell. */
+export interface UserEdit {
+  /** Source index of the row. */
+  source: number;
+  col: Col;
+  /** The value, already of the column's type (`null` for empty). */
+  value: unknown;
+  /** The text it was read from. */
+  text: string;
+}
+
+export interface UserEditRejection {
+  edit: UserEdit;
+  /** `read-only`: the user may not edit the cell. `invalid`: the editor's rules refuse the value. */
+  reason: 'read-only' | 'invalid';
+  message: string;
 }

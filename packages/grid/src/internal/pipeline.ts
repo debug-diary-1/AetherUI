@@ -326,6 +326,8 @@ export class Pipeline {
     for (const type of KEY_TYPES) {
       const id = `${type}|${col.field}`;
       if (this.lastNeeded.has(id)) affects = true;
+      // A hand-over under way reads the rows itself and has sent some already: it starts over.
+      this.edited(id);
       const cached = this.keys.get(id);
       const inWorker = this.workerCols.has(id);
       if (!cached && !inWorker) continue;
@@ -335,7 +337,6 @@ export class Pipeline {
       }
       const values: Array<number | string | null> = [];
       for (const index of indices) values.push(keyValue(type, source.value(index, col)));
-      this.edited(id);
       if (this.localCols.has(id)) {
         // The local core shares the cached array; this also drops the ranks derived from it.
         this.local.patch(id, indices, values);
