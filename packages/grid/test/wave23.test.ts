@@ -1782,9 +1782,17 @@ describe('ae-grid second and third wave together', () => {
       await inTask('new data: three calculated columns computed again', () => {
         grid.data = next as never;
       });
+      // The measuring itself is measured: a task that blocks on purpose must be seen.
+      const measured = marks.length;
+      await inTask('a task that blocks for 120 ms on purpose', () => {
+        const from = performance.now();
+        while (performance.now() - from < 120);
+      });
       observer.disconnect();
+      const [calibration] = marks.splice(measured);
+      expect(calibration[1], calibration[0]).to.be.at.least(100);
       const report = marks.map(([text]) => text).join('\n  ');
-      console.log(`[wave23 1M] main thread:\n  ${report}`);
+      console.log(`[wave23 1M] main thread:\n  ${report}\n  (${calibration[0]})`);
       const worst = Math.max(0, ...marks.map(([, value]) => value));
       // A shared machine: the bound is generous, the numbers that were seen are in the log.
       expect(worst, report).to.be.below(250);
