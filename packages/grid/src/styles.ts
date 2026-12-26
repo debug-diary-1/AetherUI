@@ -253,22 +253,16 @@ export const gridStyles = css`
     align-items: center;
     justify-content: center;
     padding: 1rem;
-    color: var(--ae-grid-overlay-fg, var(--ae-text-secondary, GrayText));
+    color: var(
+      --ae-grid-overlay-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
     pointer-events: none;
   }
 
   .overlay.loading {
     z-index: 4;
     background: var(--ae-grid-loading-bg, color-mix(in srgb, var(--_bg) 70%, transparent));
-  }
-
-  .live {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   @media (forced-colors: active) {

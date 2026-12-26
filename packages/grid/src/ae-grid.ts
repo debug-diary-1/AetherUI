@@ -1,4 +1,5 @@
 import { LitElement, html, nothing } from 'lit';
+import { announce } from './internal/announce.js';
 import { ColumnModel } from './internal/columns.js';
 import type {
   CellRef,
@@ -246,7 +247,6 @@ export class AeGrid extends LitElement {
   private _canvas!: HTMLElement;
   private _body!: HTMLElement;
   private _base!: HTMLElement;
-  private _live!: HTMLElement;
   private _resizeObserver: ResizeObserver | null = null;
   private _viewportWidth = 0;
   private _viewportHeight = 0;
@@ -771,10 +771,6 @@ export class AeGrid extends LitElement {
     this.dispatchEvent(new CustomEvent<T>(name, { detail, bubbles: true, composed: true }));
   }
 
-  private _announce(message: string): void {
-    if (this._live) this._live.textContent = message;
-  }
-
   /** Report effective changes of sort, filters and view once they are applied and rendered. */
   private _flushChanges(): void {
     if (this._pending) return;
@@ -790,7 +786,7 @@ export class AeGrid extends LitElement {
         rowCount: this._view.rowCount,
         source,
       });
-      this._announce(
+      announce(
         this._sort.length
           ? `Sorted by ${this._sort
               .map(
@@ -815,7 +811,7 @@ export class AeGrid extends LitElement {
         totalRowCount: this._source.rowCount,
         source,
       });
-      this._announce(`${this._view.rowCount} of ${this._source.rowCount} rows shown`);
+      announce(`${this._view.rowCount} of ${this._source.rowCount} rows shown`);
     }
     if (this._viewFlag) {
       reason = this._viewFlag.reason;
@@ -1266,7 +1262,6 @@ export class AeGrid extends LitElement {
     this._viewport = root.querySelector('.viewport') as HTMLElement;
     this._canvas = root.querySelector('.canvas') as HTMLElement;
     this._body = root.querySelector('.body') as HTMLElement;
-    this._live = root.querySelector('.live') as HTMLElement;
     this._renderer = new Renderer(root.querySelector('.header') as HTMLElement, this._body);
     this._renderer.onHeaderCell = (cell, col) => {
       for (const layer of this._layers) layer.headerCell?.(cell, col);
@@ -1421,7 +1416,6 @@ export class AeGrid extends LitElement {
               </div>`
             : nothing
         }
-        <div class="live" aria-live="polite"></div>
       </div>
     `;
   }

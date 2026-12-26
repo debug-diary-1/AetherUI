@@ -230,6 +230,10 @@ export class CellFormatter {
     } catch (error) {
       warn(`column "${col.id}": format rejected by Intl (${describe(String(error))})`);
       formatter = null;
+      if (col.type === 'date' || (format && format.kind === 'date')) {
+        // A rejected option (for example an unknown time zone) still leaves a readable date.
+        formatter = new Intl.DateTimeFormat(this.locale, { dateStyle: 'medium' });
+      }
     }
     this.cache.set(col.id, formatter);
     return formatter;
