@@ -93,6 +93,11 @@ export interface AeGridColumn {
    * as characters. `"binary"`: UTF-16 code unit order, the fastest.
    */
   collation?: 'natural' | 'locale' | 'binary';
+  /**
+   * Grouping slice: the value shown for this column on group rows and on the grand-total row.
+   * Empty cells are skipped by every function. `sum` and `avg` need a number or boolean column.
+   */
+  aggregate?: AeGridAggregate;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -155,6 +160,119 @@ export type AeGridFilters = Record<string, AeGridFilter>;
 /** Identity of a row: the value of the `rowId` field, or the row's index in `data`. */
 export type AeGridRowId = string | number;
 
+// ---------------------------------------------------------------- grouping slice
+
+/** Aggregate functions. Empty cells (`null`, `undefined`, `''`, `NaN`) are skipped by all of them. */
+export type AeGridAggregate =
+  | 'sum'
+  | 'avg'
+  | 'min'
+  | 'max'
+  | 'count'
+  | 'countDistinct'
+  | 'first'
+  | 'last';
+
+/** One level of row grouping. Earlier entries are outer levels. */
+export interface AeGridGroupItem {
+  /** Column id whose values form the groups. */
+  column: string;
+  /**
+   * What orders the groups of this level: their `key` (default), their row `count`, or the
+   * `aggregate` of the column named by `orderColumn`.
+   */
+  orderBy?: 'key' | 'count' | 'aggregate';
+  /** Column id whose aggregate orders the groups when `orderBy` is `"aggregate"`. */
+  orderColumn?: string;
+  /** Default: the direction `sort` gives the grouped column, else `"asc"`. */
+  direction?: 'asc' | 'desc';
+}
+
+/**
+ * The value that identifies a group at its level, as JSON: the text of a text column, the number
+ * of a number column (integers beyond 2^53 as a string of digits), epoch milliseconds of a date
+ * column, `true`/`false` of a boolean column, and `null` for the group of empty cells.
+ */
+export type AeGridGroupKey = string | number | boolean | null;
+
+/** Which groups (or tree rows) are open: a default plus the ones that differ from it. */
+export interface AeGridExpansion {
+  /** State of every group that is not listed in `toggled`. Default `"collapsed"`. */
+  default?: 'collapsed' | 'expanded';
+  /** Key paths (outermost key first) of groups in the opposite state. At most 2,000 are kept. */
+  toggled?: AeGridGroupKey[][];
+}
+
+/** An aggregate result. `sum` of a column holding integers beyond 2^53 is a `bigint`. */
+export type AeGridAggregateValue = unknown;
+
+/** A group, as reported by `getRow()` for a group row. */
+export interface AeGridGroupInfo {
+  /** Column id the rows are grouped by at this level. */
+  column: string;
+  key: AeGridGroupKey;
+  /** Keys from the outermost level down to this group. */
+  path: AeGridGroupKey[];
+  /** The key as displayed (formatted like a cell of the column). */
+  text: string;
+  /** Zero-based depth: 0 for the outermost groups. */
+  level: number;
+  /** Data rows in the group after filtering, including those of nested groups. */
+  count: number;
+  /** Direct children: nested groups, or rows for the innermost level. */
+  childCount: number;
+  expanded: boolean;
+  /** Aggregate value by column id, for every column with `aggregate`. `null` when there is none. */
+  aggregates: Record<string, AeGridAggregateValue>;
+}
+
+/** What `getRow()` returns for a data row. */
+export interface AeGridDataRowInfo {
+  kind?: undefined;
+  rowId: AeGridRowId;
+  data: Record<string, unknown> | null;
+}
+
+/** What `getRow()` returns for a group row. */
+export interface AeGridGroupRowInfo {
+  kind: 'group';
+  rowId: null;
+  data: null;
+  group: AeGridGroupInfo;
+}
+
+/** What `getRow()` returns for the grand-total row. */
+export interface AeGridTotalRowInfo {
+  kind: 'total';
+  rowId: null;
+  data: null;
+  /** Data rows after filtering. */
+  count: number;
+  aggregates: Record<string, AeGridAggregateValue>;
+}
+
+export type AeGridRowInfo = AeGridDataRowInfo | AeGridGroupRowInfo | AeGridTotalRowInfo;
+
+export interface AeGridGroupEventDetail {
+  group: AeGridGroupItem[];
+  /** Rows displayed, including group rows. */
+  rowCount: number;
+  source: AeGridChangeSource;
+}
+
+export interface AeGridExpandEventDetail {
+  /** Display index of the group row, or -1 for expand all / collapse all. */
+  rowIndex: number;
+  /** Key path of the group, or `null` for expand all / collapse all. */
+  path: AeGridGroupKey[] | null;
+  expanded: boolean;
+  /** Rows displayed after the change. */
+  rowCount: number;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end grouping slice
+
 /**
  * The complete, serializable view of a grid. Reading `grid.view` and assigning it back, to the same
  * grid or another with the same columns, restores the view exactly.
@@ -172,6 +290,12 @@ export interface AeGridView {
   hidden?: string[];
   /** Selected row ids. Only present when requested with `getView({ selection: true })`. */
   selection?: AeGridRowId[];
+  /** Grouping slice: group levels, outermost first. Present only while rows are grouped. */
+  group?: AeGridGroupItem[];
+  /** Grouping slice: open and closed groups. Present only when it differs from all collapsed. */
+  expansion?: AeGridExpansion;
+  /** Grouping slice: show the grand-total row. Present only when `true`. */
+  grandTotal?: boolean;
 }
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
@@ -234,7 +358,7 @@ export interface AeGridColumnResizeEventDetail {
 
 export interface AeGridViewChangeEventDetail {
   view: AeGridView;
-  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view';
+  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view' | 'group' | 'expand';
   source: AeGridChangeSource;
 }
 

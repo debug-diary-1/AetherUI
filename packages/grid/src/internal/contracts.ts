@@ -5,8 +5,11 @@
 import type { ColumnState } from './columns.js';
 import type { RowMetrics } from './viewport.js';
 import type {
+  AeGridAggregate,
   AeGridChangeSource,
   AeGridFilters,
+  AeGridGroupItem,
+  AeGridViewChangeEventDetail,
   AeGridSortItem,
   AeGridColumnType,
   AeGridFilter,
@@ -35,6 +38,8 @@ export interface Col {
   readonly collation: 'natural' | 'locale' | 'binary';
   /** Set for columns the grid adds itself (for example the selection checkbox column). */
   readonly special: 'select' | null;
+  /** Grouping slice: aggregate shown on group and total rows, or null. */
+  readonly aggregate: AeGridAggregate | null;
 }
 
 export const REGION_LEFT = 0;
@@ -88,6 +93,9 @@ export interface RowSource {
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
 export const ROW_DATA = 0;
+/** Grouping slice: a group row and the grand-total row. */
+export const ROW_GROUP = 1;
+export const ROW_TOTAL = 2;
 
 /**
  * The flattened list of rows the grid shows, after filter, sort and (later) grouping.
@@ -103,6 +111,8 @@ export interface RowView {
   viewIndexOf(sourceIndex: number): number;
   /** Extra data of non-data rows (for example a group descriptor). */
   payloadAt?(viewIndex: number): unknown;
+  /** Grouping slice: the group structure the pipeline computed for this view, if it grouped. */
+  readonly groups?: GroupData;
 }
 
 /** One applied column filter, resolved against the column model. */
@@ -124,7 +134,83 @@ export interface PipelineQuery {
   quickFilter: string;
   quickFilterCols: readonly Col[];
   locale: string | undefined;
+  /** Grouping slice: set by the grouping layer in `extendQuery`. */
+  group?: GroupQuery;
 }
+
+// ---------------------------------------------------------------- grouping slice
+
+/** One group level, resolved against the columns and the sort. */
+export interface GroupLevelSpec {
+  col: Col;
+  direction: 'asc' | 'desc';
+  nulls: 'first' | 'last';
+  order: 'key' | 'count' | 'aggregate';
+  /** Index into `GroupQuery.aggregates` when `order` is `aggregate`. */
+  orderAggregate: number;
+}
+
+export interface AggregateSpec {
+  col: Col;
+  fn: AeGridAggregate;
+}
+
+/** What the pipeline's group stage is asked to do. */
+export interface GroupQuery {
+  levels: readonly GroupLevelSpec[];
+  aggregates: readonly AggregateSpec[];
+  /** The validated public group items the levels came from. */
+  items: readonly AeGridGroupItem[];
+}
+
+/** Values of one aggregate for every group node; the entry at `nodeCount` is the grand total. */
+export interface AggregateValues {
+  /**
+   * `num`: numbers, NaN for none. `row`: source index of the row holding the value, -1 for none.
+   * `big`: exact sums of a big-integer column (bigint, number, or null).
+   */
+  kind: 'num' | 'row' | 'big';
+  values: ArrayLike<unknown>;
+}
+
+/**
+ * Result of the group stage. Group nodes are in display pre-order (a group, then its subgroups);
+ * the rows of a group are the contiguous range `start .. start + count` of `index`.
+ */
+export interface GroupData {
+  readonly query: GroupQuery;
+  readonly source: RowSource;
+  /** Source indices of all filtered rows in grouped display order; null = every row in source order. */
+  readonly index: Uint32Array | null;
+  /** Number of data rows (filtered). */
+  readonly rowCount: number;
+  /** Number of group levels. */
+  readonly depth: number;
+  readonly nodeCount: number;
+  /** Number of outermost groups. */
+  readonly topCount: number;
+  readonly level: Uint8Array;
+  readonly start: Uint32Array;
+  readonly count: Uint32Array;
+  /** Parent node, -1 for the outermost groups. */
+  readonly parent: Int32Array;
+  /** Nodes in the subtree, including the node itself: the next sibling is `node + size[node]`. */
+  readonly size: Uint32Array;
+  /** Direct subgroups (0 for the innermost level). */
+  readonly childCount: Uint32Array;
+  /** One-based position among siblings. */
+  readonly pos: Uint32Array;
+  /** One entry per `query.aggregates`. */
+  readonly aggs: readonly AggregateValues[];
+}
+
+/** Read access to all column definitions (visible or not), for layers that validate against them. */
+export interface ColumnLookup {
+  get(id: string): Col | undefined;
+  readonly all: readonly Col[];
+}
+
+// ---------------------------------------------------------------- end grouping slice
 
 /** Cell under a pointer or the active cell. `row` is a view index, or -1 for the header row. */
 export interface CellRef {
@@ -221,6 +307,10 @@ export interface GridHost {
   columnState(): ColumnState;
   /** Replace column order, widths, pins and hidden columns; a view-change event follows. */
   setColumnState(state: Partial<ColumnState>, source: AeGridChangeSource): void;
+  /** Grouping slice: format any value the way a cell of the column would show it. */
+  format(value: unknown, col: Col): string;
+  /** Grouping slice: a layer's part of the view changed; `ae-grid-view-change` follows. */
+  viewChanged(reason: AeGridViewChangeEventDetail['reason'], source: AeGridChangeSource): void;
 }
 
 /**
@@ -246,4 +336,13 @@ export interface GridLayer {
   /** Called when a header cell is created, to add controls such as a menu button. */
   headerCell?(cell: HTMLElement, col: LaidCol): void;
   disconnect?(): void;
+  // Grouping slice: hooks for layers whose state is part of the pipeline query and of the view.
+  /** Add to the query before the pipeline runs (possibly before `connect`). */
+  extendQuery?(query: PipelineQuery, columns: ColumnLookup): void;
+  /** True when the layer changes which rows are shown, so there is nothing valid to show before the pipeline ran. */
+  shapesRows?(columns: ColumnLookup): boolean;
+  /** The layer's keys of `AeGridView`; return only keys that differ from the default view. */
+  viewState?(columns: ColumnLookup): Record<string, unknown>;
+  /** A view was assigned: take the layer's keys (absent keys mean the default). Return true when the pipeline must run again. */
+  applyView?(view: Record<string, unknown>): boolean;
 }

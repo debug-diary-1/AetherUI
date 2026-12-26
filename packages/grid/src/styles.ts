@@ -270,6 +270,121 @@ export const gridStyles = css`
     background: var(--ae-grid-loading-bg, color-mix(in srgb, var(--_bg) 70%, transparent));
   }
 
+  /* ---- grouping slice: group rows, the grand-total row, aggregates ---- */
+
+  .row.group-row,
+  .row.total-row {
+    font-weight: var(--ae-grid-group-font-weight, 600);
+  }
+
+  .row.group-row {
+    color: var(--ae-grid-group-row-fg, var(--_fg));
+    background: var(
+      --ae-grid-group-row-bg,
+      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas))
+    );
+  }
+
+  .row.total-row {
+    background: var(
+      --ae-grid-total-row-bg,
+      var(--ae-bg-tertiary, color-mix(in srgb, CanvasText 9%, Canvas))
+    );
+  }
+
+  /* The label stays in view while the row scrolls sideways, so the cell must not clip it. */
+  .cell.group-cell {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .group-lead {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    box-sizing: border-box;
+    max-width: 100%;
+    height: 100%;
+    padding-inline: calc(
+        var(--ae-grid-cell-padding-x, 0.75rem) + var(--_level, 0) *
+          var(--ae-grid-group-indent, 1.25rem)
+      )
+      var(--ae-grid-cell-padding-x, 0.75rem);
+    background: inherit;
+  }
+
+  .group-toggle {
+    position: relative;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    cursor: pointer;
+  }
+
+  .group-toggle::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-block-end: 2px solid currentColor;
+    border-inline-end: 2px solid currentColor;
+    transform: translate(-50%, -50%) rotate(-45deg);
+  }
+
+  .group-toggle:dir(rtl)::before {
+    transform: translate(-50%, -50%) rotate(45deg);
+  }
+
+  .row[aria-expanded='true'] .group-toggle::before {
+    transform: translate(-50%, -70%) rotate(45deg);
+  }
+
+  .row[aria-expanded='true'] .group-toggle:dir(rtl)::before {
+    transform: translate(-50%, -70%) rotate(-45deg);
+  }
+
+  .group-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .group-count {
+    flex: none;
+    font-weight: 400;
+    color: var(
+      --ae-grid-group-count-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .group-value {
+    position: absolute;
+    top: 0;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---- end grouping slice ---- */
+
   @media (forced-colors: active) {
     .row.selected {
       outline: 1px solid Highlight;

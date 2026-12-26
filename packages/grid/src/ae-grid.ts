@@ -8,13 +8,15 @@ import type {
   GridHost,
   GridLayer,
   LaidCol,
+  PipelineQuery,
   RenderState,
   RowSource,
   RowView,
   SortSpec,
 } from './internal/contracts.js';
-import { REGION_CENTER } from './internal/contracts.js';
+import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
 import { CellFormatter } from './internal/format.js';
+import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
 import { Pipeline } from './internal/pipeline.js';
 import { Renderer } from './internal/renderer.js';
@@ -42,8 +44,11 @@ import type {
   AeGridData,
   AeGridFilterEventDetail,
   AeGridFilters,
+  AeGridGroupItem,
+  AeGridGroupKey,
   AeGridRenderEventDetail,
   AeGridRowId,
+  AeGridRowInfo,
   AeGridSelectEventDetail,
   AeGridSortEventDetail,
   AeGridSortItem,
@@ -99,6 +104,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} checkboxSelection - Show a checkbox column; rows are then selected only through it
  * @property {AeGridRowId[]} selectedRowIds - Ids of selected rows
  * @property {boolean} loading - Show the loading state and set `aria-busy`
+ * @property {AeGridGroupItem[]} group - Group levels, outermost first; rows are shown under expandable group rows
+ * @property {boolean} grandTotal - Show a last row with the aggregates of all rows
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -108,6 +115,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridColumnResizeEventDetail>} ae-grid-column-resize - A column was resized
  * @fires {CustomEvent<AeGridViewChangeEventDetail>} ae-grid-view-change - Any part of `view` changed
  * @fires {CustomEvent<AeGridRenderEventDetail>} ae-grid-render - The rendered window or its content changed
+ * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
+ * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -126,6 +135,13 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart checkbox - Row and select-all checkboxes
  * @csspart empty - Empty-state overlay
  * @csspart loading - Loading overlay
+ * @csspart group-row - A group row (also has `row`)
+ * @csspart total-row - The grand-total row (also has `row`)
+ * @csspart group-lead - Toggle, label and count of a group or total row
+ * @csspart group-toggle - Expand/collapse chevron of a group row
+ * @csspart group-label - Column header and key of a group, or "Total"
+ * @csspart group-count - Number of rows of a group or of the total
+ * @csspart group-value - An aggregate on a group or total row, under its column
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -155,6 +171,12 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-checkbox-fg - Checkbox mark color
  * @cssproperty --ae-grid-overlay-fg - Text color of the empty and loading states
  * @cssproperty --ae-grid-loading-bg - Backdrop of the loading state
+ * @cssproperty --ae-grid-group-row-bg - Background of group rows
+ * @cssproperty --ae-grid-group-row-fg - Text color of group rows
+ * @cssproperty --ae-grid-group-font-weight - Font weight of group and total rows
+ * @cssproperty --ae-grid-group-indent - Indentation per group level
+ * @cssproperty --ae-grid-group-count-fg - Color of the row count on group rows
+ * @cssproperty --ae-grid-total-row-bg - Background of the grand-total row
  *
  * @example
  * ```html
@@ -193,6 +215,9 @@ export class AeGrid extends LitElement {
     checkboxSelection: { type: Boolean, attribute: 'checkbox-selection', noAccessor: true },
     selectedRowIds: { attribute: false, noAccessor: true },
     loading: { type: Boolean, reflect: true },
+    // Grouping slice
+    group: { attribute: false, noAccessor: true },
+    grandTotal: { type: Boolean, attribute: 'grand-total', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -471,10 +496,95 @@ export class AeGrid extends LitElement {
     return this._selection.count;
   }
 
-  /** Number of rows in the current view (after filtering). */
+  /** Number of rows displayed: data rows after filtering, plus group rows and the total row when grouping. */
   get rowCount(): number {
     return this._view.rowCount;
   }
+
+  // ---------------------------------------------------------------- grouping slice: properties and methods
+
+  private get _grouping(): GroupingLayer {
+    return this._layers.find((layer) => layer.name === 'grouping') as GroupingLayer;
+  }
+
+  /** All filtered data rows, whether or not they are displayed (rows of collapsed groups are not). */
+  private get _dataView(): RowView {
+    return this._pipelineView ?? this._view;
+  }
+
+  /** Number of data rows that pass the filters, whether or not they are inside collapsed groups. */
+  get filteredRowCount(): number {
+    return this._dataView.rowCount;
+  }
+
+  /**
+   * Group levels, outermost first: `[{ column: 'country' }, { column: 'city' }]`. Rows are shown
+   * under group rows that expand and collapse. Assigning validates against the columns.
+   */
+  get group(): AeGridGroupItem[] {
+    return this._grouping.group(this._columns);
+  }
+
+  set group(value: AeGridGroupItem[]) {
+    this._grouping.setGroup(value, 'api');
+    this._pipelineDirty = true;
+    this._viewFlag = { reason: 'group', source: 'api' };
+    this.requestUpdate();
+  }
+
+  /** Show a last row with the aggregates of all filtered rows. */
+  get grandTotal(): boolean {
+    return this._grouping.grandTotal;
+  }
+
+  set grandTotal(value: boolean) {
+    const next = !!value;
+    if (next === this._grouping.grandTotal) return;
+    this._grouping.setGrandTotal(next);
+    this._pipelineDirty = true;
+    this._viewFlag = { reason: 'group', source: 'api' };
+    this.requestUpdate();
+  }
+
+  /** Expand every group. */
+  expandAll(): void {
+    this._grouping.setAll(true, 'api');
+    this.requestUpdate();
+  }
+
+  /** Collapse every group. */
+  collapseAll(): void {
+    this._grouping.setAll(false, 'api');
+    this.requestUpdate();
+  }
+
+  /**
+   * Expand or collapse the group row at a display index. Returns false when the row there is not
+   * a group row.
+   */
+  setRowExpanded(rowIndex: number, expanded: boolean): boolean {
+    if (!Number.isInteger(rowIndex)) return false;
+    return this._grouping.setRowExpanded(rowIndex, !!expanded, 'api');
+  }
+
+  /**
+   * Expand or collapse the group with this key path (outermost key first), for example
+   * `['Norway', 'Oslo']`. A path that matches no current group is remembered and applied when
+   * the group appears.
+   */
+  setGroupExpanded(path: AeGridGroupKey[], expanded: boolean): void {
+    this._grouping.setGroupExpanded(path, !!expanded, 'api');
+    this.requestUpdate();
+  }
+
+  /** What is displayed at an index: a data row, a group row or the grand-total row. */
+  getRowKind(rowIndex: number): 'data' | 'group' | 'total' | null {
+    if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) return null;
+    const kind = this._view.kindAt(rowIndex);
+    return kind === ROW_GROUP ? 'group' : kind === ROW_TOTAL ? 'total' : 'data';
+  }
+
+  // ---------------------------------------------------------------- end grouping slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -506,6 +616,8 @@ export class AeGrid extends LitElement {
       ...this._columns.getState(),
     };
     if (options && options.selection) view.selection = this.selectedRowIds;
+    // Grouping slice: layers add their own keys (only when they differ from the default view).
+    for (const layer of this._layers) Object.assign(view, layer.viewState?.(this._columns));
     return view;
   }
 
@@ -589,7 +701,8 @@ export class AeGrid extends LitElement {
   /** Select every row of the current view (`selectionMode="multiple"`). */
   selectAll(): void {
     if (this._selectionMode !== 'multiple') return;
-    if (this._selection.setRange(this._view, 0, this._view.rowCount - 1, true)) {
+    const all = this._dataView;
+    if (this._selection.setRange(all, 0, all.rowCount - 1, true)) {
       this._selectionChanged(null, true, 'api');
     }
   }
@@ -603,15 +716,28 @@ export class AeGrid extends LitElement {
   getRowIds(start = 0, end = this._view.rowCount): AeGridRowId[] {
     const out: AeGridRowId[] = [];
     const last = Math.min(this._view.rowCount, Math.floor(end));
-    for (let i = Math.max(0, Math.floor(start)); i < last; i++) out.push(this._rowIdAt(i));
+    for (let i = Math.max(0, Math.floor(start)); i < last; i++) {
+      // Grouping slice: group and total rows have no id and are left out.
+      const id = this._rowIdAt(i);
+      if (id !== null) out.push(id);
+    }
     return out;
   }
 
-  /** The row at an index of the current view: its id and its data (the original object for row data). */
-  getRow(rowIndex: number): { rowId: AeGridRowId; data: Record<string, unknown> | null } | null {
+  /**
+   * The row at a display index. A data row: its id and its data (the original object for row
+   * data). A group row: `{ kind: 'group', group: { column, key, path, text, level, count,
+   * childCount, expanded, aggregates } }`. The grand-total row: `{ kind: 'total', count, aggregates }`.
+   */
+  getRow(rowIndex: number): AeGridRowInfo | null {
     if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) return null;
     const source = this._view.sourceAt(rowIndex);
-    if (source < 0) return null;
+    if (source < 0) {
+      // Grouping slice: group rows and the total row describe themselves.
+      return this._grouping.describeRow(rowIndex, {
+        format: (value, col) => this._formatter.text(value, col),
+      });
+    }
     return { rowId: this._source.rowId(source), data: this._source.row(source) };
   }
 
@@ -622,9 +748,10 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- models
 
-  private _rowIdAt(viewIndex: number): AeGridRowId {
+  /** Id of the data row at a display index; null for rows that are not data rows (grouping slice). */
+  private _rowIdAt(viewIndex: number): AeGridRowId | null {
     const source = this._view.sourceAt(viewIndex);
-    return source >= 0 ? this._source.rowId(source) : viewIndex;
+    return source >= 0 ? this._source.rowId(source) : null;
   }
 
   private _syncSelectColumn(): void {
@@ -650,7 +777,10 @@ export class AeGrid extends LitElement {
       !this._modelsDirty &&
       this._sort.length === 0 &&
       !this._quickFilter &&
-      Object.keys(this._filters).length === 0;
+      Object.keys(this._filters).length === 0 &&
+      // Grouping slice: a layer that shapes the rows has nothing to show before the pipeline ran.
+      !this._layers.some((layer) => layer.shapesRows?.(this._columns));
+    this._pipelineView = null;
     // With sorting or filtering active there is nothing valid to show until the pipeline has run.
     this._view = plain
       ? new IndexView(null, this._source.rowCount)
@@ -694,6 +824,10 @@ export class AeGrid extends LitElement {
       this._pipelineDirty = true;
     }
     if (Array.isArray(view.selection)) this.selectedRowIds = view.selection as AeGridRowId[];
+    // Grouping slice: layers take their own keys of the view.
+    for (const layer of this._layers) {
+      if (layer.applyView?.(view)) this._pipelineDirty = true;
+    }
     this._sortFlag = this._filterFlag = 'api';
     this._viewFlag = { reason: 'view', source: 'api' };
     this.requestUpdate();
@@ -738,13 +872,16 @@ export class AeGrid extends LitElement {
       const col = this._columns.get(id);
       if (col) filters.push({ col, filter: this._filters[id] });
     }
-    const result = this._pipeline.run({
+    const query: PipelineQuery = {
       sort,
       filters,
       quickFilter: this._quickFilter,
       quickFilterCols: this._quickFilter ? this._columns.all.filter((col) => col.filterable) : [],
       locale: this._formatter.resolvedLocale,
-    });
+    };
+    // Grouping slice: layers add their part of the query.
+    for (const layer of this._layers) layer.extendQuery?.(query, this._columns);
+    const result = this._pipeline.run(query);
     if (!(result instanceof Promise)) {
       this._pending = null;
       this._adoptView(result);
@@ -802,7 +939,7 @@ export class AeGrid extends LitElement {
       source = this._sortFlag ?? 'api';
       this._emit<AeGridSortEventDetail>('ae-grid-sort', {
         sort: this.sort,
-        rowCount: this._view.rowCount,
+        rowCount: this._dataView.rowCount,
         source,
       });
       announce(
@@ -826,11 +963,11 @@ export class AeGrid extends LitElement {
       this._emit<AeGridFilterEventDetail>('ae-grid-filter', {
         filters: this.filters,
         quickFilter: this._quickFilter,
-        rowCount: this._view.rowCount,
+        rowCount: this._dataView.rowCount,
         totalRowCount: this._source.rowCount,
         source,
       });
-      announce(`${this._view.rowCount} of ${this._source.rowCount} rows shown`);
+      announce(`${this._dataView.rowCount} of ${this._source.rowCount} rows shown`);
     }
     if (this._viewFlag) {
       reason = this._viewFlag.reason;
@@ -917,7 +1054,8 @@ export class AeGrid extends LitElement {
   private _toggleAll(source: AeGridChangeSource): void {
     if (this._selectionMode !== 'multiple') return;
     const all = this._computeHeaderCheck() === 'true';
-    if (this._selection.setRange(this._view, 0, this._view.rowCount - 1, !all)) {
+    const rows = this._dataView;
+    if (this._selection.setRange(rows, 0, rows.rowCount - 1, !all)) {
       this._selectionChanged(null, !all, source);
     }
   }
@@ -926,13 +1064,13 @@ export class AeGrid extends LitElement {
     const key = `${this._selectionVersion}|${this._contentVersion}`;
     if (key === this._headerCheckKey) return this._headerCheck;
     this._headerCheckKey = key;
-    const total = this._view.rowCount;
+    // Grouping slice: "all" means all filtered rows, displayed or inside collapsed groups.
+    const rows = this._dataView;
+    const total = rows.rowCount;
     let state: 'true' | 'false' | 'mixed' = 'false';
     if (this._selection.count > 0 && total > 0) {
       const selected =
-        total === this._source.rowCount
-          ? this._selection.count
-          : this._selection.countIn(this._view);
+        total === this._source.rowCount ? this._selection.count : this._selection.countIn(rows);
       state = selected === 0 ? 'false' : selected >= total ? 'true' : 'mixed';
     }
     this._headerCheck = state;
@@ -1152,7 +1290,7 @@ export class AeGrid extends LitElement {
       case 'a':
       case 'A':
         if (!ctrl || this._selectionMode !== 'multiple') return;
-        if (this._selection.setRange(this._view, 0, count - 1, true)) {
+        if (this._selection.setRange(this._dataView, 0, this._dataView.rowCount - 1, true)) {
           this._selectionChanged(null, true, 'user');
         }
         event.preventDefault();
@@ -1425,6 +1563,12 @@ export class AeGrid extends LitElement {
       setColumnState: (state, source) => {
         grid._columns.setState({ ...grid._columns.getState(), ...state });
         grid._viewFlag = { reason: 'column-state', source };
+        grid.requestUpdate();
+      },
+      // Grouping slice
+      format: (value, col) => grid._formatter.text(value, col),
+      viewChanged: (reason, source) => {
+        grid._viewFlag = { reason, source };
         grid.requestUpdate();
       },
     };

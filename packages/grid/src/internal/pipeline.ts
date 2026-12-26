@@ -1,8 +1,15 @@
 import type { AeGridFilter } from '../types.js';
-import type { Col, PipelineQuery, RowSource, RowView } from './contracts.js';
+import type { Col, GroupQuery, PipelineQuery, RowSource, RowView } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
-import type { CoreFilter, CoreRequest, KeyColumn, PipelineCore } from './pipeline-core.js';
+import type {
+  CoreFilter,
+  CoreGroupRequest,
+  CoreGroups,
+  CoreRequest,
+  KeyColumn,
+  PipelineCore,
+} from './pipeline-core.js';
 import { IndexView } from './row-view.js';
 import { warn } from './warn.js';
 
@@ -20,17 +27,22 @@ function exactKeyId(col: Col): string {
   return `exact|${col.field}`;
 }
 
+/** Grouping slice: id of the key column holding a big-integer column's exact values, for sums. */
+function bigKeyId(col: Col): string {
+  return `big|${col.field}`;
+}
+
 function isBigArray(value: unknown): boolean {
   return value instanceof BigInt64Array || value instanceof BigUint64Array;
 }
 
-function toBooleanKey(value: unknown): number {
+export function toBooleanKey(value: unknown): number {
   if (value === true || value === 1 || value === 'true') return 1;
   if (value === false || value === 0 || value === 'false') return 0;
   return NaN;
 }
 
-function toStringKey(value: unknown): string | null {
+export function toStringKey(value: unknown): string | null {
   switch (typeof value) {
     case 'string':
       return value === '' ? null : value;
@@ -137,7 +149,12 @@ export class Pipeline {
   private workerBroken = false;
   private seq = 0;
   private settle: ((view: RowView | null) => void) | null = null;
-  private inFlight: { id: number; request: CoreRequest; needed: Map<string, Col> } | null = null;
+  private inFlight: {
+    id: number;
+    request: CoreRequest;
+    needed: Map<string, Col>;
+    group: GroupQuery | undefined;
+  } | null = null;
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -259,8 +276,96 @@ export class Pipeline {
   }
 
   private columnFor(id: string, col: Col): KeyColumn {
+    if (id === bigKeyId(col)) return this.bigKeyColumn(col);
     return id === exactKeyId(col) ? this.exactKeyColumn(col) : this.keyColumn(col);
   }
+
+  // ---------------------------------------------------------------- grouping slice
+
+  /** The exact values of a number column that holds big integers, so the core can sum them as BigInt. */
+  private bigKeyColumn(col: Col): KeyColumn {
+    const id = bigKeyId(col);
+    let key = this.keys.get(id);
+    if (key) return key;
+    const source = this.source as RowSource;
+    const stored = source.column?.(col.field);
+    if (isBigArray(stored)) {
+      key = { kind: 'b', type: 'number', data: stored as ArrayLike<unknown> };
+    } else {
+      const n = source.rowCount;
+      const data: Array<bigint | number | null> = Array.from({ length: n });
+      for (let i = 0; i < n; i++) {
+        const raw = source.value(i, col);
+        const big = toBigInt(raw);
+        const number = big === null ? toNumber(raw) : NaN;
+        data[i] = big !== null ? big : number === number ? number : null;
+      }
+      key = { kind: 'b', type: 'number', data };
+    }
+    this.keys.set(id, key);
+    return key;
+  }
+
+  /** Whether a number column holds integers beyond 2^53 (found on the first look at the column). */
+  private isBig(col: Col): boolean {
+    if (col.type !== 'number') return false;
+    const id = keyId(col);
+    if (!this.scanned.has(id)) {
+      this.keyColumn(col);
+      this.scanned.add(id);
+    }
+    return this.bigFields.has(col.field);
+  }
+
+  /** Translate the group part of a query and list the key columns it needs. */
+  private buildGroup(group: GroupQuery, needed: Map<string, Col>): CoreGroupRequest {
+    const levels = group.levels.map((level) => {
+      const id = this.isBig(level.col) ? exactKeyId(level.col) : keyId(level.col);
+      needed.set(id, level.col);
+      return {
+        col: id,
+        dir: level.direction === 'desc' ? (-1 as const) : (1 as const),
+        nullsFirst: level.nulls === 'first',
+        collation: level.col.collation,
+        order: level.order === 'aggregate' ? 'agg' : level.order,
+        agg: level.orderAggregate,
+      };
+    });
+    const aggs = group.aggregates.map((spec) => {
+      let id = keyId(spec.col);
+      if (this.isBig(spec.col)) {
+        // Sums need the exact values; comparisons and distinct counts need the exact ranks.
+        if (spec.fn === 'sum' || spec.fn === 'avg') id = bigKeyId(spec.col);
+        else if (spec.fn === 'min' || spec.fn === 'max' || spec.fn === 'countDistinct') {
+          id = exactKeyId(spec.col);
+        }
+      }
+      needed.set(id, spec.col);
+      return { col: id, fn: spec.fn, collation: spec.col.collation };
+    });
+    return { levels, aggs };
+  }
+
+  private wrap(
+    result: { index?: Uint32Array | null; groups?: CoreGroups },
+    rowCount: number,
+    group: GroupQuery | undefined,
+  ): RowView {
+    const index = result.index ?? null;
+    const view = new IndexView(index, rowCount);
+    if (result.groups && group && this.source) {
+      view.groups = {
+        ...result.groups,
+        query: group,
+        source: this.source,
+        index,
+        rowCount: view.rowCount,
+      };
+    }
+    return view;
+  }
+
+  // ---------------------------------------------------------------- end grouping slice
 
   private build(query: PipelineQuery): { request: CoreRequest; needed: Map<string, Col> } {
     const source = this.source as RowSource;
@@ -299,26 +404,30 @@ export class Pipeline {
       });
       needed.set(id, item.col);
     }
-    return {
-      request: {
-        rowCount: source.rowCount,
-        filters,
-        quick,
-        quickCols,
-        sort,
-        locale: query.locale,
-      },
-      needed,
+    const request: CoreRequest = {
+      rowCount: source.rowCount,
+      filters,
+      quick,
+      quickCols,
+      sort,
+      locale: query.locale,
     };
+    // Grouping slice
+    if (query.group) request.group = this.buildGroup(query.group, needed);
+    return { request, needed };
   }
 
-  private runLocal(request: CoreRequest, needed: Map<string, Col>): RowView {
+  private runLocal(
+    request: CoreRequest,
+    needed: Map<string, Col>,
+    group: GroupQuery | undefined,
+  ): RowView {
     for (const [id, col] of needed) {
       if (this.localCols.has(id)) continue;
       this.local.setColumn(id, this.columnFor(id, col));
       this.localCols.add(id);
     }
-    return new IndexView(this.local.run(request).index, request.rowCount);
+    return this.wrap(this.local.run(request), request.rowCount, group);
   }
 
   private ensureWorker(): Worker | null {
@@ -346,7 +455,12 @@ export class Pipeline {
     }
   }
 
-  private onWorkerMessage(message: { id: number; index?: Uint32Array | null; error?: string }) {
+  private onWorkerMessage(message: {
+    id: number;
+    index?: Uint32Array | null;
+    groups?: CoreGroups;
+    error?: string;
+  }) {
     const flight = this.inFlight;
     if (!flight || message.id !== flight.id) return;
     if (message.error !== undefined) {
@@ -356,7 +470,7 @@ export class Pipeline {
     this.inFlight = null;
     const settle = this.settle;
     this.settle = null;
-    settle?.(new IndexView(message.index ?? null, flight.request.rowCount));
+    settle?.(this.wrap(message, flight.request.rowCount, flight.group));
   }
 
   /** The Worker is unusable (blocked by CSP, crashed, ...): finish the pending request here. */
@@ -370,7 +484,7 @@ export class Pipeline {
     this.inFlight = null;
     const settle = this.settle;
     this.settle = null;
-    if (flight && settle) settle(this.runLocal(flight.request, flight.needed));
+    if (flight && settle) settle(this.runLocal(flight.request, flight.needed, flight.group));
   }
 
   /**
@@ -382,10 +496,11 @@ export class Pipeline {
     const source = this.source;
     if (!source) return new IndexView(null, 0);
     const { request, needed } = this.build(query);
-    const trivial = request.filters.length === 0 && !request.quick && request.sort.length === 0;
+    const trivial =
+      request.filters.length === 0 && !request.quick && request.sort.length === 0 && !request.group;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
-    if (!worker) return this.runLocal(request, needed);
+    if (!worker) return this.runLocal(request, needed, query.group);
     const id = this.seq;
     try {
       for (const [key, col] of needed) {
@@ -399,9 +514,9 @@ export class Pipeline {
       worker.postMessage({ t: 'run', id, req: request });
     } catch (error) {
       this.onWorkerFailure(String(error));
-      return this.runLocal(request, needed);
+      return this.runLocal(request, needed, query.group);
     }
-    this.inFlight = { id, request, needed };
+    this.inFlight = { id, request, needed, group: query.group };
     return new Promise<RowView | null>((resolve) => {
       this.settle = resolve;
     });
