@@ -564,6 +564,22 @@ test('applies the grid schemas and limits through MCP validation', async () => {
         }),
         'unknown-reference $.root.props.columns[0].conditional[0].of',
       ],
+      [
+        tips({ filters: { tip: { kind: 'number', op: 'top', value: 1_000_000_001 } } }),
+        'limit-exceeded $.root.props.filters.tip.value',
+      ],
+      [
+        tips({
+          filters: {
+            tip: {
+              kind: 'compound',
+              join: 'or',
+              conditions: [{ kind: 'number', op: 'bottom', value: 3 }],
+            },
+          },
+        }),
+        'invalid-property $.root.props.filters.tip.conditions[0].op',
+      ],
     ]) {
       const refused = await client.callTool({
         name: 'validate_agent_ui',
@@ -572,6 +588,13 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       const issue = refused.structuredContent.issues[0];
       assert.equal(`${issue.code} ${issue.path}`, expected);
     }
+    const ranked = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: tips({ filters: { tip: { kind: 'number', op: 'top', value: 1_000_000_000 } } }),
+      },
+    });
+    assert.equal(ranked.structuredContent.ok, true);
   });
 });
 

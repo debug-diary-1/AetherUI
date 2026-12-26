@@ -3056,7 +3056,9 @@
                       "gte",
                       "between",
                       "blank",
-                      "notBlank"
+                      "notBlank",
+                      "top",
+                      "bottom"
                     ]
                   },
                   "value": {
@@ -3079,6 +3081,31 @@
                     "x-numeric": true,
                     "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                   }
+                },
+                "if": {
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "top",
+                        "bottom"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "value": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000000
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
                 }
               },
               {
@@ -3921,7 +3948,9 @@
                           "gte",
                           "between",
                           "blank",
-                          "notBlank"
+                          "notBlank",
+                          "top",
+                          "bottom"
                         ]
                       },
                       "value": {
@@ -3944,6 +3973,31 @@
                         "x-numeric": true,
                         "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                       }
+                    },
+                    "if": {
+                      "properties": {
+                        "op": {
+                          "enum": [
+                            "top",
+                            "bottom"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
                     }
                   },
                   {

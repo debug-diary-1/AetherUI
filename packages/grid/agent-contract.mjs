@@ -44,6 +44,8 @@ export const limits = {
   minRowHeight: 16,
   maxRowHeight: 400,
   maxNumberTextLength: 64,
+  /** The N of a `top` or `bottom` number filter. */
+  maxRankCount: 1_000_000_000,
   maxGroupLevels: 8,
   maxToggledGroups: 1000,
   maxGroupKeyLength: 500,
@@ -77,6 +79,13 @@ export const limits = {
 const boolean = { type: 'boolean' };
 const text = (maxLength) => ({ type: 'string', maxLength });
 const oneOfKind = (...variants) => ({ oneOf: variants, discriminator: { propertyName: 'kind' } });
+/** When `key` has one of `values`, these property schemas replace the ones of the object. */
+const whenOneOf = (key, values, narrower) => ({
+  if: { properties: { [key]: { enum: values } }, required: [key] },
+  // "then" is the JSON Schema keyword; a schema is data and is never awaited.
+  // oxlint-disable-next-line unicorn/no-thenable
+  then: narrower,
+});
 const variant = (kind, required, properties) => ({
   type: 'object',
   additionalProperties: false,
@@ -274,11 +283,28 @@ const textFilter = variant('text', ['op'], {
   value: text(limits.maxFilterTextLength),
   caseSensitive: boolean,
 });
-const numberFilter = variant('number', ['op'], {
+/** A number condition on one value: what a compound filter and a formatting rule can hold. */
+const numberCondition = variant('number', ['op'], {
   op: { enum: numberOps },
   value: numberOperand,
   valueTo: numberOperand,
 });
+/**
+ * A number filter on a column. `top` and `bottom` keep the rows with the N largest or smallest
+ * values of the column, N being `value`. They are a statement about the whole column, so they
+ * are not one of the conditions of a compound filter, nor the condition of a formatting rule.
+ * Like `of` below, the two operators are described from the grid's documentation: they were
+ * added on a branch that is merged after this one.
+ */
+const rankOps = ['top', 'bottom'];
+const numberFilter = {
+  ...numberCondition,
+  properties: { ...numberCondition.properties, op: { enum: [...numberOps, ...rankOps] } },
+  ...whenOneOf('op', rankOps, {
+    properties: { value: { type: 'integer', minimum: 1, maximum: limits.maxRankCount } },
+    required: ['value'],
+  }),
+};
 const dateFilter = variant('date', ['op'], {
   op: { enum: dateOps },
   value: dateValue,
@@ -305,7 +331,7 @@ const compoundFilter = variant('compound', ['join', 'conditions'], {
     type: 'array',
     minItems: 1,
     maxItems: limits.maxFilterConditions,
-    items: oneOfKind(textFilter, numberFilter, dateFilter),
+    items: oneOfKind(textFilter, numberCondition, dateFilter),
   },
 });
 const filter = oneOfKind(textFilter, numberFilter, dateFilter, setFilter, compoundFilter);
@@ -321,9 +347,9 @@ const filter = oneOfKind(textFilter, numberFilter, dateFilter, setFilter, compou
 const when = oneOfKind(
   textFilter,
   {
-    ...numberFilter,
+    ...numberCondition,
     properties: {
-      ...numberFilter.properties,
+      ...numberCondition.properties,
       value: { ...numberOperand, type: ['number', 'string', 'boolean'] },
     },
   },
@@ -815,7 +841,7 @@ export default {
     `Column widths are ${limits.minColumnWidth}–${limits.maxColumnWidth} CSS pixels; \`rowHeight\` and \`headerHeight\` are ${limits.minRowHeight}–${limits.maxRowHeight}.`,
     `At most ${limits.maxSortKeys} sort keys for the columns of the data and ${limits.maxSortKeys} for the generated columns of a pivot (\`sort\` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\`, \`set\` and \`compound\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
     `Two conditions on one column: \`{ kind: "compound", join: "and" | "or", conditions: [c1, c2] }\`, where each condition is a \`text\`, \`number\` or \`date\` filter with its \`kind\`. At most ${limits.maxFilterConditions} conditions; both must be of the same kind, or no rows match.`,
-    `A number filter's \`value\` and \`valueTo\` are numbers, or decimal strings of at most ${limits.maxNumberTextLength} characters for integers beyond 2^53 (\`"1234567890123456789"\`). Every operator except \`blank\` and \`notBlank\` needs \`value\`, and \`between\` needs \`valueTo\` too: a filter without its operand shows no rows.`,
+    `A number filter's \`value\` and \`valueTo\` are numbers, or decimal strings of at most ${limits.maxNumberTextLength} characters for integers beyond 2^53 (\`"1234567890123456789"\`). Every operator except \`blank\` and \`notBlank\` needs \`value\`, and \`between\` needs \`valueTo\` too: a filter without its operand shows no rows. \`{ kind: "number", op: "top", value: 10 }\` keeps the rows with the 10 largest values of the column and \`"bottom"\` the 10 smallest, among the rows that pass every other filter and the quick filter; rows that tie with the last value kept are kept too, and rows without a value never are. There \`value\` is a whole number from 1 to ${limits.maxRankCount.toLocaleString('en-US')}. \`top\` and \`bottom\` are not available inside a \`compound\` filter or in \`conditional[].when\`.`,
     'Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) that contain them.',
     'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.',
     `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default.`,

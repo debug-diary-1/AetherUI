@@ -72,6 +72,20 @@ export interface AgentUiValueSchema {
       readonly required?: readonly string[];
     };
   };
+  /**
+   * One condition on the value of a property, with `then`: when the object has the property
+   * and its value is one of `enum`, the property schemas of `then` apply in place of the ones
+   * in `properties` (each must accept no more than the one it replaces), and the keys of
+   * `then.required` are required as well.
+   */
+  readonly if?: {
+    readonly properties: { readonly [name: string]: { readonly enum: readonly string[] } };
+    readonly required: readonly string[];
+  };
+  readonly then?: {
+    readonly properties: { readonly [name: string]: AgentUiValueSchema };
+    readonly required?: readonly string[];
+  };
   readonly maxProperties?: number;
   readonly oneOf?: readonly AgentUiValueSchema[];
   readonly discriminator?: { readonly propertyName: string };

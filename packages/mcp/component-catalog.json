@@ -2740,7 +2740,9 @@
                         "gte",
                         "between",
                         "blank",
-                        "notBlank"
+                        "notBlank",
+                        "top",
+                        "bottom"
                       ]
                     },
                     "value": {
@@ -2761,6 +2763,31 @@
                       "maxLength": 64,
                       "x-numeric": true
                     }
+                  },
+                  "if": {
+                    "properties": {
+                      "op": {
+                        "enum": [
+                          "top",
+                          "bottom"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000000000
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
                   }
                 },
                 {
@@ -3581,7 +3608,9 @@
                             "gte",
                             "between",
                             "blank",
-                            "notBlank"
+                            "notBlank",
+                            "top",
+                            "bottom"
                           ]
                         },
                         "value": {
@@ -3602,6 +3631,31 @@
                           "maxLength": 64,
                           "x-numeric": true
                         }
+                      },
+                      "if": {
+                        "properties": {
+                          "op": {
+                            "enum": [
+                              "top",
+                              "bottom"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "op"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "value": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000000
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ]
                       }
                     },
                     {
@@ -5101,6 +5155,7 @@
           "minRowHeight": 16,
           "maxRowHeight": 400,
           "maxNumberTextLength": 64,
+          "maxRankCount": 1000000000,
           "maxGroupLevels": 8,
           "maxToggledGroups": 1000,
           "maxGroupKeyLength": 500,
@@ -5138,7 +5193,7 @@
           "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
           "At most 16 sort keys for the columns of the data and 16 for the generated columns of a pivot (`sort` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set` and `compound`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
           "Two conditions on one column: `{ kind: \"compound\", join: \"and\" | \"or\", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.",
-          "A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`\"1234567890123456789\"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows.",
+          "A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`\"1234567890123456789\"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows. `{ kind: \"number\", op: \"top\", value: 10 }` keeps the rows with the 10 largest values of the column and `\"bottom\"` the 10 smallest, among the rows that pass every other filter and the quick filter; rows that tie with the last value kept are kept too, and rows without a value never are. There `value` is a whole number from 1 to 1,000,000,000. `top` and `bottom` are not available inside a `compound` filter or in `conditional[].when`.",
           "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) that contain them.",
           "Formatting is data: `format: { kind: \"currency\", currency: \"USD\" }`, `{ kind: \"number\" }`, `{ kind: \"percent\" }`, `{ kind: \"date\" }` or `{ kind: \"boolean\" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.",
           "Grouping: `group: [{ column }]` (at most 8 levels) groups rows by the column's values; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown in its cell of every group row, and `grandTotal: true` adds a total row. `sum` and `avg` need a number or boolean column. Groups start collapsed; `view.expansion: { default: \"expanded\" }` opens them, and `toggled` lists at most 1,000 key paths that differ from the default.",

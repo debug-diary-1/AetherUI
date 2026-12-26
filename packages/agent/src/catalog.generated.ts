@@ -1912,7 +1912,9 @@ export const componentCatalog = [
                       "gte",
                       "between",
                       "blank",
-                      "notBlank"
+                      "notBlank",
+                      "top",
+                      "bottom"
                     ]
                   },
                   "value": {
@@ -1933,6 +1935,31 @@ export const componentCatalog = [
                     "maxLength": 64,
                     "x-numeric": true
                   }
+                },
+                "if": {
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "top",
+                        "bottom"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "value": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000000
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
                 }
               },
               {
@@ -2713,7 +2740,9 @@ export const componentCatalog = [
                           "gte",
                           "between",
                           "blank",
-                          "notBlank"
+                          "notBlank",
+                          "top",
+                          "bottom"
                         ]
                       },
                       "value": {
@@ -2734,6 +2763,31 @@ export const componentCatalog = [
                         "maxLength": 64,
                         "x-numeric": true
                       }
+                    },
+                    "if": {
+                      "properties": {
+                        "op": {
+                          "enum": [
+                            "top",
+                            "bottom"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
                     }
                   },
                   {

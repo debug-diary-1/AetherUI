@@ -740,6 +740,70 @@ describe('@aetherui-kit/agent with <ae-grid>: second wave', () => {
       expect(rejection(grid(rule({ when: { op: 'gte', value: true } })))).to.equal('');
     });
 
+    it('keeps the rows with the N largest or smallest values through "top" and "bottom"', () => {
+      const filtered = (filter: unknown) => grid({ ...base, filters: { amount: filter } });
+      const at = '$.root.props.filters.amount';
+      for (const filter of [
+        { kind: 'number', op: 'top', value: 3 },
+        { kind: 'number', op: 'bottom', value: 1 },
+        { kind: 'number', op: 'top', value: 1_000_000_000 },
+      ]) {
+        expect(rejection(filtered(filter)), JSON.stringify(filter)).to.equal('');
+        expect(rejection(grid({ ...base, view: { filters: { amount: filter } } }))).to.equal('');
+      }
+      for (const [filter, expected] of [
+        [{ kind: 'number', op: 'top', value: 1_000_000_001 }, `limit-exceeded ${at}.value`],
+        [{ kind: 'number', op: 'bottom', value: 0 }, `limit-exceeded ${at}.value`],
+        [{ kind: 'number', op: 'top', value: -3 }, `limit-exceeded ${at}.value`],
+        [{ kind: 'number', op: 'top', value: 2.5 }, `invalid-property ${at}.value`],
+        // A count is a number, not the text an operand beyond 2^53 may be.
+        [{ kind: 'number', op: 'top', value: '10' }, `invalid-property ${at}.value`],
+        [{ kind: 'number', op: 'top', value: null }, `invalid-property ${at}.value`],
+        [{ kind: 'number', op: 'top' }, `invalid-property ${at}.value`],
+        [{ kind: 'number', op: 'highest', value: 3 }, `invalid-property ${at}.op`],
+        [{ kind: 'text', op: 'top', value: '3' }, `invalid-property ${at}.op`],
+        [{ kind: 'date', op: 'top', value: 3 }, `invalid-property ${at}.op`],
+        // A statement about the whole column: not half of two conditions.
+        [
+          {
+            kind: 'compound',
+            join: 'and',
+            conditions: [
+              { kind: 'number', op: 'top', value: 3 },
+              { kind: 'number', op: 'gt', value: 0 },
+            ],
+          },
+          `invalid-property ${at}.conditions[0].op`,
+        ],
+      ] as Array<[unknown, string]>) {
+        expect(rejection(filtered(filter)), JSON.stringify(filter)).to.equal(expected);
+      }
+      // The other operators keep their operands: a fraction, or text for a large whole number.
+      expect(rejection(filtered({ kind: 'number', op: 'gte', value: 2.5 }))).to.equal('');
+      expect(
+        rejection(filtered({ kind: 'number', op: 'lt', value: '12345678901234567890' })),
+      ).to.equal('');
+
+      // Nor the condition of a formatting rule, which looks at one cell.
+      const rule = (when: unknown, extra: Record<string, unknown> = {}) =>
+        grid({
+          ...base,
+          columns: [
+            ...columns.slice(0, 4),
+            { ...columns[4], conditional: [{ when, tone: 'positive', ...extra }] },
+            columns[5],
+          ],
+        });
+      const whenAt = '$.root.props.columns[4].conditional[0].when';
+      expect(rejection(rule({ op: 'top', value: 3 }))).to.equal(`invalid-property ${whenAt}.op`);
+      expect(rejection(rule({ kind: 'number', op: 'bottom', value: 3 }))).to.equal(
+        `invalid-property ${whenAt}.op`,
+      );
+      expect(rejection(rule({ op: 'top', value: 3 }, { of: 'order' }))).to.equal(
+        `invalid-property ${whenAt}.op`,
+      );
+    });
+
     it('checks the references of the new keys against the columns and groups of the document', () => {
       const cases: Array<[Record<string, unknown>, string]> = [
         [{ aggregates: { missing: 'sum' } }, 'unknown-reference $.root.props.aggregates.missing'],

@@ -7667,5 +7667,460 @@
       "issuePaths": ["$.root.children[0].props.value"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "grid-top-three-filter",
+    "prompt": "Show the three sales reps with the highest amounts, largest first.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by rep",
+          "columns": [
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "rep": "Ada",
+              "region": "North",
+              "amount": 18200
+            },
+            {
+              "rep": "Grace",
+              "region": "South",
+              "amount": 9100
+            },
+            {
+              "rep": "Alan",
+              "region": "North",
+              "amount": 12750
+            },
+            {
+              "rep": "Katherine",
+              "region": "West",
+              "amount": 15300
+            },
+            {
+              "rep": "Edsger",
+              "region": "South",
+              "amount": 4100
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "number",
+              "op": "top",
+              "value": 3
+            }
+          },
+          "sort": [
+            {
+              "column": "amount",
+              "direction": "desc"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-bottom-filter-in-a-view",
+    "prompt": "Show the two smallest deals of the North region.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by rep",
+          "columns": [
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "rep": "Ada",
+              "region": "North",
+              "amount": 18200
+            },
+            {
+              "rep": "Grace",
+              "region": "South",
+              "amount": 9100
+            },
+            {
+              "rep": "Alan",
+              "region": "North",
+              "amount": 12750
+            },
+            {
+              "rep": "Katherine",
+              "region": "West",
+              "amount": 15300
+            },
+            {
+              "rep": "Edsger",
+              "region": "South",
+              "amount": 4100
+            }
+          ],
+          "view": {
+            "filters": {
+              "region": {
+                "kind": "set",
+                "values": ["North"]
+              },
+              "amount": {
+                "kind": "number",
+                "op": "bottom",
+                "value": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-top-filter-count-too-large",
+    "prompt": "Keep more rows than a top filter may ask for.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by rep",
+          "columns": [
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "rep": "Ada",
+              "region": "North",
+              "amount": 18200
+            },
+            {
+              "rep": "Grace",
+              "region": "South",
+              "amount": 9100
+            },
+            {
+              "rep": "Alan",
+              "region": "North",
+              "amount": 12750
+            },
+            {
+              "rep": "Katherine",
+              "region": "West",
+              "amount": 15300
+            },
+            {
+              "rep": "Edsger",
+              "region": "South",
+              "amount": 4100
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "number",
+              "op": "top",
+              "value": 1000000001
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.filters.amount.value"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-top-filter-fraction",
+    "prompt": "Keep the top two and a half rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by rep",
+          "columns": [
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "rep": "Ada",
+              "region": "North",
+              "amount": 18200
+            },
+            {
+              "rep": "Grace",
+              "region": "South",
+              "amount": 9100
+            },
+            {
+              "rep": "Alan",
+              "region": "North",
+              "amount": 12750
+            },
+            {
+              "rep": "Katherine",
+              "region": "West",
+              "amount": 15300
+            },
+            {
+              "rep": "Edsger",
+              "region": "South",
+              "amount": 4100
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "number",
+              "op": "top",
+              "value": 2.5
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.filters.amount.value"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-top-filter-in-compound",
+    "prompt": "Combine a top filter with a second condition on the same column.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by rep",
+          "columns": [
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "rep": "Ada",
+              "region": "North",
+              "amount": 18200
+            },
+            {
+              "rep": "Grace",
+              "region": "South",
+              "amount": 9100
+            },
+            {
+              "rep": "Alan",
+              "region": "North",
+              "amount": 12750
+            },
+            {
+              "rep": "Katherine",
+              "region": "West",
+              "amount": 15300
+            },
+            {
+              "rep": "Edsger",
+              "region": "South",
+              "amount": 4100
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "compound",
+              "join": "and",
+              "conditions": [
+                {
+                  "kind": "number",
+                  "op": "top",
+                  "value": 3
+                },
+                {
+                  "kind": "number",
+                  "op": "gt",
+                  "value": 5000
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.filters.amount.conditions[0].op"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-top-as-conditional-rule",
+    "prompt": "Mark the three largest amounts with a formatting rule.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by rep",
+          "columns": [
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              },
+              "conditional": [
+                {
+                  "when": {
+                    "op": "top",
+                    "value": 3
+                  },
+                  "tone": "positive"
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "rep": "Ada",
+              "region": "North",
+              "amount": 18200
+            },
+            {
+              "rep": "Grace",
+              "region": "South",
+              "amount": 9100
+            },
+            {
+              "rep": "Alan",
+              "region": "North",
+              "amount": 12750
+            },
+            {
+              "rep": "Katherine",
+              "region": "West",
+              "amount": 15300
+            },
+            {
+              "rep": "Edsger",
+              "region": "South",
+              "amount": 4100
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.columns[2].conditional[0].when.op"],
+      "issueCount": 1
+    }
   }
 ]

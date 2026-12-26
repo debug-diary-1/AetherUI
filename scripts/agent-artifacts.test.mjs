@@ -384,6 +384,11 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   const ranges = await source('internal/ranges.ts');
   const editSpec = await source('internal/edit-spec.ts');
   assert.ok(limits.maxNumberTextLength <= constant(viewState, 'MAX_NUMBER_TEXT'));
+  // The "top" and "bottom" filters are described before the grid of this checkout has them.
+  if (/const MAX_RANK_COUNT\b/.test(viewState)) {
+    assert.equal(limits.maxRankCount, constant(viewState, 'MAX_RANK_COUNT'));
+  }
+  assert.equal(limits.maxRankCount, 1_000_000_000);
   assert.ok(limits.maxGroupLevels <= constant(grouping, 'MAX_GROUP_LEVELS'));
   assert.ok(limits.maxToggledGroups <= constant(grouping, 'MAX_TOGGLED'));
   assert.ok(limits.maxGroupKeyLength <= constant(grouping, 'MAX_KEY_TEXT'));
@@ -830,6 +835,45 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
       /dependentSchemas\.a\.properties\.b: a string needs maxLength/,
     ],
     [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { const: 'x' } }, required: ['a'] },
+        then: { properties: { b: { type: 'integer' } } },
+      },
+      /if\/then must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { enum: ['x'] } }, required: ['a'] },
+      },
+      /if\/then must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { enum: ['x'] } }, required: ['a'] },
+        then: { properties: { c: { type: 'integer' } } },
+      },
+      /if\/then must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { enum: ['x'] } }, required: ['a'] },
+        then: { properties: { b: { type: 'string' } } },
+      },
+      /then\.properties\.b: a string needs maxLength/,
+    ],
+    [
       { type: 'string', maxLength: 5, 'x-ref': 'column', 'x-generatedPrefixes': 'pivot:' },
       /x-generatedPrefixes must be/,
     ],
@@ -1059,13 +1103,15 @@ test('the document schema closes the properties and events of every component', 
   assert.equal(accepts(grid({ selectedRowIds: [], view: { sort: [] } })), true);
 
   // What the newer "x-" keywords mean is in standard keywords too: a generated id may be
-  // longer than a name, a sort list holds 16 keys for each side, and "of" narrows "when".
+  // longer than a name, a sort list holds 16 keys for each side, "of" narrows "when", and
+  // the value of a "top" or "bottom" filter is a count.
   const keys = (count, id) =>
     Array.from({ length: count }, (_, index) => ({ column: id(index), direction: 'asc' }));
   const own = (index) => `c${index}`;
   const generated = (index) => `pivot:["k${index}"]:amount:sum`;
   const rule = (extra) =>
     grid({ columns: [{ id: 'tip', conditional: [{ bold: true, ...extra }] }] });
+  const rank = (op, value) => ({ kind: 'number', op, ...(value === undefined ? {} : { value }) });
   for (const [label, root, expected] of [
     [
       'a generated id of 20,000 characters',
@@ -1107,6 +1153,17 @@ test('the document schema closes the properties and events of every component', 
     ],
     ['such a rule without a value', rule({ when: { op: 'gte' }, of: 'fare' }), false],
     ['the same condition without "of"', rule({ when: { op: 'contains', value: 'a' } }), true],
+    ['the 1,000,000,000 largest values', grid({ filters: { fare: rank('top', 1e9) } }), true],
+    ['the 1,000,000,001 largest values', grid({ filters: { fare: rank('top', 1e9 + 1) } }), false],
+    ['the smallest values without a count', grid({ filters: { fare: rank('bottom') } }), false],
+    ['a count as text', grid({ view: { filters: { fare: rank('bottom', '3') } } }), false],
+    ['a fraction for another operator', grid({ filters: { fare: rank('gte', 2.5) } }), true],
+    [
+      'the largest values as one of two conditions',
+      grid({ filters: { fare: { kind: 'compound', join: 'and', conditions: [rank('top', 3)] } } }),
+      false,
+    ],
+    ['the largest values as the condition of a rule', rule({ when: rank('top', 3) }), false],
   ]) {
     assert.equal(accepts(root), expected, label);
   }

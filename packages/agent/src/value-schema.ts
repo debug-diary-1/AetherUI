@@ -410,6 +410,24 @@ function checkObject(
       }
     }
   }
+  if (schema.if && schema.then) {
+    // What the object must be now that one of its properties has one of these values.
+    const [name, test] = Object.entries(schema.if.properties)[0];
+    const actual = Object.hasOwn(value, name) ? value[name] : undefined;
+    if (typeof actual === 'string' && test.enum.includes(actual)) {
+      properties = { ...properties, ...schema.then.properties };
+      for (const needed of schema.then.required ?? []) {
+        if (!Object.hasOwn(value, needed)) {
+          report(
+            run,
+            childPath(path, needed),
+            'invalid-property',
+            `"${needed}" is required when "${name}" is "${actual}".`,
+          );
+        }
+      }
+    }
+  }
   const additional = schema.additionalProperties ?? false;
   const names = schema.propertyNames;
   const keyRef = schema.propertyNames?.['x-ref'];

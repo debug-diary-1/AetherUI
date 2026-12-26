@@ -42,6 +42,8 @@ const SCHEMA_KEYWORDS = new Set([
   'x-generatedMaxLength',
   'x-splitBy',
   'dependentSchemas',
+  'if',
+  'then',
   'x-intl',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
@@ -217,6 +219,41 @@ export function checkValueSchema(schema, where) {
       for (const [name, child] of Object.entries(entry.properties)) {
         checkValueSchema(child, `${at}.properties.${name}`);
       }
+    }
+  }
+  if (schema.if !== undefined || schema.then !== undefined) {
+    // Only "when this property has one of these values, these properties are narrower".
+    const known = (name) => Object.hasOwn(schema.properties ?? {}, name);
+    const condition = schema.if;
+    const names = isObject(condition?.properties) ? Object.keys(condition.properties) : [];
+    const test = condition?.properties?.[names[0]];
+    const consequence = schema.then;
+    const valid =
+      types.includes('object') &&
+      isObject(condition) &&
+      Object.keys(condition).sort().join() === 'properties,required' &&
+      names.length === 1 &&
+      known(names[0]) &&
+      Array.isArray(condition.required) &&
+      condition.required.join() === names[0] &&
+      isObject(test) &&
+      Object.keys(test).join() === 'enum' &&
+      Array.isArray(test.enum) &&
+      test.enum.length > 0 &&
+      test.enum.every((entry) => typeof entry === 'string') &&
+      isObject(consequence) &&
+      Object.keys(consequence).every((name) => name === 'properties' || name === 'required') &&
+      isObject(consequence.properties) &&
+      Object.keys(consequence.properties).length > 0 &&
+      Object.keys(consequence.properties).every(known) &&
+      (consequence.required === undefined ||
+        (Array.isArray(consequence.required) && consequence.required.every(known)));
+    if (!valid)
+      fail(
+        'if/then must be { properties: { key: { enum: [text] } }, required: [key] } and { properties, required? } over keys of properties',
+      );
+    for (const [name, child] of Object.entries(consequence.properties)) {
+      checkValueSchema(child, `${where}.then.properties.${name}`);
     }
   }
   if (schema.anyOf !== undefined) {
