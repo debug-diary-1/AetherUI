@@ -13,6 +13,7 @@
  */
 import type { AeGridRangeStats, AeGridResolvedRange, AeGridStatusEventDetail } from '../types.js';
 import { announce } from './announce.js';
+import { setFoot } from './chrome.js';
 import type { MessageKey } from './messages.js';
 import type { Col, GridHost, GridLayer } from './contracts.js';
 import { distinctCells } from './range-parts.js';
@@ -98,6 +99,22 @@ export function statusBarLayer(): GridLayer {
     return el;
   }
 
+  /**
+   * An item that is wider than the bar breaks between its label and its value; a part that is
+   * still too wide is cut, and the item then carries all of its text as a tooltip.
+   */
+  function markCut(): void {
+    if (!bar) return;
+    for (const el of bar.querySelectorAll<HTMLElement>('.status-item')) {
+      let cut = false;
+      for (const part of el.children) {
+        if (part.scrollWidth > part.clientWidth + 1) cut = true;
+      }
+      if (cut) el.title = el.textContent ?? '';
+      else if (el.hasAttribute('title')) el.removeAttribute('title');
+    }
+  }
+
   function remove(): void {
     run++;
     clearTimeout(announceTimer);
@@ -105,7 +122,7 @@ export function statusBarLayer(): GridLayer {
     sizes = null;
     if (bar) {
       bar.parentElement?.classList.remove('has-status-bar');
-      bar.parentElement?.style.removeProperty('--_sbh');
+      if (bar.parentElement) setFoot(bar.parentElement, null);
       bar.remove();
     }
     bar = countsEl = rangeEl = null;
@@ -160,6 +177,7 @@ export function statusBarLayer(): GridLayer {
       children.push(item('partial', msg('statusPartialLabel'), msg('statusPartialValue')));
     }
     rangeEl.replaceChildren(...children);
+    markCut();
   }
 
   function announceStats(): void {
@@ -291,7 +309,8 @@ export function statusBarLayer(): GridLayer {
       // The bar wraps in a narrow grid: what is laid out above it follows its real height.
       const shown = bar;
       sizes = new ResizeObserver(() => {
-        (base as HTMLElement).style.setProperty('--_sbh', `${shown.offsetHeight}px`);
+        setFoot(base as HTMLElement, `${shown.offsetHeight}px`);
+        markCut();
       });
       sizes.observe(shown);
     }
@@ -316,6 +335,7 @@ export function statusBarLayer(): GridLayer {
         children.push(item('selected', msg('statusSelected'), number(selected)));
       }
       countsEl.replaceChildren(...children);
+      markCut();
     }
     // The selected cells: computed again when the selection, the rows or their values change.
     const ranges = el.ranges;

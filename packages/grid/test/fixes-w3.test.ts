@@ -373,4 +373,134 @@ describe('fixes: third wave, second batch', () => {
       }
     }
   });
+
+  describe('status bar in a narrow grid', () => {
+    const big = Array.from({ length: 5000 }, (_, i) => ({
+      id: `b${i}`,
+      name: `Order ${i}`,
+      status: ['open', 'closed'][i % 2],
+      qty: i * 1234.5678,
+      price: 10 + i,
+    }));
+    const bigColumns = [
+      { id: 'name', width: 160 },
+      { id: 'status', width: 120 },
+      { id: 'qty', type: 'number' as const, width: 120 },
+      { id: 'price', type: 'number' as const, width: 120 },
+    ];
+    const bar = (grid: AeGrid) => root(grid).querySelector('[part~="status-bar"]') as HTMLElement;
+    const items = (grid: AeGrid) => [...bar(grid).querySelectorAll<HTMLElement>('.status-item')];
+    const clipped = (el: Element) => el.scrollWidth > el.clientWidth + 1;
+    /** The items whose text is cut (the item itself, or its label or value), as `item: text`. */
+    const cut = (grid: AeGrid) =>
+      items(grid)
+        .filter((el) => clipped(el) || [...el.children].some(clipped))
+        .map((el) => `${el.getAttribute('data-item')}: ${el.textContent}`);
+    /** Wait until the numbers of the selection are in the bar and it has been laid out. */
+    const filled = async (grid: AeGrid, count: number) => {
+      for (let i = 0; i < 100 && items(grid).length < count; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await settle(grid);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+
+    it('shows every item whole at 390 px with the side bar open', async () => {
+      const grid = await mount(
+        {
+          columns: bigColumns,
+          data: big,
+          rowId: 'id',
+          statusBar: true,
+          sideBar: { open: 'columns' },
+          selectionMode: 'multiple',
+          cellSelection: 'range',
+        } as never,
+        { width: 390, height: 520 },
+      );
+      grid.filters = { status: { kind: 'text', op: 'contains', value: 'open' } };
+      await settle(grid);
+      grid.ranges = [{ startRow: 0, endRow: 400, startColumn: 'qty', endColumn: 'price' }];
+      await filled(grid, 7);
+      const shown = items(grid);
+      expect(shown.map((el) => el.getAttribute('data-item'))).to.deep.equal([
+        'rows',
+        'filtered',
+        'selected',
+        'count',
+        'sum',
+        'avg',
+        'min',
+        'max',
+      ]);
+      // Nothing is cut, so nothing needs a tooltip.
+      expect(cut(grid)).to.deep.equal([]);
+      expect(shown.filter((el) => el.hasAttribute('title')).length).to.equal(0);
+      const box = bar(grid).getBoundingClientRect();
+      const outer = grid.getBoundingClientRect();
+      // No horizontal overflow, in the bar or of the bar.
+      expect(bar(grid).scrollWidth).to.be.at.most(bar(grid).clientWidth);
+      expect(box.left).to.be.at.least(outer.left - 0.5);
+      expect(box.right).to.be.at.most(outer.right + 0.5);
+      // Every item lies inside the bar: none is hidden below its lower edge either.
+      expect(bar(grid).scrollHeight).to.be.at.most(bar(grid).clientHeight);
+      for (const el of shown) {
+        const r = el.getBoundingClientRect();
+        const name = el.getAttribute('data-item');
+        expect(r.left, `${name} left`).to.be.at.least(box.left - 0.5);
+        expect(r.right, `${name} right`).to.be.at.most(box.right + 0.5);
+        expect(r.top, `${name} top`).to.be.at.least(box.top - 0.5);
+        expect(r.bottom, `${name} bottom`).to.be.at.most(box.bottom + 0.5);
+      }
+      // The side bar and the rows end where the bar starts.
+      const side = (
+        root(grid).querySelector('[part~="side-bar"]') as HTMLElement
+      ).getBoundingClientRect();
+      const view = (
+        root(grid).querySelector('[part="viewport"]') as HTMLElement
+      ).getBoundingClientRect();
+      expect(side.bottom).to.be.at.most(box.top + 0.5);
+      expect(view.bottom).to.be.at.most(box.top + 0.5);
+      expect(side.height).to.be.greaterThan(300);
+    });
+
+    it('breaks an item between label and value, and gives a cut item a tooltip', async () => {
+      const grid = await mount(
+        {
+          columns: bigColumns,
+          data: big,
+          rowId: 'id',
+          statusBar: true,
+          selectionMode: 'multiple',
+          cellSelection: 'range',
+        },
+        { width: 96, height: 600 },
+      );
+      grid.ranges = [{ startRow: 0, endRow: 4999, startColumn: 'qty', endColumn: 'price' }];
+      await filled(grid, 7);
+      expect(bar(grid).scrollWidth).to.be.at.most(bar(grid).clientWidth);
+      const sum = items(grid).find((el) => el.getAttribute('data-item') === 'sum') as HTMLElement;
+      const [label, value] = [...sum.children] as HTMLElement[];
+      // The value is on a line of its own, under the label.
+      expect(value.getBoundingClientRect().top).to.be.at.least(
+        label.getBoundingClientRect().bottom - 0.5,
+      );
+      // What is cut can be read in full: the item's text is its tooltip.
+      const cutNow = cut(grid);
+      expect(cutNow.some((text) => text.startsWith('sum: '))).to.equal(true);
+      for (const el of items(grid)) {
+        const isCut = clipped(el) || [...el.children].some(clipped);
+        expect(el.getAttribute('title'), el.getAttribute('data-item') ?? '').to.equal(
+          isCut ? el.textContent : null,
+        );
+      }
+      // Wider again: nothing is cut and the tooltips are gone.
+      grid.style.width = '700px';
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      await settle(grid);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(cut(grid)).to.deep.equal([]);
+      expect(items(grid).filter((el) => el.hasAttribute('title')).length).to.equal(0);
+    });
+  });
 });

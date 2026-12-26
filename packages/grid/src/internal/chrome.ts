@@ -29,6 +29,24 @@ export interface Chrome {
 }
 
 const registry = new WeakMap<HTMLElement, Chrome>();
+/** The rows of the chrome, by root wrapper. */
+const chromeRows = new WeakMap<HTMLElement, HTMLElement>();
+
+/** Custom property with the height of what lies under the rows and the side bar (the status bar). */
+const FOOT = '--_sbh';
+
+/**
+ * The height of the status bar, which runs under the rows and under the side bar: the wrapper
+ * lays out what is above the bar with it, and the side bar ends where the bar starts. Does not
+ * create the chrome; a chrome made later takes the height from the wrapper.
+ */
+export function setFoot(base: HTMLElement, height: string | null): void {
+  for (const el of [base, chromeRows.get(base)]) {
+    if (!el) continue;
+    if (height === null) el.style.removeProperty(FOOT);
+    else el.style.setProperty(FOOT, height);
+  }
+}
 
 /** The chrome of a grid; created on first use. */
 export function chromeOf(host: GridHost): Chrome {
@@ -44,6 +62,9 @@ export function chromeOf(host: GridHost): Chrome {
   const root = base.parentNode as ParentNode & Node;
   // In front of everything the element's template renders, so a re-render never touches it.
   root.insertBefore(row, root.firstChild);
+  chromeRows.set(base, row);
+  const foot = base.style.getPropertyValue(FOOT);
+  if (foot) row.style.setProperty(FOOT, foot);
   const sync = () => {
     row.hidden = bar.hidden && side.hidden && dialogs.hidden;
   };

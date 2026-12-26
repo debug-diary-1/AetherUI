@@ -600,7 +600,7 @@ Drag a header to move its column; a line shows where it will be placed and the u
 
 ## Side bar and tool panels
 
-`sideBar` adds a region beside the rows, inside the element, with a tab per tool panel. The rows give up the room: 2.25rem for the tabs, and `--ae-grid-side-bar-width` (19rem, at most 80% of the grid) while a panel is open.
+`sideBar` adds a region beside the rows, inside the element, with a tab per tool panel. The rows give up the room: 2.25rem for the tabs, and `--ae-grid-side-bar-width` (19rem, at most 80% of the grid) while a panel is open. The [status bar](#status-bar) does not: it runs under the rows and the side bar, and the side bar ends where it starts.
 
 ```js
 grid.sideBar = true; // both panels, at the inline end, closed
@@ -1082,7 +1082,8 @@ grid.pivot = null;   // back to the rows
 - With [server-side rows](#server-side-rows) the grid only has the rows that are loaded: `Rows` is the number of rows of the server's result (as far as known), the bar adds `Loaded` (`loadedRowCount` in the event), and the numbers of a selection that spans rows that are not loaded are those of its loaded rows: the bar says "Of the loaded rows" and the result has `partial: true`. The bar never asks the server for rows.
 - The grid is `role="grid"` and may only own rows, so the bar is `aria-hidden`; the numbers of a selection are announced politely through the live region once they stand still for half a second.
 - Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `loaded`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max`, `truncated` or `partial`); height `--ae-grid-status-bar-height` (default `2rem`).
-- In a narrow grid the items wrap onto more lines, each drawn whole, and the bar grows to hold them (up to half of the grid's height; `--ae-grid-status-bar-height` is its least height). The rows get what is left.
+- In a narrow grid the items wrap onto more lines, each drawn whole, and the bar grows to hold them (up to half of the grid's height; `--ae-grid-status-bar-height` is its least height). The rows get what is left. An item that is wider than the bar breaks between its label and its value; a label or value that is wider still is cut with an ellipsis, and the item then has its whole text as a tooltip (`title`).
+- The bar runs across the whole width of the grid, under the rows and under the [side bar](#side-bar): an open tool panel takes width from the rows, not from the bar.
 
 ## Server-side rows
 

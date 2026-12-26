@@ -583,6 +583,9 @@ export const gridStyles = css`
     font-size: var(--ae-grid-status-bar-font-size, 0.8125rem);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    /* The bar runs under the side bar too, across the whole width of the grid: the rows give
+       room to the side bar, the bar does not (see .chrome-side). */
+    margin-inline: calc(-1 * var(--_side-start, 0px)) calc(-1 * var(--_side-end, 0px));
   }
 
   .status-counts,
@@ -594,9 +597,19 @@ export const gridStyles = css`
     max-width: 100%;
   }
 
-  /* An item is never drawn over another one; one that is wider than the bar is cut. */
+  /* An item is never drawn over another one. One that is wider than the bar breaks between its
+     label and its value; a part that is still wider is cut (the item then has a tooltip). */
   .status-item {
+    display: flex;
     flex: none;
+    flex-wrap: wrap;
+    column-gap: 0.25em;
+    max-width: 100%;
+  }
+
+  .status-label,
+  .status-value {
+    min-width: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2874,7 +2887,8 @@ export const gridStyles = css`
   }
 
   .chrome-side {
-    inset-block: var(--_bar, 0px) 0;
+    /* It ends where the status bar starts. */
+    inset-block: var(--_bar, 0px) var(--_sbh, 0px);
     inset-inline-end: 0;
     width: var(--_side-end, 0px);
     border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
