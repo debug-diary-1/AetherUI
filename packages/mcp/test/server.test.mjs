@@ -158,7 +158,29 @@ test('returns the grid contract with schemas, limits and a valid example documen
     assert.equal(property('columns').schema.items.additionalProperties, false);
     assert.equal(property('data').schema['x-maxValues'], 100000);
     assert.equal(property('data').attribute, null);
-    assert.equal(component.events.find((event) => event.name === 'ae-grid-render').action, false);
+    for (const name of ['ae-grid-render', 'ae-grid-export-progress', 'ae-grid-range-change']) {
+      assert.equal(component.events.find((event) => event.name === name).action, false, name);
+    }
+    for (const name of ['ae-grid-cell-edit', 'ae-grid-paste', 'ae-grid-group', 'ae-grid-expand']) {
+      assert.equal(component.events.find((event) => event.name === name).action, undefined, name);
+    }
+    for (const name of [
+      'group',
+      'ranges',
+      'tree',
+      'editMode',
+      'readOnlyField',
+      'clipboardOptions',
+    ]) {
+      assert.ok(property(name)?.schema, `${name} has a schema`);
+    }
+    const column = property('columns').schema.items.properties;
+    assert.equal(column.editor.properties.pattern['x-safePattern'], true);
+    assert.equal(column.editor.properties.options.maxItems, 200);
+    assert.equal(property('group').schema.maxItems, 8);
+    assert.equal(property('ranges').schema.maxItems, 64);
+    assert.deepEqual(component.agent.defaults, { clipboardOptions: { guardFormulas: true } });
+    assert.match(component.agent.notes.join('\n'), /editMode: "apply"/);
 
     const validation = await client.callTool({
       name: 'validate_agent_ui',
@@ -199,6 +221,29 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       'unsafe-key $.root.props.data[0].__proto__',
     ],
     [grid({ data: [{ n: { nested: true } }] }), 'invalid-property $.root.props.data[0].n'],
+    [
+      grid({ columns: [{ id: 'n', editable: true, editor: { pattern: '(a+)+$' } }] }),
+      'unsafe-pattern $.root.props.columns[0].editor.pattern',
+    ],
+    [
+      grid({ columns: [{ id: 'n', editor: { validate: 'value => true' } }] }),
+      'unknown-property $.root.props.columns[0].editor.validate',
+    ],
+    [grid({ filters: { n: { kind: 'invalid' } } }), 'invalid-property $.root.props.filters.n.kind'],
+    [
+      grid({ group: Array.from({ length: 9 }, (_, index) => ({ column: `c${index}` })) }),
+      'limit-exceeded $.root.props.group',
+    ],
+    [grid({ tree: { parentField: '__proto__' } }), 'unsafe-key $.root.props.tree.parentField'],
+    [
+      grid({ columns: [{ id: 'n' }], sort: [{ column: 'm', direction: 'asc' }] }),
+      'unknown-reference $.root.props.sort[0].column',
+    ],
+    [grid({ columns: [{ id: 'n' }, { id: 'n' }] }), 'duplicate-id $.root.props.columns[1].id'],
+    [
+      grid({ clipboardOptions: { guardFormulas: false } }),
+      'invalid-property $.root.props.clipboardOptions.guardFormulas',
+    ],
   ];
 
   await withClient(async (client) => {
@@ -219,9 +264,24 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       arguments: {
         document: grid({
           ariaLabel: 'Numbers',
-          columns: [{ id: 'n', type: 'number' }],
-          data: { columns: { n: [3, 1, 2] } },
-          view: { sort: [{ column: 'n', direction: 'asc' }] },
+          columns: [
+            {
+              id: 'n',
+              type: 'number',
+              aggregate: 'sum',
+              editable: true,
+              editor: { kind: 'number', min: 0, max: 10 },
+            },
+            { id: 'kind', editable: true, editor: { pattern: '[a-z]{1,8}' } },
+          ],
+          data: { columns: { n: [3, 1, 2], kind: ['a', 'b', 'a'] } },
+          editMode: 'apply',
+          view: {
+            sort: [{ column: 'n', direction: 'asc' }],
+            group: [{ column: 'kind' }],
+            expansion: { default: 'expanded' },
+            grandTotal: true,
+          },
         }),
       },
     });
