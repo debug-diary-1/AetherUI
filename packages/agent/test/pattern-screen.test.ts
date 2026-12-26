@@ -3,7 +3,7 @@ import { defineAeGrid } from '@aetherui-kit/grid';
 import type { AeGrid } from '@aetherui-kit/grid';
 import { validateAgentUi } from '../src/index';
 import { patternCost } from '../src/pattern-cost';
-import { isSafePattern, screenPattern } from '../src/pattern-screen';
+import { gridWouldKeep, isSafePattern, screenPattern } from '../src/pattern-screen';
 import { everydayPatterns } from './fixtures/everyday-patterns';
 
 defineAeGrid();
@@ -53,28 +53,11 @@ function slowestMatch(pattern: string, sample: string): number {
 describe('@aetherui-kit/agent pattern screen', () => {
   describe('everyday validation patterns', () => {
     const refusedAnywhere = ['email, non-space', 'email, anything'];
-    /** What `<ae-grid>` itself would ignore: its screen refuses these before the validator does. */
-    const refusedByTheGrid = [
-      'email, dotted parts',
-      'phone, separated groups',
-      'duration',
-      'slug, no double dash',
-      'snake case',
-      'full name',
-      'name, any script',
-      'version, with pre-release',
-      'version, one to three parts',
-      'version, no leading zeros',
-      'card number, repeated group',
-      'scientific number',
-      'URL, optional scheme',
-      'URL, host and port',
-      'domain name',
-      'domain name, strict labels',
-      'IPv4, grouped',
-      'IPv4, strict',
-      'password with digit, lower and upper case',
-    ];
+    /**
+     * What `<ae-grid>` itself would ignore although the validator would accept it elsewhere:
+     * nothing, since the grid looks as closely at a pattern as the validator does.
+     */
+    const refusedByTheGrid: string[] = [];
 
     it('is a list of more than 100 patterns that do what their names say', () => {
       expect(everydayPatterns.length).to.be.greaterThan(100);
@@ -137,6 +120,84 @@ describe('@aetherui-kit/agent pattern screen', () => {
         console.warn = original;
         element.remove();
       }
+    });
+
+    it('agrees with the grid on every everyday pattern and on the hostile ones', async () => {
+      const hostilePatterns = [
+        '(a+)+',
+        '(a|ab)*',
+        '(a|a)*',
+        '(a*)*',
+        '(a?){20}',
+        '(.*a){12}',
+        '([a-z]+)*',
+        '(-[a-z-]+)*',
+        '(-?[a-z]+)*',
+        '([-a-z]+)*',
+        String.raw`(\d+\.?)*`,
+        '(a+b?)+a',
+        '(a?b?)+',
+        '(x+x+)+y',
+        '(ab|ac)*',
+        String.raw`(\w+\s?)*`,
+        'a(?=b)',
+        '(?<=a)b',
+        '(?<!a)b',
+        '(?=(a+)+b)a',
+        String.raw`.+@.+\..+`,
+        String.raw`\w+a\w+b\w+c`,
+        'a*a*a*b',
+        'a*a*a*a*b',
+        String.raw`(a)\1+`,
+        String.raw`(?<n>a+)\k<n>*`,
+        '(a{1,})+',
+        '([a-z]{0,10000000})+',
+        String.raw`(\u{1,})+`,
+        '(?:a|b|ab)*c',
+        '(?:a+a+)+b',
+        String.raw`^(\w+\s?)+$`,
+        '(.*)*',
+        '(?:.*){9}x',
+        'a{1,',
+      ];
+      const patterns = [...everydayPatterns.map(([, pattern]) => pattern), ...hostilePatterns];
+      // What the grid does with each: it warns once about every pattern it ignores.
+      const warnings: string[] = [];
+      const original = console.warn;
+      console.warn = (...args: unknown[]) => warnings.push(args.join(' '));
+      const element = document.createElement('ae-grid') as AeGrid;
+      document.body.append(element);
+      const keptByTheGrid: boolean[] = [];
+      try {
+        element.data = [{}];
+        for (const pattern of patterns) {
+          warnings.length = 0;
+          element.columns = [{ id: 'a', editable: true, editor: { pattern } }];
+          await element.whenIdle();
+          keptByTheGrid.push(!warnings.some((text) => text.includes('pattern')));
+        }
+      } finally {
+        console.warn = original;
+        element.remove();
+      }
+      patterns.forEach((pattern, index) => {
+        // The validator's copy of the grid's answer is the grid's answer.
+        expect(gridWouldKeep(pattern), pattern).to.equal(keptByTheGrid[index]);
+        // And the validator never accepts for an editor what the grid would ignore.
+        if (isSafePattern(pattern, 'grid')) expect(keptByTheGrid[index], pattern).to.equal(true);
+      });
+      // Of the hostile ones the grid keeps only what its count always kept: three open-ended
+      // repetitions (the validator refuses those) and a named group read once.
+      const keptHostile = hostilePatterns.filter(
+        (_, index) => keptByTheGrid[everydayPatterns.length + index],
+      );
+      expect(keptHostile).to.deep.equal([
+        String.raw`.+@.+\..+`,
+        String.raw`\w+a\w+b\w+c`,
+        'a*a*a*b',
+      ]);
+      for (const pattern of keptHostile)
+        expect(isSafePattern(pattern, 'grid'), pattern).to.equal(false);
     });
 
     it('refuses the same two for a text input', () => {
@@ -368,10 +429,13 @@ describe('@aetherui-kit/agent pattern screen', () => {
       }
     });
 
-    it('takes a lookahead at the start, which a grid editor does not', () => {
+    it('takes a lookahead at the start, as a grid editor does', () => {
       const password = String.raw`(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{8,}`;
       expect(issuesOf(input(password))).to.deep.equal([]);
-      expect(issuesOf(editor(password)).map((issue) => issue.code)).to.deep.equal([
+      expect(issuesOf(editor(password))).to.deep.equal([]);
+      expect(gridWouldKeep(password)).to.equal(true);
+      // Anywhere else a lookahead is not read, by either.
+      expect(issuesOf(editor('a(?=b)b')).map((issue) => issue.code)).to.deep.equal([
         'unsafe-pattern',
       ]);
     });

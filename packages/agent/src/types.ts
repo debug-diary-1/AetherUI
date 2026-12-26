@@ -34,7 +34,10 @@ export type AgentUiSchemaType =
  * Keywords apply only to values of the matching type, as in JSON Schema. `oneOf` is always
  * discriminated: the variant whose `discriminator.propertyName` constant equals the value's
  * is the one that applies. At most one variant may leave that key out of its properties; it
- * applies to a value that does not have the key.
+ * applies to a value that does not have the key, and it may itself be a `oneOf` over another
+ * key. At most one variant may describe the key without a constant; it applies to a value that
+ * has the key with any other value. A variant whose `type` is not `object` applies to values of
+ * that JSON type (a text among objects).
  */
 export interface AgentUiValueSchema {
   readonly description?: string;
@@ -106,6 +109,12 @@ export interface AgentUiValueSchema {
    * of an input.
    */
   readonly 'x-safePattern'?: true | 'grid' | 'input';
+  /**
+   * The string is a formula of the grid's formula language: values, column references in
+   * brackets, operators and a fixed list of functions, within the language's limits. What its
+   * references name is a rule between columns (`columnRules`).
+   */
+  readonly 'x-formula'?: boolean;
   /** The string declares an id of this kind (for example `"column"`); ids of a kind are unique within a component. */
   readonly 'x-defines'?: string;
   /** The string (or, in `propertyNames`, each key) must be an id declared with `x-defines` of this kind. */
@@ -194,6 +203,54 @@ export interface AgentUiComponentContract {
     readonly property: string;
     readonly when: string;
     readonly maxLength: number;
+  }[];
+  /** Rules between the columns of the component and its rows; see `AgentUiColumnRules`. */
+  columnRules?: AgentUiColumnRules;
+}
+
+/**
+ * Rules that hold between the columns a component is given and its rows, checked once every
+ * property is well-formed. A column is an object with an `id` and an optional `field`
+ * (default: the id) that names the key read from each row.
+ */
+export interface AgentUiColumnRules {
+  /** The property that lists the columns. */
+  readonly columns: string;
+  /** Properties that hold rows: a list of row objects, or `{ columns: { field: [values] } }`. */
+  readonly rows: readonly string[];
+  /** Properties that hold lists of row objects under these keys, such as pinned rows. */
+  /** Row objects elsewhere, by property and the keys of its lists. */
+  readonly rowObjects?: { readonly [property: string]: readonly string[] };
+  /**
+   * Calculated columns: `key` holds a formula that names other columns in brackets. A formula
+   * must be readable, name columns of the document, and not lead back to its own column. At
+   * most `maxColumns` columns are calculated and at most `maxDepth` build on one another.
+   * `maxWork` bounds what they cost over all rows of the document: per row, every value,
+   * operator and call of every formula plus the length of the text it reads. A document that
+   * carries no rows is measured for `assumedRows` rows whose text is `assumedTextLength` long.
+   */
+  readonly formulas?: {
+    readonly key: string;
+    readonly maxColumns: number;
+    readonly maxDepth: number;
+    readonly maxWork: number;
+    readonly assumedRows: number;
+    readonly assumedTextLength: number;
+  };
+  /**
+   * Columns that draw an address read from the rows. A column whose `property` object has
+   * `kind` reads the row field named by its `field` key (default: the column's own field), or
+   * fills a `template` with row values. `link`: every such value resolves to http, https or
+   * mailto, and a template writes its scheme out. `inline-image`: every such value is a
+   * `data:image` URL, the column is not calculated and its field is not editable, so that
+   * nothing a document says can make the page fetch an address.
+   */
+  readonly addresses?: readonly {
+    readonly property: string;
+    readonly kind: string;
+    readonly field: string;
+    readonly template?: string;
+    readonly accepts: 'link' | 'inline-image';
   }[];
 }
 

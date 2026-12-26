@@ -1,3 +1,4 @@
+import { checkFormula, formulaIssue } from './formula-check.js';
 import { hasAtLeast, hasAtMost, LIMITS, UNSAFE_KEYS } from './limits.js';
 import { screenPattern } from './pattern-screen.js';
 import type { AgentUiSchemaType, AgentUiValidationIssue, AgentUiValueSchema } from './types.js';
@@ -178,25 +179,36 @@ function checkOneOf(
   const actual = own[tag];
   // A value without the key is checked by the one variant that does not have it either.
   const untagged = (candidate: AgentUiValueSchema) => candidate.properties?.[tag] === undefined;
-  const variant =
-    typeof actual === 'string'
-      ? variants.find((candidate) => candidate.properties?.[tag]?.const === actual)
-      : Object.hasOwn(own, tag)
-        ? undefined
-        : variants.find(untagged);
+  // A variant that describes the key without a constant takes every other value of the key.
+  const present = (candidate: AgentUiValueSchema) =>
+    candidate.properties?.[tag] !== undefined && candidate.properties[tag].const === undefined;
+  const variant = Object.hasOwn(own, tag)
+    ? ((typeof actual === 'string'
+        ? variants.find((candidate) => candidate.properties?.[tag]?.const === actual)
+        : undefined) ?? variants.find(present))
+    : variants.find((candidate) => untagged(candidate) && !isScalarVariant(candidate));
   if (!variant) {
     const allowed = variants
-      .filter((candidate) => !untagged(candidate))
+      .filter((candidate) => candidate.properties?.[tag]?.const !== undefined)
       .map((candidate) => candidate.properties?.[tag]?.const);
     report(
       run,
       childPath(path, tag),
       'invalid-property',
-      `"${tag}" must be one of ${describeValues(allowed)}${variants.some(untagged) ? ', or left out' : ''}.`,
+      allowed.length === 0
+        ? `An object with "${tag}" is not allowed here.`
+        : `"${tag}" must be one of ${describeValues(allowed)}${variants.some(untagged) ? ', or left out' : ''}.`,
     );
     return INVALID;
   }
-  return checkObject(own, variant, path, run);
+  return variant.oneOf ? checkOneOf(own, variant, path, run) : checkObject(own, variant, path, run);
+}
+
+/** A variant of a `oneOf` for values that are not objects: chosen by the JSON type. */
+function isScalarVariant(candidate: AgentUiValueSchema): boolean {
+  if (candidate.oneOf || candidate.type === undefined) return false;
+  const types = typeof candidate.type === 'string' ? [candidate.type] : candidate.type;
+  return !types.includes('object');
 }
 
 const intlProbes = {
@@ -264,6 +276,12 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
     report(run, path, 'invalid-property', `Text must be a valid ${intlNames[schema['x-intl']]}.`);
   } else if (schema['x-numeric'] && !NUMERIC_TEXT.test(value)) {
     report(run, path, 'invalid-property', 'Text must be a decimal number such as "12.5".');
+  } else if (schema['x-formula']) {
+    const result = checkFormula(value);
+    if (!result.ok) {
+      const { code, message } = formulaIssue(result);
+      report(run, path, code, message);
+    }
   } else if (schema['x-safePattern']) {
     const use = schema['x-safePattern'];
     const verdict = screenPattern(value, use === true ? 'any' : use);
@@ -279,9 +297,7 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
         run,
         path,
         'unsafe-pattern',
-        use === 'grid'
-          ? 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that can trade characters with what follows them.'
-          : 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookbehind or named groups, and one that cannot take long to match: no repeated group whose passes can share characters, as in (a+)+ or (a|ab)*, and at most two open-ended repetitions that can trade characters with what follows them.',
+        'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookbehind or named groups, and one that cannot take long to match: no repeated group whose passes can share characters, as in (a+)+ or (a|ab)*, and at most two open-ended repetitions that can trade characters with what follows them.',
       );
     }
   } else if (run.names) {
@@ -470,6 +486,15 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
   }
   if (schema.oneOf) {
     if (kind !== 'object') {
+      const scalar = schema.oneOf.find(
+        (candidate) =>
+          isScalarVariant(candidate) &&
+          [candidate.type]
+            .flat()
+            .some((type) => type !== undefined && typeMatches(kind, value, type)),
+      );
+      // A value that is not an object goes to the variant for its type.
+      if (scalar) return check(value, scalar, path, run);
       const tag = schema.discriminator?.propertyName ?? 'kind';
       report(run, path, 'invalid-property', `Value must be an object with a "${tag}" key.`);
       return INVALID;

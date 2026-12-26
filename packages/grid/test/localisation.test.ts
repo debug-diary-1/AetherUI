@@ -427,6 +427,610 @@ describe('ae-grid localisation', () => {
       expect(said.filter((text) => !text.startsWith(mark))).to.deep.equal([]);
     });
 
+    it('routes the texts of the context menu, find, notes, fill, batch, editors, side bar and builder through the table', async function () {
+      this.timeout(90000);
+      // As above, for what the third wave added. Every message, header, option label and text
+      // value carries the mark; what a surface shows or the grid announces without it was
+      // written past the table. Month and weekday names come from `Intl`, in the grid's locale.
+      const mark = '§';
+      const defaults = AeGrid.defaultMessages;
+      const marked = Object.fromEntries(
+        Object.entries(defaults).map(([key, text]) => [key, mark + text]),
+      );
+      const m = (text: string) => mark + text;
+      const said: string[] = [];
+      const statuses = ['open', 'closed', 'blocked'];
+      const data = Array.from({ length: 30 }, (_, i) => ({
+        id: `r${i}`,
+        name: m(`Name ${i}`),
+        url: `https://example.com/${i}`,
+        amount: i * 10,
+        share: 0.5,
+        joined: `2024-01-${String((i % 28) + 1).padStart(2, '0')}`,
+        seen: `2024-03-05T10:${String(i % 60).padStart(2, '0')}:00.000Z`,
+        at: '09:30',
+        active: i % 2 === 0,
+        status: m(statuses[i % 3]),
+        tags: [m('red'), m('blue')],
+        owner: m('Ada'),
+        stars: (i % 5) + 1,
+        done: i % 3 === 0,
+        ticket: m(`T-${i}`),
+        trend: [1, 3, 2, 5],
+      }));
+      const grid = await mount(
+        {
+          columns: [
+            {
+              id: 'name',
+              header: m('Name'),
+              width: 120,
+              editable: true,
+              editor: { required: true },
+              cell: { kind: 'link', hrefField: 'url' },
+            },
+            {
+              id: 'amount',
+              header: m('Amount'),
+              type: 'number',
+              width: 90,
+              editable: true,
+              aggregate: 'sum',
+              editor: { spinner: true, min: 0, max: 1000 },
+            },
+            {
+              id: 'share',
+              header: m('Share'),
+              type: 'number',
+              width: 80,
+              editable: true,
+              format: { kind: 'percent' },
+            },
+            { id: 'joined', header: m('Joined'), type: 'date', width: 110, editable: true },
+            {
+              id: 'seen',
+              header: m('Seen'),
+              type: 'date',
+              width: 150,
+              editable: true,
+              editor: { kind: 'datetime' },
+            },
+            {
+              id: 'at',
+              header: m('At'),
+              width: 70,
+              editable: true,
+              editor: { kind: 'time', min: '08:00', max: '18:00' },
+            },
+            {
+              id: 'active',
+              header: m('Active'),
+              type: 'boolean',
+              width: 70,
+              editable: true,
+              editor: { kind: 'checkbox' },
+            },
+            {
+              id: 'status',
+              header: m('Status'),
+              width: 100,
+              editable: true,
+              editor: {
+                kind: 'richSelect',
+                options: statuses.map((value) => ({
+                  value: m(value),
+                  label: m(value),
+                  description: m('about'),
+                  group: m('Group'),
+                })),
+              },
+              cell: { kind: 'badge' },
+            },
+            {
+              id: 'tags',
+              header: m('Tags'),
+              width: 120,
+              editable: true,
+              editor: {
+                kind: 'richSelect',
+                multiple: true,
+                options: [m('red'), m('blue'), m('green')],
+              },
+            },
+            {
+              id: 'owner',
+              header: m('Owner'),
+              width: 90,
+              editable: true,
+              editor: { kind: 'richSelect', asyncOptions: true },
+            },
+            {
+              id: 'total',
+              header: m('Total'),
+              width: 80,
+              formula: '[amount] * 2',
+              aggregate: 'sum',
+            },
+            { id: 'ratio', header: m('Ratio'), width: 80, formula: '1 / ([amount] - [amount])' },
+            { id: 'broken', header: m('Broken'), width: 80, formula: '[nowhere] +' },
+            { id: 'f1', header: m('F1'), width: 50, formula: 'NOPE(1)' },
+            { id: 'f2', header: m('F2'), width: 50, formula: 'ROUND()' },
+            { id: 'f3', header: m('F3'), width: 50, formula: '[f4] + 1' },
+            { id: 'f4', header: m('F4'), width: 50, formula: '[f3] + 1' },
+            { id: 'f5', header: m('F5'), width: 50, formula: '[f1] + 1' },
+            { id: 'f6', header: m('F6'), width: 50, formula: '[missing] + 1' },
+            {
+              id: 'stars',
+              header: m('Stars'),
+              type: 'number',
+              width: 90,
+              cell: { kind: 'rating' },
+            },
+            {
+              id: 'done',
+              header: m('Done'),
+              type: 'boolean',
+              width: 70,
+              cell: { kind: 'boolean' },
+            },
+            {
+              id: 'ticket',
+              header: m('Ticket'),
+              width: 90,
+              cell: { kind: 'button', label: m('Open') },
+            },
+            { id: 'trend', header: m('Trend'), width: 90, cell: { kind: 'sparkline' } },
+          ] as never,
+          data,
+          rowId: 'id',
+          locale: 'en-US',
+          editMode: 'apply',
+          editBatch: true,
+          fillHandle: true,
+          selectionMode: 'multiple',
+          notes: [
+            {
+              rowId: 'r1',
+              columnId: 'name',
+              text: m('A note'),
+              author: m('Ada'),
+              time: '2024-05-01T10:00:00Z',
+            },
+          ],
+          sideBar: { open: 'columns' },
+          advancedFilterBar: true,
+          messages: marked,
+        },
+        { width: 2300, height: 500 },
+      );
+      const region = announcer() as HTMLElement;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) if (node.textContent) said.push(node.textContent);
+        }
+      });
+      observer.observe(region, { childList: true, characterData: true, subtree: true });
+
+      const shadow = root(grid);
+      const SURFACES =
+        '[part~="popup"], [part="chrome"], [part="editor"], [part="empty"], [part~="group-row"], [part~="total-row"], [part~="note"], [role="dialog"], [role="listbox"], [role="menu"], [role="tooltip"], [role="search"]';
+      const calendarText =
+        /^((January|February|March|April|May|June|July|August|September|October|November|December) \d{4}|(Sun|Mon|Tue|Wed|Thu|Fri|Sat|Su|Mo|Tu|We|Th|Fr|Sa|S|M|T|W|F)|(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)(, \w+ \d{1,2}, \d{4})?|\w+ \d{1,2}, \d{4}(, \d{1,2}:\d{2}(:\d{2})? (AM|PM))?)$/;
+      const ok = (text: string) =>
+        text.startsWith(mark) ||
+        /^[\d\s.,:()/%–×✓✗★☆▲▼⋮…·‹›«»+-]*$/.test(text) ||
+        calendarText.test(text);
+      // English that is still there once every marked message has been taken out.
+      const phrases = Object.values(defaults)
+        .filter((text) => text.length >= 8 && !text.includes('{'))
+        .sort((a, b) => b.length - a.length);
+      const english = (text: string): string[] => {
+        let rest = text;
+        for (const phrase of phrases) rest = rest.split(mark + phrase).join(' ');
+        return phrases.filter((phrase) => rest.includes(phrase));
+      };
+      const unmarked = (): string[] => {
+        const bad: string[] = [];
+        for (const el of shadow.querySelectorAll('*')) {
+          for (const name of [
+            'aria-label',
+            'placeholder',
+            'title',
+            'aria-description',
+            'aria-roledescription',
+          ]) {
+            const value = el.getAttribute(name);
+            if (value !== null && value !== '' && !ok(value)) bad.push(`${name}="${value}"`);
+          }
+        }
+        const described = new Set<Element>();
+        for (const el of shadow.querySelectorAll('[aria-describedby]')) {
+          for (const id of (el.getAttribute('aria-describedby') ?? '').split(/\s+/)) {
+            const target = id ? shadow.getElementById(id) : null;
+            if (target) described.add(target);
+          }
+        }
+        for (const container of [...shadow.querySelectorAll(SURFACES), ...described]) {
+          const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = (node.nodeValue ?? '').trim();
+            const parent = node.parentElement as HTMLElement;
+            if (parent.closest('[part="group-value"], .group-value, style')) continue;
+            if (parent.tagName === 'OPTION' && /^(true|false)$/.test(text)) continue;
+            if (text && !ok(text)) {
+              bad.push(
+                `text "${text}" in ${container.getAttribute('part') ?? container.getAttribute('role')}`,
+              );
+            }
+          }
+          bad.push(...english(container.textContent ?? '').map((phrase) => `bare "${phrase}"`));
+        }
+        return [...new Set(bad)];
+      };
+      const check = (state: string) => expect(unmarked(), state).to.deep.equal([]);
+      const part = <T extends HTMLElement = HTMLElement>(name: string) =>
+        shadow.querySelector<T>(`[part~="${name}"]`);
+      const type = (input: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      };
+      check('at rest');
+
+      // Context menu: on a cell with a note, on one without, every submenu, on a group row.
+      for (const [rowIndex, id] of [
+        [1, 'name'],
+        [2, 'amount'],
+        [3, 'total'],
+        [3, 'ticket'],
+      ] as const) {
+        grid.focusCell(rowIndex, id);
+        press(grid, 'F10', { shiftKey: true });
+        await grid.whenIdle();
+        expect(part('context-menu'), `${id} menu`).to.not.equal(null);
+        check(`menu on ${id}`);
+        const parents = [
+          ...shadow.querySelectorAll<HTMLElement>('[part~="context-menu"] [aria-haspopup="menu"]'),
+        ];
+        for (const item of parents) {
+          item.focus();
+          press(grid, 'ArrowRight');
+          await pause(20);
+          check(`submenu ${item.textContent} on ${id}`);
+          press(grid, 'ArrowLeft');
+        }
+        grid.closeContextMenu();
+      }
+
+      // Find: the bar, a count, no matches, stepping.
+      grid.focusCell(0, 'name');
+      press(grid, 'f', { ctrlKey: true });
+      check('find bar');
+      type(part<HTMLInputElement>('find-input') as HTMLInputElement, 'Name 1');
+      await pause(80);
+      check('find with matches');
+      press(grid, 'Enter');
+      press(grid, 'F3');
+      type(part<HTMLInputElement>('find-input') as HTMLInputElement, 'zzzz');
+      await pause(80);
+      check('find without matches');
+      type(part<HTMLInputElement>('find-input') as HTMLInputElement, 'Name 2');
+      await pause(80);
+      press(grid, 'Escape');
+      expect(part('find-bar')).to.equal(null);
+
+      // Notes: the popover with author and time, the editor, save and delete.
+      grid.showNote(1, 'name');
+      await grid.whenIdle();
+      expect(part('note')).to.not.equal(null);
+      check('note popover');
+      grid.editNote(1, 'name');
+      await grid.whenIdle();
+      check('note editor');
+      type(part<HTMLTextAreaElement>('note-input') as HTMLTextAreaElement, m('Changed'));
+      const noteButtons = () => [
+        ...(part('note-editor') as HTMLElement).querySelectorAll('button'),
+      ];
+      const save = () => noteButtons().find((el) => el.textContent === m('Save')) as HTMLElement;
+      save().click();
+      await grid.whenIdle();
+      grid.editNote(4, 'amount');
+      await grid.whenIdle();
+      check('new note editor');
+      type(part<HTMLTextAreaElement>('note-input') as HTMLTextAreaElement, m('Another'));
+      save().click();
+      await grid.whenIdle();
+      grid.editNote(4, 'amount');
+      await grid.whenIdle();
+      type(part<HTMLTextAreaElement>('note-input') as HTMLTextAreaElement, '');
+      save().click();
+      await grid.whenIdle();
+      expect(part('note-editor')).to.equal(null);
+
+      // Fill and batch: staged cells, their description, refused cells, commit and discard.
+      grid.focusCell(3, 'amount');
+      press(grid, 'd', { ctrlKey: true });
+      await grid.whenIdle();
+      grid.focusCell(4, 'amount');
+      grid.ranges = [{ startRow: 4, endRow: 6, startColumn: 'amount', endColumn: 'total' }];
+      await grid.whenIdle();
+      press(grid, 'd', { ctrlKey: true });
+      await grid.whenIdle();
+      press(grid, 'r', { ctrlKey: true });
+      await grid.whenIdle();
+      press(grid, 'Escape');
+      expect(grid.pendingCount).to.be.greaterThan(0);
+      check('pending cells');
+      grid.focusCell(5, 'total');
+      grid.paste(m('x'));
+      grid.focusCell(5, 'amount');
+      grid.paste('not a number');
+      await grid.whenIdle();
+      await grid.commitEdits();
+      await grid.whenIdle();
+      grid.focusCell(6, 'amount');
+      press(grid, 'Delete');
+      grid.discardEdits();
+      await grid.whenIdle();
+      check('after commit and discard');
+
+      // Editors: every kind, its popup, and a refused value.
+      const editorInput = () => part<HTMLInputElement>('editor-input') as HTMLInputElement;
+      grid.startEditing(2, 'name');
+      type(editorInput(), '');
+      press(grid, 'Enter');
+      check('required');
+      press(grid, 'Escape');
+      grid.startEditing(2, 'amount');
+      check('spinner');
+      type(editorInput(), '5000');
+      press(grid, 'Enter');
+      check('number above max');
+      type(editorInput(), 'abc');
+      press(grid, 'Enter');
+      check('not a number');
+      press(grid, 'Escape');
+      grid.startEditing(2, 'share');
+      check('percent');
+      press(grid, 'Escape');
+      for (const id of ['joined', 'seen']) {
+        grid.startEditing(2, id);
+        check(`${id} editor`);
+        press(grid, 'F4');
+        await pause(30);
+        expect(shadow.querySelector('[part~="editor-calendar"]'), id).to.not.equal(null);
+        check(`${id} calendar`);
+        press(grid, 'PageDown');
+        check(`${id} calendar, next month`);
+        press(grid, 'Escape');
+        press(grid, 'Escape');
+      }
+      grid.startEditing(2, 'at');
+      check('time');
+      type(editorInput(), '07:00');
+      press(grid, 'Enter');
+      check('time before min');
+      type(editorInput(), 'soon');
+      press(grid, 'Enter');
+      check('not a time');
+      press(grid, 'Escape');
+      grid.startEditing(2, 'active');
+      check('checkbox');
+      press(grid, 'Escape');
+      grid.startEditing(2, 'status');
+      press(grid, 'ArrowDown');
+      await pause(30);
+      check('rich select list');
+      type(editorInput(), 'zzzz');
+      await pause(30);
+      check('rich select without matches');
+      press(grid, 'Enter');
+      check('not a choice');
+      press(grid, 'Escape');
+      press(grid, 'Escape');
+      grid.startEditing(2, 'tags');
+      press(grid, 'ArrowDown');
+      await pause(30);
+      check('multiple select');
+      press(grid, 'Enter');
+      await pause(30);
+      check('multiple select, chosen');
+      press(grid, 'Escape');
+      press(grid, 'Escape');
+      const asked = new Promise<string>((resolve) =>
+        grid.addEventListener(
+          'ae-grid-editor-options-request',
+          (event) => resolve((event as CustomEvent).detail.requestId),
+          { once: true },
+        ),
+      );
+      grid.startEditing(2, 'owner');
+      press(grid, 'ArrowDown');
+      await pause(30);
+      check('async select, loading');
+      grid.provideEditorOptions(await asked, [
+        { value: m('Ada'), label: m('Ada') },
+        { value: m('Bo'), label: m('Bo') },
+      ]);
+      await pause(30);
+      check('async select, loaded');
+      press(grid, 'Escape');
+      press(grid, 'Escape');
+      expect(part('editor')).to.equal(null);
+      grid.discardEdits();
+      await grid.whenIdle();
+
+      // Renderer cells: Space and Enter on the button, the names of the images.
+      grid.focusCell(2, 'ticket');
+      press(grid, 'Enter');
+      check('renderers');
+
+      // Side bar: the columns panel with its zones, then the filters panel.
+      const tabs = [...shadow.querySelectorAll<HTMLElement>('[role="tab"]')];
+      expect(tabs.length).to.equal(2);
+      check('columns panel');
+      const treeEl = shadow.querySelector('[role="tree"]') as HTMLElement;
+      treeEl.focus();
+      for (const [key, init] of [
+        [' ', {}],
+        [' ', {}],
+        ['ArrowDown', { altKey: true }],
+        ['ArrowUp', { altKey: true }],
+      ] as const) {
+        treeEl.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            ...init,
+          }),
+        );
+        await grid.whenIdle();
+      }
+      const zoneSelects = [
+        ...shadow.querySelectorAll<HTMLSelectElement>('[part="side-zone"] select'),
+      ];
+      expect(zoneSelects.length).to.be.greaterThan(1);
+      // Row groups and Values; the Pivot columns zone is exercised with the pivot, further down.
+      for (const select of zoneSelects.filter((el) =>
+        /^(groups|values):add$/.test(el.getAttribute('data-k') ?? ''),
+      )) {
+        const option = [...select.options].find(
+          (el) => el.value === 'status' || el.value === 'stars',
+        );
+        if (!option) continue;
+        select.value = option.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await grid.whenIdle();
+        await pause(0);
+      }
+      check('columns panel with a group and values');
+      grid.expandAll();
+      await grid.whenIdle();
+      check('grouped');
+      // The context menu of a group row.
+      grid.focusCell(0, 'name');
+      press(grid, 'F10', { shiftKey: true });
+      await grid.whenIdle();
+      expect(part('context-menu')).to.not.equal(null);
+      check('menu on a group row');
+      grid.closeContextMenu();
+      grid.group = [];
+      await grid.whenIdle();
+      tabs[1].click();
+      await grid.whenIdle();
+      await pause(0);
+      check('filters panel');
+      for (const head of [
+        ...shadow.querySelectorAll<HTMLElement>('[part="side-section-head"]'),
+      ].slice(0, 6)) {
+        head.click();
+        await grid.whenIdle();
+        await pause(30);
+        check(`filters panel, ${head.textContent}`);
+      }
+      grid.filters = { name: { kind: 'text', op: 'contains', value: mark } };
+      await grid.whenIdle();
+      await pause(0);
+      check('filters panel with a filter');
+      grid.filters = {};
+
+      // Advanced filter: the bar with a mistake and with a filter in words, the builder.
+      const field = part<HTMLInputElement>('advanced-filter-input') as HTMLInputElement;
+      field.focus();
+      for (const text of [
+        '[nowhere] = 1 and (',
+        `[${m('Amount')}] > abc`,
+        `[${m('Active')}] between 1`,
+        `[${m('Amount')}] >`,
+        `[${m('Joined')}] > "soon"`,
+        `[${m('Active')}] = 2`,
+        `([${m('Amount')}] > 1`,
+        `[${m('Amount')}] > 1 )`,
+        `[${m('Amount')}] > 1 extra`,
+        `[${m('Name')}] = "unclosed`,
+        `[${m('Amount')}] > 1 ^`,
+        `[${m('Amount')}`,
+        `> 1`,
+        `${'('.repeat(40)}[${m('Amount')}] > 1${')'.repeat(40)}`,
+      ]) {
+        type(field, text);
+        press(grid, 'Enter');
+        await grid.whenIdle();
+        expect(grid.advancedFilter, text).to.equal(null);
+        check(`expression with a mistake: ${text.slice(0, 30)}`);
+      }
+      // (While the field has the focus, what is being typed and its mistake stay.)
+      grid.focusCell(0, 'name');
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [
+          { column: 'name', kind: 'text', op: 'contains', value: mark },
+          {
+            op: 'not',
+            conditions: [
+              { column: 'amount', kind: 'number', op: 'between', value: 5000, valueTo: 9000 },
+            ],
+          },
+          {
+            op: 'or',
+            conditions: [
+              { column: 'joined', kind: 'date', op: 'after', value: '2023-01-01' },
+              { column: 'status', kind: 'set', values: [m('open')] },
+              { column: 'total', kind: 'number', op: 'blank' },
+              { column: 'active', kind: 'set', values: [true] },
+              { column: 'done', kind: 'set', values: [false] },
+            ],
+          },
+        ],
+      } as never;
+      await grid.whenIdle();
+      const words = part('advanced-filter-summary')?.textContent ?? '';
+      for (const key of ['advAnd', 'advOr', 'advNot'] as const) {
+        expect(words, key).to.contain(mark + defaults[key]);
+      }
+      check('advanced filter in words');
+      grid.openAdvancedFilter();
+      await grid.whenIdle();
+      expect(part('advanced-filter-popup')).to.not.equal(null);
+      const choices = [...(part('advanced-filter-popup') as HTMLElement).querySelectorAll('option')]
+        .map((option) => option.textContent)
+        .join('|');
+      for (const key of ['advOpIsTrue', 'advOpIsFalse'] as const) {
+        expect(choices, key).to.contain(mark + defaults[key]);
+      }
+      check('builder');
+      const builderButtons = () => [
+        ...(part('advanced-filter-popup') as HTMLElement).querySelectorAll('button'),
+      ];
+      // Add a condition and leave it incomplete: Apply points at it.
+      builderButtons()
+        .find((el) => el.textContent === m('Add condition'))
+        ?.click();
+      builderButtons()
+        .find((el) => el.textContent === m('Add group'))
+        ?.click();
+      await grid.whenIdle();
+      builderButtons()
+        .find((el) => el.textContent === m('Apply'))
+        ?.click();
+      await grid.whenIdle();
+      check('builder with an incomplete condition');
+      grid.closeAdvancedFilter();
+      grid.advancedFilter = null;
+      await grid.whenIdle();
+
+      // Formula issues are reported in the page's words too.
+      expect(grid.formulaIssues.length).to.be.greaterThan(0);
+      for (const issue of grid.formulaIssues) {
+        expect(issue.message.startsWith(mark), issue.message).to.equal(true);
+      }
+
+      observer.disconnect();
+      expect(said.length).to.be.greaterThan(15);
+      expect(said.filter((text) => !text.startsWith(mark))).to.deep.equal([]);
+    });
+
     it('ignores input that is not message data', async () => {
       const grid = await mount({ columns, data: [] });
       const long = 'x'.repeat(5000);

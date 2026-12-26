@@ -16,7 +16,7 @@ export const MAX_CONDITIONAL_RULES = 20;
 /** Longest column id accepted in a rule's `of`. */
 const MAX_OF_LENGTH = 200;
 /** The conditions that can be measured against another column. */
-const RELATIVE_OPS = ['equals', 'notEquals', 'lt', 'lte', 'gt', 'gte', 'between', 'notBetween'];
+const RELATIVE_OPS = ['equals', 'notEquals', 'lt', 'lte', 'gt', 'gte', 'between'];
 
 const TONES: readonly AeGridConditionalTone[] = [
   'positive',

@@ -1199,29 +1199,6 @@ export const gridStyles = css`
     content: '✓';
   }
 
-  /* Aggregates slice: a submenu opens under its item, indented. */
-  .menu-arrow {
-    margin-inline-start: auto;
-    padding-inline-start: 0.75rem;
-  }
-
-  .menu-arrow::before {
-    content: '▸';
-  }
-
-  .menu-item[aria-expanded='true'] .menu-arrow::before {
-    content: '▾';
-  }
-
-  .menu-submenu {
-    margin-inline-start: 1rem;
-    border-inline-start: 1px solid var(--ae-grid-popup-border-color, var(--_border));
-  }
-
-  .menu-submenu[hidden] {
-    display: none;
-  }
-
   .menu-separator {
     height: 1px;
     margin: 0.25rem 0;
@@ -1762,6 +1739,616 @@ export const gridStyles = css`
     border: 2px solid var(--_bg);
   }
 
+  /* --------------------------------------------------------------- batch editing slice */
+
+  /* A staged cell: a corner mark and slanted text, so the cue is shape as well as colour.
+     The cell of a pinned row that shows the same row is marked the same way. */
+  .cell[data-pending],
+  .band-cell[data-pending] {
+    font-style: italic;
+    background-color: color-mix(
+      in srgb,
+      var(--ae-grid-pending-color, var(--ae-color-warning, #b54708))
+        var(--ae-grid-pending-strength, 10%),
+      transparent
+    );
+  }
+
+  .cell[data-pending]::after,
+  .band-cell[data-pending]::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    border: 4px solid var(--ae-grid-pending-color, var(--ae-color-warning, #b54708));
+    border-block-end-color: transparent;
+    border-inline-start-color: transparent;
+    pointer-events: none;
+  }
+
+  @media (forced-colors: active) {
+    .cell[data-pending],
+    .band-cell[data-pending] {
+      background-color: transparent;
+    }
+
+    .cell[data-pending]::after,
+    .band-cell[data-pending]::after {
+      forced-color-adjust: none;
+      border-block-start-color: Highlight;
+      border-inline-end-color: Highlight;
+    }
+  }
+
+  /* ------------------------------------------------------------------------ fill slice */
+
+  /* The fill handle: a small square on the end corner of the selected cells. */
+  .fill-handle {
+    position: absolute;
+    z-index: 4;
+    box-sizing: border-box;
+    width: 9px;
+    height: 9px;
+    background: var(--ae-grid-fill-handle-color, var(--ae-grid-range-border-color, var(--_accent)));
+    border: 1px solid var(--_bg);
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  /* An open editor has the cell: the handle would sit on its corner. */
+  .body:has(.editor) > .fill-handle {
+    display: none !important;
+  }
+
+  /* Fingers get a 44px target with the square in its middle. */
+  .fill-handle[data-coarse] {
+    width: 44px;
+    height: 44px;
+    background: none;
+    border: 0;
+  }
+
+  .fill-handle[data-coarse]::before {
+    content: '';
+    position: absolute;
+    inset: 15px;
+    box-sizing: border-box;
+    background: var(--ae-grid-fill-handle-color, var(--ae-grid-range-border-color, var(--_accent)));
+    border: 2px solid var(--_bg);
+  }
+
+  /* The cells a drag would fill: a dashed outline, so it differs from a range by more than colour. */
+  .fill-preview {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+    pointer-events: none;
+    border: 2px dashed
+      var(--ae-grid-fill-preview-color, var(--ae-grid-range-border-color, var(--_accent)));
+  }
+
+  [data-filling],
+  [data-filling] .cell {
+    cursor: crosshair;
+    user-select: none;
+  }
+
+  @media (forced-colors: active) {
+    .fill-handle,
+    .fill-handle[data-coarse]::before {
+      forced-color-adjust: none;
+      background: Highlight;
+      border-color: Canvas;
+    }
+
+    .fill-preview {
+      border-color: Highlight;
+    }
+  }
+
+  /* --- cell renderers slice: widgets inside body cells (cell-render.ts) */
+
+  .cell-widget {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    max-width: 100%;
+    line-height: normal;
+    vertical-align: middle;
+  }
+
+  .cell-link {
+    display: inline;
+    line-height: inherit;
+    color: var(--ae-grid-link-color, var(--ae-color-primary, LinkText));
+    text-decoration: underline;
+    vertical-align: baseline;
+  }
+
+  .cell-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .cell-badge {
+    --_tone: var(--ae-grid-badge-color, color-mix(in srgb, var(--_fg) 55%, var(--_bg)));
+    padding: 0.125rem 0.5rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--_tone) 16%, transparent);
+    border: 1px solid var(--_tone);
+    border-radius: 999px;
+  }
+
+  .cell-badge[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+  }
+
+  .cell-badge[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+  }
+
+  .cell-badge[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+  }
+
+  .cell-badge[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+  }
+
+  .cell-badge[data-tone='muted'] {
+    border-style: dashed;
+  }
+
+  .cell-progress {
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .cell-progress-track {
+    flex: 1 1 auto;
+    min-width: 1.5rem;
+    height: 0.5rem;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--_fg) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+    border-radius: 999px;
+  }
+
+  .cell-progress-bar {
+    display: block;
+    height: 100%;
+    background: var(--ae-grid-progress-color, var(--_accent));
+  }
+
+  .cell-progress-text {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cell-rating {
+    letter-spacing: 0.05em;
+    color: var(--ae-grid-rating-color, currentColor);
+  }
+
+  .cell-boolean {
+    font-weight: 700;
+  }
+
+  .cell-boolean[data-value='false'] {
+    color: color-mix(in srgb, var(--_fg) 60%, var(--_bg));
+  }
+
+  .cell-image {
+    display: inline-block;
+    object-fit: cover;
+    border-radius: var(--ae-grid-image-radius, 0.25rem);
+  }
+
+  .cell-sparkline {
+    display: inline-block;
+    width: 100%;
+    max-width: 8rem;
+    height: min(1.5rem, calc(var(--_rh) - 8px));
+    overflow: visible;
+    color: var(--ae-grid-sparkline-color, var(--_accent));
+  }
+
+  .cell-sparkline path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+  }
+
+  .cell-sparkline-bar path {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .cell-sparkline-area path {
+    fill: color-mix(in srgb, currentColor 22%, transparent);
+  }
+
+  .cell-button {
+    height: min(1.75rem, calc(var(--_rh) - 6px));
+    margin: 0;
+    padding: 0 0.625rem;
+    overflow: hidden;
+    font: inherit;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    background: color-mix(in srgb, var(--_accent) 10%, transparent);
+    border: 1px solid var(--ae-grid-button-border-color, var(--_accent));
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .cell-button:hover {
+    background: color-mix(in srgb, var(--_accent) 20%, transparent);
+  }
+
+  @media (forced-colors: active) {
+    .cell-badge,
+    .cell-progress-track,
+    .cell-button {
+      border-color: CanvasText;
+    }
+
+    .cell-progress-bar {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .cell-sparkline {
+      color: CanvasText;
+    }
+  }
+
+  /* --- richer editors slice: combobox list, chips, calendar, spinner (editor-widgets.ts) */
+
+  .editor-popup {
+    position: fixed;
+    inset: auto;
+    z-index: 10;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0.25rem;
+    overflow: visible;
+    font-weight: normal;
+    line-height: 1.4;
+    text-align: start;
+    text-indent: 0;
+    white-space: normal;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-popup-bg, var(--_bg));
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: var(--ae-grid-popup-radius, 0.375rem);
+    box-shadow: var(--ae-grid-popup-shadow, 0 6px 24px rgb(0 0 0 / 0.22));
+    cursor: default;
+  }
+
+  .editor-popup[hidden],
+  .editor-popup [hidden] {
+    display: none;
+  }
+
+  .editor-list {
+    position: relative;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-width: min(28rem, 90vw);
+  }
+
+  .editor-list-size {
+    position: relative;
+  }
+
+  .editor-option,
+  .editor-group {
+    position: absolute;
+    inset-inline: 0;
+    box-sizing: border-box;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    height: 28px;
+    padding: 0 0.5rem;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .editor-option {
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .editor-group {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ae-grid-editor-group-fg, color-mix(in srgb, var(--_fg) 72%, var(--_bg)));
+  }
+
+  .editor-option-label {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .editor-option-description {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    color: color-mix(in srgb, currentColor 72%, transparent);
+  }
+
+  /* A check mark, not colour alone, says which choices are taken. */
+  .editor-option::before {
+    content: '';
+    flex: none;
+    width: 0.75rem;
+  }
+
+  .editor-option[aria-selected='true']::before {
+    content: '✓';
+  }
+
+  .editor-option:hover {
+    background: color-mix(in srgb, var(--_accent) 10%, transparent);
+  }
+
+  .editor-option.active {
+    background: color-mix(in srgb, var(--_accent) 20%, transparent);
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  .editor-option[data-tone]::after {
+    content: '';
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-inline-start: auto;
+    border-radius: 50%;
+    background: var(--_tone, currentColor);
+  }
+
+  .editor-option[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+  }
+
+  .editor-option[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+  }
+
+  .editor-option[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+  }
+
+  .editor-option[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+  }
+
+  .editor-option[data-tone='muted'] {
+    --_tone: color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+  }
+
+  .editor-list-status {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8125rem;
+    color: color-mix(in srgb, var(--_fg) 72%, var(--_bg));
+  }
+
+  .editor-chips {
+    display: flex;
+    flex: 0 1 auto;
+    gap: 0.25rem;
+    align-items: center;
+    max-width: 70%;
+    padding-inline-start: 0.25rem;
+    overflow: hidden;
+  }
+
+  .editor-chips:empty {
+    display: none;
+  }
+
+  .editor-chip {
+    flex: none;
+    max-width: 8rem;
+    padding: 0 0.375rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: 999px;
+  }
+
+  .editor-chips + .editor-input {
+    min-width: 3rem;
+    padding-inline-start: 0.25rem;
+  }
+
+  .editor-picker-button,
+  .editor-spin-button {
+    flex: none;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .editor-picker-button {
+    align-self: stretch;
+    width: 1.75rem;
+  }
+
+  /* A calendar drawn with borders, so it survives forced colours. */
+  .editor-picker-button::before {
+    content: '';
+    display: block;
+    box-sizing: border-box;
+    width: 0.875rem;
+    height: 0.8125rem;
+    margin: 0 auto;
+    border: 1.5px solid currentColor;
+    border-top-width: 4px;
+    border-radius: 2px;
+  }
+
+  /* The grid's own calendar replaces the browser's. */
+  .editor:has(.editor-picker-button) .editor-input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+
+  .editor-spin {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-self: stretch;
+    width: 1.25rem;
+  }
+
+  .editor-spin-button {
+    flex: 1 1 0;
+    font-size: 0.5rem;
+    line-height: 1;
+  }
+
+  .editor-picker-button:hover,
+  .editor-spin-button:hover {
+    background: color-mix(in srgb, var(--_accent) 14%, transparent);
+  }
+
+  .calendar-head {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    padding-bottom: 0.25rem;
+  }
+
+  .calendar-title {
+    flex: 1 1 auto;
+    order: 1;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .calendar-nav {
+    order: 0;
+    box-sizing: border-box;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .calendar-nav:last-of-type {
+    order: 2;
+  }
+
+  :host(:dir(rtl)) .calendar-nav {
+    transform: scaleX(-1);
+  }
+
+  .calendar-grid {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .calendar-grid th {
+    padding: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .calendar-day {
+    box-sizing: border-box;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    text-align: center;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .calendar-day.outside {
+    color: color-mix(in srgb, var(--_fg) 60%, var(--_bg));
+  }
+
+  .calendar-day[aria-current='date'] {
+    font-weight: 700;
+    text-decoration: underline;
+  }
+
+  .calendar-day[aria-selected='true'] {
+    color: var(--ae-grid-calendar-selected-fg, var(--_bg));
+    background: var(--ae-grid-calendar-selected-bg, var(--_accent));
+  }
+
+  .calendar-day[aria-disabled='true'] {
+    text-decoration: line-through;
+    color: color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+    cursor: default;
+  }
+
+  .calendar-day:hover:not([aria-disabled='true']),
+  .calendar-nav:hover {
+    border-color: var(--ae-grid-popup-border-color, var(--_border));
+  }
+
+  .calendar-day:focus-visible,
+  .calendar-nav:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  @media (forced-colors: active) {
+    .editor-popup {
+      border-color: CanvasText;
+    }
+
+    .editor-option.active {
+      outline-color: Highlight;
+    }
+
+    .editor-option[data-tone]::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+
+    .calendar-day[aria-selected='true'] {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+    }
+
+    .calendar-day[aria-disabled='true'] {
+      color: GrayText;
+    }
+  }
+
   /* While a finger drags a range, a column or a row, nothing under it is selected or called out. */
   .base[data-touch-select],
   .base[data-reordering],
@@ -1948,6 +2535,831 @@ export const gridStyles = css`
     }
 
     .tooltip {
+      border-color: CanvasText;
+    }
+  }
+  /* ---------------------------------------------------------------- context menu, find and notes slice */
+
+  /* Submenus: an arrow at the inline end of the item that opens one. */
+  .menu-arrow {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 0.75rem;
+  }
+
+  .menu-arrow::before {
+    content: '▸';
+  }
+
+  :dir(rtl) .menu-arrow::before,
+  [dir='rtl'] .menu-arrow::before {
+    content: '◂';
+  }
+
+  .menu-item[aria-expanded='true'] {
+    background: var(
+      --ae-grid-menu-item-active-bg,
+      color-mix(in srgb, var(--_accent) 18%, transparent)
+    );
+  }
+
+  .submenu {
+    min-width: 9rem;
+  }
+
+  /* A named icon: a theme draws it on the part menu-icon-NAME; a few names have a glyph here. */
+  .menu-icon {
+    flex: none;
+    width: 1rem;
+    text-align: center;
+  }
+
+  .menu-icon[data-icon='open']::before {
+    content: '↗';
+  }
+
+  .menu-icon[data-icon='info']::before {
+    content: 'ⓘ';
+  }
+
+  .menu-icon[data-icon='star']::before {
+    content: '★';
+  }
+
+  .menu-icon[data-icon='flag']::before {
+    content: '⚑';
+  }
+
+  .menu-icon[data-icon='link']::before {
+    content: '⛓';
+  }
+
+  .menu-icon[data-icon='delete']::before {
+    content: '✕';
+  }
+
+  /* Find: matching text inside cells, and the bar. */
+  .find-match {
+    padding: 0;
+    color: var(--ae-grid-find-match-fg, MarkText);
+    background: var(--ae-grid-find-match-bg, Mark);
+    border-radius: 2px;
+  }
+
+  /*
+   * A matching cell whose value a widget shows (a link, a badge, a button): the cell carries
+   * data-find and the widget as a whole takes the colors of a mark.
+   */
+  .cell[data-find] > .cell-widget {
+    color: var(--ae-grid-find-match-fg, MarkText);
+    background: var(--ae-grid-find-match-bg, Mark);
+    border-radius: 2px;
+  }
+
+  .cell[data-find='current'] > .cell-widget {
+    color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
+    background: var(--ae-grid-find-current-bg, var(--_accent));
+    outline: 2px solid var(--ae-grid-find-current-bg, var(--_accent));
+    outline-offset: 0;
+  }
+
+  /* The current match differs by more than its color: it is outlined. */
+  .find-current {
+    color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
+    background: var(--ae-grid-find-current-bg, var(--_accent));
+    outline: 2px solid var(--ae-grid-find-current-bg, var(--_accent));
+    outline-offset: 0;
+  }
+
+  .find-bar {
+    min-width: 0;
+    padding: 0.25rem 0.375rem;
+  }
+
+  .find-bar-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .find-input {
+    flex: 1 1 9rem;
+    width: 11rem;
+    height: 1.75rem;
+  }
+
+  .find-count {
+    flex: none;
+    min-width: 5rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .find-option {
+    flex: none;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .find-button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+  }
+
+  .find-previous::before {
+    content: '↑';
+  }
+
+  .find-next::before {
+    content: '↓';
+  }
+
+  .find-close::before {
+    content: '✕';
+  }
+
+  @media (pointer: coarse) {
+    .find-button {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+
+    .find-input {
+      height: 2.75rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .find-match {
+      forced-color-adjust: none;
+      color: MarkText;
+      background: Mark;
+    }
+
+    .find-current {
+      color: HighlightText;
+      background: Highlight;
+      outline-color: CanvasText;
+    }
+
+    .cell[data-find] > .cell-widget {
+      forced-color-adjust: none;
+      color: MarkText;
+      background: Mark;
+    }
+
+    .cell[data-find='current'] > .cell-widget {
+      color: HighlightText;
+      background: Highlight;
+      outline-color: CanvasText;
+    }
+  }
+
+  /* Notes: a corner marker on the cell (a shape, so not only a colour), the popover, the editor. */
+  .note-marker {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    border-style: solid;
+    border-width: 0 var(--ae-grid-note-marker-size, 7px) var(--ae-grid-note-marker-size, 7px) 0;
+    border-color: transparent
+      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent))) transparent
+      transparent;
+  }
+
+  .note-marker:dir(rtl) {
+    border-width: 0 0 var(--ae-grid-note-marker-size, 7px) var(--ae-grid-note-marker-size, 7px);
+    border-color: transparent transparent transparent
+      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent)));
+  }
+
+  .note {
+    position: fixed;
+    inset: auto;
+    z-index: 6;
+    box-sizing: border-box;
+    max-width: min(20rem, calc(100vw - 8px));
+    max-height: min(16rem, calc(100vh - 8px));
+    margin: 0;
+    padding: 0.375rem 0.5rem;
+    overflow: auto;
+    font: inherit;
+    font-weight: normal;
+    line-height: 1.35;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: default;
+    color: var(--ae-grid-note-fg, var(--ae-grid-popup-fg, var(--_fg)));
+    background: var(--ae-grid-note-bg, var(--ae-grid-popup-bg, var(--_bg)));
+    border: 1px solid var(--ae-grid-note-border-color, var(--ae-border-secondary, GrayText));
+    border-inline-start: 3px solid
+      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent)));
+    border-radius: 4px;
+    box-shadow: var(--ae-grid-popup-shadow, 0 6px 24px rgb(0 0 0 / 0.22));
+  }
+
+  .note-meta {
+    margin-bottom: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .note-text {
+    white-space: pre-wrap;
+  }
+
+  .note-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: min(18rem, calc(100vw - 2rem));
+  }
+
+  .note-input {
+    height: auto;
+    min-height: 5rem;
+    padding: 0.25rem 0.375rem;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    resize: vertical;
+  }
+
+  @media (forced-colors: active) {
+    .note-marker {
+      border-color: transparent CanvasText transparent transparent;
+    }
+
+    .note-marker:dir(rtl) {
+      border-color: transparent transparent transparent CanvasText;
+    }
+
+    .note {
+      border-color: CanvasText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end context menu, find and notes slice */
+
+  /* ---------------------------------------------------------------- advanced filter and side bar slice */
+
+  /*
+   * The chrome is a row beside the root wrapper (see internal/chrome.ts). The wrapper gives up
+   * the space the bar and the side bar take, so everything inside it keeps its geometry.
+   */
+  .base {
+    height: calc(100% - var(--_bar, 0px));
+    margin-block-start: var(--_bar, 0px);
+    margin-inline: var(--_side-start, 0px) var(--_side-end, 0px);
+  }
+
+  .chrome {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+  }
+
+  .chrome[hidden],
+  .chrome > [hidden] {
+    display: none;
+  }
+
+  .chrome-bar,
+  .chrome-side {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: auto;
+    color: var(--ae-grid-chrome-fg, var(--ae-grid-header-fg, var(--_fg)));
+    background: var(
+      --ae-grid-chrome-bg,
+      var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
+    );
+  }
+
+  .chrome-bar {
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: var(--_bar, 0px);
+    border-bottom: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-side {
+    inset-block: var(--_bar, 0px) 0;
+    inset-inline-end: 0;
+    width: var(--_side-end, 0px);
+    border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-side.at-start {
+    inset-inline: 0 auto;
+    width: var(--_side-start, 0px);
+    border-inline-start: 0;
+    border-inline-end: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-dialogs {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    width: 0;
+    height: 0;
+    /* The chrome lets presses through to the grid; a dialog shown from here takes its own. */
+    pointer-events: auto;
+  }
+
+  .chrome [hidden] {
+    display: none;
+  }
+
+  .adv-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 0.5rem;
+  }
+
+  .adv-expression {
+    flex: 1 1 14rem;
+    font-family: var(--ae-grid-expression-font-family, ui-monospace, monospace);
+  }
+
+  .adv-summary {
+    flex: 1 1 10rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(
+      --ae-grid-overlay-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .adv-summary.adv-bar-error,
+  .adv-error {
+    color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+  }
+
+  .adv-bar .popup-button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .popup-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .popup-input[aria-invalid='true'] {
+    border-color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+    border-style: dashed;
+  }
+
+  .adv-builder {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    width: 40rem;
+    max-width: 100%;
+    padding: 0.375rem;
+  }
+
+  .adv-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.375rem;
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-inline-start: 3px solid var(--_accent);
+    border-radius: 4px;
+  }
+
+  .adv-group-head,
+  .adv-group-actions,
+  .adv-condition {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .adv-group-head .popup-input {
+    width: auto;
+    min-width: 10rem;
+  }
+
+  .adv-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adv-condition .popup-input {
+    flex: 1 1 6rem;
+  }
+
+  .adv-custom {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adv-remove {
+    flex: none;
+    width: 1.875rem;
+    height: 1.875rem;
+    padding: 0;
+  }
+
+  .adv-remove::before {
+    content: '×';
+  }
+
+  .adv-error:empty {
+    display: none;
+  }
+
+  /* ---- side bar */
+
+  .side-bar {
+    display: flex;
+    flex-direction: row-reverse;
+    box-sizing: border-box;
+    height: 100%;
+    font-size: var(--ae-grid-font-size, 0.875rem);
+  }
+
+  .side-bar.at-start {
+    flex-direction: row;
+  }
+
+  .side-tabs {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    box-sizing: border-box;
+    width: 2.25rem;
+    padding-block: 0.25rem;
+  }
+
+  .side-tab {
+    padding: 0.625rem 0.25rem;
+    font: inherit;
+    color: inherit;
+    writing-mode: vertical-rl;
+    white-space: nowrap;
+    background: transparent;
+    border: 0;
+    border-inline-start: 3px solid transparent;
+    cursor: pointer;
+  }
+
+  .side-bar.at-start .side-tab {
+    border-inline-start: 0;
+    border-inline-end: 3px solid transparent;
+  }
+
+  .side-tab:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  .side-tab[aria-selected='true'] {
+    font-weight: 600;
+    border-color: var(--_accent);
+  }
+
+  .side-tab:focus-visible,
+  .side-section-head:focus-visible,
+  .side-tree:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  .side-panel {
+    flex: 1 1 auto;
+    box-sizing: border-box;
+    min-width: 0;
+    height: 100%;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-popup-bg, var(--_bg));
+    border-inline-end: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .side-bar.at-start .side-panel {
+    border-inline-end: 0;
+    border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .tool-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0.5rem;
+    overflow: hidden;
+  }
+
+  .tool-panel > .popup-input,
+  .side-actions,
+  .tool-panel > .popup-note {
+    flex: none;
+  }
+
+  .side-tree {
+    position: relative;
+    flex: 1 1 8rem;
+    min-height: 4.5rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border: 1px solid var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
+    border-radius: 4px;
+    outline: none;
+  }
+
+  .side-tree-sizer {
+    position: relative;
+  }
+
+  .side-item {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    box-sizing: border-box;
+    height: 28px;
+    padding-inline-end: 0.25rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .side-item:hover,
+  .side-tree:focus .side-item.active {
+    background: var(
+      --ae-grid-menu-item-active-bg,
+      color-mix(in srgb, var(--_accent) 18%, transparent)
+    );
+  }
+
+  .side-item[aria-checked='true'] .option-check,
+  .side-item[aria-checked='mixed'] .option-check {
+    background: var(--_accent);
+    border-color: var(--_accent);
+  }
+
+  .side-item[aria-checked='true'] .option-check::after {
+    content: '✓';
+  }
+
+  .side-item[aria-checked='mixed'] .option-check::after {
+    content: '–';
+  }
+
+  .side-twisty {
+    display: inline-block;
+    flex: none;
+    width: 0.875rem;
+    text-align: center;
+  }
+
+  [aria-expanded='false'] > .side-twisty::before {
+    content: '▸';
+  }
+
+  [aria-expanded='true'] > .side-twisty::before {
+    content: '▾';
+  }
+
+  :host(:dir(rtl)) [aria-expanded='false'] > .side-twisty::before {
+    content: '◂';
+  }
+
+  .side-grip {
+    flex: none;
+    width: 1.25rem;
+    text-align: center;
+    cursor: grab;
+    touch-action: none;
+    opacity: 0.6;
+  }
+
+  .side-grip::before {
+    content: '⠿';
+  }
+
+  .side-tree.dragging,
+  .side-tree.dragging .side-item,
+  .side-tree.dragging .side-grip {
+    cursor: grabbing;
+  }
+
+  .side-drop {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 1;
+    height: 2px;
+    background: var(--ae-grid-drop-indicator-color, var(--_accent));
+    pointer-events: none;
+  }
+
+  .side-zones {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 0;
+    max-height: 55%;
+    overflow-y: auto;
+  }
+
+  .side-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.375rem;
+    border: 1px dashed var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
+    border-radius: 4px;
+  }
+
+  .side-zone-title {
+    font-weight: 600;
+  }
+
+  .side-zone-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .side-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .side-chip .side-aggregate {
+    flex: 0 1 7rem;
+    width: auto;
+  }
+
+  .side-icon {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+  }
+
+  .side-up::before {
+    content: '↑';
+  }
+
+  .side-down::before {
+    content: '↓';
+  }
+
+  .side-remove::before {
+    content: '×';
+  }
+
+  .side-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .side-sections {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
+    border-radius: 4px;
+  }
+
+  .side-section[hidden] {
+    display: none;
+  }
+
+  .side-section + .side-section {
+    border-top: 1px solid var(--ae-grid-row-border-color, var(--_border));
+  }
+
+  .side-section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    box-sizing: border-box;
+    width: 100%;
+    height: 28px;
+    padding: 0 0.375rem;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .side-section-head:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  .side-filter-mark {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+  }
+
+  .side-section.filtered .side-filter-mark {
+    background: var(--ae-grid-filter-indicator-color, var(--_accent));
+  }
+
+  .side-section.filtered .option-label {
+    font-weight: 600;
+  }
+
+  .side-section-body {
+    padding: 0.375rem;
+  }
+
+  /* The section heading already names the column. */
+  .side-section-body .popup-title {
+    display: none;
+  }
+
+  .side-section-body .filter-panel {
+    width: auto;
+    min-width: 0;
+  }
+
+  /* ---- calculated columns */
+
+  .cell[data-formula-error] {
+    color: var(--ae-grid-formula-error-color, var(--ae-color-danger, #c62828));
+  }
+
+  @media (forced-colors: active) {
+    .side-tab[aria-selected='true'] {
+      border-color: Highlight;
+    }
+
+    .side-item[aria-checked='true'] .option-check,
+    .side-item[aria-checked='mixed'] .option-check {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .side-tree:focus .side-item.active {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+    }
+
+    .side-drop,
+    .side-section.filtered .side-filter-mark {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .side-zone {
+      border-color: CanvasText;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chrome-bar,
+    .chrome-side {
+      border-color: CanvasText;
+    }
+
+    .adv-group {
       border-color: CanvasText;
     }
   }

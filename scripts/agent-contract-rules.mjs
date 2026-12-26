@@ -35,6 +35,7 @@ const SCHEMA_KEYWORDS = new Set([
   'x-keyPath',
   'x-numeric',
   'x-safePattern',
+  'x-formula',
   'x-defines',
   'x-ref',
   'x-reservedPrefixes',
@@ -69,16 +70,50 @@ export function checkValueSchema(schema, where) {
       fail('oneOf cannot be combined with other keywords');
     if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) fail('oneOf must list variants');
     const seen = new Set();
+    const scalarTypes = new Set();
     let untagged = 0;
+    let present = 0;
     schema.oneOf.forEach((variant, index) => {
       const at = `${where}.oneOf[${index}]`;
       checkValueSchema(variant, at);
+      // A variant for values that are not objects is chosen by its JSON type.
+      const variantTypes = variant.oneOf ? ['object'] : [variant.type].flat();
+      if (!variantTypes.includes('object')) {
+        for (const type of variantTypes) {
+          const name = type === 'integer' ? 'number' : type;
+          if (scalarTypes.has(name))
+            throw new Error(`${at}: two variants take values of type ${name}`);
+          scalarTypes.add(name);
+        }
+        return;
+      }
+      // A nested oneOf stands for the values without the key, told apart by another key.
+      if (variant.oneOf) {
+        const closed = variant.oneOf.every(
+          (inner) =>
+            inner.type === 'object' &&
+            inner.additionalProperties === false &&
+            inner.properties?.[tag] === undefined,
+        );
+        if (!closed || variant.discriminator.propertyName === tag)
+          throw new Error(`${at}: a nested oneOf holds closed objects without "${tag}"`);
+        if ((untagged += 1) > 1) throw new Error(`${at}: only one variant may leave out "${tag}"`);
+        return;
+      }
       // One variant may leave the key out: it describes the values that do not have it. It
       // has to be closed, so that a value with the key can never match it.
       if (variant.type === 'object' && variant.properties?.[tag] === undefined) {
         if (variant.additionalProperties !== false)
           throw new Error(`${at}: the variant without "${tag}" needs additionalProperties: false`);
         if ((untagged += 1) > 1) throw new Error(`${at}: only one variant may leave out "${tag}"`);
+        return;
+      }
+      // One variant may describe the key without a constant: it takes a value that has the key.
+      if (variant.type === 'object' && variant.properties[tag].const === undefined) {
+        if (!variant.required?.includes(tag))
+          throw new Error(`${at}: the variant for a value with "${tag}" must require it`);
+        if ((present += 1) > 1)
+          throw new Error(`${at}: only one variant may describe "${tag}" without a constant`);
         return;
       }
       const value = variant.properties?.[tag]?.const;
@@ -113,7 +148,7 @@ export function checkValueSchema(schema, where) {
     if (schema[keyword] !== undefined && !isCount(schema[keyword]))
       fail(`${keyword} must be a non-negative integer`);
   }
-  for (const keyword of ['x-keyPath', 'x-numeric']) {
+  for (const keyword of ['x-keyPath', 'x-numeric', 'x-formula']) {
     if (schema[keyword] !== undefined && schema[keyword] !== true) fail(`${keyword} must be true`);
   }
   if (
@@ -361,6 +396,36 @@ export function checkAgentContract(contract, file) {
     if (!valid)
       fail(
         'textLimits must be a list of { property, when, maxLength } where "when" has a schema in the contract',
+      );
+  }
+  if (contract.columnRules !== undefined) {
+    const rules = contract.columnRules;
+    const declared = (name) => Object.hasOwn(contract.properties ?? {}, name);
+    const names = (list) => Array.isArray(list) && list.every((name) => typeof name === 'string');
+    const formulas = rules.formulas;
+    const valid =
+      isObject(rules) &&
+      declared(rules.columns) &&
+      names(rules.rows) &&
+      rules.rows.every(declared) &&
+      Object.entries(rules.rowObjects ?? {}).every(
+        ([name, bands]) => declared(name) && names(bands),
+      ) &&
+      (formulas === undefined ||
+        (typeof formulas.key === 'string' &&
+          ['maxColumns', 'maxDepth', 'maxWork', 'assumedRows', 'assumedTextLength'].every(
+            (limit) => Number.isInteger(formulas[limit]) && formulas[limit] >= 1,
+          ))) &&
+      (rules.addresses ?? []).every(
+        (rule) =>
+          isObject(rule) &&
+          ['property', 'kind', 'field'].every((key) => typeof rule[key] === 'string') &&
+          (rule.template === undefined || typeof rule.template === 'string') &&
+          ['link', 'inline-image'].includes(rule.accepts),
+      );
+    if (!valid)
+      fail(
+        'columnRules must name properties that have a schema in the contract (columns, rows, rowObjects), give formulas a key with maxColumns, maxDepth, maxWork, assumedRows and assumedTextLength, and give every address rule a property, kind, field and accepts: "link" or "inline-image"',
       );
   }
   for (const key of ['notes', 'nonActionEvents']) {

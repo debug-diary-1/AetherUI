@@ -75,6 +75,10 @@ function declaredIds(node: AgentUiNode, ids = new Set<string>()): Set<string> {
  * DOM ids are the document's ids with `idPrefix` in front, and id references between elements
  * of the document (`ariaLabelledBy`, `ariaControls`, a tab's id in `ae-tabs.value`) are
  * rewritten to match. Actions report the document's own ids.
+ *
+ * An element that throws while it is created or while it takes a property is reported like a
+ * document that does not validate: an `AgentUiValidationError` with the path of the property,
+ * and `container` keeps what it held.
  */
 export function renderAgentUi(
   container: Element,
@@ -108,7 +112,10 @@ export function renderAgentUi(
   };
 
   const disposers: Array<() => void> = [];
-  const build = (node: AgentUiNode): HTMLElement => {
+  /** Where the renderer is, for the issue of an element that throws. */
+  let place = '$.root';
+  const build = (node: AgentUiNode, path: string): HTMLElement => {
+    place = path;
     const contract = contracts.get(node.component);
     const element = document.createElement(node.component);
     if (node.id) element.id = domId(node.id);
@@ -145,8 +152,10 @@ export function renderAgentUi(
     );
     for (const name of order) {
       if (!Object.hasOwn(props, name)) continue;
+      place = `${path}.props.${name}`;
       (element as unknown as Record<string, unknown>)[name] = props[name];
     }
+    place = path;
 
     for (const [eventName, actionId] of Object.entries(node.actions ?? {})) {
       const bounded = boundedDetailEvents.has(`${node.component} ${eventName}`);
@@ -175,13 +184,32 @@ export function renderAgentUi(
       disposers.push(() => element.removeEventListener(eventName, listener));
     }
 
-    for (const child of node.children ?? []) {
-      element.append(typeof child === 'string' ? document.createTextNode(child) : build(child));
-    }
+    (node.children ?? []).forEach((child, index) => {
+      element.append(
+        typeof child === 'string'
+          ? document.createTextNode(child)
+          : build(child, `${path}.children[${index}]`),
+      );
+      place = path;
+    });
     return element;
   };
 
-  const element = build(root);
+  let element: HTMLElement;
+  try {
+    element = build(root, '$.root');
+  } catch (error) {
+    // The last resort: validation passed, and an element still refused what it was given.
+    disposers.forEach((dispose) => dispose());
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new AgentUiValidationError([
+      {
+        path: place,
+        code: place.includes('.props.') ? 'invalid-property' : 'invalid-node',
+        message: `The element could not be rendered: ${reason.slice(0, 200)}`,
+      },
+    ]);
+  }
   container.replaceChildren(element);
 
   return {

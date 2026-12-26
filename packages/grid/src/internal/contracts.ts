@@ -3,6 +3,7 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { ColumnState } from './columns.js';
+import type { CellSpec } from './cell-spec.js';
 import type { ConditionalRule } from './conditional.js';
 import type { EditorSpec } from './edit-spec.js';
 import type { Msg } from './messages.js';
@@ -13,6 +14,7 @@ import type {
   AeGridFilters,
   AeGridGroupItem,
   AeGridGroupKey,
+  AeGridPivot,
   AeGridRange,
   AeGridViewChangeEventDetail,
   AeGridSortItem,
@@ -68,6 +70,15 @@ export interface Col {
   readonly conditional: readonly ConditionalRule[];
   /** Show the full text of a truncated cell in a tooltip on hover and on focus. */
   readonly tooltip: boolean;
+  // --- cell renderers slice
+  /**
+   * How the cell shows its value (`column.cell`); absent or null for plain text. Optional so that
+   * columns made elsewhere (stand-ins, generated columns) need not name it.
+   */
+  readonly cell?: CellSpec | null;
+  // --- calculated columns slice
+  /** The text of the column's formula; its values are computed, not read from the data. */
+  readonly formula?: string;
 }
 
 /** Every id of a generated pivot column starts with this; no column of the data should. */
@@ -225,7 +236,38 @@ export interface PipelineQuery {
    * is a value for aggregates, group keys and sorting, and the sum of no values is no value.
    */
   sqlEmpty?: boolean;
+  /** Advanced filter slice: the grid-level filter expression, set by its layer in `extendQuery`. */
+  advanced?: AdvancedNode;
+  /** Advanced filter slice: rows kept or left out by id (`grid.rowFilter`). */
+  rowFilter?: RowFilterSpec;
 }
+
+// ---------------------------------------------------------------- advanced filter slice
+
+/**
+ * A node of the advanced filter, resolved against the columns: a group, or one condition. A
+ * condition whose column is null cannot be evaluated; no row passes then.
+ */
+export type AdvancedNode =
+  | { op: 'and' | 'or' | 'not'; items: AdvancedNode[] }
+  | { col: Col | null; filter: AeGridFilter };
+
+/** `grid.rowFilter`, ready for the pipeline. */
+export interface RowFilterSpec {
+  /** The ids: numbers (`kind: 'n'`) or text (`kind: 's'`), stored like a key column. */
+  key: { kind: 'n' | 's'; type: 'text' | 'number'; data: ArrayLike<unknown> };
+  /** Changes whenever the list does. */
+  version: number;
+  exclude: boolean;
+}
+
+/** What a layer adds to `ae-grid-filter`: a key that changes with its state, and detail members. */
+export interface LayerFilterState {
+  key: string;
+  detail: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------- end advanced filter slice
 
 // ---------------------------------------------------------------- grouping slice
 
@@ -321,6 +363,21 @@ export interface GroupData {
     cycle: number;
     cycleRows: number[];
   };
+}
+
+/**
+ * The source index of the row of data shown at a view row, or -1. THE test for "a cell that the
+ * features working on data may act on" (notes, fill, staged edits, cell widgets, the cell items
+ * of the context menu): not a group or total row, not a row of a pivot (its cells are aggregates
+ * and its row ids are key paths), not a row that failed to load, and not a row that is not
+ * loaded (its id is not known: `rowId()` answers with the index there).
+ */
+export function dataRowAt(h: { view: RowView; source: RowSource }, viewIndex: number): number {
+  const view = h.view;
+  if (h.source.derived || !(viewIndex >= 0) || viewIndex >= view.rowCount) return -1;
+  if (view.kindAt(viewIndex) !== ROW_DATA) return -1;
+  const source = view.sourceAt(viewIndex);
+  return source >= 0 && h.source.isLoaded(source) ? source : -1;
 }
 
 // ---------------------------------------------------------------- pivot slice
@@ -450,6 +507,9 @@ export interface RenderState {
   specialText(viewIndex: number, col: Col): string;
   /** Called for a data cell whenever it is (re)filled, after its text was written; null for none. */
   readonly cellDecor: CellDecor | null;
+  // ---- cell renderers slice
+  /** Shows a data cell's value as a widget; true when it does (the cell's text node stays empty). */
+  readonly cellWidget: CellWidget | null;
 }
 
 /**
@@ -519,8 +579,19 @@ export interface GridHost {
   readonly pending: boolean;
   /** Formatted text of a cell, as rendered. */
   text(sourceIndex: number, col: Col): string;
-  /** Raw value of a cell. */
+  /**
+   * Value of a cell as it is shown: short for `shownSource.value()`. It is the stored value, or
+   * (batch editing) the staged one while a change of the cell is pending, and the computed value
+   * of a calculated column. `source.value` never returns a staged value.
+   */
   value(sourceIndex: number, col: Col): unknown;
+  /**
+   * The text a cell displays. For a plain cell that is `text()`; for a cell whose column has a
+   * renderer (`column.cell`) it is the label the widget shows or names itself with (the text of
+   * a link, badge or button, "Yes"/"No" of a boolean mark, "4 of 5" of a rating, the alternative
+   * text of an image). Find searches this text.
+   */
+  displayText(sourceIndex: number, col: Col): string;
   /** Rendered element of a cell (row -1 is the header), or null outside the rendered window. */
   cellElement(row: number, colId: string): HTMLElement | null;
   /**
@@ -545,10 +616,29 @@ export interface GridHost {
   setFilters(filters: AeGridFilters, source: AeGridChangeSource): void;
   /** Change the group levels (`group` of the element); events and view state follow. */
   setGroup(group: AeGridGroupItem[], source: AeGridChangeSource): void;
-  /** Changes whenever what cells show may have changed (data, edits, formats, loaded rows, locale). */
+  /**
+   * Changes whenever what cells show may have changed (data, edits, formats, loaded rows, locale,
+   * `repaint(true)`). The status bar, find and the cell renderers compare it to skip work.
+   */
   readonly contentVersion: number;
-  /** Aggregates slice: choose the aggregate of a column (`null`: none), as `grid.aggregates` does. */
+  /**
+   * Choose the aggregate of a column (`null`: none), as `grid.aggregates` does. A choice of the
+   * user that changes something fires `ae-grid-aggregate-change`; the caller announces it.
+   */
   setAggregate(columnId: string, fn: AeGridAggregate | null, source: AeGridChangeSource): void;
+  /**
+   * The rows of the data (`data`, or the rows a server supplies), also while a pivot is on
+   * display; `source` is then the pivot's rows. State that belongs to rows of the data (staged
+   * edits) is kept against this.
+   */
+  readonly dataSource: RowSource;
+  /** Set or leave (`null`) pivot mode, as `grid.pivot` does, with the source of the change. */
+  setPivot(pivot: AeGridPivot | null, source: AeGridChangeSource): void;
+  /**
+   * The columns of the data in their order, hidden ones included, without the grid's own
+   * columns: what a pivot is made from, also while its generated columns are on display.
+   */
+  dataColumns(): readonly Col[];
   /** Column order, widths, pins and hidden columns. */
   columnState(): ColumnState;
   /** Replace column order, widths, pins and hidden columns; a view-change event follows. */
@@ -666,6 +756,8 @@ export interface GridHost {
    */
   applyUserEdits(
     edits: readonly UserEdit[],
+    // Fill and batch slice: join the previous call's undo step, or bypass staging.
+    options?: UserEditOptions,
   ): { applied: number; rejected: UserEditRejection[] } | null;
 
   // ---- server-side rows, master/detail and pinned rows slices
@@ -702,8 +794,12 @@ export interface GridHost {
   columnGroupPath(columnId: string): readonly ColumnGroupRef[];
   /** A message of the grid's message table (`grid.messages` over the defaults), placeholders filled. */
   readonly msg: Msg;
-  /** Row features slice: register the decorator of data cells; null removes it. Repaint afterwards. */
-  setCellDecor(decor: CellDecor | null): void;
+  /**
+   * Register a decorator of data cells (tones and drag handles, find marks, note markers). Every
+   * registered decorator runs on every fill of a cell, in the order the layers registered them
+   * (the order of `layerFactories`), and must set and remove what it owns. Repaint afterwards.
+   */
+  addCellDecor(decor: CellDecor): void;
   /**
    * Row features slice: move a row of the data in place (source indices; they equal view indices
    * while nothing sorts, filters or groups). Selection and the active cell follow the row. False,
@@ -722,7 +818,77 @@ export interface GridHost {
    * announced. Null when there is no cell to act on or more than `MAX_CLEAR_CELLS` are selected.
    */
   clearUserCells(): UserClearResult | null;
+
+  // ---- context menu, find and notes slice
+  /**
+   * Say that a layer is computing in slices on the main thread: the grid carries `aria-busy`, so
+   * the busy indicator shows, until it is called with false.
+   */
+  setWorking(working: boolean): void;
+  // ---- fill, batch editing, richer editors and cell renderers slice
+  /**
+   * What `applyUserEdits` would do with one value, without writing: the value as it would be
+   * stored, or why the cell refuses it (read-only, the editor's rules).
+   */
+  checkUserEdit(edit: UserEdit): UserEditCheck;
+  /** Batch editing is on: user edits are staged instead of written (`grid.editBatch`). */
+  readonly staging: boolean;
+  /**
+   * Stage writes instead of making them. Null when batch editing is off (the caller then writes);
+   * otherwise what changed, in the shape of the edit history, with staged values read back.
+   */
+  stageEdits(items: readonly StageItem[]): StagedChange[] | null;
+  /** Batch editing: forget the undo and redo steps (they described staged values that are gone). */
+  resetEditHistory(): void;
+  /**
+   * The rows as the cells show them: `source`, with staged values over stored ones while batch
+   * editing has any. For reading what the user sees (copy, export); never for writing.
+   */
+  readonly shownSource: RowSource;
+  /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
+  setCellWidget(widget: CellWidget | null): void;
 }
+
+// ---- fill, batch editing, richer editors and cell renderers slice
+
+export type UserEditCheck =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: 'read-only' | 'invalid'; message: string };
+
+/** How `applyUserEdits` treats one call. */
+export interface UserEditOptions {
+  /** The call continues the previous one: its changes join that undo step (a write made in slices). */
+  join?: boolean;
+  /** Write into the data even while batch editing stages edits (committing the batch). */
+  direct?: boolean;
+}
+
+export interface StageItem {
+  source: number;
+  col: Col;
+  value: unknown;
+}
+
+export interface StagedChange {
+  source: number;
+  colId: string;
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+/**
+ * Cell renderers: show the value of a data cell as a widget inside the cell. Called whenever a
+ * cell is (re)filled, also for recycled elements. Returns true while a widget shows the value;
+ * the renderer then leaves the cell's own text node empty.
+ */
+export type CellWidget = (
+  cell: HTMLElement,
+  viewIndex: number,
+  sourceIndex: number,
+  col: Col,
+  text: string,
+) => boolean;
 
 /** Column groups slice: one ancestor group of a column. */
 export interface ColumnGroupRef {
@@ -806,6 +972,12 @@ export interface GridLayer {
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
   /**
+   * Asked, in `layerFactories` order, only after every layer's `keydown` declined the key and
+   * before the grid's own handling: for a claim that must yield to every other one. The find bar
+   * closes on Escape this way, after a note, a tooltip and a cell range had their turn.
+   */
+  fallbackKey?(event: KeyboardEvent, active: CellRef | null): boolean;
+  /**
    * A layer asked before this one answered a plain navigation key (an arrow, Home, End or a page
    * key without modifiers) by moving the active cell. This layer was not offered the key.
    */
@@ -838,6 +1010,11 @@ export interface GridLayer {
    * while nothing changed: a new object is a geometry change.
    */
   rowMetrics?(view: RowView, source: RowSource, rowHeight: number): RowMetrics | null;
+  /**
+   * Advanced filter slice: the layer's part of what `ae-grid-filter` reports. The event fires
+   * when `key` changed since the last report; `detail` is merged into the event's detail.
+   */
+  filterState?(columns: ColumnLookup): LayerFilterState | null;
 }
 
 // ---- cell editing

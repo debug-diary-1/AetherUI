@@ -217,6 +217,26 @@ export interface CorePivot {
 }
 
 // ---------------------------------------------------------------- end pivot slice
+// ---------------------------------------------------------------- advanced filter slice
+
+/** A node of the advanced filter: a group (`op` over `kids`) or one condition (`f`). */
+export interface CoreAdvNode {
+  /** 'and', 'or' or 'not' (not all of the kids). */
+  op?: string;
+  kids?: CoreAdvNode[];
+  f?: CoreFilter;
+}
+
+/** The rows a page selected by id (`grid.rowFilter`). */
+export interface CoreRowFilter {
+  /** Stored column holding the ids. */
+  ids: string;
+  /** Key column holding every row's id, or null when a row's id is its index. */
+  key: string | null;
+  exclude: boolean;
+}
+
+// ---------------------------------------------------------------- end advanced filter slice
 
 export interface CoreRequest {
   rowCount: number;
@@ -238,6 +258,9 @@ export interface CoreRequest {
    * null is empty), and the sum of no values is no value. Filters still call '' blank.
    */
   sqlEmpty?: boolean;
+  /** Advanced filter slice: the grid-level expression, and the rows kept or left out by id. */
+  adv?: CoreAdvNode;
+  rows?: CoreRowFilter;
 }
 
 export interface CoreResult {
@@ -273,7 +296,32 @@ export interface CoreDistinctOptions {
   keep?: Array<string | number>;
 }
 
+// ---------------------------------------------------------------- calculated columns slice
+
+/** A formula as a JSON tree: `[tag, ...parts]` (see internal/formula.ts). */
+export type CoreCalcNode = unknown[];
+
+export interface CoreCalc {
+  ast: CoreCalcNode;
+  /** Ids of the stored key columns the tree's references read, by reference index. */
+  deps: string[];
+  /** The type of the calculated column: what a row's value is converted to. */
+  type: 'text' | 'number' | 'date' | 'boolean';
+  rowCount: number;
+}
+
+export interface CoreCalcResult {
+  /** Keys of the column: text, or numbers with NaN for a blank or failed row. */
+  data: Float64Array | Array<string | null>;
+  /** Per row why it failed (1 division by zero, 2 wrong kind of value, 3 not finite); null when no row failed. */
+  codes: Uint8Array | null;
+}
+
+// ---------------------------------------------------------------- end calculated columns slice
+
 export interface PipelineCore {
+  /** Calculated columns slice: compute a column from stored key columns. */
+  calc(spec: CoreCalc): CoreCalcResult;
   setColumn(id: string, column: KeyColumn): void;
   /**
    * Receive rows `at..` of a column that arrives in parts; `at` 0 starts the column. Text unless
@@ -331,6 +379,9 @@ export function pipelineCore(): PipelineCore {
     parentsFor?: string;
     /** What was repaired when `parents` was derived. */
     treeIssues?: CoreTreeIssues;
+    /** Advanced filter slice: on a column of row ids, one byte per row: 1 when its id is listed. */
+    rowMask?: Uint8Array;
+    rowMaskFor?: string;
   };
   /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
   type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
@@ -792,6 +843,87 @@ export function pipelineCore(): PipelineCore {
     };
   }
 
+  // ---------------------------------------------------------------- advanced filter slice
+
+  /**
+   * The advanced filter as one predicate: every condition becomes the same predicate a column
+   * filter would be, and groups combine them with loops that stop at the first decisive answer.
+   * Nothing is allocated per row.
+   */
+  function advPredicate(node: CoreAdvNode, n: number): (i: number) => boolean {
+    if (node.f) {
+      const f = node.f;
+      const col = store[f.col];
+      if (!col) {
+        return function () {
+          return false;
+        };
+      }
+      return f.kind === 'text'
+        ? textPredicate(col, f, n)
+        : f.kind === 'set'
+          ? setPredicate(col, f)
+          : numberPredicate(col, f);
+    }
+    const kids: Array<(i: number) => boolean> = [];
+    const list = node.kids || [];
+    for (let k = 0; k < list.length; k++) kids.push(advPredicate(list[k], n));
+    const count = kids.length;
+    if (node.op === 'or') {
+      return function (i) {
+        for (let k = 0; k < count; k++) if (kids[k](i)) return true;
+        return false;
+      };
+    }
+    if (node.op === 'not') {
+      return function (i) {
+        for (let k = 0; k < count; k++) if (!kids[k](i)) return true;
+        return false;
+      };
+    }
+    return function (i) {
+      for (let k = 0; k < count; k++) if (!kids[k](i)) return false;
+      return true;
+    };
+  }
+
+  /**
+   * One byte per row: 1 when the row's id is in the list. Built once per list and id column. Ids
+   * are compared as numbers when the id column is numeric and as text otherwise; without an id
+   * column a row's id is its index.
+   */
+  function rowMask(spec: CoreRowFilter, n: number): Uint8Array {
+    const ids = store[spec.ids];
+    const mask = new Uint8Array(n);
+    if (!ids) return mask;
+    const cacheKey = (spec.key === null ? '' : spec.key) + '|' + n;
+    if (ids.rowMask && ids.rowMaskFor === cacheKey) return ids.rowMask;
+    const list = ids.data;
+    const idCol = spec.key === null ? undefined : store[spec.key];
+    if (spec.key === null) {
+      for (let j = 0; j < list.length; j++) {
+        const v = list[j];
+        const r = typeof v === 'number' ? v : v === null || v === '' ? NaN : Number(v);
+        if (r >= 0 && r < n && Math.floor(r) === r) mask[r] = 1;
+      }
+    } else if (idCol) {
+      const text = idCol.kind === 's';
+      const wanted = new Set<unknown>();
+      for (let j = 0; j < list.length; j++) {
+        const v = list[j];
+        if (v === null || v === undefined) continue;
+        wanted.add(text ? String(v) : typeof v === 'number' ? v : Number(v));
+      }
+      const data = idCol.data;
+      for (let i = 0; i < n; i++) if (wanted.has(data[i])) mask[i] = 1;
+    }
+    ids.rowMask = mask;
+    ids.rowMaskFor = cacheKey;
+    return mask;
+  }
+
+  // ---------------------------------------------------------------- end advanced filter slice
+
   /** Stage 1: keep rows that pass every column filter and the quick filter. */
   /** The test of one filter, or of the filters a compound joins; null when its column is missing. */
   function filterPredicate(f: CoreFilter, rowCount: number): ((i: number) => boolean) | null {
@@ -834,6 +966,14 @@ export function pipelineCore(): PipelineCore {
     if (request.none) return new Uint32Array(0);
     const predicates: Array<(i: number) => boolean> = [];
     const ranked: CoreFilter[] = [];
+    // Advanced filter slice: the row id list is one array lookup, so it is asked first.
+    if (request.rows) {
+      const mask = rowMask(request.rows, request.rowCount);
+      const want = request.rows.exclude ? 0 : 1;
+      predicates.push(function (i) {
+        return mask[i] === want;
+      });
+    }
     for (let k = 0; k < request.filters.length; k++) {
       if (request.filters[k].kind === 'rank') {
         ranked.push(request.filters[k]);
@@ -842,6 +982,8 @@ export function pipelineCore(): PipelineCore {
       const predicate = filterPredicate(request.filters[k], request.rowCount);
       if (predicate) predicates.push(predicate);
     }
+    // Advanced filter slice: after the column filters, before the quick filter (the dearest).
+    if (request.adv) predicates.push(advPredicate(request.adv, request.rowCount));
     if (request.quick) {
       const cols: StoredColumn[] = [];
       for (let k = 0; k < request.quickCols.length; k++) {
@@ -2599,8 +2741,497 @@ export function pipelineCore(): PipelineCore {
   }
 
   // ---------------------------------------------------------------- end pivot slice
+  // ---------------------------------------------------------------- calculated columns slice
+  //
+  // A formula arrives as a JSON tree (see internal/formula.ts) and is turned into nested closures
+  // once per column; the closures read key columns and are called once per row. Values are
+  // numbers, strings, booleans and null (blank). A row that cannot be computed sets `calcError`
+  // (1 division by zero, 2 a value of the wrong kind, 3 a number that is not finite) instead of
+  // throwing or allocating.
+
+  let calcError = 0;
+  // Written so that a long run of digits is read once: `\d+\.?\d*` can split one in every
+  // place, which takes time with the square of its length when the text is not a number.
+  const CALC_NUMERIC = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
+  const CALC_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+  const CALC_DAY = 86400000;
+  const CALC_MAX_TEXT = 32767;
+
+  function calcNumber(v: unknown): number {
+    if (typeof v === 'number') return v;
+    if (v === null) return 0;
+    if (v === true) return 1;
+    if (v === false) return 0;
+    const text = (v as string).trim();
+    if (CALC_NUMERIC.test(text)) return Number(text);
+    calcError = 2;
+    return 0;
+  }
+
+  function calcText(v: unknown): string {
+    if (typeof v === 'string') return v;
+    return v === null ? '' : String(v);
+  }
+
+  function calcBool(v: unknown): boolean {
+    if (v === true || v === false) return v;
+    if (v === null) return false;
+    if (typeof v === 'number') return v !== 0;
+    const text = (v as string).trim().toLowerCase();
+    if (text === 'true') return true;
+    if (text === 'false') return false;
+    calcError = 2;
+    return false;
+  }
+
+  /** Epoch milliseconds of a date value: a number is one already, text must be ISO 8601. */
+  function calcDate(v: unknown): number {
+    let t = NaN;
+    if (typeof v === 'number') t = v;
+    else if (typeof v === 'string' && CALC_DATE.test(v)) t = Date.parse(v);
+    if (t !== t || t > 8.64e15 || t < -8.64e15) {
+      calcError = 2;
+      return 0;
+    }
+    return t;
+  }
+
+  function calcCapped(text: string): string {
+    if (text.length > CALC_MAX_TEXT) {
+      calcError = 2;
+      return '';
+    }
+    return text;
+  }
+
+  /** Whole number towards zero. */
+  function calcTrunc(x: number): number {
+    return x < 0 ? Math.ceil(x) : Math.floor(x);
+  }
+
+  /** Half away from zero, on the value as 15 significant digits show it. */
+  function calcRound(x: number, d: number): number {
+    const digits = d < -15 ? -15 : d > 15 ? 15 : calcTrunc(d);
+    const scale = Math.pow(10, digits);
+    const a = Math.abs(x) * scale;
+    const r = (a < 1e14 ? Math.round(a + a * 1e-15) : Math.round(a)) / scale;
+    return x < 0 && r !== 0 ? -r : r;
+  }
+
+  /** Year (part 0), month (1) or day of the month (2) of an instant, in UTC. */
+  function calcCivil(ms: number, part: number): number {
+    const z = Math.floor(ms / CALC_DAY) + 719468;
+    const era = Math.floor(z / 146097);
+    const doe = z - era * 146097;
+    const yoe = Math.floor(
+      (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+    );
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    const mp = Math.floor((5 * doy + 2) / 153);
+    if (part === 2) return doy - Math.floor((153 * mp + 2) / 5) + 1;
+    const m = mp < 10 ? mp + 3 : mp - 9;
+    return part === 1 ? m : yoe + era * 400 + (m <= 2 ? 1 : 0);
+  }
+
+  /** -1, 0 or 1. A blank compares as the empty value of the other side; kinds order number, text, boolean. */
+  function calcCompare(a: unknown, b: unknown): number {
+    if (a === null) {
+      if (b === null) return 0;
+      a = typeof b === 'number' ? 0 : typeof b === 'string' ? '' : false;
+    } else if (b === null) {
+      b = typeof a === 'number' ? 0 : typeof a === 'string' ? '' : false;
+    }
+    const ka = typeof a === 'number' ? 0 : typeof a === 'string' ? 1 : 2;
+    const kb = typeof b === 'number' ? 0 : typeof b === 'string' ? 1 : 2;
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    if (ka === 1) {
+      const x = (a as string).toLowerCase();
+      const y = (b as string).toLowerCase();
+      return x < y ? -1 : x > y ? 1 : 0;
+    }
+    const x = Number(a);
+    const y = Number(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+
+  type CalcFn = (i: number) => unknown;
+
+  function calcFunction(name: string, args: CalcFn[]): CalcFn {
+    const a = args[0];
+    const b = args[1];
+    const c = args[2];
+    const count = args.length;
+    switch (name) {
+      case 'ROUND':
+        return function (i) {
+          const x = calcNumber(a(i));
+          return calcRound(x, b ? calcNumber(b(i)) : 0);
+        };
+      case 'FLOOR':
+        return function (i) {
+          return Math.floor(calcNumber(a(i)));
+        };
+      case 'CEIL':
+        return function (i) {
+          const r = Math.ceil(calcNumber(a(i)));
+          return r === 0 ? 0 : r;
+        };
+      case 'ABS':
+        return function (i) {
+          return Math.abs(calcNumber(a(i)));
+        };
+      case 'MIN':
+      case 'MAX': {
+        const max = name === 'MAX';
+        return function (i) {
+          let best = 0;
+          let any = false;
+          for (let k = 0; k < count; k++) {
+            const v = args[k](i);
+            if (v === null) continue;
+            const x = calcNumber(v);
+            if (!any || (max ? x > best : x < best)) best = x;
+            any = true;
+          }
+          return best;
+        };
+      }
+      case 'IF':
+        return function (i) {
+          return calcBool(a(i)) ? (calcError ? null : b(i)) : calcError || !c ? null : c(i);
+        };
+      case 'COALESCE':
+        return function (i) {
+          for (let k = 0; k < count; k++) {
+            const v = args[k](i);
+            if (v !== null && v !== '') return v;
+          }
+          return null;
+        };
+      case 'LEN':
+        return function (i) {
+          return calcText(a(i)).length;
+        };
+      case 'LOWER':
+        return function (i) {
+          return calcText(a(i)).toLowerCase();
+        };
+      case 'UPPER':
+        return function (i) {
+          return calcText(a(i)).toUpperCase();
+        };
+      case 'TRIM':
+        return function (i) {
+          return calcText(a(i)).trim().replace(/ {2,}/g, ' ');
+        };
+      case 'CONCAT':
+        return function (i) {
+          let out = '';
+          for (let k = 0; k < count; k++) {
+            out += calcText(args[k](i));
+            if (out.length > CALC_MAX_TEXT) return calcCapped(out);
+          }
+          return out;
+        };
+      case 'LEFT':
+      case 'RIGHT': {
+        const left = name === 'LEFT';
+        return function (i) {
+          const text = calcText(a(i));
+          const n = b ? calcTrunc(calcNumber(b(i))) : 1;
+          if (n < 0 || n !== n) {
+            calcError = 2;
+            return null;
+          }
+          return left ? text.slice(0, n) : n === 0 ? '' : text.slice(-n);
+        };
+      }
+      case 'MID':
+        return function (i) {
+          const text = calcText(a(i));
+          const start = calcTrunc(calcNumber(b(i)));
+          const n = calcTrunc(calcNumber(c(i)));
+          if (start < 1 || n < 0 || start !== start || n !== n) {
+            calcError = 2;
+            return null;
+          }
+          return text.slice(start - 1, start - 1 + n);
+        };
+      case 'YEAR':
+      case 'MONTH':
+      case 'DAY': {
+        const part = name === 'YEAR' ? 0 : name === 'MONTH' ? 1 : 2;
+        return function (i) {
+          const v = a(i);
+          if (v === null || v === '') return null;
+          const t = calcDate(v);
+          return calcError ? null : calcCivil(t, part);
+        };
+      }
+      case 'DATEDIFF':
+        return function (i) {
+          const from = a(i);
+          const to = b(i);
+          if (from === null || to === null || from === '' || to === '') return null;
+          const t1 = calcDate(from);
+          const t2 = calcDate(to);
+          const unit = c ? calcText(c(i)).trim().toLowerCase() : 'day';
+          if (calcError) return null;
+          let size = 0;
+          switch (unit) {
+            case 'second':
+              size = 1000;
+              break;
+            case 'minute':
+              size = 60000;
+              break;
+            case 'hour':
+              size = 3600000;
+              break;
+            case 'day':
+              size = CALC_DAY;
+              break;
+            case 'week':
+              size = 7 * CALC_DAY;
+              break;
+            case 'month':
+            case 'year':
+              break;
+            default:
+              calcError = 2;
+              return null;
+          }
+          if (size) {
+            const whole = calcTrunc((t2 - t1) / size);
+            return whole === 0 ? 0 : whole;
+          }
+          // Whole calendar months, in UTC: a month is complete once the day and time of the
+          // month are reached again.
+          let months =
+            (calcCivil(t2, 0) - calcCivil(t1, 0)) * 12 + (calcCivil(t2, 1) - calcCivil(t1, 1));
+          const r1 =
+            (calcCivil(t1, 2) - 1) * CALC_DAY + (t1 - Math.floor(t1 / CALC_DAY) * CALC_DAY);
+          const r2 =
+            (calcCivil(t2, 2) - 1) * CALC_DAY + (t2 - Math.floor(t2 / CALC_DAY) * CALC_DAY);
+          if (months > 0 && r2 < r1) months--;
+          else if (months < 0 && r2 > r1) months++;
+          const whole = unit === 'year' ? calcTrunc(months / 12) : months;
+          return whole === 0 ? 0 : whole;
+        };
+      case 'ISBLANK':
+        return function (i) {
+          const v = a(i);
+          return v === null || v === '';
+        };
+      default:
+        return function () {
+          calcError = 2;
+          return null;
+        };
+    }
+  }
+
+  function calcCompile(node: CoreCalcNode, cols: Array<StoredColumn | undefined>): CalcFn {
+    const invalid: CalcFn = function () {
+      calcError = 2;
+      return null;
+    };
+    if (!Array.isArray(node)) return invalid;
+    const tag = node[0];
+    if (tag === 'n' || tag === 's' || tag === 'b') {
+      const value = node[1];
+      return function () {
+        return value;
+      };
+    }
+    if (tag === 'r') {
+      const col = cols[node[1] as number];
+      if (!col) return invalid;
+      const data = col.data as ArrayLike<unknown>;
+      if (col.kind === 's') {
+        return function (i) {
+          const v = data[i];
+          return v === undefined || v === '' ? null : v;
+        };
+      }
+      if (col.type === 'boolean') {
+        return function (i) {
+          const v = data[i] as number;
+          return v !== v ? null : v === 1;
+        };
+      }
+      return function (i) {
+        const v = data[i] as number;
+        return v !== v ? null : v;
+      };
+    }
+    if (tag === 'f') {
+      const list = node[2] as CoreCalcNode[];
+      const args: CalcFn[] = [];
+      for (let k = 0; k < list.length; k++) args.push(calcCompile(list[k], cols));
+      return calcFunction(node[1] as string, args);
+    }
+    if (tag === 'u' || tag === 'p' || tag === '!') {
+      const a = calcCompile(node[1] as CoreCalcNode, cols);
+      if (tag === '!') {
+        return function (i) {
+          return !calcBool(a(i));
+        };
+      }
+      const negate = tag === 'u';
+      return function (i) {
+        const x = calcNumber(a(i));
+        return negate && x !== 0 ? -x : x;
+      };
+    }
+    if (tag === '&' || tag === '|') {
+      const a = calcCompile(node[1] as CoreCalcNode, cols);
+      const b = calcCompile(node[2] as CoreCalcNode, cols);
+      // The right side is not evaluated when the left side decides.
+      return tag === '&'
+        ? function (i) {
+            return calcBool(a(i)) && calcBool(b(i));
+          }
+        : function (i) {
+            return calcBool(a(i)) || (calcError === 0 && calcBool(b(i)));
+          };
+    }
+    if (tag !== 'o') return invalid;
+    const a = calcCompile(node[2] as CoreCalcNode, cols);
+    const b = calcCompile(node[3] as CoreCalcNode, cols);
+    const finite = function (r: number): number | null {
+      // NaN and the infinities are the only numbers for which r - r is not 0.
+      if (r - r !== 0) {
+        if (calcError === 0) calcError = 3;
+        return null;
+      }
+      return r === 0 ? 0 : r;
+    };
+    switch (node[1]) {
+      case '+':
+        return function (i) {
+          return finite(calcNumber(a(i)) + calcNumber(b(i)));
+        };
+      case '-':
+        return function (i) {
+          return finite(calcNumber(a(i)) - calcNumber(b(i)));
+        };
+      case '*':
+        return function (i) {
+          return finite(calcNumber(a(i)) * calcNumber(b(i)));
+        };
+      case '/':
+        return function (i) {
+          const x = calcNumber(a(i));
+          const y = calcNumber(b(i));
+          if (y === 0) {
+            if (calcError === 0) calcError = 1;
+            return null;
+          }
+          return finite(x / y);
+        };
+      case '%':
+        return function (i) {
+          const x = calcNumber(a(i));
+          const y = calcNumber(b(i));
+          if (y === 0) {
+            if (calcError === 0) calcError = 1;
+            return null;
+          }
+          // The sign of the divisor, as in spreadsheets.
+          return finite(x - y * Math.floor(x / y));
+        };
+      case '^':
+        return function (i) {
+          return finite(Math.pow(calcNumber(a(i)), calcNumber(b(i))));
+        };
+      case '=':
+        return function (i) {
+          return calcCompare(a(i), b(i)) === 0;
+        };
+      case '<>':
+        return function (i) {
+          return calcCompare(a(i), b(i)) !== 0;
+        };
+      case '<':
+        return function (i) {
+          return calcCompare(a(i), b(i)) < 0;
+        };
+      case '<=':
+        return function (i) {
+          return calcCompare(a(i), b(i)) <= 0;
+        };
+      case '>':
+        return function (i) {
+          return calcCompare(a(i), b(i)) > 0;
+        };
+      case '>=':
+        return function (i) {
+          return calcCompare(a(i), b(i)) >= 0;
+        };
+      default:
+        return invalid;
+    }
+  }
+
+  /** Compute a calculated column for rows 0..rowCount from the stored key columns it reads. */
+  function calc(spec: CoreCalc): CoreCalcResult {
+    const n = spec.rowCount;
+    const cols: Array<StoredColumn | undefined> = [];
+    for (let k = 0; k < spec.deps.length; k++) cols.push(store[spec.deps[k]]);
+    const run = calcCompile(spec.ast, cols);
+    const type = spec.type;
+    const result: CoreCalcResult = { data: [], codes: null };
+    const fail = function (i: number) {
+      if (!result.codes) result.codes = new Uint8Array(n);
+      result.codes[i] = calcError;
+    };
+    if (type === 'text') {
+      const out: Array<string | null> = [];
+      for (let i = 0; i < n; i++) {
+        calcError = 0;
+        const v = run(i);
+        let text: string | null = null;
+        if (calcError === 0 && v !== null) {
+          text = calcCapped(calcText(v));
+          if (text === '') text = null;
+        }
+        if (calcError) fail(i);
+        out.push(calcError ? null : text);
+      }
+      result.data = out;
+      return result;
+    }
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      calcError = 0;
+      const v = run(i);
+      let r = NaN;
+      if (calcError === 0 && v !== null && v !== '') {
+        r =
+          type === 'boolean'
+            ? calcBool(v)
+              ? 1
+              : 0
+            : type === 'date'
+              ? calcDate(v)
+              : calcNumber(v);
+        if (calcError === 0 && r - r !== 0) calcError = 3;
+      }
+      if (calcError) {
+        r = NaN;
+        fail(i);
+      }
+      out[i] = r;
+    }
+    result.data = out;
+    return result;
+  }
+
+  // ---------------------------------------------------------------- end calculated columns slice
 
   return {
+    calc: calc,
     distinct: distinctValues,
     setColumn: function (id, column) {
       store[id] = column;
@@ -2678,6 +3309,13 @@ export function workerSource(): string {
     'if(u.buffer)t.push(u.buffer)}}' +
     'postMessage({id:m.id,index:r.index,groups:g,pivot:p},t)}' +
     'catch(err){postMessage({id:m.id,error:String(err)})}}' +
+    // Calculated columns slice: a column's result goes back under its own id; numbers are
+    // transferred, text is posted in parts so that no single message is large.
+    'else if(m.t==="calc"){try{var q=core.calc(m.spec),u=q.data,k=q.codes;' +
+    'if(u.buffer)postMessage({c:m.id,data:u,codes:k},k?[u.buffer,k.buffer]:[u.buffer]);' +
+    'else{for(var a=0;a<u.length;a+=16384)postMessage({c:m.id,at:a,rows:u.slice(a,a+16384)});' +
+    'postMessage({c:m.id,codes:k,done:1},k?[k.buffer]:[])}}' +
+    'catch(err){postMessage({c:m.id,error:String(err)})}}' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
     'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +
     'catch(err){postMessage({d:m.id,error:String(err)})}}};'

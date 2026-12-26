@@ -278,7 +278,7 @@ export function columnMenuLayer(): GridLayer {
         {
           id: 'aggregate',
           label: host.msg('menuAggregate'),
-          submenu: AGGREGATE_CHOICES.filter(
+          items: AGGREGATE_CHOICES.filter(
             (choice) => numeric || (choice.fn !== 'sum' && choice.fn !== 'avg'),
           ).map((choice) => ({
             id: `aggregate:${choice.fn ?? 'none'}`,
