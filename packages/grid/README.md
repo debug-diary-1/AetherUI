@@ -586,6 +586,8 @@ A filtered column's header has the filter mark, the attribute `data-filtered`, a
 
 An empty control means no filter. A control always shows the column's current filter, and keeps its operator when you edit the value (a `startsWith` filter stays `startsWith`). That holds while the caret is in it too: when the column's filter is changed from outside the control (code assigning `filters` or `view`, the filter panel, the column menu), the control shows the new filter at once and text that was typed but not yet applied is dropped with its pending apply; the focus stays in the control. Its own typing never resets it: a filter the control applied itself, and changes to other columns' filters, leave the text alone. A filter the control cannot express (a set of values on a text column, a blank check, …) is shown as a summary button that opens the filter panel.
 
+While a [pivot](#pivot) is on display there is no filter row: its generated columns cannot be filtered, and the header does not grow. The filters stay in force (they apply before pivoting; the Filters panel of the [side bar](#side-bar) edits them), `filterRow` stays `true`, and the row is back when the columns of the data are.
+
 The controls are not tab stops (the grid stays one tab stop). F2 on a header cell moves into its control; Enter applies at once; Escape discards unapplied typing and returns to the header cell; Alt+ArrowDown opens the filter panel. A press on a control makes its header the active cell.
 
 ### Reordering columns

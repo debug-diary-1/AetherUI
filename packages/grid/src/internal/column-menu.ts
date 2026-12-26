@@ -1108,7 +1108,9 @@ export function columnMenuLayer(): GridLayer {
 
     afterPaint(window: RenderWindow) {
       lastWindow = window;
-      const on = grid.filterRow === true;
+      // The generated columns of a pivot cannot be filtered: while one is on display there is no
+      // filter row (an empty band otherwise); it returns with the columns of the data.
+      const on = grid.filterRow === true && host.source.derived !== true;
       const extra = on
         ? Math.min(MAX_FILTER_ROW_HEIGHT, Math.max(MIN_FILTER_ROW_HEIGHT, grid.headerHeight))
         : 0;

@@ -214,4 +214,65 @@ describe('fixes: third wave, second batch', () => {
       expect(pinned('bottom', 0)).to.deep.equal(['No total', '1', '', '', '']);
     });
   });
+
+  describe('filter row and pivot', () => {
+    it('shows no filter band under the headers of a pivot, and brings it back after', async () => {
+      const grid = await mount({
+        columns: orderColumns,
+        data: makeOrders(30),
+        rowId: 'id',
+        filterRow: true,
+      });
+      const header = () => root(grid).querySelector('[part="header"]') as HTMLElement;
+      const band = () => ({
+        cells: root(grid).querySelectorAll('[part~="filter-cell"]').length,
+        controls: header().querySelectorAll('input, select, button.filter-summary').length,
+        // The height of the row of column headers: one header height, plus the filter row.
+        height: Math.round(
+          (
+            [...header().querySelectorAll('.header-row')].pop() as HTMLElement
+          ).getBoundingClientRect().height,
+        ),
+      });
+      const table = band();
+      expect(table.cells).to.equal(4);
+      expect(table.controls).to.be.at.least(4);
+      expect(table.height).to.be.greaterThan(grid.headerHeight);
+
+      grid.pivot = {
+        rows: ['status'],
+        columns: ['name'],
+        values: [{ column: 'qty', aggregate: 'sum' }],
+      } as never;
+      await settle(grid);
+      const pivot = band();
+      expect(pivot.cells).to.equal(0);
+      expect(pivot.controls).to.equal(0);
+      expect(pivot.height).to.equal(grid.headerHeight);
+      // The first row starts right under the headers.
+      const firstRow = root(grid).querySelector('[part="body"] [role="row"]') as HTMLElement;
+      expect(
+        Math.abs(firstRow.getBoundingClientRect().top - header().getBoundingClientRect().bottom),
+      ).to.be.below(1.5);
+      expect(grid.filterRow).to.equal(true);
+
+      grid.pivot = null;
+      await settle(grid);
+      expect(band()).to.deep.equal(table);
+      // And it works: typing into the control of a column filters it.
+      const input = header().querySelector<HTMLInputElement>(
+        '[data-column-id="name"] [part~="filter-cell"] input',
+      ) as HTMLInputElement;
+      input.value = 'Order 2';
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }),
+      );
+      await settle(grid);
+      expect(grid.filters).to.deep.equal({
+        name: { kind: 'text', op: 'contains', value: 'Order 2' },
+      });
+      expect(grid.rowCount).to.equal(11);
+    });
+  });
 });
