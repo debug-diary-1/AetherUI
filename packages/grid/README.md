@@ -901,12 +901,13 @@ grid.editMode = 'apply';
 
 | `editor` key | Type | Used by | Meaning |
 | --- | --- | --- | --- |
-| `kind` | `'text' \| 'number' \| 'date' \| 'boolean' \| 'select'` | – | The control. Default: the column's `type`. |
+| `kind` | `'text' \| 'textarea' \| 'number' \| 'date' \| 'boolean' \| 'select'` | – | The control. Default: the column's `type`. |
 | `options` | `{ value, label? }[]` | `select` | The choices, at most 1,000. `value` is a string, number, boolean or `null`; `label` defaults to the value as text. A `select` editor without usable options falls back to the column's type. |
 | `required` | `boolean` | all but `boolean` | An empty value is rejected. Default `false`. |
 | `min`, `max` | `number`, or a string of digits / BigInt for whole numbers beyond 2^53; for dates an ISO 8601 string or epoch milliseconds | `number`, `date` | Inclusive bounds. If `min` is greater than `max`, `min` is ignored. |
 | `step` | `number` > 0 | `number` | The value must be `min` (or 0) plus a whole multiple of `step`. |
-| `maxLength` | `number` | `text` | Longest accepted text, 1–100,000. Default 10,000; at most 256 when `pattern` is set. |
+| `maxLength` | `number` | `text`, `textarea` | Longest accepted text, 1–100,000. Default 10,000; at most 256 when `pattern` is set. |
+| `rows` | `number` | `textarea` | Lines of text the editor shows, 1–20. Default 3. Longer text scrolls inside the editor. |
 | `pattern` | `string` | `text` | Regular expression source that the whole text must match (empty text is checked by `required` only). See below for what is refused. |
 | `patternMessage` | `string` | `text` | Message shown and announced when `pattern` does not match. |
 
@@ -916,6 +917,7 @@ grid.editMode = 'apply';
 | `number` | text input (`inputmode="decimal"`) | A number; `null` when emptied. In a column that holds big integers: the same kind of value the column holds, with every digit (see [Big integers](#big-integers-in-editors)). |
 | `date` | `<input type="date">` | The chosen calendar day (UTC), in the form the cell had: epoch milliseconds if the old value was a number, a `Date` if it was a `Date`, otherwise the string `YYYY-MM-DD`; `null` when emptied. A time of day in the old value is dropped. |
 | `boolean` | checkbox | `true` or `false`; `1` or `0` if the old value was a number; `'true'` or `'false'` if it was one of those strings. |
+| `textarea` | `<textarea>` | Text on several lines, with `\n` between the lines. `required` and `maxLength` apply; `pattern` does not. The editor is `rows` lines tall and as wide as the column; it opens below the cell, or upward where there is no room below. The cell itself shows the text on one line, as every cell does. |
 | `select` | `<select>` | The chosen option's `value` in its own type. Unless `required`, an empty choice is offered, which produces `null`. |
 
 Numbers are read as they are written in the grid's `locale`: its decimal separator (a `.` is also accepted where it cannot be a grouping separator), grouping separators in their proper places, the locale's digits, a leading sign, an exponent (`1e3`) and a trailing percent sign (`12%` is `0.12`). With `locale="de-DE"`, `1.234,5` is 1234.5 and `1.5` is rejected; with `en-US` it is the other way round. Nothing is guessed. The editor shows the stored number with every digit, the locale's decimal separator and no grouping, whatever the column's `format`.
@@ -954,6 +956,7 @@ Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignore
 | Delete | Clear the cell, or every cell of the selected ranges, without opening an editor (see [Delete](#delete)) |
 | Double click | Edit |
 | Enter in the editor | Commit and move one row down (Shift+Enter: up) |
+| Shift+Enter or Alt+Enter in a `textarea` editor | A new line. Enter alone commits and moves one row down; ArrowUp and ArrowDown move the caret |
 | Tab / Shift+Tab in the editor | Commit and edit the next / previous editable cell, continuing in the next / previous row (read-only cells and up to 100 fully read-only rows are skipped). From the last editable cell the editor closes and focus stays on the cell, so the next Tab leaves the grid. |
 | Escape | Discard the change |
 | Focus leaves the editor (click elsewhere, `blur`) | Commit. Focus is not taken back. |
@@ -1248,7 +1251,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-A fill handle for cell ranges, more than two conditions per column filter, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+A fill handle for cell ranges, reordering inside the column chooser list, more than two conditions per column filter, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

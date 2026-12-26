@@ -19,7 +19,17 @@ const MAX_PATTERN_WAYS = 2 ** 20;
 /** What an open-ended or wide repetition counts as: text checked against a pattern is short. */
 const WIDE_REPETITION = 64;
 
-const KINDS: readonly AeGridEditorKind[] = ['text', 'number', 'date', 'boolean', 'select'];
+const KINDS: readonly AeGridEditorKind[] = [
+  'text',
+  'textarea',
+  'number',
+  'date',
+  'boolean',
+  'select',
+];
+/** Multi-line editor: lines a `textarea` editor shows. */
+const DEFAULT_ROWS = 3;
+const MAX_ROWS = 20;
 
 export type OptionValue = string | number | boolean | null;
 
@@ -43,6 +53,8 @@ export interface EditorSpec {
   readonly maxExact: bigint | null;
   readonly step: number | null;
   readonly maxLength: number;
+  /** Multi-line editor: lines the `textarea` editor shows. */
+  readonly rows: number;
   readonly required: boolean;
   readonly pattern: RegExp | null;
   readonly patternMessage: string;
@@ -63,6 +75,7 @@ export function defaultEditor(type: AeGridColumnType): EditorSpec {
       maxExact: null,
       step: null,
       maxLength: DEFAULT_MAX_LENGTH,
+      rows: DEFAULT_ROWS,
       required: false,
       pattern: null,
       patternMessage: '',
@@ -359,6 +372,15 @@ export function normalizeEditor(
       warn(`${what}.maxLength must be a number and was ignored`);
     }
   }
+  let rows = DEFAULT_ROWS;
+  if (raw.rows !== undefined && kind === 'textarea') {
+    if (typeof raw.rows === 'number' && Number.isFinite(raw.rows)) {
+      rows = Math.min(MAX_ROWS, Math.max(1, Math.floor(raw.rows)));
+      if (rows !== raw.rows) warn(`${what}.rows ${describe(raw.rows)} was clamped to ${rows}`);
+    } else {
+      warn(`${what}.rows must be a number and was ignored`);
+    }
+  }
   let required = false;
   if (raw.required !== undefined) {
     if (typeof raw.required === 'boolean') required = raw.required;
@@ -378,6 +400,7 @@ export function normalizeEditor(
     maxExact,
     step,
     maxLength,
+    rows,
     required,
     pattern,
     patternMessage,

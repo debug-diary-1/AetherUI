@@ -67,7 +67,7 @@ export interface EditingLayer extends GridLayer {
   stop(cancel: boolean): boolean;
 }
 
-type Control = HTMLInputElement | HTMLSelectElement;
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 /** State of a control: text, checked, or the index of the chosen option (-1 for the blank one). */
 type Raw = string | boolean | number;
 type Move = 'none' | 'cell' | 'down' | 'up' | 'next' | 'prev';
@@ -164,7 +164,11 @@ export function editingLayer(): EditingLayer {
   box.setAttribute('part', 'editor');
   const input = document.createElement('input');
   const select = document.createElement('select');
-  for (const control of [input, select]) {
+  // Multi-line editor.
+  const area = document.createElement('textarea');
+  area.setAttribute('aria-multiline', 'true');
+  area.autocomplete = 'off';
+  for (const control of [input, select, area]) {
     control.className = 'editor-input';
     control.setAttribute('part', 'editor-input');
   }
@@ -305,6 +309,7 @@ export function editingLayer(): EditingLayer {
 
   function readRaw(e: EditState): Raw {
     if (e.control === select) return select.selectedIndex - (selectBlank ? 1 : 0);
+    if (e.control === area) return area.value;
     return input.type === 'checkbox' ? input.checked : input.value;
   }
 
@@ -351,16 +356,45 @@ export function editingLayer(): EditingLayer {
       return;
     }
     input.maxLength = spec.maxLength;
-    input.value =
-      value === null || value === undefined
-        ? ''
-        : value instanceof Date
-          ? value.getTime() === value.getTime()
-            ? value.toISOString()
-            : ''
-          : typeof value === 'object'
-            ? ''
-            : String(value);
+    input.value = editText(value);
+  }
+
+  /** A value as the text a text editor starts with. */
+  function editText(value: unknown): string {
+    return value === null || value === undefined
+      ? ''
+      : value instanceof Date
+        ? value.getTime() === value.getTime()
+          ? value.toISOString()
+          : ''
+        : typeof value === 'object'
+          ? ''
+          : String(value);
+  }
+
+  /** Multi-line editor: the textarea of a `textarea` editor. */
+  function setUpArea(spec: EditorSpec, value: unknown): void {
+    area.rows = spec.rows;
+    area.maxLength = spec.maxLength;
+    area.value = editText(value);
+    area.scrollTop = 0;
+  }
+
+  /**
+   * Multi-line editor: the box is taller than its cell. It hangs below the cell, or stands on the
+   * cell's bottom edge when there is no room below in the grid.
+   */
+  function placeBox(h: GridHost, e: EditState): void {
+    const multiline = e.control === area;
+    box.classList.toggle('multiline', multiline);
+    box.classList.remove('up');
+    if (!multiline) return;
+    const frame = h.element.getBoundingClientRect();
+    const rect = box.getBoundingClientRect();
+    const cell = e.cell.getBoundingClientRect();
+    const over = rect.bottom - frame.bottom;
+    // Upward only when that side has the room.
+    if (over > 0 && cell.bottom - rect.height >= frame.top) box.classList.add('up');
   }
 
   /** Replace the value with what was typed on the cell (a printable key, or Backspace for nothing). */
@@ -373,6 +407,8 @@ export function editingLayer(): EditingLayer {
         : -1;
       if (found >= 0) select.selectedIndex = found + (selectBlank ? 1 : 0);
       else if (!seed && selectBlank) select.selectedIndex = 0;
+    } else if (e.control === area) {
+      area.value = seed.slice(0, area.maxLength > 0 ? area.maxLength : undefined);
     } else if (input.type === 'text') {
       input.value = seed.slice(0, input.maxLength > 0 ? input.maxLength : undefined);
     } else if (input.type === 'date' && !seed) {
@@ -415,8 +451,10 @@ export function editingLayer(): EditingLayer {
 
     const col = laid.col;
     const value = h.source.value(source, col);
-    const control: Control = col.editor.kind === 'select' ? select : input;
+    const control: Control =
+      col.editor.kind === 'select' ? select : col.editor.kind === 'textarea' ? area : input;
     if (control === select) setUpSelect(col.editor, value);
+    else if (control === area) setUpArea(col.editor, value);
     else setUpInput(h, col.editor, value);
     control.setAttribute('aria-label', col.header || col.id);
     if (col.editor.required && col.editor.kind !== 'boolean') {
@@ -442,11 +480,12 @@ export function editingLayer(): EditingLayer {
     edit = e;
     cell.appendChild(box);
     h.suspendKeys(true);
+    placeBox(h, e);
     placeMessage(h, e);
     control.focus({ preventScroll: true });
-    if (control === input && input.type === 'text') {
-      if (mode === 'all') input.select();
-      else input.setSelectionRange(input.value.length, input.value.length);
+    if (control === area || (control === input && input.type === 'text')) {
+      if (mode === 'all') control.select();
+      else control.setSelectionRange(control.value.length, control.value.length);
     }
     return true;
   }
@@ -1065,6 +1104,18 @@ export function editingLayer(): EditingLayer {
     if (event.key === 'Escape') {
       consume(event);
       cancel();
+    } else if (event.key === 'Enter' && e.control === area && (event.shiftKey || event.altKey)) {
+      // Multi-line editor: Shift+Enter is the textarea's own line break; Alt+Enter has no
+      // default action there, so the line break is put in here.
+      reveal(h, e);
+      if (event.shiftKey && !modified) return;
+      consume(event);
+      const start = area.selectionStart;
+      const end = area.selectionEnd;
+      if (area.maxLength < 0 || area.value.length - (end - start) < area.maxLength) {
+        area.setRangeText('\n', start, end, 'end');
+        edited();
+      }
     } else if (event.key === 'Enter' && !modified) {
       consume(event);
       finish(event.shiftKey ? 'up' : 'down');
@@ -1282,9 +1333,10 @@ export function editingLayer(): EditingLayer {
       if (cell !== e.cell || box.parentNode !== cell) {
         // The renderer rebound the element the editor was in: move the editor to the cell's
         // current element and give it back its focus and selection.
-        const text = e.control === input && input.type === 'text';
-        const start = text ? input.selectionStart : null;
-        const end = text ? input.selectionEnd : null;
+        const text = e.control === area || (e.control === input && input.type === 'text');
+        const typed = e.control === area ? area : input;
+        const start = text ? typed.selectionStart : null;
+        const end = text ? typed.selectionEnd : null;
         moving = true;
         try {
           cell.appendChild(box);
@@ -1294,7 +1346,7 @@ export function editingLayer(): EditingLayer {
         e.cell = cell;
         if (e.wantsFocus) {
           e.control.focus({ preventScroll: true });
-          if (start !== null && end !== null) input.setSelectionRange(start, end);
+          if (start !== null && end !== null) typed.setSelectionRange(start, end);
         }
       }
       if (moved) reveal(h, e);

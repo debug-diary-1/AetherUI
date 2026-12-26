@@ -58,7 +58,7 @@ export type AeGridFormat =
   | AeGridBooleanFormat;
 
 /** Which control edits a cell. */
-export type AeGridEditorKind = 'text' | 'number' | 'date' | 'boolean' | 'select';
+export type AeGridEditorKind = 'text' | 'textarea' | 'number' | 'date' | 'boolean' | 'select';
 
 /** One choice of a `select` editor. */
 export interface AeGridEditorOption {
@@ -70,7 +70,10 @@ export interface AeGridEditorOption {
 
 /** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
 export interface AeGridEditor {
-  /** Default: the column's `type`. */
+  /**
+   * Default: the column's `type`. `textarea` edits text on several lines: Enter commits,
+   * Shift+Enter or Alt+Enter starts a new line.
+   */
   kind?: AeGridEditorKind;
   /** Choices of a `select` editor (at most 1,000). */
   options?: AeGridEditorOption[];
@@ -86,6 +89,11 @@ export interface AeGridEditor {
   step?: number;
   /** Longest accepted text. Default 10,000; 256 when `pattern` is set. */
   maxLength?: number;
+  /**
+   * Multi-line editor: lines of text the `textarea` editor shows (1 to 20, default 3). The value
+   * can have more; the editor scrolls.
+   */
+  rows?: number;
   /** An empty value is rejected. Default `false`. */
   required?: boolean;
   /**
