@@ -7,8 +7,15 @@
  *
  * The values here are the validator's frozen copies: plain JSON, read as own properties.
  */
-import { checkFormula, formulaWork } from './formula-check.js';
-import type { FormulaShape } from './formula-check.js';
+import { checkFormula } from './formula-check.js';
+import {
+  formulaBudget,
+  formulaWork,
+  GRID_FORMULA_TEXT,
+  SCALAR_LENGTH,
+  scalarSize,
+} from './formula-cost.js';
+import type { FormulaColumnCost, FormulaShape, FormulaSize } from './formula-cost.js';
 import { segment } from './limits.js';
 import type { AgentUiColumnRules, AgentUiValidationIssue } from './types.js';
 
@@ -208,7 +215,9 @@ export function checkColumnRules(
         );
       }
     }
-    // What the formulas cost over all rows: the grid computes every row before it draws one.
+    // What the formulas cost, held against bounds the way the grid holds them (`calcJudge` in
+    // its pipeline, with the estimate of `formula-cost.ts`): a document the grid would refuse
+    // to compute is refused here, and so is one over the smaller budget of a document.
     if (!failed && shapes.size > 0 && shapes.size === calculated) {
       let rowCount = 0;
       for (const name of rules.rows) {
@@ -229,54 +238,97 @@ export function checkColumnRules(
       // rows as a document could carry, of text of an everyday length.
       const assumed = rowCount === 0;
       if (assumed) rowCount = formulas.assumedRows;
-      const SHORT = 8;
       const assumedLength = (column: Column | undefined): number => {
         const type = own(column?.value, 'type');
-        if (type === 'number' || type === 'boolean') return SHORT;
+        if (type === 'number' || type === 'boolean') return SCALAR_LENGTH;
         return type === 'date' ? 32 : formulas.assumedTextLength;
       };
+      // The longest value of a field as the grid measures it (a number counts as long as it is
+      // written out), and never shorter than a number counts. Every row is taken to be that
+      // long: at least what the grid finds when it adds the rows up.
       const fieldLengths = new Map<string, number>();
-      const lengths = new Map<string, number>();
-      const steps = new Map<string, number>();
-      const lengthOf = (id: string): number => {
-        const known = lengths.get(id);
-        if (known !== undefined) return known;
-        const shape = shapes.get(id);
-        let length = 0;
-        if (shape) {
-          const work = formulaWork(shape, lengthOf);
-          steps.set(id, work.steps + work.length);
-          length = work.length;
-        } else {
-          const field = byId.get(id)?.field ?? id;
-          length = assumed ? assumedLength(byId.get(id)) : (fieldLengths.get(field) ?? -1);
-          if (length < 0) {
-            length = SHORT;
-            eachValue(props, rules, path, field, (value) => {
-              if (typeof value === 'string' && value.length > length) length = value.length;
-              return true;
-            });
-            fieldLengths.set(field, length);
-          }
+      const measured = (field: string): number => {
+        let length = fieldLengths.get(field) ?? -1;
+        if (length < 0) {
+          length = SCALAR_LENGTH;
+          eachValue(props, rules, path, field, (value) => {
+            const written = typeof value === 'string' ? value.length : String(value ?? '').length;
+            if (written > length) length = written;
+            return true;
+          });
+          fieldLengths.set(field, length);
         }
-        lengths.set(id, length);
         return length;
       };
-      let total = 0;
-      let heaviest: Column | undefined;
-      for (const column of columns) {
-        if (!shapes.has(column.id)) continue;
-        lengthOf(column.id);
-        const own = steps.get(column.id) ?? 0;
-        total += own;
-        if (!heaviest || own > (steps.get(heaviest.id) ?? 0)) heaviest = column;
-      }
-      if (heaviest && total * rowCount > formulas.maxWork) {
-        report(
-          `${at}[${heaviest.index}].${formulas.key}`,
-          'limit-exceeded',
-          `The calculated columns of a document take at most ${formulas.maxWork.toLocaleString('en-US')} steps over all its rows (each value, operator and call of a formula, plus the length of the text it reads, for every row); these take about ${(total * rowCount).toLocaleString('en-US')}${assumed ? ` for ${formulas.assumedRows.toLocaleString('en-US')} rows the application may assign` : ''}. Use fewer rows, shorter text or simpler formulas.`,
-        );
+      // What a column holds: over all rows, and in one row of the longest values.
+      const sizes = new Map<string, readonly [FormulaSize, FormulaSize]>();
+      // The calculated columns, each after the ones it reads: the order the grid computes in.
+      const counted: Column[] = [];
+      const costs: FormulaColumnCost[] = [];
+      const position = new Map<string, number>();
+      const sizeOf = (id: string): readonly [FormulaSize, FormulaSize] => {
+        const known = sizes.get(id);
+        if (known) return known;
+        const column = byId.get(id);
+        const shape = shapes.get(id);
+        let size: readonly [FormulaSize, FormulaSize];
+        if (!shape || !column) {
+          const longest = assumed ? assumedLength(column) : measured(column?.field ?? id);
+          size = [
+            { longest, total: longest * rowCount },
+            { longest, total: longest },
+          ];
+        } else {
+          const work = formulaWork(shape, rowCount, (ref) => sizeOf(ref)[0]);
+          const row = formulaWork(shape, 1, (ref) => sizeOf(ref)[1]);
+          // A formula gives numbers unless its column says text, and a number reads as one
+          // wherever it is read.
+          const text = own(column.value, 'type') === 'text';
+          const read: number[] = [];
+          for (const ref of reads.get(id) ?? []) {
+            const index = position.get(ref);
+            if (index !== undefined) read.push(index);
+          }
+          position.set(id, costs.length);
+          counted.push(column);
+          costs.push({
+            steps: work.steps + work.total,
+            text: text ? work.total : 0,
+            row: row.steps,
+            reads: read,
+          });
+          size = text ? [work, row] : [scalarSize(rowCount), scalarSize(1)];
+        }
+        sizes.set(id, size);
+        return size;
+      };
+      for (const column of columns) if (shapes.has(column.id)) sizeOf(column.id);
+      const verdicts = formulaBudget(costs, {
+        steps: formulas.maxWork,
+        text: GRID_FORMULA_TEXT,
+        row: formulas.maxRowWork,
+      });
+      // One issue for the document: the first column the bounds stop at. The columns that read
+      // it follow from it.
+      const stopped = verdicts.findIndex((verdict) => verdict !== 'ok' && verdict !== 'reads');
+      if (stopped >= 0) {
+        const number = (value: number): string => Math.round(value).toLocaleString('en-US');
+        const forRows = assumed
+          ? ` for ${number(formulas.assumedRows)} rows the application may assign`
+          : '';
+        const counting =
+          'each value, column, operator and call of a formula counts one step, plus one for every character it reads and produces; a change of case counts sixteen for a character, a date function a hundred';
+        let message: string;
+        if (verdicts[stopped] === 'row') {
+          message = `One row of a calculated column takes at most ${number(formulas.maxRowWork)} steps (${counting}); a row of this one takes about ${number(costs[stopped].row)} for the longest text it reads. Use shorter text or a simpler formula.`;
+        } else if (verdicts[stopped] === 'work') {
+          let total = 0;
+          for (const cost of costs) total += cost.steps;
+          message = `The calculated columns of a document take at most ${number(formulas.maxWork)} steps over all its rows (${counting}); these take about ${number(total)}${forRows}. Use fewer rows, shorter text or simpler formulas.`;
+        } else {
+          message = `The calculated columns of a document hold at most ${number(GRID_FORMULA_TEXT)} characters of text over all its rows${forRows}. Use fewer rows or shorter text.`;
+        }
+        report(`${at}[${counted[stopped].index}].${formulas.key}`, 'limit-exceeded', message);
       }
     }
   }

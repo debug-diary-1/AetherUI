@@ -4,7 +4,7 @@ import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { validateAgentUi } from '../packages/agent/dist/index.js';
 import { compareSchemaAndValidator } from './agent-schema-parity.mjs';
-import { validatorOnlyRules } from './agent-validator-only-rules.mjs';
+import { validatorOnlyRuleOf, validatorOnlyRules } from './agent-validator-only-rules.mjs';
 
 const readJson = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 const schema = await readJson('../packages/agent/agent-ui.schema.json');
@@ -68,6 +68,49 @@ test('the validator-only rules are published where a model and a host read them'
   for (const { id, rule } of validatorOnlyRules) {
     assert.ok(llmsFull.includes(`\`${id}\`: ${rule}`), `llms-full.txt: ${id}`);
     assert.ok(readme.includes(`\`${id}\``), `packages/agent/README.md: ${id}`);
+  }
+});
+
+test('formulas over the budget of work are refused under the published rule for formulas', () => {
+  const join = `CONCAT(${Array(16).fill('[t]').join(',')})`;
+  const grid = (props) => ({
+    version: '1',
+    root: { component: 'ae-grid', props: { ariaLabel: 'Orders', ...props } },
+  });
+  const documents = {
+    'all rows': grid({
+      columns: [{ id: 't' }, { id: 'a', type: 'text', formula: 'UPPER(UPPER([t]))' }],
+      data: Array.from({ length: 5000 }, () => ({ t: 'x'.repeat(1000) })),
+    }),
+    'one row': grid({
+      columns: [
+        { id: 't' },
+        { id: 'long', type: 'text', formula: join },
+        { id: 'deep', formula: 'LEN(UPPER(LOWER(UPPER(LOWER(UPPER([long]))))))' },
+      ],
+      data: [{ t: 'x'.repeat(2000) }],
+    }),
+    'rows the application assigns': grid({
+      columns: [
+        { id: 't' },
+        { id: 'long', type: 'text', formula: join },
+        ...Array.from({ length: 8 }, (_, index) => ({
+          id: `c${index}`,
+          formula: 'LEN(UPPER(LOWER(UPPER([long]))))',
+        })),
+      ],
+    }),
+  };
+  for (const [label, document] of Object.entries(documents)) {
+    // The schema of one property cannot count work over columns and rows.
+    assert.equal(accepts(document), true, `${label}: schema`);
+    const result = validateAgentUi(document);
+    assert.equal(result.ok, false, label);
+    assert.deepEqual(
+      result.issues.map((issue) => `${issue.code} ${validatorOnlyRuleOf(issue)}`),
+      ['limit-exceeded formulas'],
+      label,
+    );
   }
 });
 
