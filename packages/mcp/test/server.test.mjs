@@ -129,3 +129,124 @@ test('counts text nodes and rejects unknown fields through MCP validation', asyn
     }
   });
 });
+
+test('returns the grid contract with schemas, limits and a valid example document', async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-grid' },
+    });
+    assert.equal(result.isError, undefined);
+    const { component } = result.structuredContent;
+    assert.equal(component.package, '@aetherui-kit/grid');
+    assert.equal(component.agent.register, "import '@aetherui-kit/grid/define'");
+    assert.deepEqual(
+      {
+        maxColumns: component.agent.limits.maxColumns,
+        maxInlineRows: component.agent.limits.maxInlineRows,
+        maxCells: component.agent.limits.maxCells,
+      },
+      { maxColumns: 200, maxInlineRows: 5000, maxCells: 100000 },
+    );
+    assert.match(component.agent.notes.join('\n'), /ariaLabel/);
+
+    const property = (name) => component.properties.find((entry) => entry.name === name);
+    for (const name of ['ariaLabel', 'columns', 'data', 'filters', 'sort', 'view']) {
+      assert.ok(property(name)?.schema, `${name} has a schema`);
+    }
+    assert.equal(property('columns').schema.maxItems, 200);
+    assert.equal(property('columns').schema.items.additionalProperties, false);
+    assert.equal(property('data').schema['x-maxValues'], 100000);
+    assert.equal(property('data').attribute, null);
+    assert.equal(component.events.find((event) => event.name === 'ae-grid-render').action, false);
+
+    const validation = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: { document: component.agent.example, allowedComponents: ['ae-grid'] },
+    });
+    assert.equal(validation.isError, undefined);
+    assert.deepEqual(validation.structuredContent, { ok: true, nodeCount: 1 });
+  });
+});
+
+test('applies the grid schemas and limits through MCP validation', async () => {
+  const grid = (props) => ({ version: '1', root: { component: 'ae-grid', props } });
+  const cases = [
+    [
+      grid({ columns: [{ id: 'n' }], data: Array.from({ length: 5001 }, (_, n) => ({ n })) }),
+      'limit-exceeded $.root.props.data',
+    ],
+    [
+      grid({ columns: Array.from({ length: 201 }, (_, index) => ({ id: `c${index}` })) }),
+      'limit-exceeded $.root.props.columns',
+    ],
+    [
+      grid({ columns: [{ id: 'n', cellRenderer: 'p => p.value' }] }),
+      'unknown-property $.root.props.columns[0].cellRenderer',
+    ],
+    [
+      grid({ columns: [{ id: 'n', width: 1000000 }] }),
+      'limit-exceeded $.root.props.columns[0].width',
+    ],
+    [
+      grid({ filters: { n: { kind: 'text', op: 'matchesRegex', value: '(a+)+$' } } }),
+      'invalid-property $.root.props.filters.n.op',
+    ],
+    [
+      JSON.parse(
+        '{"version":"1","root":{"component":"ae-grid","props":{"data":[{"__proto__":{"polluted":true}}]}}}',
+      ),
+      'unsafe-key $.root.props.data[0].__proto__',
+    ],
+    [grid({ data: [{ n: { nested: true } }] }), 'invalid-property $.root.props.data[0].n'],
+  ];
+
+  await withClient(async (client) => {
+    for (const [document, expected] of cases) {
+      const validation = await client.callTool({
+        name: 'validate_agent_ui',
+        arguments: { document },
+      });
+      assert.equal(validation.isError, true, expected);
+      assert.deepEqual(
+        validation.structuredContent.issues.map(({ code, path }) => `${code} ${path}`),
+        [expected],
+      );
+    }
+
+    const accepted = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: grid({
+          ariaLabel: 'Numbers',
+          columns: [{ id: 'n', type: 'number' }],
+          data: { columns: { n: [3, 1, 2] } },
+          view: { sort: [{ column: 'n', direction: 'asc' }] },
+        }),
+      },
+    });
+    assert.deepEqual(accepted.structuredContent, { ok: true, nodeCount: 1 });
+    assert.equal({}.polluted, undefined);
+  });
+});
+
+test('lists ae-grid in the catalog and schema resources', async () => {
+  await withClient(async (client) => {
+    const catalog = await client.readResource({ uri: 'aetherui://component-catalog' });
+    const tags = JSON.parse(catalog.contents[0].text).components.map((entry) => entry.tagName);
+    assert.ok(tags.includes('ae-grid'));
+
+    const schema = JSON.parse(
+      (await client.readResource({ uri: 'aetherui://agent-ui-schema' })).contents[0].text,
+    );
+    assert.ok(schema.$defs.node.properties.component.enum.includes('ae-grid'));
+    assert.equal(schema.$defs['ae-grid.props'].properties.columns.maxItems, 200);
+
+    const unknown = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-table' },
+    });
+    assert.equal(unknown.isError, true);
+    assert.match(unknown.content[0].text, /ae-grid/);
+  });
+});

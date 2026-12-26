@@ -21,7 +21,7 @@ export function createAetherUiMcpServer(): McpServer {
     },
     {
       instructions:
-        'Read the component catalog before composing AetherUI. Validate every agent UI document before handing it to a renderer.',
+        'Read the component catalog before composing AetherUI. Validate every agent UI document before handing it to a renderer. For tables, get_component("ae-grid") returns the JSON schemas, size limits and an example document for columns, data and view.',
     },
   );
 
@@ -55,7 +55,8 @@ export function createAetherUiMcpServer(): McpServer {
     'get_component',
     {
       title: 'Get AetherUI component',
-      description: 'Return the canonical interface contract for one AetherUI custom element.',
+      description:
+        'Return the canonical interface contract for one AetherUI custom element. Properties with structured JSON values carry a schema; components with rules for agent documents (such as ae-grid) also return their limits, notes and an example document.',
       inputSchema: z.object({
         tagName: z.string().describe('Custom element tag, for example ae-button.'),
       }),
@@ -82,7 +83,7 @@ export function createAetherUiMcpServer(): McpServer {
     {
       title: 'Validate AetherUI agent document',
       description:
-        'Check a model-generated document against component, property, event, URL, depth, and node policies.',
+        'Check a model-generated document against component, property, event, URL, depth, and node policies, and against the schemas and size limits of structured properties such as the columns, data and view of ae-grid.',
       inputSchema: z.object({
         document: z.unknown().describe('Candidate AetherUI agent document.'),
         allowedComponents: z.array(z.string()).optional(),
