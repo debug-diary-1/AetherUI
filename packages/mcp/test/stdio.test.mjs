@@ -195,7 +195,7 @@ test('finds the request id wherever the client put it, and answers null without 
   assert.deepEqual(await server.end(), { code: 0, signal: null });
 });
 
-test('rejects a request with a huge object or deep nesting before parsing it', async (t) => {
+test('rejects a request with a huge object before parsing it, and answers the rest itself', async (t) => {
   const server = startServer(t);
   await server.initialize();
 
@@ -231,13 +231,16 @@ test('rejects a request with a huge object or deep nesting before parsing it', a
   assert.equal(wide.error.code, -32600);
   assert.deepEqual(wide.error.data, { reason: 'too-many-keys', maxKeys: 100_000 });
 
+  // Deep nesting is not refused unread: the tool answers it, as the library does.
   const depth = 100_000;
   await server.write(
-    `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"validate_agent_ui","arguments":{"document":${'['.repeat(depth)}${']'.repeat(depth)}}}}\n`,
+    `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"validate_agent_ui","arguments":{"document":{"version":"1","root":{"component":"ae-treeview","props":{"data":${'['.repeat(depth)}${']'.repeat(depth)}}}}}}}\n`,
   );
   const deep = await server.answer(2);
-  assert.equal(deep.error.code, -32600);
-  assert.deepEqual(deep.error.data, { reason: 'too-deep', maxDepth: 512 });
+  assert.deepEqual(
+    deep.result.structuredContent.issues.map((issue) => `${issue.code} ${issue.path}`),
+    ['limit-exceeded $.root.props.data'],
+  );
 
   // Braces and commas inside strings are text, not structure.
   const text = '{"a":1,'.repeat(5000);

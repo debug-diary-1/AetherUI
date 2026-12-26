@@ -7,8 +7,6 @@ export const DEFAULT_MAX_REQUEST_BYTES = 32 * MIB;
 export const MIN_MAX_REQUEST_BYTES = 1024;
 /** V8 cannot hold a longer line as one string. */
 export const MAX_MAX_REQUEST_BYTES = 256 * MIB;
-/** Containers may nest this deep in a request. A document nests far less: 64 components. */
-export const MAX_REQUEST_DEPTH = 512;
 /**
  * Keys one object in a request may have before the request is refused unread. The validator
  * allows 1,000 and answers anything up to this with its own issue; beyond it, parsing alone
@@ -22,7 +20,7 @@ const NEWLINE = Buffer.from('\n');
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
 
-export type RefusalReason = 'too-large' | 'too-deep' | 'too-many-keys';
+export type RefusalReason = 'too-large' | 'too-many-keys';
 export interface Refusal {
   /** The id of the refused request, or null when the line does not show one. */
   id: string | number | null;
@@ -57,10 +55,11 @@ function endOfString(line: Buffer, start: number): number {
 }
 
 /**
- * Finds what would make a request expensive to parse and to walk, in one pass over its bytes
- * and without building anything: nesting deeper than `MAX_REQUEST_DEPTH`, or an object with
- * more than `MAX_REQUEST_OBJECT_KEYS` keys. Both are far beyond what the validator accepts, so
- * a request that passes is answered by the tool itself, with the validator's own issues.
+ * Finds what would make a request expensive to parse, in one pass over its bytes and without
+ * building anything: an object with more than `MAX_REQUEST_OBJECT_KEYS` keys. That is far
+ * beyond what the validator accepts, so a request that passes is answered by the tool itself,
+ * with the validator's own issues. Deep nesting needs no such check: it parses in linear time
+ * and the validator stops at its depth limit.
  */
 export function scanRequest(line: Buffer): RefusalReason | undefined {
   /** Commas seen in each open container; -1 marks a list, whose length the validator limits. */
@@ -72,7 +71,6 @@ export function scanRequest(line: Buffer): RefusalReason | undefined {
         break;
       case 0x7b: // {
       case 0x5b: // [
-        if (commas.length >= MAX_REQUEST_DEPTH) return 'too-deep';
         commas.push(line[index] === 0x7b ? 0 : -1);
         break;
       case 0x7d: // }

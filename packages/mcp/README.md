@@ -55,7 +55,7 @@ A request that is too large is not read into memory. It is answered with a JSON-
 }
 ```
 
-The same error, with `reason` `too-many-keys` or `too-deep`, answers a request that has an object of more than 100,000 keys or nests deeper than 512 levels; such a request is refused before it is parsed. Both thresholds are far beyond what a document may contain (1,000 keys, 64 levels), so every request below them is answered by `validate_agent_ui` itself with the same issues `validateAgentUi` reports, for example `limit-exceeded` at `$.root.props` for an object of 1,001 keys. The `id` is the request's own when it is a top-level member near the start or at the end of the line, otherwise `null`.
+The same error, with `reason` `too-many-keys`, answers a request that has an object of more than 100,000 keys; such a request is refused before it is parsed. That is far beyond what a document may contain (1,000 keys), so every request below it is answered by `validate_agent_ui` itself with the same issues `validateAgentUi` reports, for example `limit-exceeded` at `$.root.props` for an object of 1,001 keys. Deep nesting is never refused unread: it is parsed in linear time and answered with the validator's depth issue. The `id` is the request's own when it is a top-level member near the start or at the end of the line, otherwise `null`.
 
 The process exits with code 0 when the client closes its input. If it has to stop for any other reason, such as a client that no longer reads its answers, it writes the reason to stderr as `aetherui-mcp: ...` and exits with code 1.
 

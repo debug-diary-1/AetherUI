@@ -5,7 +5,6 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { createAetherUiMcpServer } from './server.js';
 import {
   formatBytes,
-  MAX_REQUEST_DEPTH,
   MAX_REQUEST_OBJECT_KEYS,
   readMaxRequestBytes,
   RequestGuard,
@@ -30,10 +29,6 @@ const refusals = {
   'too-large': {
     message: `Request is larger than ${formatBytes(maxBytes)} and was not read. Send less inline data, or have the host raise AETHERUI_MCP_MAX_REQUEST_BYTES.`,
     data: { reason: 'too-large', maxBytes },
-  },
-  'too-deep': {
-    message: `Request nests deeper than ${MAX_REQUEST_DEPTH} levels and was not read.`,
-    data: { reason: 'too-deep', maxDepth: MAX_REQUEST_DEPTH },
   },
   'too-many-keys': {
     message: `Request has an object with more than ${MAX_REQUEST_OBJECT_KEYS} keys and was not read.`,
