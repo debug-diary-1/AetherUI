@@ -33,6 +33,8 @@ src/
     row-features.ts     layer: row drag handles and row moves, conditional formatting, cell tooltips
     touch.ts            layer: long-press cell ranges and range handles for touch input
     sheet.ts            layer: forwards to the fill handle, batch editing marks and cell renderers
+    cell-spec.ts        column.cell -> a validated renderer description; URL and sparkline rules
+    cell-render.ts      cell renderers: one recycled widget per cell element, cell actions, custom registry
     editors-spec.ts     richer editors as data: richSelect, datetime, time, checkbox, spinner, optionsFrom
     editor-widgets.ts   their controls: combobox list, calendar dialog, spinner, on the editing layer's input
     batch.ts            batch editing: the store of staged cells, commit and discard, the mark on staged cells
@@ -555,6 +557,18 @@ Contract additions of the fill: `GridHost.checkUserEdit`, the `options` of `Grid
 - **Async options**: `request()` debounces 150 ms, registers `{ id, take }` for the grid element in a `WeakMap` and emits the event; `provideOptions()` (the element's `provideEditorOptions`) hands the list to the registered taker only when the id matches, so late answers are dropped. Closing the widget clears the timer and the registration.
 - **Values**: `choiceValue()` maps a value or label to an option's value (or a custom one); `multipleValue()` returns the old array itself when the same values are chosen, since `sameValue` compares arrays by identity; `parseRichNumber()` strips percent signs and the column currency's marks before `parseLocaleNumber`; `dateTimeValue()` keeps the form of the old value as the date editor does.
 - **Calendar**: one `table[role=grid]` of 42 `td`s built once per editor and redrawn per month; roving `tabindex` on the day with the focus; keys handled on the dialog and stopped there, so the editor's Enter/Escape/Tab do not fire while the dialog has the focus.
+
+### Cell renderers
+
+`cell-spec.ts` (validation and the pure rules: `safeHref`, `safeImageSrc`, `fillTemplate`, `sparkValues`, `sparkPath`) and `cell-render.ts` (the DOM). `columns.ts` stores `normalizeCell(raw.cell)` as `Col.cell` (null for text).
+
+- **One hook in the renderer.** `RenderState.cellWidget` (set through `host.setCellWidget`) is called from `fillRow` for a cell whose column has a `cell`, or whose element had a widget last time (`CellRec.widget`), so that a recycled element is cleaned. It returns whether a widget shows the value; the renderer then writes `''` into the cell's own text node and keeps its `shown` cache true. `cellDecor` (row features) stays a separate slot.
+- **Widgets belong to cell elements.** A `WeakMap<cell element, WidgetRec>` holds the widget's root and the few inner nodes that change. `update()` compares one key string per kind and touches the DOM only when it differs, so a recycled row costs a string comparison per widget cell and scrolling creates no elements (tested by counting `createElement` calls during sweeps). A widget is rebuilt only when the element is handed to a column with another `CellSpec` (horizontal virtualization, new `columns`). A value the kind cannot show detaches the root and returns false: the cell shows its text.
+- **Values come through `host.value`**, so a staged value (batch editing) is what the widget shows; other fields (`hrefField`, `srcField`, `altField`, template placeholders) are read with a stand-in column per field, as the editing layer does.
+- **Nothing is parsed as markup**: text is set with `textContent`, addresses are checked after `new URL()` resolution, SVG is built with `createElementNS` and one `<path>` whose `d` is computed from numbers.
+- **Activation.** A delegated `click` listener on the body turns a press on `.cell-button` into `ae-grid-cell-action`. The sheet layer's `keydown` (the last layer, so the editing layer has had Enter first) presses a button cell directly and clicks a link cell's `<a>`; that synthetic click is stopped at the body so the grid does not take it for a click on the row.
+- **Custom renderers** live in a module-level registry (`registerRenderer`); a grid runs them only while its `allowCustomCells` property is true, which has no attribute and is not part of any JSON.
+- **Formula guard.** Renderers add no text to copies: `cell-io.ts` reads values. The one change there is that a boolean shown through the column's `trueText`/`falseText` counts as text and is guarded.
 
 ## Testing
 

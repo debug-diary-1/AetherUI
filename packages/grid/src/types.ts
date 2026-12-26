@@ -866,6 +866,107 @@ export interface AeGridEditorOptionsRequestEventDetail {
   query: string;
 }
 
+// ---------------------------------------------------------------- cell renderers slice
+
+/**
+ * How a column shows its values, as data. The value itself is untouched: sorting, filtering,
+ * copies and exports work on it as for a text cell.
+ */
+export type AeGridCell =
+  | { kind: 'text' }
+  | {
+      /**
+       * A link whose text is the cell's text. The address is the value of `hrefField` (default:
+       * the cell's own value) or `hrefTemplate` with `{field}` placeholders (each value is
+       * percent-encoded). Only http, https and mailto addresses become links.
+       */
+      kind: 'link';
+      hrefField?: string;
+      hrefTemplate?: string;
+      target?: '_blank' | '_self';
+    }
+  | {
+      /** The text in a pill. `toneMap` picks a tone by value (at most 200 entries); `tone` is the default. */
+      kind: 'badge';
+      toneMap?: Record<string, AeGridConditionalTone>;
+      tone?: AeGridConditionalTone;
+    }
+  | {
+      /** A bar from `min` (default 0) to `max` (default 100) with the text beside it. */
+      kind: 'progress';
+      min?: number;
+      max?: number;
+    }
+  | {
+      /** Stars out of `max` (1–10, default 5). */
+      kind: 'rating';
+      max?: number;
+    }
+  | {
+      /** A check mark or a cross. */
+      kind: 'boolean';
+    }
+  | {
+      /**
+       * An image of `size` × `size` CSS pixels (12–96, default 24). The address is the value of
+       * `srcField` (default: the cell's own value): http, https, or a `data:image/…;base64` URL
+       * of PNG, JPEG, GIF, WebP or AVIF up to 32,768 characters. `altField` names its text.
+       */
+      kind: 'image';
+      srcField?: string;
+      altField?: string;
+      size?: number;
+    }
+  | {
+      /**
+       * A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces
+       * between them (the first 200 are drawn).
+       */
+      kind: 'sparkline';
+      variant?: 'line' | 'bar' | 'area';
+    }
+  | {
+      /**
+       * A button; pressing it fires `ae-grid-cell-action` with `action` (default: the column id).
+       * `label` defaults to the cell's text.
+       */
+      kind: 'button';
+      label?: string;
+      action?: string;
+    }
+  | {
+      /**
+       * A renderer registered in code with `AeGrid.registerCellRenderer(name, fn)`. Runs only
+       * when `grid.allowCustomCells` is `true`.
+       */
+      kind: 'custom';
+      name: string;
+    };
+
+export interface AeGridColumn {
+  /** How the column shows its values. Default: text. */
+  cell?: AeGridCell;
+}
+
+/** Detail of `ae-grid-cell-action`. */
+export interface AeGridCellActionEventDetail {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The `action` of the column's button (the column id when it has none). */
+  action: string;
+}
+
+/** What a renderer registered with `AeGrid.registerCellRenderer` is called with. */
+export interface AeGridCustomCellContext {
+  /** An element inside the cell, reused from row to row: set its content; do not keep it. */
+  element: HTMLElement;
+  value: unknown;
+  /** The value as the grid would show it. */
+  text: string;
+  rowId: AeGridRowId;
+  columnId: string;
+}
+
 // ---------------------------------------------------------------- batch editing slice
 
 /** One staged cell of `grid.pendingEdits` and of `ae-grid-edits-commit`. */

@@ -150,6 +150,7 @@ await grid.whenIdle();
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
 | `editBatch` | `edit-batch` | `boolean` | `false` | Stages the user's edits until `commitEdits()` or `discardEdits()`. See [Batch editing](#batch-editing). |
 | `fillHandle` | `fill-handle` | `boolean` | `false` | Shows a fill handle at the end corner of the selected cells and enables Ctrl/⌘+D and Ctrl/⌘+R. See [Fill handle](#fill-handle). |
+| `allowCustomCells` | – | `boolean` | `false` | Lets `cell: { kind: 'custom', name }` columns run renderers registered with `AeGrid.registerCellRenderer`. A property only. See [Cell renderers](#cell-renderers). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -227,6 +228,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
 | `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
 | `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
+| `cell` | `AeGridCell` | text | How the values are shown: `{ kind: 'link' \| 'badge' \| 'progress' \| 'rating' \| 'boolean' \| 'image' \| 'sparkline' \| 'button' \| 'custom' \| 'text', … }`, see [Cell renderers](#cell-renderers). |
 
 ### Value types
 
@@ -1113,6 +1115,58 @@ The result is announced ("Filled 12 cells", "Filled 10 cells; 2 skipped because 
 
 Not done: series in text ("Item 1, Item 2"), a custom list series (weekdays), a `fill()` method, and fill by double-clicking the handle.
 
+## Cell renderers
+
+`column.cell` says how a column shows its values. It is data: no HTML and no callbacks.
+
+```js
+grid.columns = [
+  { id: 'name', cell: { kind: 'link', hrefTemplate: 'https://crm.example.com/people/{id}', target: '_blank' } },
+  { id: 'status', cell: { kind: 'badge', toneMap: { open: 'info', closed: 'positive', blocked: 'negative' } } },
+  { id: 'done', type: 'number', cell: { kind: 'progress', min: 0, max: 100 } },
+  { id: 'score', type: 'number', cell: { kind: 'rating', max: 5 } },
+  { id: 'active', type: 'boolean', cell: { kind: 'boolean' } },
+  { id: 'photo', cell: { kind: 'image', srcField: 'photoUrl', altField: 'name', size: 24 } },
+  { id: 'trend', cell: { kind: 'sparkline', variant: 'area' } }, // [3, 5, 4, 8] or "3,5,4,8"
+  { id: 'open', cell: { kind: 'button', label: 'Open', action: 'open-order' } },
+];
+grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); // { rowId, columnId, action }
+```
+
+| `kind` | Options | What is shown | For assistive technology |
+| --- | --- | --- | --- |
+| `text` | – | The text (the default). | – |
+| `link` | `hrefField`, `hrefTemplate`, `target` (`'_blank'` or `'_self'`) | The cell's text as a link. The address is the value of `hrefField` (default: the cell's own value), or `hrefTemplate` with `{field}` placeholders, each value percent-encoded. Only addresses that resolve to `http:`, `https:` or `mailto:` (at most 2,048 characters) become links, always with `rel="noopener noreferrer"`; anything else (`javascript:`, `data:`, …) stays plain text. | A link. |
+| `badge` | `toneMap: { value: tone }` (at most 200), `tone` (default tone) | The text in a pill. Tones are those of [conditional formatting](#conditional-formatting); the pill always carries its text, so the tone is never the only cue. | The text. |
+| `progress` | `min` (0), `max` (100) | A bar and the text. Values outside the range are drawn clamped. | `role="progressbar"` with `aria-valuenow/min/max`, `aria-valuetext` (the cell's text) and the column header as its name. |
+| `rating` | `max` (1–10, default 5) | Filled and empty stars for the rounded value. | An image named `3 of 5`. |
+| `boolean` | – | ✓ or ✗ for `true`/`false` (also `1`/`0`, `'true'`/`'false'`). | An image named `Yes` / `No`, or the column's `trueText` / `falseText`. |
+| `image` | `srcField` (default: the cell's value), `altField`, `size` (12–96, default 24) | A square image of fixed size. Loaded only from `http:`/`https:` or a `data:image/png|jpeg|gif|webp|avif;base64,…` URL of at most 32,768 characters (no SVG); with `referrerpolicy="no-referrer"`. | The image with `altField`'s value as its text (decorative when there is none). |
+| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'` | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`. |
+| `button` | `label` (default: the cell's text), `action` (default: the column id; at most 64 characters) | A button. Pressing it fires `ae-grid-cell-action` with `{ rowId, columnId, action }`. | A button. |
+
+- **The value is untouched.** Sorting, filtering, grouping, copy, paste, fill, CSV and XLSX work on the cell's value exactly as for a text column; a copy of a rating is `4`, of a sparkline `3, 5, 4, 8`. Conditional tones, tooltips (of the cell's text), ranges, the fill handle and the pending mark of batch editing apply as usual, and an editable column opens its editor over the widget.
+- **A value the renderer cannot show is shown as text**: a refused address, a progress or rating value that is not a number, a sparkline without numbers, an empty badge.
+- **Keyboard** (the ARIA grid pattern for a cell with one widget): the cell is the stop; Enter on a `link` cell follows the link and on a `button` cell presses the button, and focus stays on the cell. Space presses a button too where rows cannot be selected (`selectionMode="none"`); otherwise Space selects the row. In an `editable` column Enter opens the editor, so do not make a link or button column editable.
+- **Performance.** A cell's widget belongs to its cell element and is updated in place when the row is recycled: scrolling a million rows creates no elements. Images are requested as rows scroll in; give the server sensible cache headers.
+- **Bad JSON never fails**: an unknown `kind` or a wrong option is ignored or clamped with one console warning and the cell shows text.
+
+### Renderers in code
+
+When data is not enough, register a function once and name it in the column. This is code, not data, and it is off unless the page turns it on for a grid, so a column description alone (a saved view, an AI-written document) can never run code:
+
+```js
+import { AeGrid } from '@aetherui-kit/grid';
+
+AeGrid.registerCellRenderer('initials', ({ element, value, text, rowId, columnId }) => {
+  element.textContent = text.split(' ').map((word) => word[0]).join(''); // set content; never innerHTML from data
+});
+grid.allowCustomCells = true; // a property; there is no attribute
+grid.columns = [{ id: 'name', cell: { kind: 'custom', name: 'initials' } }];
+```
+
+The function is called every time a cell is filled, with an `element` (`part="cell-custom"`) that is reused from row to row: set its content, keep no reference to it, and keep the work small. A renderer that throws, or a name that is not registered, leaves the cell as text. `AeGrid.registerCellRenderer(name, null)` removes a name.
+
 ## Localisation
 
 Every text the grid shows or announces comes from one table: menu items, filter panels and the filter row, validation messages, tooltips of controls, status texts and what the live region says. `grid.messages` overrides entries of it:
@@ -1357,6 +1411,12 @@ grid.messages = {
 | `batchCommitted` | `{cells} committed` |
 | `batchCommittedRefused` | `{cells} committed; {count} could not be written and are still pending` |
 | `batchDiscarded` | `Pending changes discarded: {cells}` |
+| **Cell renderers** | |
+| `cellRating` | `{value} of {max}` |
+| `cellYes` | `Yes` |
+| `cellNo` | `No` |
+| `cellSparkline` | `Trend of {count} values: lowest {min}, highest {max}, latest {last}` |
+| `cellSparkline#one` | `Trend of {count} value: {last}` |
 | **Richer editors** | |
 | `editTime` | `Enter a time` |
 | `calendarOpen` | `Choose a date` |
@@ -1478,6 +1538,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-pending-change` | `{ count, reason }` | The staged edits of [batch editing](#batch-editing) changed. |
 | `ae-grid-edits-commit` | `{ edits, count }` | `commitEdits()` is about to commit the batch. **Cancelable.** |
 | `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
+| `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter (or Space, where rows cannot be selected) on its cell. |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 
 ## Rendered DOM
@@ -1547,6 +1608,8 @@ Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a staged cell, next to `cell`).
 
+Cell renderers: `cell-link`, `cell-badge`, `cell-progress` (with `cell-progress-track` and `cell-progress-bar`), `cell-rating`, `cell-boolean`, `cell-image`, `cell-sparkline`, `cell-button`, `cell-custom`.
+
 Richer editors: `editor-popup` (with `editor-listbox-popup` or `editor-calendar`), `editor-listbox`, `editor-option`, `editor-option-group`, `editor-list-status`, `editor-chips`, `editor-chip`, `editor-spin`, `editor-spin-button`, `editor-calendar-button`, `calendar-title`, `calendar-nav`, `calendar-day`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
@@ -1600,6 +1663,11 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
 | `--ae-grid-pending-color`, `--ae-grid-pending-strength` | Corner mark and background tint of a staged cell (batch editing); default: the warning color at 10% |
 | `--ae-grid-fill-handle-color`, `--ae-grid-fill-preview-color` | Fill handle and the outline of the cells a drag would fill (default: the range border color) |
+| `--ae-grid-link-color` | Link cells (default: the primary color) |
+| `--ae-grid-badge-color` | Border and tint of a badge without a tone |
+| `--ae-grid-progress-color`, `--ae-grid-sparkline-color`, `--ae-grid-rating-color` | Progress bar, sparkline and stars (default: the accent color; stars: the text color) |
+| `--ae-grid-image-radius`, `--ae-grid-button-border-color` | Corner radius of image cells; border of button cells |
+| `--ae-grid-editor-group-fg`, `--ae-grid-calendar-selected-bg`, `--ae-grid-calendar-selected-fg` | Group headings of a `richSelect` list; the selected day of the calendar |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1634,7 +1702,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail and variable row heights. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

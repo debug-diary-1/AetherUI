@@ -1434,6 +1434,169 @@ export const gridStyles = css`
     }
   }
 
+  /* --- cell renderers slice: widgets inside body cells (cell-render.ts) */
+
+  .cell-widget {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    max-width: 100%;
+    line-height: normal;
+    vertical-align: middle;
+  }
+
+  .cell-link {
+    display: inline;
+    line-height: inherit;
+    color: var(--ae-grid-link-color, var(--ae-color-primary, LinkText));
+    text-decoration: underline;
+    vertical-align: baseline;
+  }
+
+  .cell-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .cell-badge {
+    --_tone: var(--ae-grid-badge-color, color-mix(in srgb, var(--_fg) 55%, var(--_bg)));
+    padding: 0.125rem 0.5rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--_tone) 16%, transparent);
+    border: 1px solid var(--_tone);
+    border-radius: 999px;
+  }
+
+  .cell-badge[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+  }
+
+  .cell-badge[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+  }
+
+  .cell-badge[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+  }
+
+  .cell-badge[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+  }
+
+  .cell-badge[data-tone='muted'] {
+    border-style: dashed;
+  }
+
+  .cell-progress {
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .cell-progress-track {
+    flex: 1 1 auto;
+    min-width: 1.5rem;
+    height: 0.5rem;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--_fg) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+    border-radius: 999px;
+  }
+
+  .cell-progress-bar {
+    display: block;
+    height: 100%;
+    background: var(--ae-grid-progress-color, var(--_accent));
+  }
+
+  .cell-progress-text {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cell-rating {
+    letter-spacing: 0.05em;
+    color: var(--ae-grid-rating-color, currentColor);
+  }
+
+  .cell-boolean {
+    font-weight: 700;
+  }
+
+  .cell-boolean[data-value='false'] {
+    color: color-mix(in srgb, var(--_fg) 60%, var(--_bg));
+  }
+
+  .cell-image {
+    display: inline-block;
+    object-fit: cover;
+    border-radius: var(--ae-grid-image-radius, 0.25rem);
+  }
+
+  .cell-sparkline {
+    display: inline-block;
+    width: 100%;
+    max-width: 8rem;
+    height: min(1.5rem, calc(var(--_rh) - 8px));
+    overflow: visible;
+    color: var(--ae-grid-sparkline-color, var(--_accent));
+  }
+
+  .cell-sparkline path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+  }
+
+  .cell-sparkline-bar path {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .cell-sparkline-area path {
+    fill: color-mix(in srgb, currentColor 22%, transparent);
+  }
+
+  .cell-button {
+    height: min(1.75rem, calc(var(--_rh) - 6px));
+    margin: 0;
+    padding: 0 0.625rem;
+    overflow: hidden;
+    font: inherit;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    background: color-mix(in srgb, var(--_accent) 10%, transparent);
+    border: 1px solid var(--ae-grid-button-border-color, var(--_accent));
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .cell-button:hover {
+    background: color-mix(in srgb, var(--_accent) 20%, transparent);
+  }
+
+  @media (forced-colors: active) {
+    .cell-badge,
+    .cell-progress-track,
+    .cell-button {
+      border-color: CanvasText;
+    }
+
+    .cell-progress-bar {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .cell-sparkline {
+      color: CanvasText;
+    }
+  }
+
   /* --- richer editors slice: combobox list, chips, calendar, spinner (editor-widgets.ts) */
 
   .editor-popup {

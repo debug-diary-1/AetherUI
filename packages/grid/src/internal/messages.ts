@@ -243,6 +243,12 @@ export const DEFAULT_MESSAGES = {
   'editorOptions#one': '{count} option',
   editorChosen: '{label} selected',
   editorRemoved: '{label} removed',
+  // ---- cell renderers
+  cellRating: '{value} of {max}',
+  cellYes: 'Yes',
+  cellNo: 'No',
+  cellSparkline: 'Trend of {count} values: lowest {min}, highest {max}, latest {last}',
+  'cellSparkline#one': 'Trend of {count} value: {last}',
   // ---- batch editing
   pendingCell: 'Pending change',
   batchFull: 'No more than {max} cells can be pending; commit or discard the pending changes first',
