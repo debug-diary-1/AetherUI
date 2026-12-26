@@ -348,20 +348,28 @@ export function componentsLayer(): ComponentsLayer {
     for (const el of focusables(holder)) el.tabIndex = el === target ? 0 : -1;
   }
 
+  /** The labelled group of items inside a holder row's cell. */
+  const groupOf = (row: HTMLElement): HTMLElement =>
+    (row.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
+
   function holderFor(side: 'start' | 'end'): HTMLElement {
     let row = holders[side];
-    if (row) return row.firstElementChild as HTMLElement;
-    // The grid role owns rows only, and controls belong in a cell: a row of one cell.
+    if (row) return groupOf(row);
+    // The grid role owns rows only, and controls belong in a cell: a row of one cell. The cell
+    // has no name of its own, because a name on a cell replaces what the cell shows; the items
+    // are a labelled group inside it, which is announced with its content.
     row = h('div', `status-custom at-${side}`, { role: 'row', part: 'status-items' });
-    const cell = h('div', 'status-custom-cell', {
-      role: 'gridcell',
+    const cell = h('div', 'status-custom-cell', { role: 'gridcell' });
+    const group = h('div', 'status-custom-group', {
+      role: 'group',
       'aria-label': (host as GridHost).msg('statusItemsLabel'),
     });
+    cell.appendChild(group);
     row.appendChild(cell);
     row.addEventListener('keydown', onHolderKey);
     row.addEventListener('focusin', onHolderFocus);
     holders[side] = row;
-    return cell;
+    return group;
   }
 
   const statusKeyNow = (): string =>
@@ -417,8 +425,7 @@ export function componentsLayer(): ComponentsLayer {
       }
     }
     const used = (['start', 'end'] as const).filter(
-      (side) =>
-        holders[side] && (holders[side] as HTMLElement).firstElementChild?.childElementCount,
+      (side) => holders[side] && groupOf(holders[side] as HTMLElement).childElementCount,
     );
     if (used.length === 0) {
       // Nothing may run: the bar is as the status bar layer made it.

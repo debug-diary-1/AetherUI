@@ -389,7 +389,8 @@ export function paginationLayer(): PaginationLayer {
       id,
     );
     barFor = key;
-    chrome.foot.setAttribute('aria-label', h.msg('pagerLabel'));
+    // The cell has no name of its own: a name on a cell replaces what the cell shows. The pager
+    // in it is a labelled group, which is announced with its content.
     chrome.foot.replaceChildren(bar.el);
     chrome.setFoot(PAGER_HEIGHT);
     // A pager that was rebuilt under the focus gives it to the same control.

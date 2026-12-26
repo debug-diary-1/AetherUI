@@ -3987,7 +3987,8 @@ export const gridStyles = css`
 
   /* Custom status items: a row of one cell on each side of the bar's own numbers. */
   .status-custom,
-  .status-custom-cell {
+  .status-custom-cell,
+  .status-custom-group {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
