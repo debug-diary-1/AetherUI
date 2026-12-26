@@ -4,7 +4,7 @@
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridColumn } from '../src/index';
-import { mount, people, peopleColumns, root } from './helpers';
+import { mount, people, peopleColumns, press, root } from './helpers';
 import { media } from './input';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -80,5 +80,76 @@ describe('ae-grid evaluation fixes: the filter row summary', () => {
     expect(summaries(grid).length).to.equal(1);
     expect(button.getAttribute('aria-label')).to.contain((button.textContent ?? '').trim());
     expect(await labelInName(grid)).to.deep.equal([]);
+  });
+});
+
+describe('ae-grid evaluation fixes: the row drag handles follow the rule for moves', () => {
+  const handles = (grid: AeGrid) => [
+    ...root(grid).querySelectorAll<HTMLElement>('[part="body"] [part="row-drag-handle"]'),
+  ];
+  const states = (grid: AeGrid) => [
+    ...new Set(handles(grid).map((el) => el.getAttribute('aria-disabled'))),
+  ];
+  const settle = async (grid: AeGrid) => {
+    await grid.whenIdle();
+    await wait(20);
+    await grid.whenIdle();
+  };
+
+  it('marks the handles disabled as soon as rows cannot be moved, and enabled when they can again', async () => {
+    const grid = await mount({
+      columns: peopleColumns,
+      data: people(30),
+      rowId: 'id',
+      rowDrag: true,
+    });
+    await settle(grid);
+    expect(handles(grid).length).to.be.greaterThan(5);
+    expect(states(grid)).to.deep.equal(['false']);
+
+    // A move by keyboard, then a sort in the same turn of the page.
+    grid.focusCell(2, 'name');
+    await settle(grid);
+    press(grid, 'ArrowDown', { altKey: true });
+    grid.sort = [{ column: 'name', direction: 'desc' }];
+    await settle(grid);
+    expect(states(grid), 'sorted: no row can be moved').to.deep.equal(['true']);
+
+    // A move that is refused, then the sort is cleared.
+    grid.focusCell(2, 'name');
+    await settle(grid);
+    press(grid, 'ArrowDown', { altKey: true });
+    grid.sort = [];
+    await settle(grid);
+    expect(states(grid), 'unsorted again').to.deep.equal(['false']);
+
+    // The same through the header, a filter, the quick filter and grouping.
+    press(grid, 'ArrowUp', { altKey: true });
+    (grid.getCellElement(-1, 'city') as HTMLElement).click();
+    await settle(grid);
+    expect(states(grid), 'sorted from the header').to.deep.equal(['true']);
+    grid.sort = [];
+    await settle(grid);
+    grid.focusCell(1, 'name');
+    press(grid, 'ArrowDown', { altKey: true });
+    grid.filters = { city: { kind: 'text', op: 'notBlank' } };
+    await settle(grid);
+    expect(states(grid), 'filtered').to.deep.equal(['true']);
+    press(grid, 'ArrowDown', { altKey: true });
+    grid.filters = {};
+    grid.quickFilter = 'a';
+    await settle(grid);
+    expect(states(grid), 'quick filter').to.deep.equal(['true']);
+    press(grid, 'ArrowDown', { altKey: true });
+    grid.quickFilter = '';
+    await settle(grid);
+    expect(states(grid), 'no filter').to.deep.equal(['false']);
+
+    // A sort that waits for a pivot orders nothing here: rows can be moved.
+    press(grid, 'ArrowDown', { altKey: true });
+    grid.sort = [{ column: 'pivot:rows', direction: 'asc' }];
+    await settle(grid);
+    expect(states(grid), 'a sort of the pivot only').to.deep.equal(['false']);
+    await expect(grid).to.be.accessible();
   });
 });

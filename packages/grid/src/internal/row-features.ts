@@ -164,11 +164,18 @@ export function rowFeaturesLayer(): GridLayer {
   function moveBlock(): MessageKey | '' {
     if (blocked !== null) return blocked;
     const g = grid();
+    const h = host as GridHost;
+    // The answer is shared by the cells of one paint and no longer: a key press that asked
+    // before a sort was assigned must not decide what the paint after it shows.
+    queueMicrotask(() => {
+      blocked = null;
+    });
     blocked = g.pivot
       ? 'rowMoveBlockedPivot'
       : g.remote
         ? 'rowMoveBlockedRemote'
-        : g.sort.length > 0 ||
+        : // A sort entry that waits for a pivot orders nothing here.
+          g.sort.some((item) => h.column(item.column) !== undefined) ||
             g.quickFilter !== '' ||
             g.group.length > 0 ||
             g.tree !== null ||
