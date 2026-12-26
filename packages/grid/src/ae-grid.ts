@@ -370,6 +370,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart note-text - Text of a note
  * @csspart note-editor - The note editor popup (also has `popup`)
  * @csspart note-input - Text area of the note editor
+ * @csspart merged-cell - A body cell that covers several rows or columns (`rowSpan`, `colSpan`), in addition to `cell`
  * @csspart editor-popup - Popup of an editor: the list of a `richSelect` (`editor-listbox-popup`) or the calendar (`editor-calendar`)
  * @csspart editor-listbox - The listbox of a `richSelect` editor
  * @csspart editor-option - A choice in that listbox; `editor-option-group` is a group heading
@@ -496,6 +497,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-note-bg - Background of the note popover
  * @cssproperty --ae-grid-note-fg - Text color of the note popover
  * @cssproperty --ae-grid-note-border-color - Border of the note popover
+ * @cssproperty --ae-grid-merged-cell-bg - Background of a cell merged over rows (default: that of its row)
  * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
@@ -2513,7 +2515,12 @@ export class AeGrid extends LitElement {
    * edited or an open editor holds an invalid value.
    */
   startEditing(rowIndex: number, columnId: string): boolean {
-    return this._editing ? this._editing.start(rowIndex, columnId) : false;
+    if (!this._editing) return false;
+    // Cell spanning slice: the editor opens on the cell that covers the position.
+    const cell = this._spans && this._spans.active ? this.getCellSpan(rowIndex, columnId) : null;
+    return cell
+      ? this._editing.start(cell.rowIndex, cell.columnId)
+      : this._editing.start(rowIndex, columnId);
   }
 
   /**

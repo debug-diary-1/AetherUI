@@ -254,10 +254,28 @@ export function spansLayer(): GridLayer {
     if (!row.hasAttribute('data-span-row')) row.setAttribute('data-span-row', '');
   }
 
-  /** A cell element was handed to another column: what was written on it does not belong there. */
-  const decor: CellDecor = (cell, _viewIndex, _sourceIndex, col) => {
+  /**
+   * A cell element was bound to a row: what was written on it for another column does not
+   * belong there, and an element that was hidden as covered is shown again when it is a cell of
+   * its own now. This runs inside the renderer's paint, before the grid gives the focus back to
+   * the active cell: a hidden element could not take it. The sweep after the paint does the rest.
+   */
+  const decor: CellDecor = (cell, viewIndex, _sourceIndex, col) => {
     const mark = marks.get(cell);
-    if (mark && mark.colId !== col.id) reset(cell, mark);
+    if (!mark) return;
+    if (mark.colId !== col.id) {
+      reset(cell, mark);
+      return;
+    }
+    if (mark.kind !== 'c') return;
+    const laid = host ? host.layout.byId.get(col.id) : undefined;
+    const r = resolver;
+    if (!laid || !r || !r.active) {
+      reset(cell, mark);
+      return;
+    }
+    const at = r.cellAt(viewIndex, laid.index, rect);
+    if (at.top === viewIndex && at.left === laid.index) reset(cell, mark);
   };
 
   function sweep(h: GridHost, r: SpanResolver, win: RenderWindow): void {
@@ -473,9 +491,11 @@ export function spansLayer(): GridLayer {
       if (active && active.row >= 0) {
         const cell = r.cellAt(active.row, active.col.index, rect);
         if (cell.top !== active.row || cell.left !== active.col.index) {
-          const root = h.overlay.getRootNode() as ShadowRoot;
-          const focused = root.activeElement;
-          const had = focused !== null && focused === h.renderedCell(active.row, active.col.col.id);
+          // The focus is still where it was before this paint: the grid could not give it to the
+          // hidden element of the covered position.
+          const focused = (h.overlay.getRootNode() as ShadowRoot).activeElement;
+          const had =
+            focused !== null && focused.classList.contains('cell') && h.body.contains(focused);
           stepping = false;
           // That paints, and this hook runs again inside it.
           h.setActive(cell.top, h.layout.cols[cell.left].col.id, had, false);

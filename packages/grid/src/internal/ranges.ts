@@ -878,8 +878,16 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (!cell) return;
     const id = cell.col.col.id;
     if (!drag.range) {
+      // Cell spanning slice: every part of a spanning cell is the cell that was pressed.
+      let overRow = cell.row;
+      let overCol = id;
+      if (host.spans && host.spans.active) {
+        const over = host.spans.cellAt(cell.row, cell.col.index);
+        overRow = over.top;
+        overCol = host.layout.cols[over.left].col.id;
+      }
       // A press becomes a range only when the pointer reaches another cell.
-      if (cell.row !== drag.anchorRow || id !== drag.anchorCol) {
+      if (overRow !== drag.anchorRow || overCol !== drag.anchorCol) {
         drag.range = {
           anchorRow: drag.anchorRow,
           anchorCol: drag.anchorCol,
