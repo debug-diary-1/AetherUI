@@ -9,8 +9,12 @@ export const MIN_MAX_REQUEST_BYTES = 1024;
 export const MAX_MAX_REQUEST_BYTES = 256 * MIB;
 /** Containers may nest this deep in a request. A document nests far less: 64 components. */
 export const MAX_REQUEST_DEPTH = 512;
-/** Keys one object in a request may have: the validator's own limit for any object. */
-export const MAX_REQUEST_OBJECT_KEYS = 1000;
+/**
+ * Keys one object in a request may have before the request is refused unread. The validator
+ * allows 1,000 and answers anything up to this with its own issue; beyond it, parsing alone
+ * would take longer than any valid request does.
+ */
+export const MAX_REQUEST_OBJECT_KEYS = 100_000;
 /** Bytes kept from each end of a refused line, to find the id of the request. */
 const EDGE = 4096;
 
@@ -55,7 +59,8 @@ function endOfString(line: Buffer, start: number): number {
 /**
  * Finds what would make a request expensive to parse and to walk, in one pass over its bytes
  * and without building anything: nesting deeper than `MAX_REQUEST_DEPTH`, or an object with
- * more than `MAX_REQUEST_OBJECT_KEYS` keys.
+ * more than `MAX_REQUEST_OBJECT_KEYS` keys. Both are far beyond what the validator accepts, so
+ * a request that passes is answered by the tool itself, with the validator's own issues.
  */
 export function scanRequest(line: Buffer): RefusalReason | undefined {
   /** Commas seen in each open container; -1 marks a list, whose length the validator limits. */

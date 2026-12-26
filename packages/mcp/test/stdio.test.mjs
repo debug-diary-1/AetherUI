@@ -199,13 +199,37 @@ test('rejects a request with a huge object or deep nesting before parsing it', a
   const server = startServer(t);
   await server.initialize();
 
+  // Over the validator's limits but not absurd: the tool answers, exactly as the library does.
+  const props = Object.fromEntries(Array.from({ length: 1001 }, (_, index) => [`k${index}`, 1]));
+  const tooManyKeys = await server.validate(10, {
+    version: '1',
+    root: { component: 'ae-button', props },
+  });
+  assert.deepEqual(tooManyKeys.result.structuredContent.issues, [
+    {
+      path: '$.root.props',
+      code: 'limit-exceeded',
+      message: 'Object must have at most 1000 keys.',
+    },
+  ]);
+  let nested = 1;
+  for (let level = 0; level < 300; level += 1) nested = [nested];
+  const tooDeep = await server.validate(11, {
+    version: '1',
+    root: { component: 'ae-treeview', props: { data: nested } },
+  });
+  assert.deepEqual(
+    tooDeep.result.structuredContent.issues.map((issue) => `${issue.code} ${issue.path}`),
+    ['limit-exceeded $.root.props.data'],
+  );
+
   const keys = Array.from({ length: 200_000 }, (_, index) => `"k${index}":1`).join(',');
   await server.write(
     `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"validate_agent_ui","arguments":{"document":{"version":"1","root":{"component":"ae-button","props":{${keys}}}}}}}\n`,
   );
   const wide = await server.answer(1);
   assert.equal(wide.error.code, -32600);
-  assert.equal(wide.error.data.reason, 'too-many-keys');
+  assert.deepEqual(wide.error.data, { reason: 'too-many-keys', maxKeys: 100_000 });
 
   const depth = 100_000;
   await server.write(
@@ -213,7 +237,7 @@ test('rejects a request with a huge object or deep nesting before parsing it', a
   );
   const deep = await server.answer(2);
   assert.equal(deep.error.code, -32600);
-  assert.equal(deep.error.data.reason, 'too-deep');
+  assert.deepEqual(deep.error.data, { reason: 'too-deep', maxDepth: 512 });
 
   // Braces and commas inside strings are text, not structure.
   const text = '{"a":1,'.repeat(5000);
