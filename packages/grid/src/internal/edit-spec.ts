@@ -14,8 +14,10 @@ const MAX_PATTERN = 256;
 export const MAX_PATTERN_INPUT = 256;
 const DEFAULT_MAX_LENGTH = 10_000;
 const MAX_MAX_LENGTH = 100_000;
-/** More unbounded repetitions than this in one pattern can take polynomial time of a high degree. */
-const MAX_UNBOUNDED = 3;
+/** Combinations of repetition lengths and alternatives a pattern may have (see `isSafePattern`). */
+const MAX_PATTERN_WAYS = 2 ** 20;
+/** What an open-ended or wide repetition counts as: text checked against a pattern is short. */
+const WIDE_REPETITION = 64;
 
 const KINDS: readonly AeGridEditorKind[] = ['text', 'number', 'date', 'boolean', 'select'];
 
@@ -87,30 +89,40 @@ function quantifierAt(source: string, at: number): Quantifier | null {
 }
 
 /**
- * Whether a pattern can be matched in bounded time. The check is conservative: it refuses
- * backreferences, a repeated group that contains a repetition of variable length or an
- * alternation (`(a+)+`, `(a|ab)*`, `(a?){20}`), and more than three unbounded repetitions. What
- * passes is at worst polynomial of low degree on text of at most `MAX_PATTERN_INPUT` characters.
+ * Whether a pattern can be matched in bounded time. A backtracking matcher can try every
+ * combination of the lengths its optional and repeated parts may take, so the check multiplies
+ * those choices and refuses a pattern whose product exceeds `MAX_PATTERN_WAYS`:
+ *
+ * - a part that may repeat counts once per length it can take (`a?` 2, `\d{1,3}` 3), an
+ *   open-ended or wide one (`+`, `*`, `{2,}`, `{0,99}`) as 64;
+ * - a group with alternatives counts once per alternative;
+ * - a repeated group that contains a repetition of variable length or an alternation
+ *   (`(a+)+`, `(a|ab)*`, `(a?){20}`) is refused outright, as are backreferences.
+ *
+ * Three open-ended repetitions pass, four do not; twenty optional parts pass, twenty-one do not.
+ * The check is conservative: it also refuses some harmless patterns.
  */
 export function isSafePattern(source: string): boolean {
-  /** Per open group: does it contain something of variable length? */
-  const variable: boolean[] = [false];
-  let unbounded = 0;
+  /** Per open group: does it contain something of variable length, and how many alternatives? */
+  const groups: Array<{ variable: boolean; alternatives: number }> = [
+    { variable: false, alternatives: 1 },
+  ];
+  let ways = 1;
   let i = 0;
   const n = source.length;
+  const top = () => groups[groups.length - 1];
   const afterAtom = (groupVariable: boolean | null): boolean => {
     const q = quantifierAt(source, i);
     if (!q) {
-      if (groupVariable) variable[variable.length - 1] = true;
+      if (groupVariable) top().variable = true;
       return true;
     }
     i += q.length;
-    const repeats = q.max > 1;
-    if (groupVariable && repeats) return false;
-    // A wide bounded range ({0,40}) backtracks like an unbounded one.
-    if (q.max - q.min >= 10) unbounded++;
-    if (q.min !== q.max || groupVariable) variable[variable.length - 1] = true;
-    return true;
+    if (groupVariable && q.max > 1) return false;
+    const lengths = q.max - q.min + 1;
+    ways *= lengths > WIDE_REPETITION ? WIDE_REPETITION : lengths;
+    if (q.min !== q.max || groupVariable) top().variable = true;
+    return ways <= MAX_PATTERN_WAYS;
   };
   while (i < n) {
     const ch = source[i];
@@ -119,7 +131,7 @@ export function isSafePattern(source: string): boolean {
       if (next === undefined) return false;
       if ((next >= '1' && next <= '9') || next === 'k') return false;
       i += 2;
-      // \p{..}, \u{..}, \x.. and friends: skip a braced argument so it is not read as a quantifier.
+      // \p{..} and \u{..}: skip the braced argument so it is not read as a quantifier.
       if ((next === 'p' || next === 'P' || next === 'u') && source[i] === '{') {
         const close = source.indexOf('}', i);
         if (close < 0) return false;
@@ -139,14 +151,17 @@ export function isSafePattern(source: string): boolean {
         if (!head) return false;
         i += head[0].length;
       }
-      variable.push(false);
-      if (variable.length > 32) return false;
+      groups.push({ variable: false, alternatives: 1 });
+      if (groups.length > 32) return false;
     } else if (ch === ')') {
-      if (variable.length < 2) return false;
+      if (groups.length < 2) return false;
       i++;
-      if (!afterAtom(variable.pop() as boolean)) return false;
+      const group = groups.pop() as { variable: boolean; alternatives: number };
+      ways *= group.alternatives;
+      if (!afterAtom(group.variable)) return false;
     } else if (ch === '|') {
-      variable[variable.length - 1] = true;
+      top().variable = true;
+      top().alternatives++;
       i++;
     } else if (ch === '*' || ch === '+' || ch === '?') {
       // A quantifier with nothing to repeat: the pattern does not compile anyway.
@@ -156,7 +171,7 @@ export function isSafePattern(source: string): boolean {
       if (!afterAtom(null)) return false;
     }
   }
-  return variable.length === 1 && unbounded <= MAX_UNBOUNDED;
+  return groups.length === 1 && ways * groups[0].alternatives <= MAX_PATTERN_WAYS;
 }
 
 function compilePattern(value: unknown, what: string): RegExp | null {
@@ -184,7 +199,7 @@ function compilePattern(value: unknown, what: string): RegExp | null {
   }
   if (!isSafePattern(value)) {
     warn(
-      `${what}.pattern ${describe(value)} was ignored: nested or too many repetitions can take unbounded time`,
+      `${what}.pattern ${describe(value)} was ignored: its repetitions and alternatives can take too long to match`,
     );
     return null;
   }

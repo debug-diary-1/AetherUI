@@ -85,8 +85,9 @@ export interface AeGridEditor {
   /** An empty value is rejected. Default `false`. */
   required?: boolean;
   /**
-   * Regular expression source the whole text must match (`text` editors). Patterns that can take
-   * unbounded time (nested or more than three open-ended repetitions, backreferences) are ignored.
+   * Regular expression source the whole text must match (`text` editors). Patterns that could
+   * take too long to match (nested repetitions, backreferences, too many optional or repeated
+   * parts) are ignored with a warning.
    */
   pattern?: string;
   /** Message shown and announced when `pattern` does not match. */

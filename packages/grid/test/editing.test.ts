@@ -187,6 +187,14 @@ describe('ae-grid cell editing', () => {
       expect(grid.startEditing(0, 'nope')).to.equal(false);
       expect(grid.startEditing('0' as unknown as number, 'name')).to.equal(false);
       expect(grid.stopEditing()).to.equal(true);
+      // A cell that cannot be edited leaves an open editor, and its focus, alone.
+      grid.startEditing(1, 'name');
+      type(grid, 'Draft');
+      expect(grid.startEditing(1, 'note')).to.equal(false);
+      expect(editor(grid).parentElement).to.equal(grid.getCellElement(1, 'name'));
+      expect(root(grid).activeElement).to.equal(control(grid));
+      expect(control(grid).value).to.equal('Draft');
+      grid.stopEditing(true);
     });
 
     it('does not open on header cells or on cells that cannot be edited', async () => {
@@ -618,6 +626,50 @@ describe('ae-grid cell editing', () => {
       type(grid, '');
       press(grid, 'Enter');
       expect(data[0].epoch).to.equal(null);
+    });
+
+    it('refuses a date typed halfway instead of clearing the cell', async () => {
+      const data: Array<Record<string, string | null>> = [{ due: '2024-03-05', start: null }];
+      const grid = await mount({
+        columns: [
+          { id: 'due', header: 'Due', type: 'date', editable: true },
+          { id: 'start', header: 'Start', type: 'date', editable: true },
+        ],
+        data,
+        editMode: 'apply',
+      });
+      const seen = edits(grid);
+      for (const id of ['due', 'start']) {
+        const before = data[0][id];
+        grid.startEditing(0, id);
+        const input = control(grid) as HTMLInputElement;
+        // What a browser reports while only some fields of the date are filled in: an empty value
+        // flagged as bad input. Synthetic events cannot bring a date control into this state.
+        input.value = '';
+        Object.defineProperty(input, 'validity', {
+          configurable: true,
+          get: () => ({ badInput: true }),
+        });
+        press(grid, 'Enter');
+        expect(editor(grid), id).to.not.equal(null);
+        expect(input.getAttribute('aria-invalid')).to.equal('true');
+        expect(message(grid).textContent).to.equal('Enter a complete date');
+        expect(data[0][id]).to.equal(before);
+        delete (input as unknown as { validity?: unknown }).validity;
+        type(grid, '2024-05-06');
+        press(grid, 'Enter');
+        expect(data[0][id]).to.equal('2024-05-06');
+      }
+      expect(seen.map((detail) => detail.newValue)).to.deep.equal(['2024-05-06', '2024-05-06']);
+    });
+
+    it('marks a required editor with aria-required', async () => {
+      const { grid } = await mountTasks();
+      grid.startEditing(0, 'status');
+      expect(control(grid).getAttribute('aria-required')).to.equal('true');
+      grid.startEditing(0, 'name');
+      expect(control(grid).hasAttribute('aria-required')).to.equal(false);
+      grid.stopEditing(true);
     });
 
     it('edits booleans with a checkbox and choices with a select', async () => {
@@ -1122,6 +1174,77 @@ describe('ae-grid cell editing', () => {
       expect(grid.indexOfRow(moved)).to.equal(10);
     });
 
+    it('keeps focus and the edit flow when a listener replaces the data of a sorted grid', async () => {
+      let data = tasks(30);
+      const grid = await mount(
+        {
+          columns: taskColumns,
+          data,
+          rowId: 'id',
+          sort: [{ column: 'name', direction: 'desc' }],
+        },
+        { width: 900, height: 400 },
+      );
+      grid.addEventListener('ae-grid-cell-edit', (event) => {
+        const { rowId, columnId, newValue } = (event as CustomEvent<AeGridCellEditEventDetail>)
+          .detail;
+        data = data.map((item) => (item.id === rowId ? { ...item, [columnId]: newValue } : item));
+        grid.data = data;
+      });
+      const name = (id: unknown) => data.find((item) => item.id === id)?.name;
+      const first = grid.getRowIds(3, 4)[0];
+      grid.focusCell(3, 'name');
+
+      // Enter: the row sorts to the end; the active cell and the focus stay with it.
+      press(grid, 'Enter');
+      type(grid, 'AAA');
+      press(grid, 'Enter');
+      await grid.whenIdle();
+      expect(name(first)).to.equal('AAA');
+      expect(grid.indexOfRow(first)).to.equal(29);
+      expect(grid.activeCell).to.include({ rowIndex: 29, rowId: first, columnId: 'name' });
+      expect(root(grid).activeElement).to.equal(grid.getCellElement(29, 'name'));
+
+      // Tab: the row sorts to the top and its next editable cell is edited.
+      press(grid, 'Enter');
+      type(grid, 'Zed');
+      press(grid, 'Tab');
+      await grid.whenIdle();
+      expect(name(first)).to.equal('Zed');
+      expect(grid.indexOfRow(first)).to.equal(0);
+      expect(editor(grid).parentElement).to.equal(grid.getCellElement(0, 'qty'));
+      expect(root(grid).activeElement).to.equal(control(grid));
+      grid.stopEditing(true);
+
+      // A press on another cell commits and makes that cell the active one.
+      const other = grid.getRowIds(5, 6)[0];
+      grid.focusCell(0, 'name');
+      press(grid, 'Enter');
+      type(grid, 'Mid');
+      pointerDown(grid.getCellElement(5, 'note') as HTMLElement);
+      await grid.whenIdle();
+      expect(name(first)).to.equal('Mid');
+      expect(grid.activeCell).to.include({ rowId: other, columnId: 'note' });
+      expect(root(grid).activeElement).to.equal(
+        grid.getCellElement(grid.indexOfRow(other), 'note'),
+      );
+
+      // The new value fails the filter: the row leaves, focus stays on a cell of the grid.
+      grid.filters = { name: { kind: 'text', op: 'contains', value: 'Task' } };
+      await grid.whenIdle();
+      const gone = grid.getRowIds(4, 5)[0];
+      grid.focusCell(4, 'name');
+      press(grid, 'Enter');
+      type(grid, 'Elsewhere');
+      press(grid, 'Enter');
+      await grid.whenIdle();
+      expect(name(gone)).to.equal('Elsewhere');
+      expect(grid.indexOfRow(gone)).to.equal(-1);
+      expect(grid.activeCell?.rowIndex).to.be.greaterThan(-1);
+      expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
+      expect(editor(grid)).to.equal(null);
+    });
+
     it('ends the edit when the data or the columns are replaced under it', async () => {
       const { grid } = await mountTasks(20, { editMode: 'apply' });
       const seen = edits(grid);
@@ -1243,7 +1366,18 @@ describe('ae-grid cell editing', () => {
     });
 
     it('refuses patterns that could take unbounded time and stays responsive', async () => {
-      const evil = ['(a+)+$', '(a|aa)+$', '(.*a){12}', '(a?){25}a{25}', 'a*a*a*a*a*b', '(a)\\1+'];
+      const evil = [
+        '(a+)+$',
+        '(a|aa)+$',
+        '(.*a){12}',
+        '(a?){25}a{25}',
+        'a*a*a*a*a*b',
+        '(a)\\1+',
+        // No nesting at all: many optional or narrow repetitions multiply just the same.
+        `${'a?'.repeat(40)}${'a'.repeat(40)}`,
+        `${'\\d{0,9}'.repeat(12)}x`,
+        `${'(a|a)'.repeat(30)}b`,
+      ];
       const columns = evil.map((pattern, i) => ({
         id: `p${i}`,
         editable: true,
@@ -1482,8 +1616,11 @@ describe('ae-grid cell editing', () => {
 
       // A bulk change through the API, undone as one step.
       const bulk = [];
-      for (let i = 0; i < 20_000; i++) bulk.push({ rowId: i * 50, columnId: 'c2', value: i });
-      expect(grid.applyEdits(bulk).applied).to.equal(20_000);
+      // More cells of one column than are patched one by one: its sort keys are rebuilt instead.
+      for (let i = 0; i < 25_000; i++) {
+        bulk.push({ rowId: i * 40, columnId: 'c2', value: i + 0.25 });
+      }
+      expect(grid.applyEdits(bulk).applied).to.equal(25_000);
       await grid.whenIdle();
       reference = order((i) => c3[i] < 20000);
       expect(grid.getRowIds()).to.deep.equal(reference);

@@ -7,6 +7,7 @@ import type {
   AeGridApplyEditsResult,
   AeGridCellEditEventDetail,
   AeGridRejectedEdit,
+  AeGridRowId,
 } from '../types.js';
 import { announce } from './announce.js';
 import type { CellRef, Col, GridHost, GridLayer, LaidCol, RowSource } from './contracts.js';
@@ -84,6 +85,7 @@ interface GridProps {
   readOnlyField?: unknown;
   rowId?: unknown;
   locale?: unknown;
+  whenIdle?: () => Promise<void>;
 }
 
 const isTrue = (value: unknown) => value === true || value === 1 || value === 'true';
@@ -93,6 +95,8 @@ export function editingLayer(): EditingLayer {
   let edit: EditState | null = null;
   /** True while this layer makes the grid paint, so `afterPaint` does not start over. */
   let painting = false;
+  /** Counts up whenever a move that waits for the grid to settle is superseded. */
+  let moveToken = 0;
   /** True while the editor element is moved between cells. */
   let moving = false;
 
@@ -304,11 +308,22 @@ export function editingLayer(): EditingLayer {
     if (!h || typeof colId !== 'string' || typeof row !== 'number' || !Number.isInteger(row)) {
       return false;
     }
+    const target = () => {
+      const laid = h.layout.byId.get(colId);
+      if (!laid || row < 0 || row >= h.view.rowCount || h.view.kindAt(row) !== ROW_DATA)
+        return null;
+      const source = h.view.sourceAt(row);
+      if (source < 0 || !h.source.isLoaded(source) || !canEdit(h, source, laid.col)) return null;
+      return { laid, source };
+    };
+    // A cell that cannot be edited leaves an open editor alone.
+    if (!target()) return false;
     if (edit && !finish('none')) return false;
-    const laid = h.layout.byId.get(colId);
-    if (!laid || row < 0 || row >= h.view.rowCount || h.view.kindAt(row) !== ROW_DATA) return false;
-    const source = h.view.sourceAt(row);
-    if (source < 0 || !h.source.isLoaded(source) || !canEdit(h, source, laid.col)) return false;
+    // Committing may have changed the data or the view.
+    const found = target();
+    if (!found) return false;
+    const { laid, source } = found;
+    moveToken++;
     // Makes the cell the active one, so the renderer keeps it in the DOM from here on.
     h.setActive(row, colId, false);
     const cell = h.cellElement(row, colId);
@@ -320,6 +335,11 @@ export function editingLayer(): EditingLayer {
     if (control === select) setUpSelect(col.editor, value);
     else setUpInput(h, col.editor, value);
     control.setAttribute('aria-label', col.header || col.id);
+    if (col.editor.required && col.editor.kind !== 'boolean') {
+      control.setAttribute('aria-required', 'true');
+    } else {
+      control.removeAttribute('aria-required');
+    }
     clearInvalid();
     box.replaceChildren(control, message);
     const e: EditState = {
@@ -375,6 +395,11 @@ export function editingLayer(): EditingLayer {
    */
   function resolve(h: GridHost, e: EditState): { value: unknown; old: unknown } | null | false {
     const raw = readRaw(e);
+    // A date typed halfway reads as an empty value; committing it would clear the cell.
+    if (e.control === input && input.type === 'date' && input.validity.badInput) {
+      showInvalid(e, 'Enter a complete date', raw);
+      return false;
+    }
     if (raw === e.initial || !canEdit(h, e.source, e.col)) return null;
     const old = h.source.value(e.source, e.col);
     const parsed = parseEdit(e.col.editor, raw, {
@@ -430,21 +455,10 @@ export function editingLayer(): EditingLayer {
     return null;
   }
 
-  /**
-   * Commit the editor and close it, then move as asked. Returns false, leaving the editor open,
-   * when its value is invalid.
-   */
-  function finish(move: Move): boolean {
-    const h = host;
-    const e = edit;
-    if (!h || !e) return true;
-    const change = resolve(h, e);
-    if (change === false) return false;
-    const focused = hasFocus();
-    close();
-    if (change) request(h, e, change.old, change.value);
+  /** Move from the active cell after a commit: to a neighbouring row, or on to the next editor. */
+  function step(h: GridHost, move: Move, focused: boolean): void {
     const at = h.active;
-    if (move === 'none' || !at || at.row < 0) return true;
+    if (move === 'none' || !at || at.row < 0) return;
     const colId = at.col.col.id;
     if (move === 'cell') {
       if (focused) h.setActive(at.row, colId, true);
@@ -455,6 +469,65 @@ export function editingLayer(): EditingLayer {
       const next = neighbour(h, at.row, at.col.index, move === 'next' ? 1 : -1);
       if (!next || !begin(next.row, next.colId, 'all')) h.setActive(at.row, colId, true);
     }
+  }
+
+  /**
+   * A listener replaced the data while the commit was reported. Until the grid has updated, the
+   * view is a placeholder (and reading `host.active` would clamp the active cell to it), so the
+   * move waits for the grid to settle and finds its row by id. It is dropped when the user did
+   * something else meanwhile.
+   */
+  function settle(h: GridHost, rowId: AeGridRowId | null, colId: string, move: Move): void {
+    const token = ++moveToken;
+    const source = h.source;
+    const idle = props(h).whenIdle;
+    if (typeof idle !== 'function') return;
+    void idle.call(h.element).then(() => {
+      if (token !== moveToken || host !== h || edit || h.source !== source) return;
+      // Focus is in the grid, or was dropped when the rows were repainted; anywhere else, the
+      // user has moved on.
+      const focus = document.activeElement;
+      if (focus && focus !== document.body && !h.element.matches(':focus-within')) return;
+      const index = rowId === null ? -1 : h.source.indexOfId(rowId);
+      const row = index >= 0 ? h.view.viewIndexOf(index) : -1;
+      if (row < 0 || !h.layout.byId.has(colId)) {
+        // The row is no longer shown: the cell the grid made active gets the focus.
+        const at = h.active;
+        if (at) h.setActive(at.row, at.col.col.id, true);
+        return;
+      }
+      h.setActive(row, colId, true);
+      step(h, move, true);
+    });
+  }
+
+  /**
+   * Commit the editor and close it, then move as asked. Returns false, leaving the editor open,
+   * when its value is invalid.
+   */
+  function finish(move: Move): boolean {
+    const h = host;
+    const e = edit;
+    if (!h || !e) return true;
+    if (h.source !== e.data) {
+      // The data was replaced and nothing was painted since: the edit belongs to the old rows.
+      abandon(h, e);
+      return true;
+    }
+    const change = resolve(h, e);
+    if (change === false) return false;
+    const focused = hasFocus();
+    const rowId = h.source.rowId(e.source);
+    close();
+    // Focus goes back to the cell before anyone is told, so that whatever a listener does to the
+    // grid, the grid's own handling of the focused cell applies.
+    if (focused) h.setActive(e.row, e.col.id, true);
+    if (change) request(h, e, change.old, change.value);
+    if (h.source !== e.data) {
+      if (focused && move !== 'none') settle(h, rowId, e.col.id, move);
+      return true;
+    }
+    step(h, move, focused);
     return true;
   }
 
@@ -766,6 +839,7 @@ export function editingLayer(): EditingLayer {
 
     keydown(event: KeyboardEvent, active: CellRef | null): boolean {
       const h = host;
+      moveToken++;
       if (!h || edit) return false;
       const ctrl = event.ctrlKey || event.metaKey;
       if (ctrl && !event.altKey) {
@@ -795,9 +869,21 @@ export function editingLayer(): EditingLayer {
     pointerdown(event: PointerEvent, hit: CellRef | null): boolean {
       const h = host;
       const e = edit;
+      moveToken++;
       // Presses inside the editor never get here, and a press on a scroll bar is not on a cell.
       // A press on another cell or a header commits first.
-      if (!h || !e || !hit || finish('none')) return false;
+      if (!h || !e || !hit) return false;
+      const data = h.source;
+      const pressed = hit.row >= 0 ? h.view.sourceAt(hit.row) : -1;
+      const pressedId = pressed >= 0 ? data.rowId(pressed) : null;
+      if (finish('none')) {
+        if (h.source === data || hit.row < 0) return false;
+        // A listener replaced the data: the row index of this press is stale. The pressed row
+        // becomes the active one once the grid has settled.
+        event.preventDefault();
+        settle(h, pressedId, hit.col.col.id, 'none');
+        return true;
+      }
       // Invalid: the press does nothing, and the editor keeps the focus.
       event.preventDefault();
       refocus(e);
