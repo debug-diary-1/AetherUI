@@ -29,6 +29,7 @@ import type {
 } from './internal/contracts.js';
 import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
 import type { EditingLayer } from './internal/editing.js';
+import { provideOptions } from './internal/editor-widgets.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
@@ -54,6 +55,7 @@ import { gridStyles } from './styles.js';
 import type {
   AeGridApplyEditsResult,
   AeGridCommitResult,
+  AeGridEditorOption,
   AeGridPendingEdit,
   AeGridCellClickEventDetail,
   AeGridCellFocusEventDetail,
@@ -193,6 +195,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
+ * @fires {CustomEvent<AeGridEditorOptionsRequestEventDetail>} ae-grid-editor-options-request - A `richSelect` editor with `asyncOptions` asks for its choices; answer with `provideEditorOptions(detail.requestId, options)`
  * @fires {CustomEvent<AeGridPendingChangeEventDetail>} ae-grid-pending-change - The staged edits of batch editing changed; `detail.count` is how many cells are staged
  * @fires {CustomEvent<AeGridEditsCommitEventDetail>} ae-grid-edits-commit - `commitEdits()` is about to commit the staged edits in `detail.edits`; cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise persist them yourself
  * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
@@ -256,6 +259,15 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
  * @csspart busy-label - Text of the busy indicator
  * @csspart range-handle - Handle at a corner of a cell range on touch screens
+ * @csspart editor-popup - Popup of an editor: the list of a `richSelect` (`editor-listbox-popup`) or the calendar (`editor-calendar`)
+ * @csspart editor-listbox - The listbox of a `richSelect` editor
+ * @csspart editor-option - A choice in that listbox; `editor-option-group` is a group heading
+ * @csspart editor-list-status - "No matches" or "Loading…" in that popup
+ * @csspart editor-chips - The chosen values of a `multiple` editor; each is an `editor-chip`
+ * @csspart editor-calendar-button - Button of a date editor that opens the calendar
+ * @csspart calendar-title - Month and year of the calendar; `calendar-nav` are its previous and next buttons
+ * @csspart calendar-day - A day of the calendar
+ * @csspart editor-spin - The two step buttons of a number editor with `spinner`; each is an `editor-spin-button`
  * @csspart cell-pending - A body cell with a staged change (batch editing), in addition to `cell`
  * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
  * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
@@ -959,6 +971,15 @@ export class AeGrid extends LitElement {
   /** Drop the staged edits of batch editing; the cells show the data again. Returns how many were dropped. */
   discardEdits(): number {
     return this._sheet.batch.discard();
+  }
+
+  /**
+   * Answer an `ae-grid-editor-options-request` of a `richSelect` editor with `asyncOptions`:
+   * `options` are choices as in `editor.options` (at most 10,000 are used), already filtered by
+   * the request's `query`. False when the request is no longer the latest one or the editor closed.
+   */
+  provideEditorOptions(requestId: string, options: AeGridEditorOption[]): boolean {
+    return provideOptions(this, requestId, options);
   }
 
   // ---------------------------------------------------------------- row features slice

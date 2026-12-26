@@ -197,6 +197,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
 | `commitEdits()` | `{ committed, rejected, canceled }` | Commits the staged edits of [batch editing](#batch-editing): one cancelable `ae-grid-edits-commit`, then (with `editMode="apply"`) one write as one undo step. |
 | `discardEdits()` | `number` | Drops the staged edits; returns how many cells were staged. |
+| `provideEditorOptions(requestId, options)` | `boolean` | Answers an `ae-grid-editor-options-request`. `false` when that request is no longer the latest or its editor has closed. See [Richer editors](#richer-editors). |
 | `setColumnGroupCollapsed(groupId, collapsed)` | `boolean` | Collapses a collapsible column group to its `collapsedShows` columns, or expands it. `false` for an unknown or not collapsible group and when nothing changed. |
 
 ## Columns
@@ -890,6 +891,64 @@ A `pattern` is checked on the main thread, so a pattern that could take too long
 
 Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignored or clamped with one console warning each.
 
+### Richer editors
+
+More kinds and keys of `column.editor`, all plain data:
+
+```js
+grid.columns = [
+  { id: 'country', editable: true, editor: { kind: 'richSelect', options: [
+      { value: 'NO', label: 'Norway', description: 'Kingdom', group: 'Nordic', tone: 'positive' },
+      { value: 'SE', label: 'Sweden', group: 'Nordic' },
+  ] } },
+  { id: 'city', editable: true, editor: { kind: 'richSelect',
+      optionsFrom: { field: 'country', map: { NO: ['Oslo', 'Bergen'], SE: ['Stockholm'] } } } },
+  { id: 'tags', editable: true, editor: { kind: 'richSelect', multiple: true, allowCustom: true, options: ['red', 'blue'] } },
+  { id: 'due', type: 'date', editable: true, editor: { min: '2024-01-01' } }, // calendar included
+  { id: 'at', type: 'date', editable: true, editor: { kind: 'datetime' } },
+  { id: 'start', editable: true, editor: { kind: 'time', min: '08:00', max: '18:00' } },
+  { id: 'share', type: 'number', editable: true, format: { kind: 'percent' }, editor: { spinner: true, precision: 3 } },
+  { id: 'done', type: 'boolean', editable: true, editor: { kind: 'checkbox' } },
+];
+```
+
+| `kind` | Control | Value produced |
+| --- | --- | --- |
+| `richSelect` | A combobox: a text field with a list of choices that is filtered as you type (the ARIA combobox pattern with a listbox popup). The list is virtualized: up to 100,000 choices. | The chosen option's `value` in its own type; `null` when emptied. With `multiple`, an array of values (an empty array when the cell held an array and all are removed). |
+| `datetime` | `<input type="datetime-local">` plus the calendar. Date and time are UTC, like the grid's date formats. | The instant in the form the cell had: epoch milliseconds if the old value was a number (or the data is a typed array), a `Date` if it was a `Date`, otherwise an ISO 8601 string (`2024-06-01T08:15:00.000Z`); `null` when emptied. `min` and `max` are instants. |
+| `time` | `<input type="time">` | The text `HH:mm` (or `HH:mm:ss`), `''` when emptied. `min` and `max` are such texts. |
+| `checkbox` | The `boolean` editor, and **Space on the cell toggles the value in place** without opening an editor. | As `boolean`. |
+
+| `editor` key | Type | Used by | Meaning |
+| --- | --- | --- | --- |
+| `options` | `{ value, label?, description?, group?, tone? }[]` | `richSelect` | At most 100,000. `description` is a second text beside the label, `group` a heading the choice is listed under (give the choices of a group one after the other), `tone` one of the [conditional formatting](#conditional-formatting) tones, shown as a dot. Labels are filtered by "contains", case-insensitively. |
+| `allowCustom` | `boolean` | `richSelect` | Text that is not a choice is stored as typed (trimmed, at most 1,000 characters). |
+| `multiple` | `boolean` | `richSelect` | Several choices. The cell holds an array (at most 200 values) and shows it comma-separated; the editor shows the chosen ones as chips. Needs array or object rows: a typed-array column cannot hold a list. |
+| `asyncOptions` | `boolean` | `richSelect` | The page supplies the choices; see below. |
+| `optionsFrom` | `{ field, map }` | `select`, `richSelect` | Dependent choices: `map[row[field]]` is the list for a row (at most 1,000 keys and 100,000 choices in all; 1,000 per list for `select`). A row whose value has no list uses `options`. |
+| `spinner` | `boolean` | `number` | The field is a spin button: ArrowUp/ArrowDown step by `step` (default 1; 0.01 in a percent column), PageUp/PageDown by ten steps, inside `min` and `max`; two small buttons do the same for the pointer. |
+| `precision` | `number` 0–15 | `number` | The stored number is rounded to that many fraction digits (typed, pasted and filled values alike). |
+
+**Combobox keys.** ArrowDown or typing opens the list; ArrowDown/ArrowUp and PageDown/PageUp move the active choice (focus stays in the field, the active choice is `aria-activedescendant`); Enter takes the active choice and commits; Escape closes the list, a second Escape discards the edit; Alt+ArrowUp closes the list. Typing filters, the first match becomes active, an exact label wins. With `multiple`, Enter toggles the active choice and keeps the list open, Backspace in the empty field removes the last chosen value, typed text that matches a choice (or any text with `allowCustom`) is added with Enter; Escape closes the list and Enter then commits, as Tab or a press elsewhere does.
+
+**Options from the page.** With `asyncOptions: true` the editor asks instead of filtering: 150 ms after the list opens or the text changes it fires `ae-grid-editor-options-request` with `{ requestId, columnId, rowId, query }` and shows "Loading…". Answer with the choices for that query:
+
+```js
+grid.addEventListener('ae-grid-editor-options-request', async (event) => {
+  const { requestId, query } = event.detail;
+  const found = await searchCustomers(query); // [{ value, label }, …]
+  grid.provideEditorOptions(requestId, found); // false when the editor has moved on
+});
+```
+
+At most 10,000 choices of an answer are used; only the answer to the latest request is taken. Until a first answer arrives the editor cannot tell which values are choices, so it accepts the text as typed; after that, text must match a provided choice unless `allowCustom` is set. The cell shows the stored value: store what you want shown, or give the column a formatter of your own in the data.
+
+**Calendar.** Every `date` and `datetime` editor has a button after the field (and Alt+ArrowDown or F4 in the field) that opens a calendar: a modal dialog with one month as a grid (the ARIA date picker dialog pattern). Arrow keys move by day and week, Home/End to the start and end of the week, PageUp/PageDown by month, Shift+PageUp/PageDown by year, Enter or Space chooses the day and returns to the field, Escape closes the calendar only, Tab cycles through previous month, next month and the day grid. Days outside `min`/`max` are `aria-disabled` and cannot be reached with the keyboard. The week starts on the first day of `grid.locale` (`Intl.Locale` week information where the browser has it; otherwise Monday, or Sunday for a short list of regions). Days are UTC calendar days.
+
+**Percent and currency.** In a `number` column a percent sign, as the locale writes it and wherever it stands, divides by 100: with `locale="de-DE"`, `12,5 %` stores 0.125. In a column whose `format` is `{ kind: 'currency', currency }`, that currency's symbol, code or name may stand before or after the number (`1.234,50 €`, `EUR 8,5`); another currency's sign is not a number. A bare number is stored as typed (`0,25` is 0.25 in a percent column too), and the editor keeps showing the stored number.
+
+Pastes, fills, Delete and batch commits hold values to the same rules: a pasted label or value must be one of the row's choices (comma-separated for `multiple`), a pasted instant or time must be inside `min`/`max`, numbers are rounded to `precision`.
+
 ### Starting, committing, cancelling
 
 | Input | Action |
@@ -1286,6 +1345,30 @@ grid.messages = {
 | `toneMuted` | `muted` |
 | **Touch** | |
 | `touchSelectionStarted` | `Selection started; drag to extend` |
+| **Fill** | |
+| `filled` | `Filled {cells}` |
+| `filledSkipped` | `Filled {cells}; {count} skipped because they are read-only or the value is not allowed` |
+| `fillSkipped` | `{count} cells cannot be filled` |
+| `fillSkipped#one` | `{count} cell cannot be filled` |
+| `fillLimited` | `Only the first {count} cells were filled` |
+| **Batch editing** | |
+| `pendingCell` | `Pending change` |
+| `batchFull` | `No more than {max} cells can be pending; commit or discard the pending changes first` |
+| `batchCommitted` | `{cells} committed` |
+| `batchCommittedRefused` | `{cells} committed; {count} could not be written and are still pending` |
+| `batchDiscarded` | `Pending changes discarded: {cells}` |
+| **Richer editors** | |
+| `editTime` | `Enter a time` |
+| `calendarOpen` | `Choose a date` |
+| `calendarLabel` | `Choose a date` |
+| `calendarPrevious` | `Previous month` |
+| `calendarNext` | `Next month` |
+| `editorNoMatches` | `No matches` |
+| `editorLoading` | `Loading…` |
+| `editorOptions` | `{count} options` |
+| `editorOptions#one` | `{count} option` |
+| `editorChosen` | `{label} selected` |
+| `editorRemoved` | `{label} removed` |
 
 </details>
 
@@ -1391,6 +1474,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
+| `ae-grid-editor-options-request` | `{ requestId, columnId, rowId, query }` | A `richSelect` editor with `asyncOptions` needs its choices. Answer with `grid.provideEditorOptions(requestId, options)`. |
 | `ae-grid-pending-change` | `{ count, reason }` | The staged edits of [batch editing](#batch-editing) changed. |
 | `ae-grid-edits-commit` | `{ edits, count }` | `commitEdits()` is about to commit the batch. **Cancelable.** |
 | `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
@@ -1462,6 +1546,8 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a staged cell, next to `cell`).
+
+Richer editors: `editor-popup` (with `editor-listbox-popup` or `editor-calendar`), `editor-listbox`, `editor-option`, `editor-option-group`, `editor-list-status`, `editor-chips`, `editor-chip`, `editor-spin`, `editor-spin-button`, `editor-calendar-button`, `calendar-title`, `calendar-nav`, `calendar-day`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 

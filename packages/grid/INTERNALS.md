@@ -33,6 +33,8 @@ src/
     row-features.ts     layer: row drag handles and row moves, conditional formatting, cell tooltips
     touch.ts            layer: long-press cell ranges and range handles for touch input
     sheet.ts            layer: forwards to the fill handle, batch editing marks and cell renderers
+    editors-spec.ts     richer editors as data: richSelect, datetime, time, checkbox, spinner, optionsFrom
+    editor-widgets.ts   their controls: combobox list, calendar dialog, spinner, on the editing layer's input
     batch.ts            batch editing: the store of staged cells, commit and discard, the mark on staged cells
     fill.ts             fill handle, preview, Ctrl+D / Ctrl+R and the fill as user edits
     fill-series.ts      what a filled source continues with: copy, linear series, pattern
@@ -540,6 +542,19 @@ The mark is not a renderer hook: `afterPaint` sweeps the rendered rows (the rend
 `rebase()` runs when `host.source` is no longer the source the entries were staged against (in `stage`, `pending`, `commit`, `afterPaint`): by row id when the element has `rowId`, otherwise the entries are dropped.
 
 Contract additions of the fill: `GridHost.checkUserEdit`, the `options` of `GridHost.applyUserEdits` (`join`), `EditingLayer.check`.
+
+### Richer editors
+
+`editors-spec.ts` (data and rules) and `editor-widgets.ts` (controls). The editing layer stays the one that owns the editor: there is still one box in the active cell, one commit path, one validation message.
+
+- **A richer editor is a base editor with `extra`.** `columns.ts` calls `richEditor()`, which maps the new kinds to a base kind (`richSelect` → `select`, `datetime` → `date`, `time` → `text`, `checkbox` → `boolean`), lets `normalizeEditor` validate the shared keys and attaches `EditorSpec.extra` (the only field added to the interface). Code that has never heard of the slice therefore still treats the column sensibly, and a plain editor has no `extra` at all, so its path is unchanged. Number columns with a percent or currency `format` get `extra` without an `editor`, for the parse.
+- **Seams in `editing.ts`** (all marked "Richer editors slice"): `EditState.spec` and `.widget`; `begin()` asks `specOf()` for the row's editor (`optionsFrom` → `rowSpec()`, read through `host.value`, so a staged country picks the staged country's cities) and calls `openWidget()`; `readRaw()`, `resolve()` and `seedControl()` ask the widget first; `close()` closes it; `validated()` asks `validateRich()` first, which is how pastes, fills, Delete and batch commits get the same rules; Space on a `checkbox` cell goes to `toggle()`, which is `request()` without an editor (so the event, `editMode`, staging and undo are those of any edit).
+- **Widgets work on the layer's own `<input>`.** They change its `type`, give it a role (`combobox`, `spinbutton`) and add siblings inside the editor box (chips, the calendar button, spin buttons, the popup). So the control still is `[part="editor-input"]`, focus-out of the box still commits, and a popup that takes focus (the calendar) is inside the box and does not commit. Widget key handling is a capturing listener on the box, which runs before the layer's `onEditorKey`: a key the widget uses stops there (ArrowDown in a combobox, Escape with the list open), anything else goes on (Enter after a choice commits). `close()` undoes every attribute and removes every node, because the input is shared with the next editor.
+- **Popups** are children of the box with `popover="manual"`, so they are in the top layer above pinned columns and the header, yet inside the box for focus. They are placed from the box's rectangle (inline-start aligned, flipped above when there is no room below) and follow it through a capturing `scroll` listener and a `resize` listener on `window`, added when a popup opens and removed when it closes; `disconnect()` of the editing layer closes the editor, which closes the widget. A paint that moves the box to another cell element closes a popover; `place()` shows it again.
+- **The combobox list is virtualized**: `rows` is an `Int32Array` of option indices (negative entries are group headings), the listbox has a sizer of `rows × 28px`, and `draw()` keeps about a dozen absolutely positioned option elements for the scroll position, recycling them. Filtering is one pass of `indexOf` over pre-lowered labels (100,000 labels take a few milliseconds). `aria-setsize`/`aria-posinset` count options without headings.
+- **Async options**: `request()` debounces 150 ms, registers `{ id, take }` for the grid element in a `WeakMap` and emits the event; `provideOptions()` (the element's `provideEditorOptions`) hands the list to the registered taker only when the id matches, so late answers are dropped. Closing the widget clears the timer and the registration.
+- **Values**: `choiceValue()` maps a value or label to an option's value (or a custom one); `multipleValue()` returns the old array itself when the same values are chosen, since `sameValue` compares arrays by identity; `parseRichNumber()` strips percent signs and the column currency's marks before `parseLocaleNumber`; `dateTimeValue()` keeps the form of the old value as the date editor does.
+- **Calendar**: one `table[role=grid]` of 42 `td`s built once per editor and redrawn per month; roving `tabindex` on the day with the focus; keys handled on the dialog and stopped there, so the editor's Enter/Escape/Tab do not fire while the dialog has the focus.
 
 ## Testing
 

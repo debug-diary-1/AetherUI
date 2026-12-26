@@ -33,6 +33,10 @@ import {
   toStorable,
 } from './edit-spec.js';
 import type { EditorSpec, Parsed, Storage } from './edit-spec.js';
+// Richer editors slice
+import { openWidget } from './editor-widgets.js';
+import type { EditorWidget } from './editor-widgets.js';
+import { rowSpec, validateRich } from './editors-spec.js';
 import { warn } from './warn.js';
 
 /** Undo steps kept; the oldest are dropped. */
@@ -98,6 +102,9 @@ interface EditState {
   failed: Raw | undefined;
   /** The editor had focus last time anyone looked; restored after the editor is moved. */
   wantsFocus: boolean;
+  /** Richer editors slice: the row's editor (`optionsFrom`) and the control built for it. */
+  spec: EditorSpec;
+  widget: EditorWidget | null;
 }
 
 interface Item {
@@ -270,6 +277,8 @@ export function editingLayer(): EditingLayer {
   // ---------------------------------------------------------------- opening
 
   function readRaw(e: EditState): Raw {
+    // Richer editors slice: a control with state of its own (the choices of a richSelect).
+    if (e.widget && e.widget.raw) return e.widget.raw();
     if (e.control === select) return select.selectedIndex - (selectBlank ? 1 : 0);
     return input.type === 'checkbox' ? input.checked : input.value;
   }
@@ -331,7 +340,8 @@ export function editingLayer(): EditingLayer {
 
   /** Replace the value with what was typed on the cell (a printable key, or Backspace for nothing). */
   function seedControl(e: EditState, seed: string): void {
-    const spec = e.col.editor;
+    const spec = e.spec;
+    if (e.widget && e.widget.seed(seed)) return;
     if (e.control === select) {
       const lower = seed.toLowerCase();
       const found = seed
@@ -382,11 +392,15 @@ export function editingLayer(): EditingLayer {
     const col = laid.col;
     // Batch slice: `h.value` is the staged value while one is pending, else the stored one.
     const value = h.value(source, col);
-    const control: Control = col.editor.kind === 'select' ? select : input;
-    if (control === select) setUpSelect(col.editor, value);
-    else setUpInput(h, col.editor, value);
+    // Richer editors slice: the editor of this row (`optionsFrom`); a richer control works on
+    // the input, whatever the base kind is.
+    const spec = specOf(h, source, col);
+    const rich = !!spec.extra && spec.extra.widget !== null;
+    const control: Control = spec.kind === 'select' && !rich ? select : input;
+    if (control === select) setUpSelect(spec, value);
+    else setUpInput(h, spec, value);
     control.setAttribute('aria-label', col.header || col.id);
-    if (col.editor.required && col.editor.kind !== 'boolean') {
+    if (spec.required && spec.kind !== 'boolean') {
       control.setAttribute('aria-required', 'true');
     } else {
       control.removeAttribute('aria-required');
@@ -403,7 +417,22 @@ export function editingLayer(): EditingLayer {
       initial: 0,
       failed: undefined,
       wantsFocus: true,
+      spec,
+      widget: null,
     };
+    if (rich) {
+      e.widget = openWidget({
+        host: h,
+        spec,
+        col,
+        source,
+        value,
+        box,
+        input,
+        locale: locale(h),
+        commit: () => void finish('cell'),
+      });
+    }
     e.initial = readRaw(e);
     if (mode === 'replace') seedControl(e, seed);
     edit = e;
@@ -425,6 +454,7 @@ export function editingLayer(): EditingLayer {
     if (!e || !host) return null;
     edit = null;
     host.suspendKeys(false);
+    e.widget?.close();
     box.remove();
     clearInvalid();
     return e;
@@ -453,12 +483,15 @@ export function editingLayer(): EditingLayer {
     }
     if (raw === e.initial || !canEdit(h, e.source, e.col)) return null;
     const old = h.value(e.source, e.col);
-    const parsed = parseEdit(e.col.editor, raw, {
+    const context = {
       locale: locale(h),
       storage: storageOf(h.source.column?.(e.col.field)),
       oldValue: old,
       msg: h.msg,
-    });
+    };
+    // Richer editors slice: a richer control reads its own state.
+    const parsed =
+      e.widget && e.widget.parse ? e.widget.parse(context) : parseEdit(e.spec, raw, context);
     if (!parsed.ok) {
       showInvalid(e, parsed.message, raw);
       return false;
@@ -467,7 +500,12 @@ export function editingLayer(): EditingLayer {
   }
 
   /** Ask for a change the user made, and write it when the grid is the one that applies edits. */
-  function request(h: GridHost, e: EditState, oldValue: unknown, newValue: unknown): void {
+  function request(
+    h: GridHost,
+    e: Pick<EditState, 'row' | 'source' | 'col' | 'data'>,
+    oldValue: unknown,
+    newValue: unknown,
+  ): void {
     const detail: AeGridCellEditEventDetail = {
       rowId: h.source.rowId(e.source),
       rowIndex: e.row,
@@ -863,19 +901,46 @@ export function editingLayer(): EditingLayer {
 
   /** Validate a value for a cell the way its editor would. */
   function validated(h: GridHost, source: number, col: Col, value: unknown, text: string): Parsed {
-    const raw = rawFor(h, col.editor, value, text);
-    if (raw === undefined) {
-      return {
-        ok: false,
-        message: h.msg(col.editor.kind === 'select' ? 'editNotAChoice' : 'editRequired'),
-      };
-    }
-    return parseEdit(col.editor, raw, {
+    // Richer editors slice: the row's editor, and the rules of a richer kind.
+    const spec = specOf(h, source, col);
+    const context = {
       locale: locale(h),
       storage: storageOf(h.source.column?.(col.field)),
       oldValue: h.value(source, col),
       msg: h.msg,
+    };
+    const rich = validateRich(spec, value, text, context);
+    if (rich) return rich;
+    const raw = rawFor(h, spec, value, text);
+    if (raw === undefined) {
+      return {
+        ok: false,
+        message: h.msg(spec.kind === 'select' ? 'editNotAChoice' : 'editRequired'),
+      };
+    }
+    return parseEdit(spec, raw, context);
+  }
+
+  /** Richer editors slice: the editor of a row; `optionsFrom` picks the choices by another field. */
+  function specOf(h: GridHost, source: number, col: Col): EditorSpec {
+    return rowSpec(col.editor, (field) => h.value(source, fieldCol(field)));
+  }
+
+  /** Richer editors slice: Space on a `checkbox` cell toggles it in place, as an edit. */
+  function toggle(h: GridHost, active: CellRef): boolean {
+    const col = active.col.col;
+    const source = h.view.kindAt(active.row) === ROW_DATA ? h.view.sourceAt(active.row) : -1;
+    if (source < 0 || !h.source.isLoaded(source) || !canEdit(h, source, col)) return false;
+    const old = h.value(source, col);
+    const parsed = parseEdit(col.editor, !isTrue(old), {
+      locale: locale(h),
+      storage: storageOf(h.source.column?.(col.field)),
+      oldValue: old,
+      msg: h.msg,
     });
+    if (!parsed.ok) return true;
+    request(h, { row: active.row, source, col, data: h.source }, old, parsed.value);
+    return true;
   }
 
   /** Fill slice: one value against the rules `applyUser` holds it to. */
@@ -1150,6 +1215,10 @@ export function editingLayer(): EditingLayer {
       // AltGr reports as Ctrl+Alt on some platforms and still types a character.
       if ((ctrl || event.altKey) && !event.getModifierState('AltGraph')) return false;
       const colId = active.col.col.id;
+      // Richer editors slice: `kind: 'checkbox'` takes Space before row selection does.
+      if (event.key === ' ' && !event.shiftKey && active.col.col.editor.extra?.toggle) {
+        return toggle(h, active);
+      }
       switch (event.key) {
         case 'Enter':
           return !event.shiftKey && begin(active.row, colId, 'all');

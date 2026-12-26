@@ -71,7 +71,7 @@ export interface AeGridEditorOption {
 /** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
 export interface AeGridEditor {
   /** Default: the column's `type`. */
-  kind?: AeGridEditorKind;
+  kind?: AeGridEditorKind | AeGridRichEditorKind;
   /** Choices of a `select` editor (at most 1,000). */
   options?: AeGridEditorOption[];
   /** Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. */
@@ -809,6 +809,61 @@ export interface AeGridApplyEditsResult {
   applied: number;
   /** Edits that were not written (at most the first 1,000 are listed). */
   rejected: AeGridRejectedEdit[];
+}
+
+// ---------------------------------------------------------------- richer editors slice
+
+/**
+ * Editor kinds beyond the base ones. `richSelect`: a combobox with a filtered, virtualized list.
+ * `datetime` / `time`: date with time of day, and time of day alone. `checkbox`: a `boolean`
+ * editor whose cell also toggles with Space without opening an editor.
+ */
+export type AeGridRichEditorKind = 'richSelect' | 'datetime' | 'time' | 'checkbox';
+
+/** Further keys of a choice (`richSelect`). */
+export interface AeGridEditorOption {
+  /** A second line of text shown next to the label. */
+  description?: string;
+  /** Heading the choice is listed under; choices of one group should follow each other. */
+  group?: string;
+  /** A tone mark, in the colors of conditional formatting. */
+  tone?: AeGridConditionalTone;
+}
+
+/** Further keys of `column.editor`. */
+export interface AeGridEditor {
+  /** `number`: ArrowUp/ArrowDown and two buttons step the value by `step` (default 1; 0.01 in a percent column). */
+  spinner?: boolean;
+  /** `number`: fraction digits the stored number is rounded to (0–15). */
+  precision?: number;
+  /** `richSelect`: accept text that is not one of the choices. */
+  allowCustom?: boolean;
+  /** `richSelect`: several choices; the cell holds an array of their values (at most 200). */
+  multiple?: boolean;
+  /**
+   * `richSelect`: the choices come from the page: the editor fires
+   * `ae-grid-editor-options-request` and shows what `grid.provideEditorOptions()` is given.
+   */
+  asyncOptions?: boolean;
+  /**
+   * `select` and `richSelect`: the choices depend on another field of the row. `map` has one
+   * list per value of `field` (at most 1,000 values and 100,000 choices in all); rows whose value
+   * has no list use `options`.
+   */
+  optionsFrom?: {
+    field: string;
+    map: Record<string, Array<AeGridEditorOption | string | number | boolean | null>>;
+  };
+}
+
+/** Detail of `ae-grid-editor-options-request`. */
+export interface AeGridEditorOptionsRequestEventDetail {
+  /** Pass it to `grid.provideEditorOptions(requestId, options)`. */
+  requestId: string;
+  columnId: string;
+  rowId: AeGridRowId;
+  /** What the user typed (at most 200 characters); `''` when the list was just opened. */
+  query: string;
 }
 
 // ---------------------------------------------------------------- batch editing slice

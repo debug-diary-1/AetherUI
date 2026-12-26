@@ -231,6 +231,18 @@ export const DEFAULT_MESSAGES = {
   fillSkipped: '{count} cells cannot be filled',
   'fillSkipped#one': '{count} cell cannot be filled',
   fillLimited: 'Only the first {count} cells were filled',
+  // ---- richer editors
+  editTime: 'Enter a time',
+  calendarOpen: 'Choose a date',
+  calendarLabel: 'Choose a date',
+  calendarPrevious: 'Previous month',
+  calendarNext: 'Next month',
+  editorNoMatches: 'No matches',
+  editorLoading: 'Loading…',
+  editorOptions: '{count} options',
+  'editorOptions#one': '{count} option',
+  editorChosen: '{label} selected',
+  editorRemoved: '{label} removed',
   // ---- batch editing
   pendingCell: 'Pending change',
   batchFull: 'No more than {max} cells can be pending; commit or discard the pending changes first',
