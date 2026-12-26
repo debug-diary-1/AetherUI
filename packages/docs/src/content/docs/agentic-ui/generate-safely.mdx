@@ -48,6 +48,27 @@ Constrain model output with <a href={`${import.meta.env.BASE_URL}agent-ui.schema
 
 An action maps a documented custom event to an application-owned identifier. The model cannot provide callback code. Applications retain authority over what each identifier does.
 
+## Limits on every document
+
+| What | Limit |
+| --- | --- |
+| `id`, `slot`, action identifier, a property that holds ids | 200 characters |
+| Text child, text property | 20,000 characters |
+| All node text in a document | 200,000 characters |
+| Keys of one object | 1,000 |
+| Issues reported | 100 |
+
+Exceeding one gives `limit-exceeded` and nothing is rendered. Properties with a schema of their own, such as the data of a grid, have the limits listed [below](#data-grids) instead. If the document arrives as JSON text, `validateAgentUiJson(text, policy)` refuses a huge object or deep nesting before parsing it.
+
+## Ids
+
+An `id` starts with a letter, continues with letters, digits, `_` or `-`, and is unique within the document. The renderer never puts a document's id into the page as it is: every DOM id gets a prefix (`aeui-<n>-`, a new number for each render, returned as `idPrefix`), so a document cannot collide with the host's ids, define a global on `window`, or collide with another render. References between elements of the document (`ariaLabelledBy`, `ariaControls`, the selected tab of `ae-tabs`) are rewritten to match, and actions report the ids the document wrote.
+
+```ts
+const { idPrefix } = renderAgentUi(surface, modelOutput, options);
+surface.querySelector(`#${idPrefix}save`);
+```
+
 ## Data grids
 
 A document can describe a complete data grid: columns, rows, sort, filters and pinned columns. `<ae-grid>` comes from `@aetherui-kit/grid`, which the host installs and registers; `@aetherui-kit/agent` does not load it.
@@ -126,13 +147,15 @@ The validator rejects, with a code and a path such as `$.root.props.columns[2].w
 - sizes and numbers outside the limits above (`limit-exceeded`);
 - the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`);
 - an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than three open-ended repetitions (`unsafe-pattern`);
-- two columns with the same id (`duplicate-id`), and a sort, filter, group, range or view that names a column the document does not declare (`unknown-reference`).
+- two columns with the same id (`duplicate-id`), a column id that starts with `ae-grid:` or `pivot:`, which the grid keeps for columns of its own (`reserved-id`), and a sort, filter, group, range or view that names a column the document does not declare (`unknown-reference`);
+- `view` together with a separate `sort`, `filters`, `quickFilter`, `group` or `grandTotal`, `view.selection` with `selectedRowIds`, and `view.ranges` with `ranges` (`conflicting-properties`): `view` replaces the whole view, so the result would depend on the order of the keys. Use `view` or the separate properties;
+- a `locale`, `currency` or `timeZone` that `Intl` does not accept, such as `en_US` (`invalid-property`).
 
 ### Groups, totals and editing
 
 A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) appears on every group row once `group: [{ "column": "region" }]` is set, and on a total row with `grandTotal: true`. `tree: { "parentField": "manager" }` shows rows as a tree.
 
-`editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `maxLength`, `required`, `pattern`) make a column editable. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into the document's own inline `data`, which is the object the host passed to the renderer, and nowhere else.
+`editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `maxLength`, `required`, `pattern`) make a column editable. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
 
 Cell text in a generated grid is written by a model, so grids rendered from a document always copy with `guardFormulas` on: text a spreadsheet would run as a formula is prefixed with an apostrophe. A document cannot turn this off.
 
@@ -149,24 +172,27 @@ Grid events map to actions like any other event: selection, cell clicks and focu
 - properties and events absent from the canonical component catalog;
 - executable URL protocols;
 - empty action identifiers;
-- documents over the configured depth or node limits;
+- documents over the configured depth or node limits, and text or objects over the [limits on every document](#limits-on-every-document);
+- ids that repeat or contain anything but letters, digits, `_` and `-`;
 - cyclic or non-JSON property values;
 - structured properties that do not match their schema or exceed its limits, such as the columns and rows of a [data grid](#data-grids).
 
-The renderer builds DOM nodes with `document.createElement`, assigns validated properties, and never uses `innerHTML`.
+The renderer builds DOM nodes with `document.createElement`, assigns validated properties, and never uses `innerHTML`. It renders from a frozen plain copy that the validator takes while it reads each property once, never from the object it was given, so an input that changes or answers differently after validation cannot alter what is rendered. A property that throws when read becomes an issue, not an exception.
+
+A policy limit that is not a whole number of at least 1 (`NaN`, `Infinity`, a negative number) is ignored in favour of the default, and limits are capped at 10,000 nodes and 64 levels, so the policy cannot switch the checks off.
 
 `maxNodes` counts elements and text children, including the root and empty strings. Its default is 100, and the returned `nodeCount` follows the same rule. Component shadow DOM is excluded. `maxDepth` counts nested components, with the root at depth 1 (default limit: 12); `maxPropertyDepth` limits JSON property nesting (default: 32). Validation stops visiting siblings after exceeding the node budget and completes before replacing existing content. Bound incoming JSON size before parsing it as well.
 
 ## Machine-readable references
 
 - <a href={`${import.meta.env.BASE_URL}component-catalog.json`}><code>component-catalog.json</code></a> contains properties, events, slots, CSS parts, and CSS properties, the package each element comes from, and, for structured properties, their JSON schema, limits and an example document.
-- <a href={`${import.meta.env.BASE_URL}agent-ui.schema.json`}><code>agent-ui.schema.json</code></a> constrains structured model output.
+- <a href={`${import.meta.env.BASE_URL}agent-ui.schema.json`}><code>agent-ui.schema.json</code></a> constrains structured model output. It lists the allowed properties and action events of every component and rejects any other, as well as text over the limits above.
 - <a href={`${import.meta.env.BASE_URL}llms.txt`}><code>llms.txt</code></a> provides a compact model-oriented index.
 - <a href={`${import.meta.env.BASE_URL}llms-full.txt`}><code>llms-full.txt</code></a> contains the complete generated interface reference.
 
 ## MCP discovery
 
-`@aetherui-kit/mcp` exposes the same catalog and schema to MCP hosts, plus read-only tools for focused component lookup and agent document validation. `get_component` with `ae-grid` returns the grid's schemas, limits and example; `validate_agent_ui` applies them:
+`@aetherui-kit/mcp` exposes the same catalog and schema to MCP hosts, plus read-only tools for focused component lookup and agent document validation. `get_component` with `ae-grid` returns the grid's schemas, limits and example; `validate_agent_ui` applies them. A request may be up to 32 MiB (the host can raise this to 256 MiB with `AETHERUI_MCP_MAX_REQUEST_BYTES`); a larger one is answered with a JSON-RPC error whose `data.reason` is `too-large`, and the server keeps serving:
 
 ```json
 {
