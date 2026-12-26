@@ -68,6 +68,10 @@ export interface AgentUiValueSchema {
   readonly 'x-defines'?: string;
   /** The string (or, in `propertyNames`, each key) must be an id declared with `x-defines` of this kind. */
   readonly 'x-ref'?: string;
+  /** The string must not start with any of these prefixes, which the component keeps for its own ids. */
+  readonly 'x-reservedPrefixes'?: readonly string[];
+  /** The string must be accepted by `Intl` as a language tag, a currency code or a time zone. */
+  readonly 'x-intl'?: 'locale' | 'currency' | 'timeZone';
 }
 
 export interface AgentUiPropertyContract {
@@ -76,6 +80,11 @@ export interface AgentUiPropertyContract {
   type: string;
   /** When present, the value is checked against this schema instead of the `type` text. */
   schema?: AgentUiValueSchema;
+  /**
+   * `id`: the value becomes the element's DOM id. `idrefs`: the value is one or more ids,
+   * separated by spaces, of elements in the same document. Both are rendered with the id prefix.
+   */
+  idRole?: 'id' | 'idrefs';
 }
 
 export interface AgentUiEventContract {
@@ -97,14 +106,28 @@ export interface AgentUiComponentContract {
   defaults?: {
     readonly [name: string]: AgentUiJsonValue | { readonly [key: string]: AgentUiJsonValue };
   };
+  /**
+   * Properties that may not be set together: `property` (or, with `key`, `property` holding
+   * that key) excludes each property named in `with`.
+   */
+  conflicts?: readonly {
+    readonly property: string;
+    readonly key?: string;
+    readonly with: readonly string[];
+  }[];
 }
 
+/**
+ * Limits a host may tighten or relax. A value that is not a whole number of at least 1 (NaN,
+ * Infinity, a negative number, text) is ignored and the default applies; values above the
+ * ceiling are lowered to it.
+ */
 export interface AgentUiPolicy {
-  /** Maximum component nesting, counting the root as 1. Default: 12. */
+  /** Maximum component nesting, counting the root as 1. Default: 12. Ceiling: 64. */
   maxDepth?: number;
-  /** Maximum rendered element and text nodes, including the root. Default: 100. */
+  /** Maximum rendered element and text nodes, including the root. Default: 100. Ceiling: 10,000. */
   maxNodes?: number;
-  /** Maximum nesting within each JSON property value. Default: 32. */
+  /** Maximum nesting within each JSON property value. Default: 32. Ceiling: 64. */
   maxPropertyDepth?: number;
   allowedComponents?: readonly string[];
   allowedUrlProtocols?: readonly string[];
@@ -125,11 +148,14 @@ export interface AgentUiValidationIssue {
     | 'unsafe-pattern'
     | 'unknown-reference'
     | 'duplicate-id'
+    | 'reserved-id'
+    | 'conflicting-properties'
     | 'limit-exceeded';
   message: string;
 }
 
 export type AgentUiValidationResult =
+  /** `document` is a frozen plain copy of the input, taken while it was checked. */
   | { ok: true; document: AgentUiDocument; nodeCount: number }
   | { ok: false; issues: AgentUiValidationIssue[] };
 
@@ -148,10 +174,21 @@ export interface AgentUiAction {
 
 export interface AgentUiRenderOptions extends AgentUiPolicy {
   onAction?: (action: AgentUiAction) => void;
+  /**
+   * Put in front of every DOM id the document sets, so its ids cannot collide with the page's
+   * or become global names on `window`. Default: `aeui-<n>-`, different for every render.
+   * Letters, digits, `_` and `-`, starting with a letter, at most 64 characters; anything else
+   * is ignored. An empty string turns the prefix off.
+   */
+  idPrefix?: string;
 }
 
 export interface AgentUiRenderResult {
   element: HTMLElement;
+  /** The prefix of the DOM ids: the node with `id: "save"` is `#${idPrefix}save`. */
+  idPrefix: string;
+  /** The frozen copy of the document that was validated and rendered. */
+  document: AgentUiDocument;
   /** Number of element and text nodes created from the document (excludes shadow DOM). */
   nodeCount: number;
   dispose(): void;

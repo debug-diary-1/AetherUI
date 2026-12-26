@@ -17,7 +17,7 @@
 
 const MAX_PATTERN = 256;
 /** Combinations of repetition lengths and alternatives a pattern may have. */
-const MAX_PATTERN_WAYS = 2 ** 20;
+const MAX_PATTERN_WAYS = 2 ** 18;
 /** What an open-ended or wide repetition counts as: text checked against a pattern is short. */
 const WIDE_REPETITION = 64;
 const MAX_GROUP_DEPTH = 16;
@@ -61,7 +61,8 @@ function compiles(source: string): boolean {
  *
  * A backtracking matcher can try every combination of the lengths its optional and repeated
  * parts may take, so the check multiplies those choices and refuses a pattern whose product
- * exceeds about a million: a part that may repeat counts once per length it can take (`a?` 2,
+ * exceeds 2^18 (three open-ended repetitions and nothing more; the grid allows four times
+ * that): a part that may repeat counts once per length it can take (`a?` 2,
  * `\d{1,3}` 3), an open-ended or wide one (`+`, `*`, `{2,}`) as 64, a group once per
  * alternative. Refused outright: a repeated group that contains a repetition of variable length
  * or an alternation (`(a+)+`, `(a|ab)*`), backreferences, lookarounds and named groups,
