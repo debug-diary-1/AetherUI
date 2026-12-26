@@ -1079,15 +1079,16 @@ export class AeGrid extends LitElement {
   }
 
   /**
-   * Notes on cells: `[{ rowId, columnId, text, author?, time? }, …]`. The application owns the
-   * list; with `editMode="apply"` the grid replaces it with a changed copy when the user adds,
-   * edits or deletes a note. At most 100,000 notes of at most 2,000 characters are used.
+   * Notes on cells: `[{ rowId, columnId, text, author?, time? }, …]`, or null (the default) for a
+   * grid without notes. The application owns the list; with `editMode="apply"` the grid changes
+   * the assigned array in place when the user adds, edits or deletes a note. At most 100,000
+   * notes of at most 2,000 characters are used.
    */
-  get notes(): AeGridNote[] {
+  get notes(): AeGridNote[] | null {
     return this._cfn.notes.list;
   }
 
-  set notes(value: AeGridNote[]) {
+  set notes(value: AeGridNote[] | null) {
     const old = this.notes;
     this._cfn.notes.list = value;
     this.requestUpdate('notes', old);

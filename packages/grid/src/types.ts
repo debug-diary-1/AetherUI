@@ -729,11 +729,6 @@ export interface AeGridExportOptions {
   values?: 'raw' | 'formatted';
   /** When set, the browser also saves the file under this name (the extension is added if missing). */
   downloadFileName?: string;
-  /**
-   * Notes slice: also write the cell notes (`grid.notes`). XLSX: as cell comments. CSV: as a last
-   * column with the notes of the row. Default `false`.
-   */
-  notes?: boolean;
   /** Aborts the export; the returned promise rejects with an `AbortError`. */
   signal?: AbortSignal;
 }

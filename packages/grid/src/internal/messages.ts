@@ -271,8 +271,8 @@ export const DEFAULT_MESSAGES = {
   findPosition: '{current} of {count}',
   findPositionCapped: '{current} of {count}+',
   findSearching: 'Searching…',
-  noteMarker: 'Has a note',
-  notePopupLabel: 'Note',
+  /** What assistive technology reads after a cell that has a note. */
+  noteDescription: 'Note: {text}',
   noteEditorLabel: 'Note for {column}',
   noteText: 'Note text',
   noteSave: 'Save',
@@ -281,12 +281,6 @@ export const DEFAULT_MESSAGES = {
   noteBy: '{author}, {time}',
   noteSaved: 'Note saved',
   noteDeleted: 'Note deleted',
-  noteRequested: 'Note change requested',
-  noteNone: 'This cell has no note',
-  /** Header of the CSV column that holds the notes of a row. */
-  notesColumn: 'Notes',
-  /** One note in that column. */
-  noteInColumn: '{column}: {text}',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;

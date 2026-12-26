@@ -135,9 +135,6 @@ describe('ae-grid context menu', () => {
         'Edit cell',
         'Clear cell',
         'Select all',
-        'Show note',
-        'Add note…',
-        'Delete note',
         'Sort',
         'Filter by this value',
         "Clear this column's filter",
@@ -149,11 +146,10 @@ describe('ae-grid context menu', () => {
       ]);
       // Focus is on the first item.
       expect(activeLabel(grid)).to.equal('Copy');
-      // Nothing here can be edited, nothing is filtered, and there is no note.
+      // Nothing here can be edited and nothing is filtered.
       expect(disabled(grid, 'Edit cell')).to.equal(true);
       expect(disabled(grid, 'Clear cell')).to.equal(true);
       expect(disabled(grid, "Clear this column's filter")).to.equal(true);
-      expect(disabled(grid, 'Show note')).to.equal(true);
       expect(disabled(grid, 'Copy')).to.equal(false);
       expect(requests).to.deep.equal([
         {
@@ -210,7 +206,7 @@ describe('ae-grid context menu', () => {
       press(grid, 's');
       expect(activeLabel(grid)).to.equal('Select all');
       press(grid, 's');
-      expect(activeLabel(grid)).to.equal('Show note');
+      expect(activeLabel(grid)).to.equal('Sort');
       await pause(650);
       // Several letters typed quickly match a longer prefix.
       press(grid, 'h');

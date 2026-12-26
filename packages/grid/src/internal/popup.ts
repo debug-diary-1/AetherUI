@@ -158,7 +158,10 @@ export function openPopup(options: PopupOptions): Popup {
   el.addEventListener('contextmenu', (event) => {
     event.stopPropagation();
     // Text fields keep the browser's menu (paste, spelling); nothing else here has one.
-    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+    // (Context menu, find and notes slice: the note editor is a textarea.)
+    const field =
+      event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (!field) event.preventDefault();
   });
   el.addEventListener('focusin', (event) => {
     if (event.target instanceof HTMLElement) lastFocus = event.target;
