@@ -218,9 +218,36 @@ A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `f
 - A `link` must resolve to http, https or mailto (`unsafe-url`): write the scheme out in `hrefTemplate`, or let `hrefField` name a field whose values are such addresses.
 - An `image` shows only pictures the document carries, as `data:image/...;base64,` URLs of at most 2,000 characters. A remote address is refused: the reader's browser would request it, which tells its owner that the document was opened.
 - `contextMenu` lists built-in items by id, custom items (`{ id, label }`, reported by `ae-grid-context-menu-action`) and submenus; `notes` attaches text to cells; `find`, `advancedFilter`, `rowFilter`, `sideBar`, `fillHandle`, `editBatch` and the editors `richSelect`, `datetime`, `time` and `checkbox` are data as well.
-- Not available: `cell.kind: "custom"` and `allowCustomCells` (code registered in the page), `editor.asyncOptions` (the page answers the requests) and `editor.multiple` (a cell of a document holds one value).
+- Not available: `editor.asyncOptions` (the page answers the requests) and `editor.multiple` (a cell of a document holds one value).
 
-Server-side rows (`remote`), the texts of the grid's own controls (`messages`) and custom cell renderers (`allowCustomCells`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
+Pages, charts and merged cells are data too:
+
+```json
+{
+  "ariaLabel": "Orders",
+  "rowId": "id",
+  "columns": [
+    { "id": "id", "header": "Order" },
+    { "id": "region", "header": "Region", "rowSpan": true },
+    { "id": "amount", "header": "Amount", "type": "number" }
+  ],
+  "pagination": { "pageSize": 25, "pageSizes": [25, 50, 100] },
+  "charts": [
+    { "id": "by-region", "type": "column", "category": "region", "series": ["amount"], "title": "Amount by region" }
+  ],
+  "view": { "sort": [{ "column": "region", "direction": "asc" }], "pagination": { "page": 2 } }
+}
+```
+
+- `pagination` shows the rows a page at a time: `true`, or `{ pageSize, page, pageSizes, pager, keepGroups }`. The page on display belongs to the view (`view.pagination: { page, pageSize }`), so next to a `view` the page is written there. There are no `page`, `pageSize` or `pageInfo` properties; a document that writes one is told to use `pagination`.
+- `charts` draws up to 8 charts of the rows. Every chart needs an `id` and, unless it charts a pivot (`source: "pivot"`), `series`: number columns, or any column with `aggregate: "count"`. A chart draws one value per series and category: `series` times `maxCategories` (100 when left out) is at most 5,000 for one chart, where the grid would otherwise cut the categories, and 10,000 for all charts of a document (`limit-exceeded`). `charting: true` lets the user create charts too.
+- `rowSpan` merges equal values over rows and `colSpan` lets a cell cover the next columns: a number, `{ field }`, or up to 20 `rules` with a `when` condition. Columns with `rowSpan`, times the rows (at most 8,192), times all `colSpan` rules must stay within 4,000,000 (`limit-exceeded`): together they cost the grid work that neither costs alone.
+- A filter can be a condition and a list of values at once (`{ "kind": "combined", "condition": ..., "set": ... }`), a group can keep its first `limit` groups, and a sparkline can mark `points` (`first`, `last`, `min`, `max`, `negative`).
+- `rowDrop: true` lets a user drop rows from another grid. Such a grid cannot have an `image` column: a dropped row is not written by the document.
+
+Components that code in the page registered are not available to a document, whatever their kind: `cell.kind: "custom"`, `editor.kind: "custom"`, `headerCell`, `filterPanel`, a filter or a side bar panel of `kind: "custom"`, `content` on a menu item, `statusItems` and `overlays`. A grid runs one only after the page turned that kind on for it (`allowCustomCells`, `allowCustomEditors` and the other `allowCustom...` properties), and the renderer creates the grid of a document, so no page has; nor can a document know which names a page registered. Each is refused with that reason, and the built-in filter inside a custom filter is not accepted in its place: write the built-in filter itself.
+
+Server-side rows (`remote`, and `detail.remote`), the texts of the grid's own controls (`messages`) and the `allowCustom...` switches stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
 
 `editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `rows`, `maxLength`, `required`, `pattern`) make a column editable; `kind: "textarea"` edits text on several lines, and `min` and `max` take strings of digits for whole numbers beyond 2^53. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
 
