@@ -26,7 +26,10 @@ const SLICE_MS = 8;
 const CLOCK_EVERY = 256;
 /** Pieces of matching text marked in one cell. */
 const MAX_MARKS = 50;
-/** Up to this many cells a query typed into the bar is searched at once, without a pause. */
+/**
+ * Up to this many cells a search is counted in one go, without a look at the clock: the count
+ * of a small grid is never an interim one, however late the machine's timers are.
+ */
 const INSTANT_CELLS = 50000;
 const TYPING_DELAY = 150;
 
@@ -640,6 +643,7 @@ export function findPart(): FindPart {
     const width = s.cols.length;
     let row = 0;
     let cells = 0;
+    const instant = count * Math.max(1, width) <= INSTANT_CELLS;
     // Server-side rows: only the loaded rows can be searched, and only they are walked, so the
     // work is bounded by what is here and not by the number of rows the server has.
     const spans = s.view.loadedSpans ? s.view.loadedSpans(0, count - 1) : null;
@@ -677,7 +681,7 @@ export function findPart(): FindPart {
           }
           cells += width;
         }
-        if (cells >= CLOCK_EVERY) {
+        if (!instant && cells >= CLOCK_EVERY) {
           cells = 0;
           if (slicer.due) {
             row++;
