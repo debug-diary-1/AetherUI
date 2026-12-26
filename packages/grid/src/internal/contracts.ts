@@ -378,10 +378,11 @@ export interface GridHost {
    */
   setHeaderExtra(height: number): void;
   /**
-   * Distinct values of a column over all source rows, with row counts. Runs where the pipeline
-   * runs (a Worker for large data). Resolves to null when the data was replaced meanwhile.
+   * Distinct values of a column with row counts, over the rows that pass the other columns'
+   * filters and the quick filter. Runs where the pipeline runs (a Worker for large data).
+   * Resolves to null when the data was replaced meanwhile.
    */
-  distinct(col: Col, limit: number): Promise<DistinctValues | null>;
+  distinct(col: Col, limit: number, options?: DistinctOptions): Promise<DistinctValues | null>;
 
   // ---- range selection, clipboard and export slice
   /** Top of the body viewport in virtual (unscaled) pixels; `virtualTop - scrollOffset` is its offset inside `body`. */
@@ -455,8 +456,18 @@ export interface DistinctValues {
   first: number[];
   /** Number of rows whose value is empty. */
   blanks: number;
-  /** Number of distinct non-empty values in the column (may exceed `values.length`). */
+  /** Number of distinct non-empty values counted (matching the search, when there is one). */
   distinct: number;
+  /** How many of them are not in `values` because of the limit. */
+  more: number;
+}
+
+/** What a set filter's value list asks for beyond the most frequent values. */
+export interface DistinctOptions {
+  /** Only values whose text contains this (case-insensitive), searched over all of them. */
+  search?: string;
+  /** Filter keys that are listed whatever their rank, when the column holds them. */
+  keep?: Array<string | number>;
 }
 
 /**

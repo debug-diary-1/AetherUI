@@ -1,6 +1,7 @@
 import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type {
   Col,
+  DistinctOptions,
   DistinctValues,
   GroupQuery,
   PipelineQuery,
@@ -10,6 +11,7 @@ import type {
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
 import type {
+  CoreDistinctOptions,
   CoreFilter,
   CoreGroupRequest,
   CoreGroups,
@@ -20,6 +22,12 @@ import type {
 import { IndexView } from './row-view.js';
 import { defaultEditor } from './edit-spec.js';
 import { warn } from './warn.js';
+
+/** A distinct-values request: what the panel asks for, plus the filters that decide which rows count. */
+export interface DistinctRequest extends DistinctOptions {
+  /** Filters and quick filter of the view without the column's own filter; no sort, no groups. */
+  query?: PipelineQuery;
+}
 
 /** From this many rows on, filtering and sorting run in a Worker instead of on the main thread. */
 export const WORKER_ROW_THRESHOLD = 50_000;
@@ -269,7 +277,12 @@ export class Pipeline {
   private distinctSeq = 0;
   private distinctWaiting = new Map<
     number,
-    { col: Col; limit: number; resolve: (result: DistinctValues | null) => void }
+    {
+      col: Col;
+      limit: number;
+      options: DistinctRequest | undefined;
+      resolve: (result: DistinctValues | null) => void;
+    }
   >();
   /** Key columns the last query read. */
   private lastNeeded = new Set<string>();
@@ -845,7 +858,9 @@ export class Pipeline {
       const waiting = this.distinctWaiting.get(message.d);
       if (!waiting) return;
       this.distinctWaiting.delete(message.d);
-      waiting.resolve(message.res ?? this.distinctLocal(waiting.col, waiting.limit));
+      waiting.resolve(
+        message.res ?? this.distinctLocal(waiting.col, waiting.limit, waiting.options),
+      );
       return;
     }
     const flight = this.inFlight;
@@ -876,7 +891,9 @@ export class Pipeline {
     if (flight && settle) settle(this.runLocal(flight.request, flight.needed, flight.group));
     const waiting = [...this.distinctWaiting.values()];
     this.distinctWaiting.clear();
-    for (const entry of waiting) entry.resolve(this.distinctLocal(entry.col, entry.limit));
+    for (const entry of waiting) {
+      entry.resolve(this.distinctLocal(entry.col, entry.limit, entry.options));
+    }
   }
 
   // ---- column menus slice: distinct values for the set filter
@@ -888,37 +905,66 @@ export class Pipeline {
     for (const entry of waiting) entry.resolve(null);
   }
 
-  private distinctLocal(col: Col, limit: number): DistinctValues | null {
+  /**
+   * What the core is told for a distinct-values request: the search text, the values to keep,
+   * and the other filters as a request of their own (with the key columns it reads).
+   */
+  private distinctOptions(options: DistinctRequest | undefined): {
+    core: CoreDistinctOptions | undefined;
+    needed: Map<string, Col>;
+  } {
+    const needed = new Map<string, Col>();
+    if (!options) return { core: undefined, needed };
+    const core: CoreDistinctOptions = {};
+    if (options.search) core.search = options.search.toLowerCase();
+    if (options.keep && options.keep.length > 0) core.keep = options.keep;
+    const query = options.query;
+    if (query && (query.filters.length > 0 || query.quickFilter.trim())) {
+      // The same filters the view runs with, so nothing that is handed over for them changes.
+      const built = this.build(query);
+      if (built.none) built.request.none = true;
+      core.req = built.request;
+      for (const [id, col] of built.needed) needed.set(id, col);
+    }
+    return { core, needed };
+  }
+
+  private distinctLocal(col: Col, limit: number, options?: DistinctRequest): DistinctValues | null {
     const source = this.source;
     if (!source) return null;
     const id = keyId(col);
-    if (!this.localCols.has(id)) {
-      this.local.setColumn(id, this.keyColumn(col));
-      this.localCols.add(id);
+    const { core, needed } = this.distinctOptions(options);
+    needed.set(id, col);
+    for (const [key, keyCol] of needed) {
+      if (this.localCols.has(key)) continue;
+      this.local.setColumn(key, this.columnFor(key, keyCol));
+      this.localCols.add(key);
     }
-    return this.local.distinct(id, source.rowCount, limit);
+    return this.local.distinct(id, source.rowCount, limit, core);
   }
 
   /**
-   * Distinct values of a column over all source rows with their row counts, the `limit` most
-   * frequent first. Counted in the Worker for large data, like filtering and sorting. Resolves to
-   * null when the source was replaced before the answer arrived.
+   * Distinct values of a column with their row counts, the `limit` most frequent first. With
+   * `options.query` only rows passing its filters and quick filter are counted (the caller
+   * leaves the column's own filter out); `options.search` and `options.keep` are described on
+   * `DistinctOptions`. Counted in the Worker for large data, like filtering and sorting. Resolves
+   * to null when the source was replaced before the answer arrived.
    */
-  distinct(col: Col, limit: number): Promise<DistinctValues | null> {
+  distinct(col: Col, limit: number, options?: DistinctRequest): Promise<DistinctValues | null> {
     const source = this.source;
     if (!source) return Promise.resolve(null);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
-    if (!worker) return Promise.resolve(this.distinctLocal(col, limit));
+    if (!worker) return Promise.resolve(this.distinctLocal(col, limit, options));
     const id = ++this.distinctSeq;
     const result = new Promise<DistinctValues | null>((resolve) => {
-      this.distinctWaiting.set(id, { col, limit, resolve });
+      this.distinctWaiting.set(id, { col, limit, options, resolve });
     });
-    void this.sendDistinct(worker, id, col, source.rowCount, limit);
+    void this.sendDistinct(worker, id, col, source.rowCount, limit, options);
     return result;
   }
 
   /**
-   * Hand the column over like a filter or sort would (in slices, sharing a hand-over that is
+   * Hand the columns over like a filter or sort would (in slices, sharing a hand-over that is
    * already under way), then ask the Worker to count. A request that was answered meanwhile
    * (the source was replaced, or the Worker failed and the count was done here) is left alone.
    */
@@ -928,13 +974,26 @@ export class Pipeline {
     col: Col,
     rowCount: number,
     limit: number,
+    options: DistinctRequest | undefined,
   ): Promise<void> {
     const key = keyId(col);
     try {
-      const complete = await this.handOver(worker, key, col);
-      if (!this.distinctWaiting.has(id)) return;
-      if (!complete || this.worker !== worker) throw new Error('a column could not be handed over');
-      worker.postMessage({ t: 'distinct', id, col: key, n: rowCount, limit });
+      // Number columns the other filters read are looked through in slices first (see `run`).
+      const pending = options && options.query ? this.unscanned(options.query) : [];
+      if (pending.length > 0) {
+        await Promise.all(pending.map((entry) => this.scan(entry)));
+        if (!this.distinctWaiting.has(id)) return;
+      }
+      const { core, needed } = this.distinctOptions(options);
+      needed.set(key, col);
+      for (const [neededKey, neededCol] of needed) {
+        const complete = await this.handOver(worker, neededKey, neededCol);
+        if (!this.distinctWaiting.has(id)) return;
+        if (!complete || this.worker !== worker) {
+          throw new Error('a column could not be handed over');
+        }
+      }
+      worker.postMessage({ t: 'distinct', id, col: key, n: rowCount, limit, o: core });
     } catch (error) {
       if (this.distinctWaiting.has(id)) this.onWorkerFailure(String(error));
     }

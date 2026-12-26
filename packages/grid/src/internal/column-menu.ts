@@ -372,7 +372,7 @@ export function columnMenuLayer(): GridLayer {
       col,
       current: grid.filters[col.id],
       apply: (filter) => setFilter(col.id, filter),
-      distinct: () => host.distinct(col, MAX_SET_FILTER_VALUES),
+      distinct: (request) => host.distinct(col, MAX_SET_FILTER_VALUES, request),
       labelOf: (sourceIndex) => host.text(sourceIndex, col),
       locale: grid.locale || undefined,
       close: () => closeCurrent(true),

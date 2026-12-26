@@ -149,6 +149,21 @@ export interface CoreDistinct {
   first: number[];
   blanks: number;
   distinct: number;
+  /** Counted (and matching) distinct values that are not in `values` because of the limit. */
+  more: number;
+}
+
+/** What a distinct-values request may add to "every value of every row". */
+export interface CoreDistinctOptions {
+  /** Count only the rows that pass these filters (the other columns' filters). */
+  req?: CoreRequest;
+  /** Lower-cased text; only values containing it are returned. */
+  search?: string;
+  /**
+   * Values to return even when they are not among the most frequent, or when no counted row
+   * holds them (count 0), as long as some row of the column does.
+   */
+  keep?: Array<string | number>;
 }
 
 export interface PipelineCore {
@@ -167,7 +182,12 @@ export interface PipelineCore {
   reset(): void;
   run(request: CoreRequest): CoreResult;
   /** Count the distinct values of a key column and keep the `limit` most frequent. */
-  distinct(col: string, rowCount: number, limit: number): CoreDistinct;
+  distinct(
+    col: string,
+    rowCount: number,
+    limit: number,
+    options?: CoreDistinctOptions,
+  ): CoreDistinct;
   /** Cell editing: overwrite keys of a stored column at these source indices. */
   patch(id: string, indices: ArrayLike<number>, values: ArrayLike<unknown>): void;
   /** Cell editing: forget a stored column; it is sent again before the next run that needs it. */
@@ -970,20 +990,32 @@ export function pipelineCore(): PipelineCore {
 
   /**
    * Column menus slice: distinct values of one key column with their row counts, the `limit` most
-   * frequent first (ties in ascending value order, so the result is deterministic).
+   * frequent first (ties in ascending value order, so the result is deterministic). With
+   * `options.req` only rows passing those filters are counted; with `options.search` only values
+   * whose text contains it are returned; `options.keep` names values that are returned whatever
+   * their rank (see `CoreDistinctOptions`).
    */
-  function distinctValues(colId: string, rowCount: number, limit: number): CoreDistinct {
+  function distinctValues(
+    colId: string,
+    rowCount: number,
+    limit: number,
+    options?: CoreDistinctOptions,
+  ): CoreDistinct {
     const col = store[colId];
     const values: Array<string | number> = [];
     const counts: number[] = [];
     const first: number[] = [];
     let blanks = 0;
+    const slots = new Map<string | number, number>();
+    const text = !!col && col.kind === 's';
+    const n = col ? Math.min(rowCount, col.data.length) : 0;
     if (col) {
       const data = col.data;
-      const text = col.kind === 's';
-      const n = Math.min(rowCount, data.length);
-      const slots = new Map<string | number, number>();
-      for (let i = 0; i < n; i++) {
+      const rows = options && options.req ? filterStage(options.req) : null;
+      const total = rows ? rows.length : n;
+      for (let k = 0; k < total; k++) {
+        const i = rows ? rows[k] : k;
+        if (i >= n) continue;
         let v = data[i] as string | number | null | undefined;
         if (text) {
           if (v === null || v === undefined || v === '') {
@@ -1008,14 +1040,52 @@ export function pipelineCore(): PipelineCore {
           counts[slot]++;
         }
       }
+      // Values to keep that no counted row holds: listed with a count of 0 when some other row
+      // of the column holds them (found in one pass that stops at the last one).
+      if (rows && options && options.keep && options.keep.length > 0) {
+        const missing = new Set<string | number>();
+        for (let k = 0; k < options.keep.length; k++) {
+          const key = options.keep[k];
+          if (!slots.has(key)) missing.add(key);
+        }
+        for (let i = 0; i < n && missing.size > 0; i++) {
+          let v = data[i] as string | number | null | undefined;
+          if (v === null || v === undefined || v !== v) continue;
+          if (!text) v = (v as number) + 0;
+          if (!missing.has(v as string | number)) continue;
+          missing.delete(v as string | number);
+          slots.set(v as string | number, values.length);
+          values.push(v as string | number);
+          counts.push(0);
+          first.push(i);
+        }
+      }
     }
-    const total = values.length;
     const order: number[] = [];
-    for (let j = 0; j < total; j++) order.push(j);
+    const needle = options && options.search ? options.search : '';
+    const date = !!col && col.type === 'date';
+    for (let j = 0; j < values.length; j++) {
+      if (needle) {
+        const v = values[j];
+        // Text as it is; a number by its digits; a date by its ISO 8601 text.
+        let shown: string;
+        if (text) shown = (v as string).toLowerCase();
+        else if (date && Math.abs(v as number) <= 8.64e15) {
+          shown = new Date(v as number).toISOString().toLowerCase();
+          if (shown.slice(10) === 't00:00:00.000z') shown = shown.slice(0, 10);
+        } else shown = String(v).toLowerCase();
+        if (shown.indexOf(needle) < 0) continue;
+      } else if (counts[j] === 0) {
+        // Kept values without a counted row are added after the ranking.
+        continue;
+      }
+      order.push(j);
+    }
     order.sort(function (a, b) {
       if (counts[a] !== counts[b]) return counts[b] - counts[a];
       return values[a] < values[b] ? -1 : values[a] > values[b] ? 1 : 0;
     });
+    const total = order.length;
     const keep = Math.max(0, Math.min(total, limit));
     const out: CoreDistinct = {
       values: [],
@@ -1023,11 +1093,26 @@ export function pipelineCore(): PipelineCore {
       first: [],
       blanks: blanks,
       distinct: total,
+      more: total - keep,
     };
+    const taken = new Set<number>();
     for (let j = 0; j < keep; j++) {
+      taken.add(order[j]);
       out.values.push(values[order[j]]);
       out.counts.push(counts[order[j]]);
       out.first.push(first[order[j]]);
+    }
+    if (!needle && options && options.keep) {
+      for (let k = 0; k < options.keep.length; k++) {
+        const slot = slots.get(options.keep[k]);
+        if (slot === undefined || taken.has(slot)) continue;
+        taken.add(slot);
+        out.values.push(values[slot]);
+        out.counts.push(counts[slot]);
+        out.first.push(first[slot]);
+        // A kept value that was counted is no longer one of the values left out.
+        if (counts[slot] > 0) out.more--;
+      }
     }
     return out;
   }
@@ -1803,7 +1888,7 @@ export function workerSource(): string {
     'postMessage({id:m.id,index:r.index,groups:g},t)}' +
     'catch(err){postMessage({id:m.id,error:String(err)})}}' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
-    'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit)})}' +
+    'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +
     'catch(err){postMessage({d:m.id,error:String(err)})}}};'
   );
 }

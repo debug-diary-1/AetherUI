@@ -6,13 +6,15 @@
 import type { AeGridFilter } from '../types.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
-import type { Col, DistinctValues } from './contracts.js';
+import type { Col, DistinctOptions, DistinctValues } from './contracts.js';
 import { toEpoch, toNumber } from './format.js';
 import { h } from './popup.js';
 
 /** Most distinct values a set filter lists. */
 export const MAX_SET_FILTER_VALUES = 1000;
 const INPUT_DELAY = 250;
+/** Pause in typing before a search over all values of a cut list is sent. */
+const SEARCH_DELAY = 200;
 const MAX_LABEL = 200;
 
 type Op = readonly [op: string, label: string, phrase: string];
@@ -143,7 +145,11 @@ export interface FilterPanelOptions {
   current: AeGridFilter | undefined;
   /** Set the column's filter, or remove it with null. */
   apply(filter: AeGridFilter | null): void;
-  distinct(): Promise<DistinctValues | null>;
+  /**
+   * The column's values with their row counts: the most frequent ones (and those in `keep`), or
+   * with `search` the ones containing that text, looked for among all values.
+   */
+  distinct(request?: DistinctOptions): Promise<DistinctValues | null>;
   /** Formatted text of the column's cell in a source row. */
   labelOf(sourceIndex: number): string;
   locale: string | undefined;
@@ -303,13 +309,69 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const selectAllField = h('label', 'popup-check');
   selectAllField.append(selectAll, selectAllLabel);
   const note = h('div', 'popup-note', { part: 'popup-note' }, 'Loading values…');
+  /** The list without a search: the most frequent values and the selected ones. */
   let all: ValueItem[] = [];
+  /** The items of `all` by key, so that a search result and the list share one item per value. */
+  const byKey = new Map<string | number | null, ValueItem>();
   let visible: ValueItem[] = [];
-  /** Values of the current filter that the list does not show (only when the list is cut). */
+  /** Values of the current filter that no listed item stands for (only when the list is cut). */
   let extras: Array<string | number | boolean | null> = [];
   let truncated = false;
   let loaded = false;
   let loading = false;
+  /** What the note says about the list without a search. */
+  let listNote = '';
+  /** Searches over all values (a cut list only): the latest request, and its delay. */
+  let searchSeq = 0;
+  let searchTimer = 0;
+  const format = new Intl.NumberFormat(options.locale);
+  const collator = new Intl.Collator(options.locale, { numeric: true });
+
+  const sortItems = (items: ValueItem[]) => {
+    items.sort((a, b) => {
+      // (Blanks) first.
+      if (a.key === null || b.key === null) return a.key === null ? (b.key === null ? 0 : -1) : 1;
+      if (col.type !== 'text') return (a.key as number) - (b.key as number);
+      return collator.compare(a.label, b.label) || (a.label < b.label ? -1 : 1);
+    });
+  };
+  /** Items for the values of an answer; a value that is already listed keeps its item. */
+  const itemsOf = (result: DistinctValues): ValueItem[] => {
+    const items: ValueItem[] = [];
+    const extraKeys = new Set(extras.map((value) => setKey(col, value)));
+    for (let i = 0; i < result.values.length; i++) {
+      const key = result.values[i];
+      const known = byKey.get(key);
+      if (known) {
+        items.push(known);
+        continue;
+      }
+      const text = col.type === 'text' ? String(key) : options.labelOf(result.first[i]);
+      items.push({
+        key,
+        value: col.type === 'boolean' ? key === 1 : key,
+        label: (text || String(key)).slice(0, MAX_LABEL),
+        detail: format.format(result.counts[i]),
+        checked: extraKeys.has(key),
+      });
+    }
+    sortItems(items);
+    return items;
+  };
+  /** A value chosen from search results joins the list, so it is still there without the search. */
+  const adopt = (items: readonly ValueItem[]) => {
+    let added = false;
+    for (const item of items) {
+      if (byKey.has(item.key)) continue;
+      byKey.set(item.key, item);
+      all.push(item);
+      added = true;
+    }
+    if (!added) return;
+    sortItems(all);
+    const listed = new Set(all.map((item) => item.key));
+    extras = extras.filter((value) => !listed.has(setKey(col, value)));
+  };
 
   const syncSelectAll = () => {
     const checked = visible.filter((item) => item.checked).length;
@@ -327,20 +389,62 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     const list = [...checked, ...extras];
     apply(list.length ? { kind: 'set', values: list } : null);
   };
-  const list = createCheckList<ValueItem>('Values', (items, checked) => {
+  const toggle = (items: readonly ValueItem[], checked: boolean) => {
     for (const item of items) item.checked = checked;
+    adopt(items);
     syncSelectAll();
     commitValues();
-  });
+  };
+  const list = createCheckList<ValueItem>('Values', toggle);
   values.append(search, selectAllField, list.el, note);
 
-  const showVisible = () => {
-    const needle = search.value.trim().toLowerCase();
-    visible = needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
-    selectAllLabel.textContent = needle ? 'Select all search results' : 'Select all';
+  const show = (items: ValueItem[], text: string, searching: boolean) => {
+    visible = items;
+    selectAllLabel.textContent = searching ? 'Select all search results' : 'Select all';
+    note.textContent = text;
+    note.hidden = !text;
     list.setItems(visible);
     syncSelectAll();
     options.resized();
+  };
+  /** A cut list cannot be searched here: ask for the matches among all values. */
+  const searchAll = (needle: string) => {
+    const seq = ++searchSeq;
+    values.setAttribute('aria-busy', 'true');
+    void options.distinct({ search: needle }).then((result) => {
+      if (seq !== searchSeq) return;
+      values.removeAttribute('aria-busy');
+      if (!result) {
+        show([], 'The values are not available because the data changed.', true);
+        return;
+      }
+      const found = itemsOf(result);
+      const blank = byKey.get(null);
+      if (blank && blank.label.toLowerCase().includes(needle)) found.unshift(blank);
+      show(
+        found,
+        result.more > 0
+          ? `${format.format(result.values.length)} of ${format.format(result.distinct)} matching values are listed; ${format.format(result.more)} more match. Type more to narrow the search.`
+          : '',
+        true,
+      );
+    });
+  };
+  const showVisible = () => {
+    const needle = search.value.trim().toLowerCase();
+    clearTimeout(searchTimer);
+    if (truncated && needle) {
+      searchTimer = window.setTimeout(() => searchAll(needle), SEARCH_DELAY);
+      return;
+    }
+    // Whatever search is under way no longer matters.
+    searchSeq++;
+    values.removeAttribute('aria-busy');
+    show(
+      needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all,
+      listNote,
+      needle !== '',
+    );
   };
   const resetChecks = () => {
     const filter = current && current.kind === 'set' ? current : undefined;
@@ -352,15 +456,22 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       return;
     }
     const keys = new Set(filter.values.map((value) => setKey(col, value)));
-    const listed = new Set(all.map((item) => item.key));
     for (const item of all) item.checked = keys.has(item.key);
-    if (truncated) extras = filter.values.filter((value) => !listed.has(setKey(col, value)));
+    if (truncated) extras = filter.values.filter((value) => !byKey.has(setKey(col, value)));
   };
   const load = () => {
     if (loaded || loading) return;
     loading = true;
     values.setAttribute('aria-busy', 'true');
-    void options.distinct().then((result) => {
+    // The values of the column's filter are listed whatever their rank.
+    const keep: Array<string | number> = [];
+    if (current && current.kind === 'set') {
+      for (const value of current.values.slice(0, MAX_SET_FILTER_VALUES)) {
+        const key = setKey(col, value);
+        if (key !== null) keep.push(key);
+      }
+    }
+    void options.distinct({ keep }).then((result) => {
       loading = false;
       values.removeAttribute('aria-busy');
       if (!result) {
@@ -368,25 +479,9 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         return;
       }
       loaded = true;
-      const format = new Intl.NumberFormat(options.locale);
-      const items: ValueItem[] = [];
-      for (let i = 0; i < result.values.length; i++) {
-        const key = result.values[i];
-        const text = col.type === 'text' ? String(key) : options.labelOf(result.first[i]);
-        items.push({
-          key,
-          value: col.type === 'boolean' ? key === 1 : key,
-          label: (text || String(key)).slice(0, MAX_LABEL),
-          detail: format.format(result.counts[i]),
-          checked: false,
-        });
-      }
-      if (col.type === 'text') {
-        const collator = new Intl.Collator(options.locale, { numeric: true });
-        items.sort((a, b) => collator.compare(a.label, b.label) || (a.label < b.label ? -1 : 1));
-      } else {
-        items.sort((a, b) => (a.key as number) - (b.key as number));
-      }
+      byKey.clear();
+      extras = [];
+      const items = itemsOf(result);
       if (result.blanks > 0) {
         items.unshift({
           key: null,
@@ -397,11 +492,15 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         });
       }
       all = items;
-      truncated = result.distinct > result.values.length;
-      note.textContent = truncated
-        ? `Too many values: the ${format.format(result.values.length)} most frequent of ${format.format(result.distinct)} are listed. Only checked values are kept.`
+      for (const item of items) byKey.set(item.key, item);
+      truncated = result.more > 0;
+      listNote = truncated
+        ? `Too many values: the ${format.format(result.distinct - result.more)} most frequent of ${format.format(result.distinct)} are listed. Only checked values are kept.`
         : '';
-      note.hidden = !truncated;
+      if (truncated) {
+        search.placeholder = 'Search all values';
+        search.setAttribute('aria-label', 'Search all values');
+      }
       resetChecks();
       showVisible();
     });
@@ -410,6 +509,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   selectAll.addEventListener('change', () => {
     const checked = selectAll.checked;
     for (const item of visible) item.checked = checked;
+    adopt(visible);
     list.refresh();
     syncSelectAll();
     commitValues();

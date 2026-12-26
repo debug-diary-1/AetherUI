@@ -15,6 +15,8 @@ import type {
   CellRef,
   CellSelectedTest,
   Col,
+  DistinctOptions,
+  DistinctValues,
   FilterSpec,
   GridHost,
   GridLayer,
@@ -1403,6 +1405,31 @@ export class AeGrid extends LitElement {
     this._setSort(sort, 'user');
   }
 
+  /**
+   * Column menus slice: distinct values of a column over the rows that pass every filter but the
+   * column's own (and the quick filter), for the value list of its set filter.
+   */
+  private _distinct(
+    col: Col,
+    limit: number,
+    options?: DistinctOptions,
+  ): Promise<DistinctValues | null> {
+    this._resolveModels();
+    const filters: FilterSpec[] = [];
+    for (const id of Object.keys(this._filters)) {
+      const other = id === col.id ? undefined : this._columns.get(id);
+      if (other) filters.push({ col: other, filter: this._filters[id] });
+    }
+    const query: PipelineQuery = {
+      sort: [],
+      filters,
+      quickFilter: this._quickFilter,
+      quickFilterCols: this._quickFilter ? this._columns.all.filter((c) => c.filterable) : [],
+      locale: this._formatter.resolvedLocale,
+    };
+    return this._pipeline.distinct(col, limit, { ...options, query });
+  }
+
   private _runPipeline(): void {
     const sort: SortSpec[] = [];
     for (const item of this._sort) {
@@ -2199,7 +2226,7 @@ export class AeGrid extends LitElement {
         // Layers call this from afterPaint, inside an update; the next one starts right after it.
         queueMicrotask(() => grid.requestUpdate());
       },
-      distinct: (col, limit) => grid._pipeline.distinct(col, limit),
+      distinct: (col, limit, options) => grid._distinct(col, limit, options),
       // range selection, clipboard and export slice
       get virtualTop() {
         return grid._scale.virtualTop;
