@@ -476,7 +476,11 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       ]);
       expect(aggregate(groups[0], 'amount')).to.contain('$53,950.00');
       expect(aggregate(groups[0], 'rep')).to.contain('3');
-      const total = bodyRows(element).find((row) => row.part.contains('total-row')) as HTMLElement;
+      // The grand-total row is shown in a band of its own under the scrolling rows.
+      const total = shadow(element).querySelector<HTMLElement>(
+        '[role="row"][part~="total-row"]',
+      ) as HTMLElement;
+      expect(total.closest('[part="body"]')).to.equal(null);
       expect(aggregate(total, 'amount')).to.contain('$75,930.50');
       // Three groups and the total; collapsed groups show no data rows.
       expect(element.rowCount).to.equal(4);
