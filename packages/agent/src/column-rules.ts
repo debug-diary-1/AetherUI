@@ -291,22 +291,26 @@ export function checkColumnRules(
         if (type === 'number' || type === 'boolean') return SCALAR_LENGTH;
         return type === 'date' ? 32 : formulas.assumedTextLength;
       };
-      // The longest value of a field as the grid measures it (a number counts as long as it is
-      // written out), and never shorter than a number counts. Every row is taken to be that
-      // long: at least what the grid finds when it adds the rows up.
-      const fieldLengths = new Map<string, number>();
-      const measured = (field: string): number => {
-        let length = fieldLengths.get(field) ?? -1;
-        if (length < 0) {
-          length = SCALAR_LENGTH;
+      // A field as the grid measures it: the longest value and the lengths of all values added
+      // up (a number counts as long as it is written out, an empty cell as nothing). Neither
+      // is taken below what the grid counts for a column of numbers, so the sizes here are at
+      // least the grid's whatever the type of the column.
+      const fieldSizes = new Map<string, FormulaSize>();
+      const measured = (field: string): FormulaSize => {
+        let size = fieldSizes.get(field);
+        if (!size) {
+          let longest = SCALAR_LENGTH;
+          let total = 0;
           eachValue(props, rules, path, field, (value) => {
             const written = typeof value === 'string' ? value.length : String(value ?? '').length;
-            if (written > length) length = written;
+            total += written;
+            if (written > longest) longest = written;
             return true;
           });
-          fieldLengths.set(field, length);
+          size = { longest, total: Math.max(total, SCALAR_LENGTH * rowCount) };
+          fieldSizes.set(field, size);
         }
-        return length;
+        return size;
       };
       // What a column holds: over all rows, and in one row of the longest values.
       const sizes = new Map<string, readonly [FormulaSize, FormulaSize]>();
@@ -321,11 +325,10 @@ export function checkColumnRules(
         const shape = shapes.get(id);
         let size: readonly [FormulaSize, FormulaSize];
         if (!shape || !column) {
-          const longest = assumed ? assumedLength(column) : measured(column?.field ?? id);
-          size = [
-            { longest, total: longest * rowCount },
-            { longest, total: longest },
-          ];
+          const all = assumed
+            ? { longest: assumedLength(column), total: assumedLength(column) * rowCount }
+            : measured(column?.field ?? id);
+          size = [all, { longest: all.longest, total: all.longest }];
         } else {
           const work = formulaWork(shape, rowCount, (ref) => sizeOf(ref)[0]);
           const row = formulaWork(shape, 1, (ref) => sizeOf(ref)[1]);

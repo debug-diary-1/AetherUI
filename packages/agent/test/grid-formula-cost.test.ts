@@ -383,6 +383,34 @@ describe('@aetherui-kit/agent with <ae-grid>: the cost of formulas', () => {
     expect(refused, 'refused').to.be.greaterThan(10);
   });
 
+  it('adds up the text the rows hold instead of taking every row for the longest', async function () {
+    this.timeout(60000);
+    // 5,000 rows of a short note, one of them 2,000 characters long. Three columns change its
+    // case: some 100,000 characters each, not 5,000 times the longest.
+    const shouting = (note: (row: number) => string): Props => ({
+      columns: [
+        { id: 'id' },
+        { id: 'note' },
+        ...list(3, (index) => ({ id: `shout${index}`, type: 'text', formula: 'UPPER([note])' })),
+      ],
+      data: list(5000, (row) => ({ id: `r${row}`, note: note(row) })),
+    });
+    const oneLong = shouting((row) => (row === 7 ? 'n'.repeat(2000) : 'a note of this size'));
+    expect(refusedByValidator(oneLong)).to.equal(false);
+    expect(await refusedByGrid(oneLong)).to.equal(false);
+    // The same columns over 5,000 notes of 400 characters are over the budget of a document:
+    // the sum is what counts, and it is the grid's sum.
+    const allLong = shouting(() => 'n'.repeat(400));
+    expect(refusedByValidator(allLong)).to.equal(true);
+    const result = validateAgentUi(documentOf(allLong));
+    expect(result.ok ? '' : result.issues[0].path).to.equal('$.root.props.columns[4].formula');
+    // A cell that is empty counts as nothing and a number as it is written, never as less
+    // than the grid counts for a column of numbers.
+    const sparse = shouting((row) => (row % 50 === 0 ? 'n'.repeat(2000) : ''));
+    expect(refusedByValidator(sparse)).to.equal(false);
+    expect(await refusedByGrid(sparse)).to.equal(false);
+  });
+
   it('reports a column the grid refuses over rows the application assigned', async () => {
     // A document without rows is measured for text of an everyday length. The application
     // then assigns one very long text: the grid holds its own bounds against the rows it has,
