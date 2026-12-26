@@ -21,7 +21,9 @@ import {
   SCALAR_LENGTH,
   scalarSize,
 } from './formula-cost.js';
-import type { FormulaColumnCost, FormulaSize } from './formula-cost.js';
+import type { FormulaColumnCost, FormulaShape, FormulaSize } from './formula-cost.js';
+
+type FormulaWork = ReturnType<typeof formulaWork>;
 import { ISSUE_MARKERS, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
@@ -76,10 +78,10 @@ const CALC_BLOCK_MS = 2;
  */
 /**
  * A write is followed by the calculated columns row by row, at once, for up to this many steps
- * of work by estimate (two rows of the most a row may take; a millisecond or so of ordinary
- * work); beyond that the columns are computed again in the background.
+ * of work by estimate (what one row may take at most: a millisecond or so of ordinary work);
+ * beyond that the columns are computed again in the background.
  */
-const CALC_FOLLOW_STEPS = 2 * GRID_FORMULA_ROW_STEPS;
+const CALC_FOLLOW_STEPS = GRID_FORMULA_ROW_STEPS;
 const CALC_CHUNK_ROWS = 2048;
 const CALC_CHUNK_MS = 32;
 const CALC_CHUNK_MAX_ROWS = 1 << 18;
@@ -479,7 +481,6 @@ export class Pipeline {
   private calcSkips = 0;
   /** `run()` used its time for the columns without finishing: the paint that follows adds none. */
   private calcSpent = false;
-  private calcWarned = new Set<string>();
   /** Characters of text in the stored results, against `GRID_FORMULA_TEXT`. */
   private calcChars = 0;
   /** Whether the plan was held against the bounds for the rows of this source (`calcJudge`). */
@@ -587,7 +588,12 @@ export class Pipeline {
         written += length;
         if (length > longest) longest = length;
       }
-      if (longest > size.longest || size.written + written > (size.total >> 3) + 4096) {
+      if (
+        longest > size.longest ||
+        size.written + written > (size.total >> 3) + 4096 ||
+        // A column is refused: what was written may have made room for it.
+        this.calcRefused.size > 0
+      ) {
         this.calcSizes.delete(col.field);
         this.calcSizeWrites++;
         this.calcFollowLeft = 0;
@@ -800,16 +806,21 @@ export class Pipeline {
    */
   private calcRefuse(entry: CalcColumn, why: 'row' | 'work' | 'text'): void {
     this.calcStore(entry, null, null, 'too-expensive', true);
-    const key = `${entry.col.id}|${why}`;
-    if (this.calcWarned.has(key)) return;
-    this.calcWarned.add(key);
-    const head = `the calculated column "${entry.col.id}" is not computed: `;
+    // (One warning for all the columns of a verdict; see `calcJudge`.)
+    if (this.calcRefused.get(entry.col.id) !== why) this.calcWarn([entry.col.id], why);
+  }
+
+  /** Say on the console which columns are not computed, and which bound they are over. */
+  private calcWarn(ids: readonly string[], why: 'row' | 'work' | 'text'): void {
+    const names = ids.slice(0, 5).map((id) => `"${id}"`);
+    const more = ids.length > names.length ? ` and ${ids.length - names.length} more` : '';
+    const head = `calculated column${ids.length > 1 ? 's' : ''} ${names.join(', ')}${more} not computed: `;
     warn(
       why === 'row'
-        ? `${head}one row of it would take more than ${GRID_FORMULA_ROW_STEPS} steps of work, the text it reads is that long`
+        ? `${head}one row would take more than ${GRID_FORMULA_ROW_STEPS} steps of work, the text read for it is that long`
         : why === 'work'
-          ? `${head}over these rows the calculated columns would take more than ${GRID_FORMULA_STEPS} steps of work with it`
-          : `${head}over these rows the calculated columns would hold more than ${GRID_FORMULA_TEXT} characters of text with it (result length times rows)`,
+          ? `${head}over these rows the calculated columns would take more than ${GRID_FORMULA_STEPS} steps of work`
+          : `${head}over these rows the calculated columns would hold more than ${GRID_FORMULA_TEXT} characters of text (result length times rows)`,
     );
   }
 
@@ -938,11 +949,17 @@ export class Pipeline {
       const size = measured(ref);
       return size ? { longest: size.longest, total: size.longest } : one;
     };
+    // Columns with the same formula have the same shape, and the same work.
+    const works = new Map<FormulaShape, [FormulaWork, FormulaWork]>();
     for (const entry of this.calc) {
       if (!entry.shape || !entry.ast) continue;
       for (const dep of entry.deps) cols.set(dep.id, dep);
-      const work = formulaWork(entry.shape, rows, sizeOf);
-      const row = formulaWork(entry.shape, 1, longestOf);
+      let known = works.get(entry.shape);
+      if (!known) {
+        known = [formulaWork(entry.shape, rows, sizeOf), formulaWork(entry.shape, 1, longestOf)];
+        works.set(entry.shape, known);
+      }
+      const [work, row] = known;
       const text = entry.col.type === 'text';
       // A column that stores numbers reads as a number wherever it is read.
       sizes.set(entry.col.id, text ? work : scalar);
@@ -961,6 +978,10 @@ export class Pipeline {
       });
     }
     const verdicts = formulaBudget(costs);
+    for (const why of ['row', 'work', 'text'] as const) {
+      const ids = entries.filter((_, k) => verdicts[k] === why).map((entry) => entry.col.id);
+      if (ids.length > 0) this.calcWarn(ids, why);
+    }
     this.calcRefused.clear();
     this.calcRowSteps.clear();
     for (let k = 0; k < entries.length; k++) this.calcRowSteps.set(entries[k].col.id, costs[k].row);

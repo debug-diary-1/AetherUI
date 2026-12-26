@@ -307,7 +307,8 @@ export interface CalcColumn {
   shape: FormulaShape | null;
 }
 
-const SAME_LENGTH = new Set(['UPPER', 'LOWER', 'TRIM', 'LEFT', 'RIGHT', 'MID']);
+const SAME_LENGTH = new Set(['TRIM', 'LEFT', 'RIGHT', 'MID']);
+const CASES = new Set(['UPPER', 'LOWER']);
 const PICKS = new Set(['IF', 'COALESCE', 'MIN', 'MAX']);
 const DATES = new Set(['YEAR', 'MONTH', 'DAY', 'DATEDIFF']);
 
@@ -330,11 +331,13 @@ export function formulaShape(ast: CoreCalcNode, refs: readonly string[]): Formul
               ? 'concat'
               : SAME_LENGTH.has(name)
                 ? 'same'
-                : PICKS.has(name)
-                  ? 'pick'
-                  : DATES.has(name)
-                    ? 'date'
-                    : 'scalar',
+                : CASES.has(name)
+                  ? 'case'
+                  : PICKS.has(name)
+                    ? 'pick'
+                    : DATES.has(name)
+                      ? 'date'
+                      : 'scalar',
           args: (node[2] as CoreCalcNode[]).map(shape),
         };
       }

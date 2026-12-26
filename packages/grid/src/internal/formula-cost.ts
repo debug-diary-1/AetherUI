@@ -8,13 +8,15 @@
  * The estimate is an upper bound read from the formula alone. Every value, column reference,
  * operator and function call is one step a row, plus the length of everything it reads: reading
  * text (as a number, to compare it, to change its case, to join it) takes time in proportion to
- * its length. A date function counts `DATE_STEPS` instead of one. What a part produces is as
- * long as:
+ * its length. A date function counts `DATE_STEPS` instead of one, and a change of case counts
+ * every character it reads `CASE_STEPS` times. What a part produces is as long as:
  *
  * - `fixed`, a value written in the formula: its length (8 for a number or yes/no);
  * - `ref`, a column: what `sizeOf` says, the longest value and the sum over all rows;
  * - `concat`, text joined end to end: the sum of its arguments, at most `MAX_RESULT_LENGTH`;
- * - `same`, text no longer than its first argument (`UPPER`, `TRIM`, `LEFT`, …): that argument;
+ * - `same`, text no longer than its first argument (`TRIM`, `LEFT`, `MID`, …): that argument;
+ * - `case`, its first argument in another case (`UPPER`, `LOWER`): that argument (the few
+ *   letters that become several are not counted; what is kept is counted when it is stored);
  * - `pick`, one of its arguments (`IF`, `COALESCE`, `MIN`, `MAX`): the longest of them;
  * - `scalar` and `date`, a number, a date or yes/no: 8.
  *
@@ -32,7 +34,7 @@
  * parts a part reads, in order.
  */
 export interface FormulaShape {
-  readonly kind: 'fixed' | 'ref' | 'concat' | 'same' | 'pick' | 'scalar' | 'date';
+  readonly kind: 'fixed' | 'ref' | 'concat' | 'same' | 'case' | 'pick' | 'scalar' | 'date';
   /** `fixed`: the length of the value as written. */
   readonly length?: number;
   /** `ref`: the id of the column. */
@@ -52,6 +54,11 @@ export const MAX_RESULT_LENGTH = 32_767;
 export const SCALAR_LENGTH = 8;
 /** Reading a date and counting in calendar months costs about this many plain steps. */
 export const DATE_STEPS = 100;
+/**
+ * Changing the case of a character costs up to this many plain steps: next to nothing for
+ * unaccented Latin text, some tens of nanoseconds where a letter becomes several.
+ */
+export const CASE_STEPS = 16;
 
 /**
  * The steps of work the grid computes for the calculated columns of one grid, over all rows.
@@ -65,14 +72,13 @@ export const GRID_FORMULA_STEPS = 10_000_000_000;
  */
 export const GRID_FORMULA_TEXT = 134_217_728;
 /**
- * The steps one row of one calculated column may take (2^18): a formula is computed a row at a
- * time between pauses, so this is the longest a page waits for it. A step is a fraction of a
- * nanosecond to a few nanoseconds for most work, and some tens for the slowest (changing the
- * case of text in scripts with letters that become several), so a row stays far below the
- * 50 ms a page may be kept busy. It takes a formula that reads more than a quarter of a million
- * characters for one row to go over.
+ * The steps one row of one calculated column may take (2^21): a formula is computed a row at a
+ * time between pauses, so this is the longest a page waits for it. A step measures between a
+ * fraction of a nanosecond and five nanoseconds (the slowest: reading long text as a number),
+ * so a row stays far below the 50 ms a page may be kept busy. It takes a formula that reads
+ * about two million characters for one row to go over.
  */
-export const GRID_FORMULA_ROW_STEPS = 262_144;
+export const GRID_FORMULA_ROW_STEPS = 2_097_152;
 /** The steps of work the calculated columns of an agent document may take over its rows. */
 export const DOCUMENT_FORMULA_STEPS = 100_000_000;
 
@@ -106,7 +112,7 @@ export function formulaWork(
   let first: FormulaSize = { longest: 0, total: 0 };
   for (let index = 0; index < shape.args.length; index++) {
     const part = formulaWork(shape.args[index], rows, sizeOf);
-    steps += part.steps + part.total;
+    steps += part.steps + part.total * (shape.kind === 'case' ? CASE_STEPS : 1);
     sumLongest += part.longest;
     sumTotal += part.total;
     if (part.longest > longest) longest = part.longest;
@@ -116,7 +122,9 @@ export function formulaWork(
     const joined = Math.min(sumLongest, MAX_RESULT_LENGTH);
     return { steps, longest: joined, total: Math.min(sumTotal, joined * rows) };
   }
-  if (shape.kind === 'same') return { steps, longest: first.longest, total: first.total };
+  if (shape.kind === 'same' || shape.kind === 'case') {
+    return { steps, longest: first.longest, total: first.total };
+  }
   if (shape.kind === 'pick') {
     return { steps, longest, total: Math.min(sumTotal, longest * rows) };
   }
