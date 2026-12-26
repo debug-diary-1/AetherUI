@@ -23,6 +23,9 @@ interface Props {
     | 'pages'
     | 'charts'
     | 'trends'
+    | 'timeline'
+    | 'crossfilter'
+    | 'points'
     | 'merged'
     | 'server'
     | 'components';
@@ -108,6 +111,11 @@ const { demo, label, height = 360 } = Astro.props;
           Save the chart as SVG
         </button>
       </>
+    )}
+    {demo === 'timeline' && (
+      <button type="button" data-action="time-axis" aria-pressed="true">
+        Dates on a time axis
+      </button>
     )}
     {demo === 'merged' && (
       <button type="button" data-action="export-pdf">
@@ -237,6 +245,10 @@ const { demo, label, height = 360 } = Astro.props;
     createPriceRows,
     createPriorityOrders,
     createSales,
+    crossCharts,
+    dayChart,
+    dayColumns,
+    dayRows,
     createTasks,
     createToolNotes,
     detailAsFields,
@@ -260,6 +272,8 @@ const { demo, label, height = 360 } = Astro.props;
     salesChart,
     salesColumns,
     serverGroupColumns,
+    serviceColumns,
+    serviceRows,
     summaryRow,
     taskColumns,
     toolColumns,
@@ -617,6 +631,50 @@ const { demo, label, height = 360 } = Astro.props;
         grid.rowHeight = 40;
         grid.columns = trendColumns;
         grid.data = trendRows;
+        say('Move the pointer along a sparkline, or press Alt+ArrowRight on its cell.');
+        break;
+      }
+      case 'timeline': {
+        grid.rowId = 'id';
+        grid.columns = dayColumns;
+        grid.data = dayRows;
+        grid.charts = dayChart;
+        grid.addEventListener('ae-grid-chart-render', (event) => {
+          const { type, categories } = (event as CustomEvent).detail;
+          const time = grid.charts[0]?.axis === 'time';
+          say(
+            `Drawn: ${type}, ${categories} ${time ? 'dates on a time axis' : 'dates side by side'}`,
+          );
+        });
+        on('time-axis', (button) => {
+          const time = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(time));
+          grid.updateChart('days', { axis: time ? 'time' : null });
+        });
+        break;
+      }
+      case 'crossfilter': {
+        grid.rowId = 'id';
+        grid.columns = salesColumns;
+        grid.data = createSales();
+        grid.charts = crossCharts;
+        say('Click a bar, or press Enter on a point of a chart.');
+        grid.addEventListener('ae-grid-filter', (event) => {
+          const { filters, rowCount, totalRowCount } = (event as CustomEvent).detail;
+          const set = Object.entries(filters as Record<string, { value?: unknown }>).map(
+            ([column, filter]) => `${column} = ${String(filter.value)}`,
+          );
+          say(
+            `${set.length > 0 ? `Filtered to ${set.join(' and ')}` : 'No filter'}: ${rowCount} of ${totalRowCount} rows`,
+          );
+        });
+        break;
+      }
+      case 'points': {
+        grid.rowId = 'id';
+        grid.rowHeight = 40;
+        grid.columns = serviceColumns;
+        grid.data = serviceRows;
         say('Move the pointer along a sparkline, or press Alt+ArrowRight on its cell.');
         break;
       }
