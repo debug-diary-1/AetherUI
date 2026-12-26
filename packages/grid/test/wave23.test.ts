@@ -758,4 +758,511 @@ describe('ae-grid second and third wave together', () => {
       expect(own('total').textContent).to.equal('');
     });
   });
+
+  describe('calculated columns, filters and aggregates across both waves', () => {
+    it('aggregates calculated columns in group rows, the pinned total row, the status bar and a pivot', async () => {
+      const data = orders(60);
+      const grid = await mount(
+        {
+          columns: columns(),
+          data,
+          ...EVERYTHING,
+          editBatch: false,
+          group: [{ column: 'status' }],
+          grandTotal: true,
+        },
+        { width: 1100, height: 400 },
+      );
+      const sumOf = (rows: Order[]) => rows.reduce((sum, row) => sum + total(row), 0);
+      const first = grid.getRow(0) as unknown as {
+        group: { key: string; aggregates: Record<string, number> };
+      };
+      const inGroup = data.filter((row) => row.status === first.group.key);
+      expect(first.group.aggregates.total).to.equal(sumOf(inGroup));
+      const last = grid.rowCount - 1;
+      expect(textAt(grid, last, 'total')).to.contain(String(sumOf(data)));
+      // `aggregates` chooses another function for the calculated column; the total row follows.
+      grid.aggregates = { total: 'max' };
+      await grid.whenIdle();
+      const again = grid.getRow(0) as unknown as { group: { aggregates: Record<string, number> } };
+      expect(again.group.aggregates.total).to.equal(Math.max(...inGroup.map(total)));
+      expect(textAt(grid, grid.rowCount - 1, 'total')).to.contain(
+        String(Math.max(...data.map(total))),
+      );
+      // The status bar sums the calculated cells of a range.
+      grid.expandAll();
+      await grid.whenIdle();
+      const statuses = collect<{ range: { sum: number; count: number } | null }>(
+        grid,
+        'ae-grid-status-change',
+      );
+      grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'total', endColumn: 'total' }] as never;
+      await grid.whenIdle();
+      await wait(50);
+      const shown = [1, 2, 3, 4].map((rowIndex) => Number(textAt(grid, rowIndex, 'total')));
+      const range = statuses[statuses.length - 1].range;
+      expect(range?.count).to.equal(4);
+      expect(range?.sum).to.equal(shown.reduce((a, b) => a + b, 0));
+      grid.ranges = [];
+      // A pivot whose value is the calculated column.
+      grid.pivot = PIVOT;
+      await grid.whenIdle();
+      for (let rowIndex = 0; rowIndex < grid.rowCount - 1; rowIndex++) {
+        const status = textAt(grid, rowIndex, 'pivot:rows');
+        for (const year of [2020, 2021]) {
+          expect(textAt(grid, rowIndex, `pivot:[${year}]:total:sum`), `${status} ${year}`).to.equal(
+            String(sumOf(data.filter((row) => row.status === status && row.year === year))),
+          );
+        }
+      }
+      expect(
+        Number(textAt(grid, grid.rowCount - 1, 'pivot:[2020]:total:sum').replace(/\D/g, '')),
+      ).to.equal(sumOf(data.filter((row) => row.year === 2020)));
+    });
+
+    for (const count of [90, 60000]) {
+      it(`filters a pivot by the advanced filter, the row filter and a compound column filter (${count} rows)`, async function () {
+        this.timeout(30000);
+        const data = orders(count);
+        const grid = await mount(
+          { columns: columns(), data, rowId: 'id', pivot: PIVOT, advancedFilterBar: true },
+          { width: 1100, height: 400 },
+        );
+        const expectPivot = async (keep: (row: Order) => boolean, what: string) => {
+          await grid.whenIdle();
+          const kept = data.filter(keep);
+          expect(grid.filteredRowCount, what).to.equal(kept.length);
+          const statuses = [...new Set(kept.map((row) => row.status))].sort();
+          expect(grid.rowCount, what).to.equal(statuses.length + 1);
+          for (let rowIndex = 0; rowIndex < statuses.length; rowIndex++) {
+            const status = textAt(grid, rowIndex, 'pivot:rows');
+            expect(status, what).to.equal(statuses[rowIndex]);
+            const sum = kept
+              .filter((row) => row.status === status && row.year === 2020)
+              .reduce((a, row) => a + total(row), 0);
+            expect(
+              Number(textAt(grid, rowIndex, 'pivot:[2020]:total:sum').replace(/\D/g, '')),
+              `${what} ${status}`,
+            ).to.equal(sum);
+          }
+        };
+        // The advanced filter names columns of the data, a calculated one among them.
+        grid.advancedFilter = {
+          op: 'and',
+          conditions: [
+            { column: 'total', kind: 'number', op: 'gte', value: 100 },
+            {
+              op: 'or',
+              conditions: [
+                { column: 'status', kind: 'text', op: 'equals', value: 'open' },
+                { column: 'status', kind: 'text', op: 'equals', value: 'closed' },
+              ],
+            },
+          ],
+        } as never;
+        const adv = (row: Order) => total(row) >= 100 && row.status !== 'blocked';
+        await expectPivot(adv, 'advanced filter');
+        expect(
+          root(grid).querySelector('[part~="advanced-filter-summary"]')?.textContent,
+        ).to.contain('Total');
+        // The builder offers the columns of the data, not the generated ones.
+        grid.openAdvancedFilter();
+        await grid.whenIdle();
+        const offered = [
+          ...(root(grid).querySelector('[part~="advanced-filter-popup"]') as HTMLElement)
+            .querySelectorAll('select')[1]
+            .querySelectorAll('option'),
+        ].map((option) => option.textContent);
+        expect(offered).to.include.members(['Status', 'Total', 'Year']);
+        expect(offered.some((label) => (label ?? '').startsWith('pivot'))).to.equal(false);
+        grid.closeAdvancedFilter();
+        // A compound column filter (two conditions on one column) narrows it further.
+        grid.filters = {
+          qty: {
+            kind: 'compound',
+            join: 'or',
+            conditions: [
+              { kind: 'number', op: 'equals', value: 5 },
+              { kind: 'number', op: 'equals', value: 4 },
+            ],
+          },
+        } as never;
+        const compound = (row: Order) => adv(row) && (row.qty === 5 || row.qty === 4);
+        await expectPivot(compound, 'compound filter');
+        // The row filter leaves rows out by id.
+        const ids = data.filter((row, index) => index % 4 === 0).map((row) => row.id);
+        grid.rowFilter = { ids, mode: 'exclude' };
+        const left = new Set(ids);
+        await expectPivot((row) => compound(row) && !left.has(row.id), 'row filter');
+        // The view carries the pivot and the advanced filter together.
+        const view = grid.view;
+        expect(view.pivot).to.deep.equal(grid.pivot);
+        expect(view.advancedFilter).to.deep.equal(grid.advancedFilter);
+        grid.advancedFilter = null;
+        grid.filters = {};
+        grid.rowFilter = null;
+        await expectPivot(() => true, 'no filters');
+      });
+    }
+
+    it('sends the advanced filter and the row filter to the server with the rows request', async () => {
+      const data = orders(1000);
+      const grid = await mount(
+        { columns: columns().filter((column) => !column.formula), rowId: 'id' },
+        { width: 1100, height: 400 },
+      );
+      const served = serve(grid, data);
+      grid.remote = { rowCount: 1000 };
+      await settled(grid);
+      expect('advancedFilter' in served.requests[0]).to.equal(false);
+      expect('rowFilter' in served.requests[0]).to.equal(false);
+      const advanced = {
+        op: 'and',
+        conditions: [{ column: 'status', kind: 'text', op: 'equals', value: 'open' }],
+      };
+      let before = served.requests.length;
+      grid.advancedFilter = advanced as never;
+      await settled(grid);
+      // A new server view: the rows are asked for again, with the expression as data.
+      expect(served.requests.length).to.be.greaterThan(before);
+      let request = served.requests[served.requests.length - 1];
+      expect(request.startRow).to.equal(0);
+      expect(request.advancedFilter).to.deep.equal(grid.advancedFilter);
+      expect('rowFilter' in request).to.equal(false);
+      before = served.requests.length;
+      grid.rowFilter = { ids: ['o1', 'o2', 'o3'], mode: 'exclude' };
+      await settled(grid);
+      expect(served.requests.length).to.be.greaterThan(before);
+      request = served.requests[served.requests.length - 1];
+      // The ids stay with the page that assigned them: the request says which list is in force.
+      expect(request.rowFilter).to.deep.equal({ mode: 'exclude', count: 3 });
+      expect(request.advancedFilter).to.deep.equal(grid.advancedFilter);
+      // The grid does not filter the rows itself: it shows what the server answers.
+      expect(grid.rowCount).to.equal(1000);
+      before = served.requests.length;
+      grid.advancedFilter = null;
+      grid.rowFilter = null;
+      await settled(grid);
+      request = served.requests[served.requests.length - 1];
+      expect(served.requests.length).to.be.greaterThan(before);
+      expect('advancedFilter' in request).to.equal(false);
+      expect('rowFilter' in request).to.equal(false);
+    });
+
+    it('warns that calculated columns are empty with server-side rows', async () => {
+      const data = orders(300);
+      const grid = await mount({ columns: columns(), rowId: 'id' }, { width: 1100, height: 400 });
+      serve(grid, data);
+      const said = await warnings(async () => {
+        grid.remote = { rowCount: 300 };
+        await settled(grid);
+      });
+      expect(said.filter((text) => text.includes('calculated columns')).length).to.equal(1);
+      expect(textAt(grid, 3, 'name')).to.equal('Order 3');
+      expect(textAt(grid, 3, 'total')).to.equal('');
+      // Back to local rows: the column is computed again.
+      grid.remote = null;
+      grid.data = data;
+      await grid.whenIdle();
+      expect(textAt(grid, 3, 'total')).to.equal(String(total(data[3])));
+    });
+
+    it('applies emptyValues "sql" to calculated text, and guards every text that leaves the grid', async () => {
+      const hostile = ['=1+1', '+2', '-3', '@x'];
+      const data = hostile.map((text, index) => ({
+        id: `r${index}`,
+        key: text,
+        label: index === 3 ? '' : text,
+        n: index + 1,
+      }));
+      const grid = await mount(
+        {
+          columns: [
+            { id: 'id', header: 'ID' },
+            { id: 'key', header: 'Key', cell: { kind: 'badge' } },
+            { id: 'label', header: 'Label' },
+            { id: 'n', header: 'N', type: 'number' },
+            // A calculated text that starts like a formula, and one that is '' for one row.
+            { id: 'echo', header: 'Echo', type: 'text', formula: 'CONCAT([key], "!")' },
+            { id: 'blank', header: 'Blank', type: 'text', formula: 'IF([n] > 3, "", [key])' },
+          ] as never,
+          data,
+          rowId: 'id',
+          clipboardOptions: { guardFormulas: true },
+          emptyValues: 'sql',
+          pivot: {
+            rows: [{ column: 'echo' }],
+            values: [
+              { column: 'n', aggregate: 'sum' },
+              { column: 'blank', aggregate: 'count' },
+              { column: 'label', aggregate: 'count' },
+            ],
+          },
+        },
+        { width: 1000, height: 400 },
+      );
+      await grid.whenIdle();
+      // Row keys of the pivot are calculated texts that start like formulas: guarded in a copy
+      // and in the CSV.
+      const keys = hostile.map((text) => `${text}!`).sort();
+      const shown: string[] = [];
+      for (let rowIndex = 0; rowIndex < grid.rowCount; rowIndex++) {
+        shown.push(textAt(grid, rowIndex, 'pivot:rows'));
+      }
+      expect(shown.slice().sort()).to.deep.equal(keys);
+      grid.cellSelection = 'range';
+      grid.ranges = [
+        {
+          startRow: 0,
+          endRow: grid.rowCount - 1,
+          startColumn: 'pivot:rows',
+          endColumn: 'pivot:rows',
+        },
+      ] as never;
+      const copied = await grid.copy();
+      expect(copied.text.split('\n')).to.deep.equal(shown.map((text) => `'${text}`));
+      const csv = await (await grid.exportCsv()).text();
+      for (const text of shown) expect(csv, text).to.contain(`'${text}`);
+      expect(csv).to.not.match(/(^|,|")[=+\-@]\d?[^,\n]*!/m);
+      // SQL empties: '' in a stored text column is a value and is counted. A calculated text is
+      // never '': the formula language has one empty value, so its count skips the row in
+      // either mode.
+      const column = (id: string) => {
+        const out: string[] = [];
+        for (let rowIndex = 0; rowIndex < grid.rowCount; rowIndex++) {
+          out.push(textAt(grid, rowIndex, id));
+        }
+        return out.sort();
+      };
+      expect(column('pivot:[]:label:count')).to.deep.equal(['1', '1', '1', '1']);
+      expect(column('pivot:[]:blank:count')).to.deep.equal(['0', '1', '1', '1']);
+      grid.emptyValues = 'blank';
+      await grid.whenIdle();
+      expect(column('pivot:[]:label:count')).to.deep.equal(['0', '1', '1', '1']);
+      expect(column('pivot:[]:blank:count')).to.deep.equal(['0', '1', '1', '1']);
+      // Out of the pivot: the cells of renderer and calculated columns are guarded the same way,
+      // and the advanced filter still calls '' blank.
+      grid.pivot = null;
+      grid.ranges = [];
+      await grid.whenIdle();
+      grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'key', endColumn: 'echo' }] as never;
+      const cells = (await grid.copy()).text.split('\n').map((line) => line.split('\t'));
+      for (const line of cells) {
+        expect(line[0].startsWith("'"), line.join('|')).to.equal(true);
+        expect(line[3].startsWith("'"), line.join('|')).to.equal(true);
+      }
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [{ column: 'blank', kind: 'text', op: 'blank' }],
+      } as never;
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(1);
+      expect(grid.getRow(0)?.rowId).to.equal('r3');
+    });
+  });
+
+  describe('columns, the side bar and the view', () => {
+    it('gives flex columns the width the side bar leaves, and takes it back when the bar closes', async () => {
+      const data = orders(30);
+      const grid = await mount(
+        {
+          columns: [
+            { id: 'id', header: 'ID', width: 80 },
+            { id: 'name', header: 'Name', flex: 2, minWidth: 60 },
+            { id: 'total', header: 'Total', flex: 1, minWidth: 60, formula: '[price] * [qty]' },
+          ] as never,
+          data,
+          rowId: 'id',
+        },
+        { width: 900, height: 400 },
+      );
+      const widths = () =>
+        ['id', 'name', 'total'].map(
+          (id) => (grid.getCellElement(0, id) as HTMLElement).getBoundingClientRect().width,
+        );
+      const viewportWidth = () =>
+        (root(grid).querySelector('[part="viewport"]') as HTMLElement).clientWidth;
+      const fits = (what: string) => {
+        const [id, name, sum] = widths();
+        expect(Math.round(id + name + sum), what).to.equal(viewportWidth());
+        expect(Math.abs(name - 2 * sum), what).to.be.at.most(2);
+      };
+      fits('closed');
+      const closed = widths();
+      grid.sideBar = { open: 'columns' };
+      await grid.whenIdle();
+      await wait(50);
+      await grid.whenIdle();
+      fits('open');
+      expect(widths()[1]).to.be.lessThan(closed[1]);
+      grid.sideBar = false;
+      await grid.whenIdle();
+      await wait(50);
+      await grid.whenIdle();
+      fits('closed again');
+      expect(widths()).to.deep.equal(closed);
+      // A one-off fit with the side bar open fits the width that is left, too.
+      grid.sideBar = { open: 'filters' };
+      await grid.whenIdle();
+      await wait(50);
+      grid.sizeColumnsToFit();
+      await grid.whenIdle();
+      const [id, name, sum] = widths();
+      expect(Math.round(id + name + sum)).to.equal(viewportWidth());
+    });
+
+    it('generates columns from the data and lets the third-wave features work on them', async () => {
+      const data = orders(20).map(({ id, name, qty, done }) => ({ id, name, qty, done }));
+      const grid = await mount(
+        { data, rowId: 'id', sideBar: { open: 'columns' } },
+        { width: 1000, height: 560 },
+      );
+      expect(grid.columns.map((column) => column.id)).to.deep.equal(['id', 'name', 'qty', 'done']);
+      const tree = [...root(grid).querySelectorAll('[role="treeitem"] .option-label')].map(
+        (el) => el.textContent,
+      );
+      expect(tree.length).to.equal(4);
+      expect((await found(grid, 'Order 1')).matchCount).to.equal(11);
+      grid.find = null;
+      const menu = await openMenu(grid, 2, 'name');
+      expect(menu?.enabled).to.include.members(['Copy', 'Filter by this value', 'Add note…']);
+      grid.closeContextMenu();
+      // Columns given later replace the generated ones; a formula and a renderer among them work.
+      grid.columns = [
+        { id: 'name', header: 'Name', cell: { kind: 'link', hrefField: 'id' } },
+        { id: 'qty', header: 'Qty', type: 'number' },
+        { id: 'twice', header: 'Twice', formula: '[qty] * 2' },
+      ] as never;
+      await grid.whenIdle();
+      expect(textAt(grid, 3, 'twice')).to.equal(String(data[3].qty * 2));
+      expect(grid.getCellElement(3, 'name')?.querySelector('a') !== null).to.equal(true);
+    });
+
+    it('round-trips a view with every key of both waves, with rows and with a pivot', async () => {
+      const data = orders(60);
+      const groups = [
+        { id: 'facts', header: 'Facts', children: ['price', 'qty', 'total'], collapsible: true },
+      ];
+      const props = {
+        columns: columns(),
+        data,
+        rowId: 'id',
+        columnGroups: groups,
+        detail: { template: 'keyValue', fields: ['name', 'status'] },
+        sideBar: true,
+      };
+      const first = await mount({ ...props }, { width: 1200, height: 500 });
+      const advanced = {
+        op: 'and',
+        conditions: [
+          { column: 'total', kind: 'number', op: 'gte', value: 20 },
+          {
+            op: 'not',
+            conditions: [{ column: 'status', kind: 'text', op: 'equals', value: 'blocked' }],
+          },
+        ],
+      };
+      first.view = {
+        sort: [{ column: 'total', direction: 'desc' }],
+        filters: {
+          qty: {
+            kind: 'compound',
+            join: 'or',
+            conditions: [
+              { kind: 'number', op: 'gte', value: 2 },
+              { kind: 'number', op: 'equals', value: 1 },
+            ],
+          },
+        },
+        quickFilter: 'order',
+        columnOrder: ['name', 'id', 'status', 'price', 'qty', 'total', 'year', 'done'],
+        columnWidths: { name: 150, id: 80 },
+        pinned: { left: ['name'], right: [] },
+        hidden: ['year'],
+        group: [{ column: 'status' }],
+        expansion: { default: 'expanded', toggled: [['closed']] },
+        grandTotal: true,
+        aggregates: { total: 'avg', price: 'max' },
+        detailExpanded: ['o3'],
+        pinnedRows: { top: ['o5'], bottom: ['o7'] },
+        collapsedColumnGroups: ['facts'],
+        advancedFilter: advanced,
+        sideBar: { open: 'filters' },
+      } as never;
+      await first.whenIdle();
+      const saved = first.getView();
+      for (const key of [
+        'sort',
+        'filters',
+        'quickFilter',
+        'columnOrder',
+        'columnWidths',
+        'pinned',
+        'hidden',
+        'group',
+        'expansion',
+        'grandTotal',
+        'aggregates',
+        'detailExpanded',
+        'pinnedRows',
+        'collapsedColumnGroups',
+        'advancedFilter',
+        'sideBar',
+      ]) {
+        expect(saved, key).to.have.property(key);
+      }
+      const second = await mount({ ...props }, { width: 1200, height: 500 });
+      second.view = JSON.parse(JSON.stringify(saved)) as AeGridView;
+      await second.whenIdle();
+      expect(second.getView()).to.deep.equal(saved);
+      // The same rows in the same order, with the same details, bands and panels.
+      const ids = (grid: AeGrid) => {
+        const out: unknown[] = [];
+        for (let i = 0; i < grid.rowCount; i++)
+          out.push(grid.getRow(i)?.rowId ?? grid.getRowKind(i));
+        return out;
+      };
+      expect(ids(second)).to.deep.equal(ids(first));
+      expect(second.isDetailExpanded('o3')).to.equal(true);
+      expect(second.getPinnedCellElement('top', 0, 'name')?.textContent).to.equal('Order 5');
+      expect(root(second).querySelector('[part~="side-panel"]:not([hidden])') !== null).to.equal(
+        true,
+      );
+      await expect(second).to.be.accessible();
+
+      // With a pivot the column keys name generated columns; the filters stay about the data.
+      first.view = {
+        pivot: PIVOT,
+        sort: [{ column: 'pivot:[2020]:total:sum', direction: 'desc' }],
+        hidden: ['pivot:[2021]:qty:sum'],
+        columnWidths: { 'pivot:rows': 180 },
+        filters: { qty: { kind: 'number', op: 'gte', value: 2 } },
+        advancedFilter: advanced,
+        aggregates: { price: 'max' },
+        pinnedRows: { top: ['o5'] },
+        sideBar: { open: 'columns' },
+      } as never;
+      await first.whenIdle();
+      const pivoted = first.getView();
+      expect(pivoted.pivot).to.deep.equal(PIVOT);
+      second.view = JSON.parse(JSON.stringify(pivoted)) as AeGridView;
+      await second.whenIdle();
+      expect(second.getView()).to.deep.equal(pivoted);
+      const cells = (grid: AeGrid) => {
+        const out: string[] = [];
+        for (let i = 0; i < grid.rowCount; i++) {
+          out.push(`${textAt(grid, i, 'pivot:rows')}=${textAt(grid, i, 'pivot:[2020]:total:sum')}`);
+        }
+        return out;
+      };
+      expect(cells(second)).to.deep.equal(cells(first));
+      expect(cells(second).length).to.be.greaterThan(1);
+      // An empty view takes everything back.
+      second.view = {};
+      await second.whenIdle();
+      expect(second.pivot).to.equal(null);
+      expect(second.advancedFilter).to.equal(null);
+      expect(second.rowCount).to.equal(60);
+    });
+  });
 });
