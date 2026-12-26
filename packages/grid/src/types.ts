@@ -698,7 +698,7 @@ export interface AeGridConditionalRule {
    * numbers of `when` then count in units of that column's value, so
    * `{ when: { op: 'gte', value: 0.2 }, of: 'fare' }` on a tip column matches a tip of at least
    * 0.2 times the fare. `when` must be one number condition (`equals`, `notEquals`, `lt`, `lte`,
-   * `gt`, `gte`, `between`, `notBetween`). A row where either value is not a number matches
+   * `gt`, `gte`, `between`). A row where either value is not a number matches
    * nothing. At most 200 characters.
    */
   of?: string;

@@ -37,7 +37,7 @@ const NUMBER_OPS = [
 const MAX_RANK_COUNT = 1_000_000_000;
 const DATE_OPS = ['equals', 'notEquals', 'before', 'after', 'between', 'blank', 'notBlank'];
 
-const NUMERIC_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const NUMERIC_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 const INTEGER_TEXT = /^[+-]?\d+$/;
 const MAX_NUMBER_TEXT = 400;
 
