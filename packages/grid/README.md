@@ -612,7 +612,7 @@ grid.data = [
   //   cycle:         { count: 1, rowIds: ['c'] } }                   one row per loop: the one whose link was cut
   ```
 
-  `count` is complete; `rowIds` holds the first rows in data order, at most 100 per kind. An empty parent value is a root and not an issue. `ae-grid-tree-issues` fires with the same object once per data and tree setting when something was repaired, again when an edit changes what is repaired, and with zero counts when the issues are gone; sorting, filtering and expanding do not repeat it. One `console.warn` gives the counts ("tree: 2 rows name a parent that was not found, 1 row names itself, 1 loop was cut. …"); like every warning of the grid it is logged once per distinct message.
+  `count` is complete; `rowIds` holds the first rows in data order, at most 100 per kind. An empty parent value is a root and not an issue. `ae-grid-tree-issues` fires with the same object once per data and tree setting when something was repaired, again when an edit changes what is repaired, and with zero counts when the issues are gone; sorting, filtering and expanding do not repeat it. One `console.warn` gives the counts ("tree: 2 rows name a parent that was not found, 1 row names itself, 1 loop was cut. …"); each grid logs it once per distinct set of repairs, so refreshing the same data does not repeat it.
 - Every row is an ordinary data row with all its cells, selectable and reported by `getRow()` as before, plus `tree`:
 
 ```js
@@ -1248,7 +1248,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+A fill handle for cell ranges, more than two conditions per column filter, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

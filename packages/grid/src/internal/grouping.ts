@@ -343,7 +343,11 @@ export function groupingLayer(): GroupingLayer {
       if (found.cycle > 0) {
         parts.push(`${found.cycle} ${found.cycle === 1 ? 'loop was' : 'loops were'} cut`);
       }
-      warn(`tree: ${parts.join(', ')}. Those rows are shown as roots; grid.treeIssues lists them.`);
+      // Not through `warn()`, which logs a message once per page: every grid reports its own
+      // data, once per distinct set of repairs.
+      console.warn(
+        `[ae-grid] tree: ${parts.join(', ')}. Those rows are shown as roots; grid.treeIssues lists them.`,
+      );
     }
     if (total === 0 && !had) return;
     const detail = copyIssues(issues);

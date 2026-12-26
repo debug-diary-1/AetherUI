@@ -140,7 +140,7 @@ describe('ae-grid fixes: broken trees are repaired and reported', () => {
         grid.tree = null;
         await grid.whenIdle();
         // Broken links are no issue while the rows are not a tree.
-        grid.data = broken().filter((row) => row.id !== 'narcissus');
+        grid.data = broken();
       },
     );
     expect(seen.warnings).to.deep.equal([]);

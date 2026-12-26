@@ -151,6 +151,45 @@ describe('ae-grid fixes: the filter row shows the current filter while focused',
     expect(root(grid).activeElement === again).to.equal(true);
   });
 
+  it('drops unapplied text when the header is rebuilt and the filter changes in the same task', async () => {
+    const { grid, input } = await mountFiltered();
+    // Typed, not applied; then the columns are assigned again and the filters cleared at once.
+    type(input, 'gracexyz');
+    grid.columns = [...peopleColumns];
+    grid.filters = {};
+    await grid.whenIdle();
+    await wait(400);
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({});
+    expect(grid.rowCount).to.equal(600);
+    const rebuilt = filterInput(grid, 'name');
+    expect(rebuilt.value).to.equal('');
+    expect(root(grid).activeElement === rebuilt).to.equal(true);
+
+    // The same through a view that clears the filters.
+    type(rebuilt, 'bo');
+    press(grid, 'Enter');
+    await grid.whenIdle();
+    type(rebuilt, 'bob');
+    grid.columns = [...peopleColumns];
+    grid.view = {};
+    await grid.whenIdle();
+    await wait(400);
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({});
+    expect(filterInput(grid, 'name').value).to.equal('');
+
+    // Typing still carries on when only the columns are assigned again.
+    const again = filterInput(grid, 'name');
+    type(again, 'ada');
+    grid.columns = [...peopleColumns];
+    await grid.whenIdle();
+    expect(filterInput(grid, 'name').value).to.equal('ada');
+    await wait(400);
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({ name: { kind: 'text', op: 'contains', value: 'ada' } });
+  });
+
   it('clears the focused control on 1,000,000 rows once the Worker has answered', async function () {
     this.timeout(60_000);
     const big = columnar(1_000_000, 3);

@@ -118,9 +118,17 @@ export interface FilterCell {
    * Whether the control had focus when it was last seen, and the text typed into it that is not
    * applied yet. Used to carry on in a new control when the header cell is rebuilt.
    */
-  interrupted(): { text: string | null } | null;
+  interrupted(): FilterCellHandover | null;
   /** Take over from a control that was `interrupted()`. */
-  resume(state: { text: string | null }): void;
+  resume(state: FilterCellHandover): void;
+}
+
+/** What a focused control hands to the one that replaces it. */
+export interface FilterCellHandover {
+  /** Text typed but not applied, or null. */
+  text: string | null;
+  /** The filter the text was typed against, as JSON: typing only carries on over the same filter. */
+  against: string;
 }
 
 export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): FilterCell {
@@ -322,11 +330,14 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
       // The control that takes over applies the text; this one is done.
       clearTimeout(timer);
       timer = 0;
-      return { text: typed ? control.value : null };
+      return { text: typed ? control.value : null, against: JSON.stringify(filter ?? null) };
     },
     resume(state) {
       if (!control) return;
-      if (state.text !== null && (mode === 'text' || mode === 'number')) {
+      // The filter changed from outside while the header was rebuilt: the typed text belonged
+      // to the old one and is dropped, as `sync()` drops it in a control that stays.
+      const same = JSON.stringify(filter ?? null) === state.against;
+      if (same && state.text !== null && (mode === 'text' || mode === 'number')) {
         control.value = state.text;
         clearTimeout(timer);
         timer = window.setTimeout(commit, INPUT_DELAY);
