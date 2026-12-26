@@ -33,6 +33,7 @@ const config = {
     // Data grid (@aetherui-kit/grid)
     '../src/stories/AeGrid.stories.js',
     '../src/stories/AeGridFeatures.stories.js',
+    '../src/stories/AeGridTools.stories.js',
     // Exclude data table stories temporarily as they had dependency issues
     // '../src/stories/AeDataTable.stories.js',
     // '../src/stories/AeDataTableComplete.stories.js',
