@@ -4127,6 +4127,18 @@ export class AeGrid extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._release();
+  }
+
+  /**
+   * Let go of everything that would keep a grid outside the document alive or at work: the
+   * observers, timers, the pipeline's worker, the index being built, and what the layers hold
+   * (listeners on the document and the window, popups, requests). Called when the grid leaves
+   * the document, and again after an update that ran while it was outside: an element that is
+   * removed before its first render still renders once, and a property set on a removed grid
+   * updates it, and either connects and paints as if the grid were shown. Safe to call twice.
+   */
+  private _release(): void {
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     clearTimeout(this._reanchorTimer);
@@ -4187,6 +4199,8 @@ export class AeGrid extends LitElement {
     this._syncMultiselectable();
     this._paint();
     this._flushChanges();
+    // Rendered outside the document (removed before this update): nothing may stay attached.
+    if (!this.isConnected) this._release();
   }
 
   /** Several rows, or several cells (a cell range), can be selected. */
