@@ -1,0 +1,902 @@
+/**
+ * What the slices of the third wave do together: the cell context menu, find and notes; the fill
+ * handle, batch editing, the richer editors and the cell renderers; the advanced filter, the side
+ * bar and the calculated columns. Each slice has its own test file for what it does alone.
+ * Public interface only: properties, methods, events, the shadow DOM through roles, ARIA and
+ * parts, and real key and pointer input.
+ */
+import { expect } from '@open-wc/testing';
+import type {
+  AeGrid,
+  AeGridColumn,
+  AeGridFillEventDetail,
+  AeGridFindEventDetail,
+  AeGridNote,
+  AeGridPasteEventDetail,
+  AeGridRowId,
+} from '../src/index';
+import { columnar, headerCells, mount, press, root } from './helpers';
+import { keyPress, media, pause } from './input';
+
+interface Order {
+  id: string;
+  name: string;
+  url: string;
+  status: string;
+  price: number;
+  qty: number;
+  done: boolean;
+  ticket: string;
+}
+
+const STATUSES = ['open', 'closed', 'blocked'];
+
+function orders(count: number): Order[] {
+  const out: Order[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push({
+      id: `o${i}`,
+      name: `Order ${i}`,
+      url: `https://example.com/orders/${i}`,
+      status: STATUSES[i % 3],
+      price: 10 + (i % 7) * 5,
+      qty: (i % 5) + 1,
+      done: i % 2 === 0,
+      ticket: `T-${i}`,
+    });
+  }
+  return out;
+}
+
+const total = (row: Order) => row.price * row.qty;
+const size = (row: Order) => (total(row) >= 100 ? 'large' : 'small');
+
+/** Editable columns, renderer columns and calculated columns side by side. */
+function columns(overrides: Record<string, Partial<AeGridColumn>> = {}): AeGridColumn[] {
+  const base: AeGridColumn[] = [
+    { id: 'id', header: 'ID', width: 70 },
+    {
+      id: 'name',
+      header: 'Name',
+      width: 130,
+      editable: true,
+      cell: { kind: 'link', hrefField: 'url' },
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      width: 100,
+      editable: true,
+      editor: { kind: 'select', options: STATUSES as never },
+      cell: { kind: 'badge' },
+    },
+    { id: 'price', header: 'Price', type: 'number', width: 90, editable: true },
+    {
+      id: 'qty',
+      header: 'Qty',
+      type: 'number',
+      width: 80,
+      editable: true,
+      aggregate: 'sum',
+    },
+    {
+      id: 'total',
+      header: 'Total',
+      width: 100,
+      formula: '[price] * [qty]',
+      aggregate: 'sum',
+    },
+    {
+      id: 'size',
+      header: 'Size',
+      type: 'text',
+      width: 90,
+      formula: 'IF([price] * [qty] >= 100, "large", "small")',
+    },
+    {
+      id: 'done',
+      header: 'Done',
+      type: 'boolean',
+      width: 80,
+      cell: { kind: 'boolean' },
+    },
+    {
+      id: 'ticket',
+      header: 'Ticket',
+      width: 100,
+      cell: { kind: 'button', label: 'Open', action: 'open-ticket' },
+    },
+  ];
+  return base.map((column) => ({ ...column, ...overrides[column.id] }));
+}
+
+async function mountOrders(
+  count = 40,
+  props: Record<string, unknown> = {},
+  overrides: Record<string, Partial<AeGridColumn>> = {},
+  size_ = { width: 1000, height: 400 },
+) {
+  const data = orders(count);
+  const grid = await mount(
+    {
+      columns: columns(overrides),
+      data,
+      rowId: 'id',
+      editMode: 'apply',
+      ...props,
+    },
+    size_,
+  );
+  return { grid, data };
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const live = () =>
+  (document.querySelector('[data-ae-grid-announcer]') as HTMLElement).textContent ?? '';
+const cellAt = (grid: AeGrid, rowIndex: number, columnId: string) =>
+  grid.getCellElement(rowIndex, columnId) as HTMLElement;
+const textAt = (grid: AeGrid, rowIndex: number, columnId: string) =>
+  cellAt(grid, rowIndex, columnId).textContent ?? '';
+
+function collect<T>(grid: AeGrid, name: string): T[] {
+  const details: T[] = [];
+  grid.addEventListener(name, (event) => details.push((event as CustomEvent<T>).detail));
+  return details;
+}
+
+/** Ids of the displayed data rows. */
+function rowIds(grid: AeGrid): AeGridRowId[] {
+  const out: AeGridRowId[] = [];
+  for (let i = 0; i < grid.rowCount; i++) {
+    const info = grid.getRow(i);
+    if (info && info.rowId !== null && info.rowId !== undefined) out.push(info.rowId);
+  }
+  return out;
+}
+
+// ---- context menu
+const contextMenu = (grid: AeGrid) =>
+  root(grid).querySelector<HTMLElement>('[part~="context-menu"]');
+const labelOf = (el: Element) => el.querySelector('.menu-label')?.textContent ?? '';
+const menuLabels = (grid: AeGrid) =>
+  [
+    ...(contextMenu(grid) as HTMLElement).querySelectorAll<HTMLElement>(
+      '[role="menuitem"],[role="menuitemcheckbox"]',
+    ),
+  ]
+    .filter((el) => el.closest('[role="menu"]') === contextMenu(grid))
+    .map(labelOf);
+const menuItem = (grid: AeGrid, label: string) =>
+  [...root(grid).querySelectorAll<HTMLElement>('[role="menuitem"],[role="menuitemcheckbox"]')].find(
+    (el) => labelOf(el) === label,
+  ) as HTMLElement;
+
+async function openMenu(grid: AeGrid, rowIndex: number, columnId: string): Promise<string[]> {
+  grid.focusCell(rowIndex, columnId);
+  expect(press(grid, 'F10', { shiftKey: true })).to.equal(false);
+  await grid.whenIdle();
+  return menuLabels(grid);
+}
+
+async function chooseItem(grid: AeGrid, label: string): Promise<void> {
+  menuItem(grid, label).click();
+  await grid.whenIdle();
+}
+
+/** Results of the `copy()` calls the grid makes on itself. */
+function copies(grid: AeGrid): Array<Promise<{ text: string }>> {
+  const results: Array<Promise<{ text: string }>> = [];
+  const copy = grid.copy.bind(grid);
+  grid.copy = (options) => {
+    const result = copy(options);
+    results.push(result as Promise<{ text: string }>);
+    return result;
+  };
+  return results;
+}
+
+// ---- find
+function finished(grid: AeGrid): Promise<AeGridFindEventDetail> {
+  return new Promise((resolve) => {
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
+      if (detail.searching) return;
+      grid.removeEventListener('ae-grid-find', listener);
+      resolve(detail);
+    };
+    grid.addEventListener('ae-grid-find', listener);
+  });
+}
+
+async function findCount(grid: AeGrid, query: string, columnIds?: string[]): Promise<number> {
+  const done = finished(grid);
+  grid.find = columnIds ? { query, columns: columnIds } : { query };
+  return (await done).matchCount;
+}
+
+const findBar = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[part~="find-bar"]');
+const findInput = (grid: AeGrid) =>
+  root(grid).querySelector<HTMLInputElement>('[part~="find-input"]') as HTMLInputElement;
+
+// ---- notes
+const noteMarkers = (grid: AeGrid) => [
+  ...root(grid).querySelectorAll<HTMLElement>('[part="note-marker"]'),
+];
+/** Row id and column of every rendered cell that carries a note marker. */
+function noted(grid: AeGrid): string[] {
+  return noteMarkers(grid)
+    .map((marker) => {
+      const cellEl = marker.parentElement as HTMLElement;
+      const index = Number(cellEl.parentElement?.getAttribute('aria-rowindex')) - 2;
+      return `${String(grid.getRow(index)?.rowId)}/${cellEl.getAttribute('data-column-id')}`;
+    })
+    .sort();
+}
+const noteEditor = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[part~="note-editor"]');
+const noteArea = (grid: AeGrid) =>
+  root(grid).querySelector<HTMLTextAreaElement>('[part~="note-input"]') as HTMLTextAreaElement;
+const noteButton = (grid: AeGrid, label: string) =>
+  [...(noteEditor(grid) as HTMLElement).querySelectorAll('button')].find(
+    (el) => el.textContent === label,
+  ) as HTMLButtonElement;
+
+// ---- editing
+const editorInput = (grid: AeGrid) =>
+  root(grid).querySelector<HTMLInputElement>('[part="editor"] [part="editor-input"]');
+
+async function edit(grid: AeGrid, rowIndex: number, columnId: string, text: string) {
+  expect(grid.startEditing(rowIndex, columnId)).to.equal(true);
+  const input = editorInput(grid) as HTMLInputElement;
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  press(grid, 'Enter');
+  await grid.whenIdle();
+}
+
+/** Dispatch a paste the way the browser does for Ctrl/⌘+V on the focused cell. */
+function pasteText(grid: AeGrid, text: string): void {
+  const transfer = new DataTransfer();
+  transfer.setData('text/plain', text);
+  const target = root(grid).activeElement ?? grid;
+  target.dispatchEvent(
+    new ClipboardEvent('paste', {
+      clipboardData: transfer,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    }),
+  );
+}
+
+/** Dispatch a copy the way the browser does for Ctrl/⌘+C and read both flavours back. */
+function copyEvent(grid: AeGrid): { text: string; html: string } {
+  const transfer = new DataTransfer();
+  const target = root(grid).activeElement ?? grid;
+  target.dispatchEvent(
+    new ClipboardEvent('copy', {
+      clipboardData: transfer,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    }),
+  );
+  return {
+    text: transfer.getData('text/plain'),
+    html: transfer.getData('text/html'),
+  };
+}
+
+const widgetOf = (grid: AeGrid, rowIndex: number, columnId: string) =>
+  cellAt(grid, rowIndex, columnId).querySelector<HTMLElement>('.cell-widget');
+
+describe('ae-grid third wave together', () => {
+  describe('the cell context menu and the other features', () => {
+    it('offers fill and the pending edits only while those features are on', async () => {
+      const { grid } = await mountOrders();
+      const plain = await openMenu(grid, 2, 'price');
+      for (const label of [
+        'Fill down',
+        'Fill right',
+        'Commit pending changes',
+        'Discard pending changes',
+      ]) {
+        expect(plain.includes(label), label).to.equal(false);
+      }
+      expect(plain.includes('Add note…')).to.equal(true);
+      grid.closeContextMenu();
+      grid.fillHandle = true;
+      grid.editBatch = true;
+      await grid.whenIdle();
+      const full = await openMenu(grid, 2, 'price');
+      expect(full.includes('Fill down')).to.equal(true);
+      expect(full.includes('Fill right')).to.equal(true);
+      // Nothing is pending yet: the two items are there and cannot be chosen.
+      expect(menuItem(grid, 'Commit pending changes').getAttribute('aria-disabled')).to.equal(
+        'true',
+      );
+      expect(menuItem(grid, 'Discard pending changes').getAttribute('aria-disabled')).to.equal(
+        'true',
+      );
+      await expect(grid).to.be.accessible();
+      grid.closeContextMenu();
+      // A custom description can name them like any built-in item.
+      grid.contextMenu = { items: ['fillDown', 'commitEdits', 'discardEdits'] };
+      expect(await openMenu(grid, 2, 'price')).to.deep.equal([
+        'Fill down',
+        'Commit pending changes',
+        'Discard pending changes',
+      ]);
+    });
+
+    it('fills down, then commits and discards the pending edits from the menu', async () => {
+      const { grid, data } = await mountOrders(20, {
+        fillHandle: true,
+        editBatch: true,
+      });
+      const fills = collect<AeGridFillEventDetail>(grid, 'ae-grid-fill');
+      const commits = collect<{ count: number }>(grid, 'ae-grid-edits-commit');
+      const before = data[3].price;
+      await openMenu(grid, 3, 'price');
+      await chooseItem(grid, 'Fill down');
+      await grid.whenIdle();
+      expect(fills.length).to.equal(1);
+      expect(fills[0].trigger).to.equal('keyboard');
+      // Batch editing is on: the fill is staged, the data is untouched.
+      expect(data[3].price).to.equal(before);
+      expect(textAt(grid, 3, 'price')).to.equal(String(data[2].price));
+      expect(grid.pendingCount).to.equal(data[2].price === before ? 0 : 1);
+      await edit(grid, 5, 'qty', '9');
+      const staged = grid.pendingCount;
+      expect(staged).to.be.greaterThan(0);
+      await openMenu(grid, 5, 'qty');
+      expect(menuItem(grid, 'Commit pending changes').getAttribute('aria-disabled')).to.not.equal(
+        'true',
+      );
+      await chooseItem(grid, 'Commit pending changes');
+      expect(commits.length).to.equal(1);
+      expect(commits[0].count).to.equal(staged);
+      expect(grid.pendingCount).to.equal(0);
+      expect(data[5].qty).to.equal(9);
+      expect(data[3].price).to.equal(data[2].price);
+      await edit(grid, 6, 'qty', '8');
+      expect(grid.pendingCount).to.equal(1);
+      await openMenu(grid, 6, 'qty');
+      await chooseItem(grid, 'Discard pending changes');
+      expect(grid.pendingCount).to.equal(0);
+      expect(data[6].qty).to.not.equal(8);
+      expect(textAt(grid, 6, 'qty')).to.equal(String(data[6].qty));
+    });
+
+    it('adds and edits a note on a calculated cell and on a renderer cell', async () => {
+      const { grid } = await mountOrders();
+      const changes = collect<{
+        rowId: string;
+        columnId: string;
+        text: string | null;
+      }>(grid, 'ae-grid-note-change');
+      for (const columnId of ['total', 'name', 'ticket']) {
+        expect((await openMenu(grid, 1, columnId)).includes('Add note…'), columnId).to.equal(true);
+        await chooseItem(grid, 'Add note…');
+        expect(noteEditor(grid) !== null, columnId).to.equal(true);
+        noteArea(grid).value = `about ${columnId}`;
+        noteArea(grid).dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        noteButton(grid, 'Save').click();
+        await grid.whenIdle();
+        expect((await openMenu(grid, 1, columnId)).includes('Edit note…'), columnId).to.equal(true);
+        grid.closeContextMenu();
+      }
+      expect(
+        changes.map((change) => `${change.rowId}/${change.columnId}/${change.text}`),
+      ).to.deep.equal(['o1/total/about total', 'o1/name/about name', 'o1/ticket/about ticket']);
+      expect(noted(grid)).to.deep.equal(['o1/name', 'o1/ticket', 'o1/total']);
+      // The widget stays the content of a renderer cell; the marker is beside it.
+      expect(widgetOf(grid, 1, 'name')?.textContent).to.equal('Order 1');
+      expect(cellAt(grid, 1, 'name').getAttribute('aria-description')).to.equal('Note: about name');
+      await expect(grid).to.be.accessible();
+    });
+
+    it('filters by the value of a calculated cell and of a renderer cell', async () => {
+      const { grid, data } = await mountOrders(60);
+      // A calculated number.
+      const target = total(data[4]);
+      await openMenu(grid, 4, 'total');
+      await chooseItem(grid, 'Filter by this value');
+      expect(grid.filters.total).to.deep.equal({
+        kind: 'number',
+        op: 'equals',
+        value: target,
+      });
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => total(row) === target).map((row) => row.id),
+      );
+      grid.filters = {};
+      await grid.whenIdle();
+      // A calculated text.
+      await openMenu(grid, 0, 'size');
+      await chooseItem(grid, 'Filter by this value');
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => size(row) === size(data[0])).map((row) => row.id),
+      );
+      grid.filters = {};
+      await grid.whenIdle();
+      // A badge: the value, which is also what it shows.
+      await openMenu(grid, 1, 'status');
+      await chooseItem(grid, 'Filter by this value');
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => row.status === data[1].status).map((row) => row.id),
+      );
+      grid.filters = {};
+      await grid.whenIdle();
+      // A button whose label is the same in every row: the filter is on the value under it.
+      await openMenu(grid, 7, 'ticket');
+      await chooseItem(grid, 'Filter by this value');
+      expect(rowIds(grid)).to.deep.equal(['o7']);
+    });
+
+    it('filters by the stored value of a cell with a pending change', async () => {
+      const { grid, data } = await mountOrders(30, { editBatch: true });
+      await edit(grid, 2, 'qty', '77');
+      expect(textAt(grid, 2, 'qty')).to.equal('77');
+      await openMenu(grid, 2, 'qty');
+      await chooseItem(grid, 'Filter by this value');
+      // Filters run over the committed values, so the row the menu was opened on stays.
+      expect(grid.filters.qty).to.deep.equal({
+        kind: 'number',
+        op: 'equals',
+        value: data[2].qty,
+      });
+      expect(rowIds(grid).includes('o2')).to.equal(true);
+    });
+
+    it('copies the value of a renderer cell, not what the widget shows', async () => {
+      const { grid, data } = await mountOrders();
+      const results = copies(grid);
+      await openMenu(grid, 3, 'ticket');
+      expect(widgetOf(grid, 3, 'ticket')?.textContent).to.equal('Open');
+      await chooseItem(grid, 'Copy');
+      expect((await results[0]).text).to.equal(data[3].ticket);
+      await openMenu(grid, 3, 'done');
+      await chooseItem(grid, 'Copy');
+      expect((await results[1]).text).to.equal(String(data[3].done));
+      await openMenu(grid, 3, 'name');
+      await chooseItem(grid, 'Copy');
+      expect((await results[2]).text).to.equal(data[3].name);
+      // A calculated cell copies its result.
+      await openMenu(grid, 3, 'total');
+      await chooseItem(grid, 'Copy');
+      expect((await results[3]).text).to.equal(String(total(data[3])));
+    });
+  });
+
+  describe('find and the other features', () => {
+    it('searches what a renderer cell displays and flags the cell', async () => {
+      const { grid, data } = await mountOrders(30);
+      // The button shows "Open" in every row; the value under it is the ticket number.
+      expect(await findCount(grid, 'Open', ['ticket'])).to.equal(data.length);
+      expect(await findCount(grid, 'T-1', ['ticket'])).to.equal(0);
+      const flagged = cellAt(grid, 2, 'ticket');
+      expect(await findCount(grid, 'open', ['ticket'])).to.equal(data.length);
+      expect(flagged.getAttribute('data-find')).to.equal('match');
+      // The widget is still the only content: no text was written beside it.
+      expect(flagged.textContent).to.equal('Open');
+      expect(flagged.querySelectorAll('mark').length).to.equal(0);
+      // A boolean mark displays Yes or No.
+      expect(await findCount(grid, 'yes', ['done'])).to.equal(
+        data.filter((row) => row.done).length,
+      );
+      expect(await findCount(grid, 'true', ['done'])).to.equal(0);
+      // A link and a badge display their value.
+      expect(await findCount(grid, 'Order 1', ['name'])).to.equal(
+        data.filter((row) => row.name.includes('Order 1')).length,
+      );
+      expect(await findCount(grid, 'blocked', ['status'])).to.equal(
+        data.filter((row) => row.status === 'blocked').length,
+      );
+      // Going to a match marks that cell as the current one.
+      grid.findNext();
+      await grid.whenIdle();
+      const active = grid.activeCell as { rowIndex: number; columnId: string };
+      expect(active.columnId).to.equal('status');
+      expect(cellAt(grid, active.rowIndex, 'status').getAttribute('data-find')).to.equal('current');
+      await expect(grid).to.be.accessible();
+      grid.find = null;
+      await grid.whenIdle();
+      expect(root(grid).querySelectorAll('[data-find]').length).to.equal(0);
+      expect(widgetOf(grid, 2, 'ticket')?.textContent).to.equal('Open');
+    });
+
+    it('searches the displayed results of calculated columns', async () => {
+      const { grid, data } = await mountOrders(40, { locale: 'en-US' });
+      const shown = (row: Order) => total(row).toLocaleString('en-US');
+      expect(await findCount(grid, '120', ['total'])).to.equal(
+        data.filter((row) => shown(row).includes('120')).length,
+      );
+      expect(await findCount(grid, 'large', ['size'])).to.equal(
+        data.filter((row) => size(row) === 'large').length,
+      );
+      const marks = [...root(grid).querySelectorAll('[part~="find-match"]')].map(
+        (el) => el.textContent,
+      );
+      expect(marks.length).to.be.greaterThan(0);
+      expect(marks.every((text) => text === 'large')).to.equal(true);
+    });
+
+    it('sees staged values and follows an edit, a fill, a commit and a discard', async () => {
+      const { grid, data } = await mountOrders(20, {
+        editBatch: true,
+        fillHandle: true,
+      });
+      expect(await findCount(grid, 'zebra')).to.equal(0);
+      // A pending value is what the cell displays, so it is found.
+      let done = finished(grid);
+      await edit(grid, 1, 'name', 'zebra one');
+      expect((await done).matchCount).to.equal(1);
+      expect(data[1].name).to.equal('Order 1');
+      expect(cellAt(grid, 1, 'name').getAttribute('data-find')).to.equal('match');
+      // A fill of the pending value into the next two rows.
+      grid.ranges = [{ startRow: 1, endRow: 3, startColumn: 'name', endColumn: 'name' }] as never;
+      grid.focusCell(1, 'name');
+      done = finished(grid);
+      press(grid, 'd', { ctrlKey: true });
+      expect((await done).matchCount).to.equal(3);
+      // The commit writes them; they are still found.
+      done = finished(grid);
+      expect(grid.commitEdits().committed).to.equal(3);
+      expect((await done).matchCount).to.equal(3);
+      expect(data[3].name).to.equal('zebra one');
+      // A further pending value that is then discarded.
+      done = finished(grid);
+      await edit(grid, 5, 'name', 'zebra two');
+      expect((await done).matchCount).to.equal(4);
+      done = finished(grid);
+      grid.discardEdits();
+      expect((await done).matchCount).to.equal(3);
+      // An edit that removes a match.
+      grid.editBatch = false;
+      done = finished(grid);
+      await edit(grid, 1, 'name', 'Order 1');
+      expect((await done).matchCount).to.equal(2);
+    });
+  });
+
+  describe('notes and the other features', () => {
+    const notes = (): AeGridNote[] => [
+      { rowId: 'o3', columnId: 'total', text: 'checked' },
+      { rowId: 'o7', columnId: 'name', text: 'call back' },
+      { rowId: 'o12', columnId: 'status', text: 'why blocked?' },
+    ];
+
+    it('follow their rows through the advanced filter, the row filter and a calculated sort', async () => {
+      const { grid, data } = await mountOrders(30, { notes: notes() });
+      expect(noted(grid)).to.deep.equal(['o12/status', 'o3/total', 'o7/name']);
+      grid.advancedFilter = {
+        op: 'or',
+        conditions: [
+          {
+            column: 'total',
+            kind: 'number',
+            op: 'equals',
+            value: total(data[3]),
+          },
+          { column: 'id', kind: 'text', op: 'equals', value: 'o12' },
+        ],
+      };
+      await grid.whenIdle();
+      const kept = data.filter((row) => total(row) === total(data[3]) || row.id === 'o12');
+      expect(rowIds(grid)).to.deep.equal(kept.map((row) => row.id));
+      expect(noted(grid)).to.deep.equal(
+        ['o12/status', 'o3/total', 'o7/name'].filter((entry) =>
+          kept.some((row) => entry.startsWith(`${row.id}/`)),
+        ),
+      );
+      grid.advancedFilter = null;
+      grid.rowFilter = { ids: ['o7', 'o12', 'o20'] };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(['o7', 'o12', 'o20']);
+      expect(noted(grid)).to.deep.equal(['o12/status', 'o7/name']);
+      grid.rowFilter = { ids: ['o7'], mode: 'exclude' };
+      await grid.whenIdle();
+      expect(noted(grid).includes('o7/name')).to.equal(false);
+      grid.rowFilter = null;
+      // Sorted by a calculated column, the notes are on the same rows at their new places.
+      grid.sort = [{ column: 'total', direction: 'desc' }];
+      await grid.whenIdle();
+      const sorted = [...data].sort((a, b) => total(b) - total(a));
+      expect(rowIds(grid).slice(0, 5)).to.deep.equal(sorted.slice(0, 5).map((row) => row.id));
+      const at = sorted.findIndex((row) => row.id === 'o3');
+      grid.scrollToRow(at);
+      await grid.whenIdle();
+      expect(cellAt(grid, at, 'total').hasAttribute('data-note')).to.equal(true);
+      expect(cellAt(grid, at, 'total').getAttribute('aria-description')).to.equal('Note: checked');
+      expect(grid.showNote(at, 'total')).to.equal(true);
+    });
+
+    it('keep their description next to a formula error and a pending mark', async () => {
+      const data = orders(6);
+      const grid = await mount({
+        columns: [
+          ...columns(),
+          {
+            id: 'ratio',
+            header: 'Ratio',
+            width: 90,
+            formula: '[price] / ([qty] - 1)',
+          },
+        ],
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+        editBatch: true,
+        notes: [
+          { rowId: 'o0', columnId: 'ratio', text: 'divides by zero' },
+          { rowId: 'o1', columnId: 'price', text: 'ask sales' },
+        ],
+      });
+      // Row 0 has qty 1: the ratio is an error, and the cell has a note as well.
+      const error = cellAt(grid, 0, 'ratio');
+      expect(error.textContent).to.equal('#DIV/0!');
+      const description = error.getAttribute('aria-description') ?? '';
+      expect(description).to.contain('Note: divides by zero');
+      expect(description).to.contain('zero');
+      expect(description.length).to.be.greaterThan('Note: divides by zero'.length);
+      // A pending change on a cell with a note: mark, part and both descriptions.
+      await edit(grid, 1, 'price', '99');
+      const pending = cellAt(grid, 1, 'price');
+      expect(pending.getAttribute('part')).to.equal('cell cell-pending');
+      expect(pending.hasAttribute('data-note')).to.equal(true);
+      expect(pending.getAttribute('aria-description')).to.equal('Note: ask sales');
+      expect((pending.getAttribute('aria-describedby') ?? '') !== '').to.equal(true);
+      grid.discardEdits();
+      await grid.whenIdle();
+      expect(pending.getAttribute('part')).to.equal('cell');
+      expect(pending.getAttribute('aria-description')).to.equal('Note: ask sales');
+      expect(pending.hasAttribute('aria-describedby')).to.equal(false);
+      await expect(grid).to.be.accessible();
+    });
+
+    it('keeps the tone of a cell that gets and loses a pending mark', async () => {
+      const { grid } = await mountOrders(
+        10,
+        { editBatch: true },
+        {
+          qty: {
+            conditional: [{ when: { op: 'gt', value: 3 }, tone: 'positive' }],
+          } as never,
+        },
+      );
+      const toned = cellAt(grid, 3, 'qty');
+      expect(toned.getAttribute('part')).to.equal('cell tone-positive');
+      const described = toned.getAttribute('aria-describedby') as string;
+      await edit(grid, 3, 'qty', '5');
+      expect(toned.getAttribute('part')).to.equal('cell tone-positive cell-pending');
+      expect((toned.getAttribute('aria-describedby') as string).startsWith(described)).to.equal(
+        true,
+      );
+      grid.discardEdits();
+      await grid.whenIdle();
+      expect(toned.getAttribute('part')).to.equal('cell tone-positive');
+      expect(toned.getAttribute('aria-describedby')).to.equal(described);
+    });
+  });
+
+  describe('fill, paste and the calculated and renderer columns', () => {
+    it('refuses to fill a calculated column and fills the others', async () => {
+      const { grid, data } = await mountOrders(12, { fillHandle: true });
+      const fills = collect<AeGridFillEventDetail>(grid, 'ae-grid-fill');
+      const totalsBefore = data.map(total);
+      grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'qty', endColumn: 'size' }] as never;
+      grid.focusCell(0, 'qty');
+      press(grid, 'd', { ctrlKey: true });
+      await grid.whenIdle();
+      expect(fills.length).to.equal(1);
+      // qty is filled; total and size are computed and say why they are skipped.
+      expect(fills[0].changes.every((change) => change.columnId === 'qty')).to.equal(true);
+      expect(fills[0].changes.length).to.equal(3);
+      expect(
+        fills[0].skipped.map((entry) => `${entry.columnId}:${entry.reason}`).sort(),
+      ).to.deep.equal(
+        ['size', 'size', 'size', 'total', 'total', 'total'].map((id) => `${id}:read-only`),
+      );
+      for (let r = 1; r <= 3; r++) expect(data[r].qty).to.equal(data[0].qty);
+      // The calculated cells follow the filled inputs; nothing was written into them.
+      for (let r = 1; r <= 3; r++) {
+        expect(textAt(grid, r, 'total')).to.equal(String(data[r].price * data[0].qty));
+        expect('total' in data[r]).to.equal(false);
+      }
+      expect(textAt(grid, 0, 'total')).to.equal(String(totalsBefore[0]));
+      expect(live()).to.contain('skipped');
+    });
+
+    it('fills a renderer column with the value', async () => {
+      const { grid, data } = await mountOrders(8, { fillHandle: true });
+      grid.ranges = [{ startRow: 2, endRow: 4, startColumn: 'name', endColumn: 'status' }] as never;
+      grid.focusCell(2, 'name');
+      press(grid, 'd', { ctrlKey: true });
+      await grid.whenIdle();
+      for (const r of [3, 4]) {
+        expect(data[r].name).to.equal('Order 2');
+        expect(data[r].status).to.equal(data[2].status);
+        const link = widgetOf(grid, r, 'name') as HTMLAnchorElement;
+        expect(link.textContent).to.equal('Order 2');
+        // The link's address comes from another field of the row, which the fill did not touch.
+        expect(link.href).to.equal(data[r].url);
+        expect(widgetOf(grid, r, 'status')?.textContent).to.equal(data[2].status);
+      }
+    });
+
+    it('refuses a paste into a calculated column and writes the rest', async () => {
+      const { grid, data } = await mountOrders(8);
+      const pastes = collect<AeGridPasteEventDetail>(grid, 'ae-grid-paste');
+      const cellEdits = collect<unknown>(grid, 'ae-grid-cell-edit');
+      grid.focusCell(1, 'qty');
+      // qty, total, size for two rows.
+      pasteText(grid, '7\t999\thuge\r\n8\t998\ttiny');
+      await grid.whenIdle();
+      expect(pastes.length).to.equal(1);
+      expect(cellEdits.length).to.equal(0);
+      expect(data[1].qty).to.equal(7);
+      expect(data[2].qty).to.equal(8);
+      const rejected = pastes[0].rejected.map(
+        (entry) => `${entry.rowIndex}/${entry.columnId}/${entry.reason}`,
+      );
+      expect(rejected.sort()).to.deep.equal(
+        ['1/size', '1/total', '2/size', '2/total'].map((entry) => `${entry}/read-only`),
+      );
+      expect(pastes[0].applied).to.equal(2);
+      // The calculated cells show what the formula gives for the pasted inputs.
+      expect(textAt(grid, 1, 'total')).to.equal(String(data[1].price * 7));
+      expect(textAt(grid, 2, 'total')).to.equal(String(data[2].price * 8));
+      expect(textAt(grid, 1, 'size')).to.equal(data[1].price * 7 >= 100 ? 'large' : 'small');
+      // A paste that only targets a calculated cell changes nothing and says so.
+      grid.ranges = [];
+      grid.focusCell(4, 'total');
+      pasteText(grid, '5');
+      await grid.whenIdle();
+      expect(pastes[1].applied).to.equal(0);
+      expect(pastes[1].rejected.length).to.equal(1);
+      expect(textAt(grid, 4, 'total')).to.equal(String(total(data[4])));
+    });
+
+    it('pastes values into renderer columns', async () => {
+      const { grid, data } = await mountOrders(8);
+      grid.focusCell(2, 'name');
+      pasteText(grid, 'Renamed\tblocked');
+      await grid.whenIdle();
+      expect(data[2].name).to.equal('Renamed');
+      expect(data[2].status).to.equal('blocked');
+      expect(widgetOf(grid, 2, 'name')?.textContent).to.equal('Renamed');
+      expect(widgetOf(grid, 2, 'status')?.textContent).to.equal('blocked');
+      // A value the select editor does not offer is refused, as it is in a text cell.
+      grid.ranges = [];
+      grid.focusCell(3, 'status');
+      const pastes = collect<AeGridPasteEventDetail>(grid, 'ae-grid-paste');
+      pasteText(grid, 'unknown');
+      await grid.whenIdle();
+      expect(pastes[0].applied).to.equal(0);
+      expect(data[3].status).to.equal(STATUSES[0]);
+    });
+  });
+
+  describe('batch editing with calculated columns and aggregates', () => {
+    it('computes formulas and aggregates from committed values until the commit', async () => {
+      const { grid, data } = await mountOrders(12, {
+        editBatch: true,
+        group: [{ column: 'status' }],
+        grandTotal: true,
+      });
+      grid.expandAll();
+      await grid.whenIdle();
+      const groupSum = (status: string, of: (row: Order) => number) =>
+        data.filter((row) => row.status === status).reduce((sum, row) => sum + of(row), 0);
+      const aggregates = (rowIndex: number) =>
+        (
+          grid.getRow(rowIndex) as unknown as {
+            group: { aggregates: Record<string, number> };
+          }
+        ).group.aggregates;
+      // Row 0 is the group row of the first status; row 1 its first data row.
+      const first = grid.getRow(1)?.rowId as string;
+      const row = data.find((entry) => entry.id === first) as Order;
+      const committedTotal = total(row);
+      const qtySum = groupSum(row.status, (entry) => entry.qty);
+      const totalSum = groupSum(row.status, total);
+      expect(aggregates(0).qty).to.equal(qtySum);
+      expect(aggregates(0).total).to.equal(totalSum);
+      await edit(grid, 1, 'qty', '50');
+      // The cell shows the pending value; the formula and the aggregates still read `data`.
+      expect(textAt(grid, 1, 'qty')).to.equal('50');
+      expect(row.qty).to.not.equal(50);
+      expect(textAt(grid, 1, 'total')).to.equal(String(committedTotal));
+      expect(aggregates(0).qty).to.equal(qtySum);
+      expect(aggregates(0).total).to.equal(totalSum);
+      expect(cellAt(grid, 1, 'total').hasAttribute('data-pending')).to.equal(false);
+      // A copy carries what the cells show: the pending input and the committed result.
+      grid.ranges = [{ startRow: 1, endRow: 1, startColumn: 'qty', endColumn: 'total' }] as never;
+      grid.focusCell(1, 'qty');
+      expect(copyEvent(grid).text).to.equal(`50\t${committedTotal}`);
+      expect(grid.commitEdits().committed).to.equal(1);
+      await grid.whenIdle();
+      expect(row.qty).to.equal(50);
+      const at = rowIds(grid).indexOf(first);
+      const viewIndex = [...Array(grid.rowCount).keys()].find(
+        (index) => grid.getRow(index)?.rowId === first,
+      ) as number;
+      expect(at).to.be.greaterThan(-1);
+      expect(textAt(grid, viewIndex, 'total')).to.equal(String(row.price * 50));
+      expect(aggregates(0).qty).to.equal(groupSum(row.status, (entry) => entry.qty));
+      expect(aggregates(0).total).to.equal(groupSum(row.status, total));
+    });
+
+    it('filters by committed values while a change is pending, and by the new ones after', async () => {
+      const { grid, data } = await mountOrders(30, { editBatch: true });
+      const big = (row: Order) => total(row) >= 150;
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [{ column: 'total', kind: 'number', op: 'gte', value: 150 }],
+      };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(data.filter(big).map((row) => row.id));
+      // Stage a change that would take the first row out: it stays until the commit.
+      const firstId = rowIds(grid)[0] as string;
+      await edit(grid, 0, 'qty', '1');
+      expect(rowIds(grid)[0]).to.equal(firstId);
+      expect(textAt(grid, 0, 'qty')).to.equal('1');
+      grid.commitEdits();
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(data.filter(big).map((row) => row.id));
+      expect(rowIds(grid).includes(firstId)).to.equal(
+        big(data.find((row) => row.id === firstId) as Order),
+      );
+      // The row filter names rows, so a pending change never moves a row in or out of it.
+      grid.advancedFilter = null;
+      grid.rowFilter = { ids: ['o1', 'o2'] };
+      await grid.whenIdle();
+      await edit(grid, 0, 'name', 'changed');
+      expect(rowIds(grid)).to.deep.equal(['o1', 'o2']);
+      expect(grid.pendingCount).to.equal(1);
+    });
+
+    it('filters calculated columns with the advanced filter, the typed bar and the row filter together', async () => {
+      const { grid, data } = await mountOrders(60, { advancedFilterBar: true });
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [
+          { column: 'size', kind: 'text', op: 'equals', value: 'large' },
+          {
+            op: 'or',
+            conditions: [
+              { column: 'total', kind: 'number', op: 'lt', value: 130 },
+              {
+                column: 'status',
+                kind: 'text',
+                op: 'equals',
+                value: 'blocked',
+              },
+            ],
+          },
+        ],
+      };
+      await grid.whenIdle();
+      const reference = (row: Order) =>
+        size(row) === 'large' && (total(row) < 130 || row.status === 'blocked');
+      expect(rowIds(grid)).to.deep.equal(data.filter(reference).map((row) => row.id));
+      const some = data
+        .filter(reference)
+        .slice(0, 3)
+        .map((row) => row.id);
+      grid.rowFilter = { ids: [...some, 'o0'] };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(
+        data
+          .filter((row) => reference(row) && [...some, 'o0'].includes(row.id))
+          .map((row) => row.id),
+      );
+      // The bar shows the filter in words, calculated columns by their headers.
+      const summary = root(grid).querySelector('[part="advanced-filter-summary"]') as HTMLElement;
+      expect(summary.textContent).to.contain('Size');
+      expect(summary.textContent).to.contain('Total');
+    });
+  });
+});
+
+export { columnar, headerCells, keyPress, media, pause, wait };

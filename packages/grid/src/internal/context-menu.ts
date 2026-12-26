@@ -52,6 +52,10 @@ const BUILT_IN = [
   'exportXlsx',
   'editCell',
   'clearCells',
+  'fillDown',
+  'fillRight',
+  'commitEdits',
+  'discardEdits',
   'selectAll',
   'showNote',
   'editNote',
@@ -96,7 +100,12 @@ const DEFAULT_ITEMS: readonly Item[] = [
   SEPARATOR,
   b('editCell'),
   b('clearCells'),
+  b('fillDown'),
+  b('fillRight'),
   b('selectAll'),
+  SEPARATOR,
+  b('commitEdits'),
+  b('discardEdits'),
   SEPARATOR,
   b('showNote'),
   b('editNote'),
@@ -256,6 +265,12 @@ interface GridElement extends HTMLElement {
   exportXlsx(options?: Record<string, unknown>): Promise<Blob>;
   startEditing(rowIndex: number, columnId: string): boolean;
   stopEditing(cancel?: boolean): boolean;
+  // Fill and batch editing: the menu offers them while they are in use.
+  fillHandle: boolean;
+  editBatch: boolean;
+  readonly pendingCount: number;
+  commitEdits(): unknown;
+  discardEdits(): unknown;
   getRow(rowIndex: number): AeGridRowInfo | null;
   setRowExpanded(rowIndex: number, expanded: boolean): boolean;
   expandAll(): void;
@@ -443,6 +458,22 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
           label: msg(ranged ? 'contextClearCells' : 'contextClearCell'),
           disabled: !(cell || ranged) || !anyEditable(),
         };
+      case 'fillDown':
+      case 'fillRight':
+        // The keyboard fill (Ctrl/⌘+D, Ctrl/⌘+R), offered while the fill handle is.
+        if (!data || !g.fillHandle) return null;
+        return {
+          label: msg(id === 'fillDown' ? 'contextFillDown' : 'contextFillRight'),
+          disabled: !cell || !anyEditable(),
+        };
+      case 'commitEdits':
+      case 'discardEdits':
+        // Batch editing: both end the batch, so both are offered on every row while it is on.
+        if (!g.editBatch) return null;
+        return {
+          label: msg(id === 'commitEdits' ? 'contextCommitEdits' : 'contextDiscardEdits'),
+          disabled: g.pendingCount === 0,
+        };
       case 'selectAll':
         return {
           label: msg('contextSelectAll'),
@@ -621,7 +652,9 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
 
   /** The filter that keeps the rows whose cell in this column equals this one's. */
   function filterFor(t: Target): AeGridFilter {
-    const value = (host as GridHost).value(t.source, t.col);
+    // The stored value, not a staged one: filters run over what `data` holds until a commit, so
+    // filtering by a pending value would hide the very row the menu was opened on.
+    const value = (host as GridHost).source.value(t.source, t.col);
     const blank =
       value === null ||
       value === undefined ||
@@ -715,6 +748,19 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
       case 'clearCells':
         // The Delete key is the one path that clears cells (with its events and undo step).
         pressKey('Delete');
+        break;
+      case 'fillDown':
+        // The key is the one path that fills without the handle (its event and undo step).
+        pressKey('d', { ctrlKey: true });
+        break;
+      case 'fillRight':
+        pressKey('r', { ctrlKey: true });
+        break;
+      case 'commitEdits':
+        g.commitEdits();
+        break;
+      case 'discardEdits':
+        g.discardEdits();
         break;
       case 'selectAll':
         pressKey('a', { ctrlKey: true });
