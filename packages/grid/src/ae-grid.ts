@@ -2192,7 +2192,9 @@ export class AeGrid extends LitElement {
     super.connectedCallback();
     if (!this.hasAttribute('role')) this.setAttribute('role', 'grid');
     if (this._viewport && !this._resizeObserver) this._observe();
-    if (this._pipelineDirty) this.requestUpdate();
+    // Master/detail slice: back in the document, paint again; the details were let go on the way
+    // out and are built again by the paint.
+    if (this._pipelineDirty || this._viewport) this.requestUpdate();
   }
 
   disconnectedCallback(): void {

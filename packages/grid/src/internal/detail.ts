@@ -544,6 +544,11 @@ export function detailLayer(): DetailLayer {
     const h = host;
     if (!h) return;
     const c = config;
+    // A grid that was taken out of the document and put back has lost its listener.
+    if (listening !== h.body) {
+      h.body.addEventListener('click', onClick);
+      listening = h.body;
+    }
     if (builtTick !== configTick) {
       builtTick = configTick;
       for (const [id, entry] of live) destroy(id, entry);

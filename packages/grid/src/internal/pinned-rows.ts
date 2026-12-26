@@ -525,7 +525,7 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
       if (!h) return;
       const idle = bands.top.el === null && bands.bottom.el === null;
       if (idle && bands.top.entries.length === 0 && bands.bottom.entries.length === 0) return;
-      const key = `${version}|${h.contentVersion}|${h.layout.version}|${window.firstCol}|${window.lastCol}|${h.view.rowCount}|${keep ? keep.colId : ''}`;
+      const key = `${version}|${h.contentVersion}|${h.layout.version}|${window.firstCol}|${window.lastCol}|${h.view.rowCount}|${keep ? keep.colId : ''}|${h.rowHeight}|${h.bandRowIndex(bandName('top'))}|${h.bandRowIndex(bandName('bottom'))}`;
       if (key === builtKey && h.source === builtSource) return;
       builtKey = key;
       builtSource = h.source;
