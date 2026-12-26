@@ -513,7 +513,6 @@ export const DEFAULT_MESSAGES = {
   detailError: 'The details could not be loaded.',
   detailErrorWith: 'The details could not be loaded: {message}',
   detailRetry: 'Retry',
-  detailTimeout: 'The server did not answer in time',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;

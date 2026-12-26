@@ -2419,7 +2419,6 @@ grid.messages = {
 | `detailError` | `The details could not be loaded.` |
 | `detailErrorWith` | `The details could not be loaded: {message}` |
 | `detailRetry` | `Retry` |
-| `detailTimeout` | `The server did not answer in time` |
 | **Cut** | |
 | `cutTooMany` | `Too many cells are selected to cut at once; the limit is {limit}` |
 | `cutFailed` | `Cut failed: the browser did not allow access to the clipboard; nothing was cleared` |
