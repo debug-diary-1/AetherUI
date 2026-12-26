@@ -1966,18 +1966,18 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
 
-What the first sort or the first grouping of a column costs depends on the column, not only on the number of rows: text is ordered by a collator, which runs once per **distinct** string and takes longer for longer strings. Measured at 1,000,000 rows (row objects, Chromium, a shared 4-core machine; the time from the assignment until the rows are shown, in the Worker, with no main-thread task of 50 ms):
+What the first sort or the first grouping of a column costs depends on the column, not only on the number of rows: text is ordered by a collator, which runs once per **distinct** string and takes longer for longer strings. At 1,000,000 rows (row objects, Chromium; the time from the assignment until the rows are shown, the work being done in the Worker with no main-thread task of 50 ms), as ranges from what one machine measured to twice that:
 
 | Column | First sort | Sort again or reversed | First grouping |
 | --- | --- | --- | --- |
-| Short text, 16 distinct values | 0.25 s | 0.05 s | 0.3 s (16 groups) |
-| Long text (about 50 characters), 20,000 distinct values | 0.5 s | 0.1 s | 0.7 s (20,000 groups) |
-| Long text (about 65 characters), every value different | 4.2 s | 0.1 s | 3.5 s (1,000,000 groups) |
-| Unique text ids (`ORD-0123456789-17`) | 2.8 s | 0.1 s | 2.0 s (1,000,000 groups) |
-| Unique numbers | 0.2 s | 0.07 s | 0.2 s (1,000,000 groups) |
-| Unique integers beyond 2^53 (BigInt) | 0.6 s | 0.06 s | 0.6 s (1,000,000 groups) |
+| Short text, 16 distinct values | 0.25–0.5 s | 0.05–0.15 s | 0.3–0.6 s (16 groups) |
+| Long text (50 characters and more), thousands to tens of thousands of distinct values | 0.5–1.2 s | 0.1–0.2 s | 0.7–1.5 s |
+| Long text (about 65 characters), every value different | 4–8 s | 0.1–0.3 s | 3.5–7 s (1,000,000 groups) |
+| Unique text ids (`ORD-0123456789-17`) | 3–6 s | 0.1–0.2 s | 2–4 s (1,000,000 groups) |
+| Unique numbers | 0.2–0.5 s | 0.07–0.15 s | 0.2–0.5 s (1,000,000 groups) |
+| Unique integers beyond 2^53 (BigInt) | 0.6–1.2 s | 0.06–0.15 s | 0.6–1.0 s (1,000,000 groups) |
 
-These are one machine's numbers, to show the proportions: expect a first sort of a text column with a million different long strings to take seconds, and the same column with a few thousand different strings a fraction of a second. `collation: 'binary'` skips the collator and takes about half the time for text that is all different. The order found for a column is kept per collation, so sorting it again, reversing it, or grouping by a column that was sorted before (and the reverse) does not run the collator again.
+The lower end of each range was measured on a 4-core development machine; the upper end is that time doubled, and it covers what a second, slower machine measured for the two cases tried there (0.6 to 1.2 s for a first sort of long text with repeated values, 0.8 to 1.0 s for grouping by unique ids). Read the table for its proportions: a first sort of a text column with a million different long strings takes seconds, the same column with some thousand different strings about a second or less, and numbers a fraction of a second. `collation: 'binary'` skips the collator and takes about half the time for text that is all different. The order found for a column is kept per collation, so sorting it again, reversing it, or grouping by a column that was sorted before (and the reverse) does not run the collator again.
 
 ### Busy indicator
 
