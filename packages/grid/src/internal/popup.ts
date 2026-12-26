@@ -31,7 +31,7 @@ export interface PopupOptions {
   hostCell: HTMLElement;
   /** Where to place the popup; null when the anchor is gone (the popup then closes). */
   anchor(): DOMRect | null;
-  role: 'menu' | 'dialog';
+  role: 'menu' | 'dialog' | 'search';
   label: string;
   /** Space-separated part names in addition to `popup`. */
   part: string;

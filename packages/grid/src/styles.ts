@@ -1581,5 +1581,100 @@ export const gridStyles = css`
     content: '✕';
   }
 
+  /* Find: matching text inside cells, and the bar. */
+  .find-match {
+    padding: 0;
+    color: var(--ae-grid-find-match-fg, MarkText);
+    background: var(--ae-grid-find-match-bg, Mark);
+    border-radius: 2px;
+  }
+
+  /* The current match differs by more than its color: it is outlined. */
+  .find-current {
+    color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
+    background: var(--ae-grid-find-current-bg, var(--_accent));
+    outline: 2px solid var(--ae-grid-find-current-bg, var(--_accent));
+    outline-offset: 0;
+  }
+
+  .find-bar {
+    min-width: 0;
+    padding: 0.25rem 0.375rem;
+  }
+
+  .find-bar-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .find-input {
+    flex: 1 1 9rem;
+    width: 11rem;
+    height: 1.75rem;
+  }
+
+  .find-count {
+    flex: none;
+    min-width: 5rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .find-option {
+    flex: none;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .find-button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+  }
+
+  .find-previous::before {
+    content: '↑';
+  }
+
+  .find-next::before {
+    content: '↓';
+  }
+
+  .find-close::before {
+    content: '✕';
+  }
+
+  @media (pointer: coarse) {
+    .find-button {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+
+    .find-input {
+      height: 2.75rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .find-match {
+      forced-color-adjust: none;
+      color: MarkText;
+      background: Mark;
+    }
+
+    .find-current {
+      color: HighlightText;
+      background: Highlight;
+      outline-color: CanvasText;
+    }
+  }
+
   /* ---------------------------------------------------------------- end context menu, find and notes slice */
 `;
