@@ -139,6 +139,22 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       const grid = (props) => ({version: '1', root: {component: 'ae-grid', props}});
       assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], data: [{name: 'Ada'}]})).ok, true);
       assert.equal(validateAgentUi(grid({columns: [{id: 'name', cellRenderer: 'x => x'}]})).ok, false);
+      assert.equal(validateAgentUi(grid({
+        ariaLabel: 'People',
+        editMode: 'apply',
+        columns: [
+          {id: 'team'},
+          {id: 'name', editable: true, editor: {required: true, pattern: '[A-Za-z ]{1,40}'}},
+          {id: 'age', type: 'number', aggregate: 'avg', editable: true, editor: {kind: 'number', min: 0}},
+        ],
+        data: [{team: 'A', name: 'Ada', age: 36}],
+        group: [{column: 'team'}],
+        grandTotal: true,
+      })).ok, true);
+      const codes = (props) => validateAgentUi(grid(props)).issues.map((issue) => issue.code);
+      assert.deepEqual(codes({columns: [{id: 'name', editor: {pattern: '(a+)+$'}}]}), ['unsafe-pattern']);
+      assert.deepEqual(codes({columns: [{id: 'name'}], group: [{column: 'team'}]}), ['unknown-reference']);
+      assert.deepEqual(codes({filters: {name: {kind: 'invalid'}}}), ['invalid-property']);
     `,
     ],
     { cwd: directory, stdio: 'pipe' },
@@ -188,6 +204,7 @@ test('the agent README grid example renders a validated grid from packed tarball
     `const showSale = (rowId: number) => { (window as any).shownSale = rowId; };
     ${example}
     import { validateAgentUi } from '@aetherui-kit/agent';
+    (window as any).guarded = (document.querySelector('ae-grid') as any).clipboardOptions.guardFormulas;
     (window as any).oversized = validateAgentUi({
       version: '1',
       root: {
@@ -204,6 +221,8 @@ test('the agent README grid example renders a validated grid from packed tarball
   await expect(first).toHaveText(['1001', 'North', '$18,400.00']);
   await first.nth(1).click();
   await expect.poll(() => page.evaluate(() => window.shownSale)).toBe(1001);
+  // Grids rendered from a document guard copied text against spreadsheet formulas.
+  assert.equal(await page.evaluate(() => window.guarded), true);
   assert.deepEqual(await page.evaluate(() => window.oversized), {
     ok: false,
     issues: [
