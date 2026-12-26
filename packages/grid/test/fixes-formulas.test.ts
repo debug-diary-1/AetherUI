@@ -349,7 +349,7 @@ describe('fixes: calculated columns and the page', () => {
   describe('text that would fill the memory', () => {
     it('refuses a column whose text would be too much over the rows, by estimate', async function () {
       this.timeout(60000);
-      // 87 characters joined 50 times is 4,350 a row: more than the bound from 30,856 rows.
+      // 87 characters joined 50 times is 4,350 a row: more than the bound from 30,855 rows.
       const text = 'k'.repeat(87);
       const columns = [
         { id: 't', width: 120 },

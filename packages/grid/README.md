@@ -178,7 +178,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. With `remote` it does not wait for rows the page has not provided yet (see [Server-side rows](#server-side-rows)). |
+| `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished, [calculated columns](#calculated-columns) are complete, and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. With `remote` it does not wait for rows the page has not provided yet (see [Server-side rows](#server-side-rows)). |
 | `getView(options?)` | `AeGridView` | Same as `view`. `getView({ selection: true })` adds `selection`, the selected row ids; `getView({ ranges: true })` adds `ranges`. |
 | `getRow(rowIndex)` | `{ rowId, data } \| null` | Row at a display position. For row-object data, `data` is your original object; for columnar data it is a new object with one key per field. A group row is reported as `{ kind: 'group', rowId: null, data: null, group }` and the grand-total row as `{ kind: 'total', rowId: null, data: null, count, aggregates }` (see [Reading groups](#reading-groups)). |
 | `getRowKind(rowIndex)` | `'data' \| 'group' \| 'total' \| 'error' \| null` | What is displayed at a position; `null` outside the view. `'error'`: a row of a server-side block that failed to load. |
@@ -754,6 +754,8 @@ grid.columns = [
 
 A calculated column is a column like any other: it sorts, filters (column filters, quick filter, advanced filter), groups, aggregates, is copied and exported, and can be hidden, moved and pinned. It is computed once into a typed column — in the Worker from 50,000 rows, so a million rows with several calculated columns do not block the page — and again only for the rows whose inputs change: `applyEdits()`, an editor, undo and redo update the calculated cells of the row, the columns that read those, the group aggregates and the grand total.
 
+**Rows do not wait for calculated columns.** The rows are painted at once; the calculated cells of the rows in view are computed first (a few milliseconds a paint, so the last of them may appear a paint or two later), and the columns are completed in the background: in the Worker from 50,000 rows, a stretch of rows at a time, and in slices of a few milliseconds on the main thread below that and where no Worker can be started. The grid has `aria-busy="true"` meanwhile, and [`whenIdle()`](#methods) resolves when the columns are complete. A sort, filter, group, aggregate or pivot that reads a calculated column is answered when that column is complete, and is exact; anything else is answered at once. A copy or an export made meanwhile computes the cells it reads. [`ae-grid-formula-issues`](#limits-and-issues) fires when the columns are complete, once.
+
 - `[id]` refers to a column by its **id** (also a hidden one, and another calculated column; the order of the definitions does not matter).
 - `type` says what the result becomes and defaults to `'number'`. Use `type: 'text'`, `'boolean'` or `'date'` for formulas that give those. A result that does not fit the type is the error `#VALUE!`.
 - The column cannot be edited (`editable` is ignored, and `applyEdits()` rejects its cells) and reads no field of `data` (`field` is ignored). Its cells are read-only to every way of writing: F2 opens no editor, and a [paste](#paste), a [fill](#fill-handle) (also Ctrl/⌘+D and Ctrl/⌘+R) and [Delete](#delete) skip them and report them as skipped while the other cells of the range are written. With [`editBatch`](#batch-editing) the result shows the committed inputs until the commit.
@@ -813,7 +815,21 @@ An error in one part makes the whole row's result that error. In a number, date 
 
 A formula has at most 1,000 characters and 500 parts (values, operators and calls), parentheses and calls nest at most 48 deep, a function takes at most 50 arguments, at most 16 calculated columns may build on one another, and a grid computes at most 64 calculated columns (the first 64 in `columns`). A formula outside these limits, with a mistake, or that refers to itself (directly or through other columns) is not computed: every cell of the column shows a marker, and `grid.formulaIssues` lists the column.
 
-**Known problem: these limits do not bound the work a formula does.** A formula inside every limit above can still make the page stop answering for seconds or longer, for example one that builds long text and reads it again in many nested text functions over many rows. Until that is fixed, treat formulas as code you wrote, not as input from your users. Documents validated by `@aetherui-kit/agent` are checked against a budget of formula work first (see [AI-generated UI](#ai-generated-ui)); formulas a page sets itself are not.
+**The work and the memory of formulas are bounded too.** A formula inside every limit above can still ask for more than a page should do: text joined and read again in many nested functions, over many rows. So before a calculated column is computed, the grid estimates from the shape of its formula and the size of the data what the column costs, and holds the columns, in the order they are computed, against three bounds:
+
+| Bound | Limit | What is counted |
+| --- | --- | --- |
+| Work of one row | 2,097,152 steps | One row of one column, for the longest text the columns it reads hold. |
+| Work of all calculated columns | 10,000,000,000 steps | Every column over every row. |
+| Text of all calculated columns | 134,217,728 characters | The results of the text columns: result length times rows. |
+
+A step is a value, a column reference, an operator or a function call, plus one for every character that part reads (sixteen for every character whose case `UPPER` or `LOWER` changes, a hundred for a date function). The length of a result is taken from the formula: joined text is as long as its parts together (at most 32,767 characters, the longest text a calculated cell keeps), text cut or trimmed as long as what it was made from, a number 8 characters. The text columns of the data are measured: the longest value, and all values together.
+
+A column that would take the set over a bound is **not computed**: its cells show `#ERROR`, `formulaIssues` lists it with the code `too-expensive`, the console names the bound, and the columns that read it report `depends-on-error`. The columns before it, and the ones after it that fit, are computed. The verdict is made again whenever it could change: new `data` (also when the rows are assigned after the columns), new `columns`, and text written into a column a formula reads (`applyEdits()`, an editor, paste, fill).
+
+What this guarantees: no formula the grid accepts keeps the main thread busy for 50 ms or more, whatever the number of rows. The unit the page computes between two pauses is one row, and a row within the first bound takes about ten milliseconds at most (a step measured between a fraction of a nanosecond and five nanoseconds on a current laptop; the slowest is long text read as a number). The work of an accepted set is done in the background: in a fraction of a second to a few seconds for ordinary formulas, and up to about half a minute for the slowest kind of work right at the bound, during which sorting and filtering by other columns are answered as usual. The text an accepted set keeps is at most a quarter of a gigabyte in the page. What it costs: the estimate is an upper bound, so a column can be refused that would in fact have been cheap. For example, a column that joins an 87-character column 50 times is computed up to 30,854 rows and refused above; text doubled through a chain of calculated columns is refused from the column at which the doubled text over all rows passes the bound.
+
+Formulas in documents validated by `@aetherui-kit/agent` are checked against that package's own, smaller budget of formula work first (see [AI-generated UI](#ai-generated-ui)).
 
 | `code` | Marker | Meaning |
 | --- | --- | --- |
@@ -826,6 +842,7 @@ A formula has at most 1,000 characters and 500 parts (values, operators and call
 | `cycle` | `#CYCLE!` | Calculated columns refer to each other in a circle; every column of the circle is listed. |
 | `depends-on-error` | `#REF!` | It reads a calculated column that has an issue. |
 | `big-integer` | `#NUM!` | It reads a column with integers beyond 2^53. |
+| `too-expensive` | `#ERROR` | Over these rows the calculated columns would take more work, or hold more text, than the grid computes, and this column is the one that goes over (see above). Not a mistake in the formula: fewer rows, or shorter text, bring the column back. |
 
 ```js
 grid.formulaIssues;
@@ -1778,6 +1795,8 @@ grid.find = null;
 - **Not searched:** [pinned rows](#pinned-rows) (a row pinned by id is found in its place among the scrolling rows) and the content of [details](#masterdetail). A nested detail grid has a find of its own (`getDetailElement(rowId).find = …`, or Ctrl/⌘+F while focus is on one of its cells).
 - **The count** is announced politely ("3 of 17", "No matches") and shown in the bar. Counting stops at 10,000 matching cells: the count then reads "10,000+" and `capped` is `true`; next and previous still reach every match.
 - **Large data.** Nothing is searched in one go: the count runs in slices of a few milliseconds on the main thread (the grid has `aria-busy="true"` meanwhile and shows the [busy indicator](#busy-indicator) when it takes longer), next and previous look from where the user is and usually answer before the count is known, and `ae-grid-find` fires with `searching: true` until it is. Typing in the bar waits 150 ms before a search over more than 50,000 cells.
+- **A count that is still running is never shown as the number of matches.** While it runs, the bar and the announcement say what was found so far as "that many and more", in the forms of a count that was cut off (`findCountCapped`, "1,234+ matches"; `findPositionCapped`, "3 of 1,234+"); the plain number appears when the count is complete. A new query, an empty query, closing the bar (Escape) and new rows end a running count at its next slice; it reports nothing more.
+- **What a search costs.** Formatting is most of it, so a plain column of numbers, dates or yes/no is not formatted again for a value the search has seen, and numbers are not formatted at all for a query that no formatted number of the column can match (a name, in a currency column). At 1,000,000 rows and seven columns a search for a name takes about half a second, one for digits up to a second. The cells of [calculated columns](#calculated-columns) that are still being computed are counted when the columns are complete.
 - **Changes.** A new view (filter, sort, group, expand), a change of columns, new data and edits start the count again and re-mark the cells; the current match is kept while its cell still matches.
 - **Not part of the view.** `grid.view` and `getView()` do not carry the find, and `find` is not restored by assigning a view. The find survives the element being removed from and added to the document; the bar does not.
 - `query` is cut at 1,000 characters and `columns` at 1,000 ids; anything that is not such an object is ignored with one console warning.
@@ -2417,6 +2436,7 @@ grid.messages = {
 | `formulaTooMany` | `The grid computes at most 64 calculated columns` |
 | `formulaDependsOnError` | `The formula reads the column "{name}", which cannot be computed` |
 | `formulaBigInteger` | `The formula reads a column with integers beyond 2^53` |
+| `formulaTooExpensive` | `Over these rows the calculated columns would take too much work or hold too much text` |
 | `formulaDivisionByZero` | `Division by zero` |
 | `formulaWrongValue` | `A value of the wrong kind for this formula` |
 | `formulaNotANumber` | `The result is not a number that can be shown` |
