@@ -151,6 +151,7 @@ await grid.whenIdle();
 | `advancedFilter` | – | `AeGridAdvancedFilter \| null` | `null` | A filter expression over columns: nested AND / OR / NOT groups of conditions. See [Advanced filter](#advanced-filter). |
 | `advancedFilterBar` | `advanced-filter-bar` | `boolean` | `false` | Shows a bar above the header with the advanced filter in words, a field for typing it and an Edit button. |
 | `rowFilter` | – | `{ ids, mode? } \| null` | `null` | Keeps or leaves out rows by id. See [Row filter](#row-filter-rows-by-id). Not part of `view`. |
+| `sideBar` | `side-bar` (boolean) | `boolean \| { panels?, open?, position? }` | `false` | A collapsible side bar with the Columns and Filters tool panels. See [Side bar and tool panels](#side-bar-and-tool-panels). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -455,6 +456,40 @@ Drag a header to move its column; a line shows where it will be placed and the u
 
 `grid.openColumnChooser()`, or "Choose columns…" in a column menu, opens a searchable list of all columns with a checkbox each. It is a `role="listbox"` with one tab stop: ArrowUp/ArrowDown, Home/End, PageUp/PageDown move, Space or Enter toggles, Ctrl+A toggles all; "Show all" applies to the search results. Only the options in view are rendered, so it stays usable with thousands of columns. The last visible column cannot be hidden.
 
+## Side bar and tool panels
+
+`sideBar` adds a region beside the rows, inside the element, with a tab per tool panel. The rows give up the room: 2.25rem for the tabs, and `--ae-grid-side-bar-width` (19rem, at most 80% of the grid) while a panel is open.
+
+```js
+grid.sideBar = true; // both panels, at the inline end, closed
+grid.sideBar = { panels: ['columns', 'filters'], open: 'columns', position: 'start' };
+grid.sideBar = false;
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `panels` | array of `'columns'`, `'filters'` (order of the tabs) | both |
+| `open` | `'columns'`, `'filters'` or `null`: the panel that is open | `null` |
+| `position` | `'start'` or `'end'` (inline start or end; mirrored right to left) | `'end'` |
+
+Reading `grid.sideBar` gives `false` or the settings with the panel that is open now. Anything that is not `false`, `true` or an object turns the side bar off with a console warning; unknown panels, an `open` that names no panel and an unknown `position` are ignored with a warning. Opening or closing a panel fires `ae-grid-view-change` with `reason: 'side-bar'`, and [`view`](#view-state) carries `sideBar: { open }` whenever the open panel differs from what the `sideBar` property says, so a saved view restores it.
+
+**Tabs.** The tabs are a vertical tab list: ArrowUp / ArrowDown, Home and End move between them, Enter or Space opens a tab's panel and closes it again when it is the open one. Escape inside a panel returns to its tab.
+
+### Columns panel
+
+- A **tree of all columns** in display order, with [column groups](#column-groups) as branches. It is windowed, so 500 columns cost a few dozen elements. The search field narrows it by header.
+- The tree is one tab stop. ArrowUp / ArrowDown, Home, End, PageUp and PageDown move; ArrowRight and ArrowLeft open and close a branch or move to the first child and the parent (mirrored right to left); **Space or Enter** shows or hides the column (on a branch: all its columns; the last visible column stays); **Alt+ArrowUp / Alt+ArrowDown** moves the column one place earlier or later. With a pointer: click a row to toggle it, drag its grip to move it.
+- **Row groups** lists the levels of [`group`](#grouping-and-aggregation) with buttons to move a level up or down and to remove it, and a select that adds a column as the innermost level. Dropping a dragged column on the zone does the same. With [tree data](#tree-data) the zone only says that such rows cannot be grouped.
+- **Values** lists the columns that have an [`aggregate`](#aggregates) with a select for the function (`sum` and `avg` only for number and boolean columns) and a remove button, and a select that adds a column (`sum` for numbers and booleans, `count` otherwise). A change fires `ae-grid-aggregate-change` with `{ columnId, aggregate, source: 'user' }` (`aggregate` is `null` when it was removed). Where the grid has an `aggregates` property the panel writes `grid.aggregates`; otherwise the aggregate lives in the column definition, so the panel assigns `grid.columns` a copy of your array in which that one definition is replaced by a copy (your objects are not changed; column order, widths and hidden columns are kept). Listen to the event if you keep the definitions yourself.
+- **Pivot columns** appears only where the grid has a `pivot` property (it comes with the pivot feature) and edits `grid.pivot.columns` the same way.
+
+Everything the panel does goes through the same paths as the column menu: `ae-grid-column-visibility`, `ae-grid-column-move`, `ae-grid-group` and `ae-grid-view-change` fire with `source: 'user'`, and the panel follows changes made anywhere else.
+
+### Filters panel
+
+One collapsible section per filterable column, in display order. An open section holds the same [filter panel](#filter-panel) as the column menu's "Filter…", so a column has one filter UI. A section whose column is filtered is marked, and its name says so (`Amount, filtered: > 30`); a status line counts the filtered columns. The search field narrows the sections by header, "Clear all" removes every column filter, and "Advanced filter…" opens the [builder](#builder). The section headings are one tab stop: ArrowUp / ArrowDown, Home and End move between them, Enter or Space opens and closes a section. Filters changed elsewhere (header menu, filter row, `grid.filters`, a view) show up in the open sections.
+
 ## Column groups
 
 `grid.columnGroups` puts spanning header cells above the columns. It is plain JSON, like the columns:
@@ -706,6 +741,7 @@ grid.getRow(1);
   // grandTotal: true                                            only when the total row is on
   // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
   // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
+  // sideBar: { open: 'columns' }                               only while the side bar shows another panel than `grid.sideBar` says
 }
 ```
 
@@ -1332,6 +1368,34 @@ grid.messages = {
 | `advErrUnclosed` | `A quote or bracket is not closed` |
 | `advErrCharacter` | `Unexpected character` |
 | `advErrTooComplex` | `The expression is too long or nested too deep` |
+| **Side bar** | |
+| `sideBarLabel` | `Tool panels` |
+| `sideColumns` | `Columns` |
+| `sideFilters` | `Filters` |
+| `sideColumnsHint` | `Space shows or hides a column; Alt+Up and Alt+Down move it` |
+| `sideMoveEdge` | `The column cannot move further` |
+| `sideRowGroups` | `Row groups` |
+| `sideAddRowGroup` | `Group rows by…` |
+| `sideNoGroupsInTree` | `Rows of tree data cannot be grouped` |
+| `sideGroupMoved` | `Moved the group level {column}` |
+| `sideValues` | `Values` |
+| `sideAddValue` | `Aggregate a column…` |
+| `sideAggregateOf` | `Aggregate of {column}` |
+| `sideAggregateSet` | `{column}: {aggregate}` |
+| `sideAggregateRemoved` | `{column} is no longer aggregated` |
+| `sidePivotColumns` | `Pivot columns` |
+| `sideAddPivotColumn` | `Pivot by…` |
+| `sideMoveUp` | `Move {column} up` |
+| `sideMoveDown` | `Move {column} down` |
+| `sideRemoveFrom` | `Remove {column} from {zone}` |
+| `sideSearchFilters` | `Search filters` |
+| `sideClearAll` | `Clear all` |
+| `sideAdvanced` | `Advanced filter…` |
+| `sideNoFilters` | `No column filters` |
+| `sideFilterCount` | `{count} columns filtered` |
+| `sideFilterCount#one` | `{count} column filtered` |
+| `sideFilterActive` | `{column}, filtered: {filter}` |
+| `sideFiltersCleared` | `All column filters cleared` |
 
 </details>
 
@@ -1441,6 +1505,8 @@ All events bubble and are composed. They report every effective change; `detail.
 
 Advanced filter: `ae-grid-filter` also fires when `advancedFilter` or `rowFilter` changes, and its detail then carries `advancedFilter` (the validated filter) and `rowFilter` (`{ mode, count }`) while they are set; both keys are left out while there is none. The builder and the bar report `source: 'user'`.
 
+Side bar: `ae-grid-view-change` has the additional reason `'side-bar'` (a tool panel was opened or closed), and `ae-grid-aggregate-change` (`{ columnId, aggregate, source }`) fires when the Values zone of the Columns panel sets or removes (`null`) a column's aggregate.
+
 ## Rendered DOM
 
 Rows and cells live in the element's open shadow root.
@@ -1508,6 +1574,8 @@ Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Advanced filter: `chrome` (the row that holds the bar and the side bar), `advanced-filter-bar`, `advanced-filter-input`, `advanced-filter-summary`, `advanced-filter-popup` (the builder dialog, also `popup`), `advanced-filter-builder`.
 
+Side bar: `side-bar`, `side-tabs`, `side-tab`, `side-panel`, `side-panel-content`, `side-tree`, `side-zone`, `side-chip`, `side-sections`, `side-section`, `side-section-head`. The filter panel inside a section has its usual parts.
+
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
@@ -1559,6 +1627,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
 | `--ae-grid-chrome-bg`, `--ae-grid-chrome-fg` | Advanced filter bar and side bar (default: the header colors) |
 | `--ae-grid-expression-font-family` | Typed expression in the advanced filter bar (default: `ui-monospace, monospace`) |
+| `--ae-grid-side-bar-width` | Width of the side bar while a tool panel is open (default `19rem`; never more than 80% of the grid) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
