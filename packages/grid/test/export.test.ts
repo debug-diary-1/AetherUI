@@ -350,6 +350,8 @@ describe('ae-grid export: CSV', () => {
 
     grid.quickFilter = 'no such row anywhere';
     expect(await (await grid.exportCsv()).text()).to.equal('ID,Name,Amount,Joined,Active,City\r\n');
+    // Without columns of its own and without generated ones, there is nothing to write.
+    grid.autoColumns = false;
     grid.columns = [];
     const empty = await grid.exportCsv();
     expect(empty.size).to.equal(0);

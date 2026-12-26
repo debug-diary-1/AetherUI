@@ -8,6 +8,7 @@ import {
   setColumnsHidden,
 } from './internal/column-ops.js';
 import type { ColumnOpsHost } from './internal/column-ops.js';
+import { AUTO_COLUMN_LIMIT, inferColumns } from './internal/auto-columns.js';
 import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
@@ -99,6 +100,11 @@ function hasModifier(event: KeyboardEvent): boolean {
 type SelectionMode = 'none' | 'single' | 'multiple';
 type ViewChangeReason = AeGridViewChangeEventDetail['reason'];
 
+/** Whether `columns` holds anything: unset or an empty array means the data may describe them. */
+function hasOwnColumns(value: unknown): boolean {
+  return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
+}
+
 function clampSize(value: unknown, fallback: number, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     if (value !== undefined && value !== null) warn(`${what} must be a number; using ${fallback}`);
@@ -136,6 +142,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  *
  * @property {AeGridColumn[]} columns - Column definitions as JSON (also accepted as a JSON attribute)
  * @property {AeGridData} data - Row objects, or `{ columns, rowCount }` with one array per field
+ * @property {boolean} autoColumns - Generate columns from the data while `columns` is empty (default true; attribute `auto-columns="false"` turns it off)
  * @property {string} rowId - Field that identifies a row; default is the row's index in `data`
  * @property {number} rowHeight - Row height in CSS pixels, 16–400 (default 32)
  * @property {number} headerHeight - Header height in CSS pixels, 16–400 (default 36)
@@ -336,6 +343,13 @@ export class AeGrid extends LitElement {
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
     // --- fixes: empty values
     emptyValues: { type: String, attribute: 'empty-values', reflect: true, noAccessor: true },
+    // --- fixes: columns generated from the data
+    autoColumns: {
+      attribute: 'auto-columns',
+      noAccessor: true,
+      // On unless the attribute says otherwise, so that it can be turned off in markup.
+      converter: (value: string | null) => value === null || !/^(false|off|0|no)$/i.test(value),
+    },
   };
 
   declare loading: boolean;
@@ -343,6 +357,16 @@ export class AeGrid extends LitElement {
   declare filterRow: boolean;
 
   private _columnsInput: AeGridColumn[] = [];
+  // --- fixes: columns generated from the data
+  private _autoColumns = true;
+  /** The generated definitions in use, or null while `columns` holds the application's. */
+  private _autoDefs: AeGridColumn[] | null = null;
+  private _autoKey = '';
+  /** Whether data, `columns` or `autoColumns` changed since the generated columns were checked. */
+  private _autoDirty = false;
+  /** A view that was applied to generated columns; applied again when `columns` is assigned. */
+  private _autoView: unknown = undefined;
+  private _autoWarned = false;
   private _dataInput: AeGridData = [];
   private _rowId = '';
   private _rowHeight = DEFAULT_ROW_HEIGHT;
@@ -442,14 +466,35 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- properties
 
-  /** Column definitions as JSON. Invalid entries are ignored with a console warning. */
+  /**
+   * Column definitions as JSON. Invalid entries are ignored with a console warning. While none
+   * are assigned and `autoColumns` is on, reading gives the definitions generated from the data.
+   */
   get columns(): AeGridColumn[] {
-    return this._columnsInput;
+    this._syncAutoColumns();
+    return this._autoDefs ?? this._columnsInput;
   }
 
   set columns(value: AeGridColumn[]) {
     const old = this._columnsInput;
     this._columnsInput = value;
+    const own = hasOwnColumns(value);
+    // Generated columns stay on display until it is known that the data cannot replace them.
+    this._autoDirty = !own;
+    if (own || !this._autoDefs) {
+      this._autoDefs = null;
+      this._autoKey = '';
+      this._applyColumns(value);
+      if (own && this._autoView !== undefined) {
+        const view = this._autoView;
+        this._autoView = undefined;
+        this._applyViewInput(view);
+      }
+    }
+    this.requestUpdate('columns', old);
+  }
+
+  private _applyColumns(value: unknown): void {
     this._columns.setDefs(value);
     this._formatter.reset();
     this._contentVersion++;
@@ -461,7 +506,62 @@ export class AeGrid extends LitElement {
       this._pendingView = undefined;
       this._applyViewInput(view);
     }
-    this.requestUpdate('columns', old);
+  }
+
+  /**
+   * Generate columns from the data while `columns` is empty. Default `true`. The fields are the
+   * keys of the first 100 rows (or the field names of columnar data), in the order they first
+   * appear, at most 500; each column's type comes from the sampled values and its header is the
+   * field name. Generation stops as soon as `columns` is assigned.
+   */
+  get autoColumns(): boolean {
+    return this._autoColumns;
+  }
+
+  set autoColumns(value: boolean) {
+    const old = this._autoColumns;
+    this._autoColumns = value !== false;
+    if (value !== true && value !== false && value !== undefined && value !== null) {
+      warn('autoColumns must be a boolean; using true');
+    }
+    if (old === this._autoColumns) return;
+    this._autoDirty = true;
+    this.requestUpdate('autoColumns', old);
+  }
+
+  /** Bring the generated columns in line with the data, when there are no assigned columns. */
+  private _syncAutoColumns(): void {
+    if (!this._autoDirty) return;
+    this._autoDirty = false;
+    const own = hasOwnColumns(this._columnsInput);
+    if (own || !this._autoColumns) {
+      if (this._autoDefs) {
+        this._autoDefs = null;
+        this._autoKey = '';
+        this._autoView = undefined;
+        this._applyColumns(this._columnsInput);
+      }
+      if (!own && this._source.rowCount > 0 && !this._autoWarned) {
+        this._autoWarned = true;
+        warn(
+          'data has rows but there are no columns, so nothing is drawn: assign `columns`, or leave `autoColumns` on',
+        );
+      }
+      return;
+    }
+    const found = inferColumns(this._dataInput);
+    // Data without usable fields (no rows yet) teaches nothing: what is on display stays.
+    if (!found || found.key === this._autoKey) return;
+    this._autoKey = found.key;
+    this._autoDefs = found.defs;
+    const pending = this._pendingView;
+    this._applyColumns(found.defs);
+    if (pending !== undefined) this._autoView = pending;
+    if (found.more) {
+      warn(
+        `autoColumns: the data has more than ${AUTO_COLUMN_LIMIT} fields; columns were generated for the first ${AUTO_COLUMN_LIMIT}`,
+      );
+    }
   }
 
   /** Rows: an array of objects, or `{ columns, rowCount }` with one array or typed array per field. */
@@ -473,6 +573,7 @@ export class AeGrid extends LitElement {
     const old = this._dataInput;
     this._dataInput = value;
     this._setSource();
+    this._autoDirty = true;
     this.requestUpdate('data', old);
   }
 
@@ -570,6 +671,8 @@ export class AeGrid extends LitElement {
   }
 
   set view(value: AeGridView) {
+    this._syncAutoColumns();
+    this._autoView = undefined;
     if (this._columns.all.length === 0 && value !== null && value !== undefined) {
       // Columns may be assigned after the view; apply it once they are known.
       this._pendingView = value;
@@ -1228,6 +1331,7 @@ export class AeGrid extends LitElement {
 
   /** Validate the requested sort and filters against the current columns. */
   private _resolveModels(): void {
+    this._syncAutoColumns();
     if (!this._modelsDirty) return;
     this._modelsDirty = false;
     const sort = normalizeSort(this._sortInput, this._columns);

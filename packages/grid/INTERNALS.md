@@ -88,6 +88,10 @@ The flattened list the grid shows: `rowCount`, `kindAt(viewIndex)`, `sourceAt(vi
 
 `setDefs(json)` validates definitions into immutable `Col` objects. User-adjustable state (order, width, pin, hidden) is stored as overrides on top of the definitions; `getState()`/`setState()` are the column part of the view. `layout` is derived and cached: `cols` in visual order with `index` (aria position), `region` (left, center, right), `x` and `width`, plus region widths and a `version` that bumps on every change. `centerRange()` gives the unpinned columns intersecting a horizontal range.
 
+### Generated columns (`auto-columns.ts`)
+
+`inferColumns(data)` reads at most `AUTO_COLUMN_SAMPLE` (100) rows or values per field and returns at most `AUTO_COLUMN_LIMIT` (500) definitions plus a key (ids and types). Once the limit is reached no further row is enumerated for new keys, so rows with very many keys cost one enumeration. The element keeps `_columnsInput` (what the application assigned) apart from `_autoDefs` (what is generated); `columns` reads `_autoDefs ?? _columnsInput`. Generation is lazy: the `data`, `columns` and `autoColumns` setters only set `_autoDirty`, and `_syncAutoColumns()` runs at the start of `_resolveModels()` (so in `willUpdate` and `getView`), in the `columns` getter and in the `view` setter. That is why data and columns assigned in the same task never generate. An unchanged key keeps the definitions (and with them the column state); data that teaches nothing keeps them too. A view that was pending for lack of columns is applied to the generated ones and remembered (`_autoView`) so that it is applied again when real columns arrive, because `ColumnModel.setDefs` drops the state of ids that are gone.
+
 ## Render loop
 
 `AeGrid._paint()` is synchronous and idempotent. It is called from Lit's `updated()`, from the scroll handler, from the `ResizeObserver`, and directly by keyboard and API code that needs the DOM now.

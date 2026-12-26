@@ -123,6 +123,7 @@ await grid.whenIdle();
 | --- | --- | --- | --- | --- |
 | `columns` | `columns` (JSON) | `AeGridColumn[]` | `[]` | See [Columns](#columns). At most 2,000 columns are used. |
 | `data` | – | `object[]` or `{ columns, rowCount? }` | `[]` | Never copied. Written only when you ask for it (see [Who writes the data](#who-writes-the-data)). Assign a new value to show data you changed yourself. |
+| `autoColumns` | `auto-columns` | `boolean` | `true` | While `columns` is empty, generate the columns from the data. See [Columns from the data](#columns-from-the-data). In markup, `auto-columns="false"` turns it off. |
 | `rowId` | `row-id` | `string` | `''` | Field holding a unique string or number per row. Without it the row's index in `data` is its id. |
 | `rowHeight` | `row-height` | `number` | `32` | CSS pixels, clamped to 16–400. This is the density control. |
 | `headerHeight` | `header-height` | `number` | `36` | CSS pixels, clamped to 16–400. |
@@ -216,6 +217,25 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `editable` | `boolean` | `false` | `true`: users can edit the column's cells. See [Editing](#editing). |
 | `editor` | object | an editor for `type` | The control and its validation rules, see [Editors](#editors). |
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
+
+### Columns from the data
+
+When `columns` is unset or an empty array and `data` has rows, the grid makes the columns itself, so a grid that was only given data shows it:
+
+```js
+grid.data = await (await fetch('/api/orders')).json(); // no columns assigned
+grid.columns; // [{ id: 'id', field: 'id', header: 'id', type: 'number' }, …]
+```
+
+- **Fields**: for row objects, the own keys of the first 100 rows, in the order they first appear; for columnar data, the field names of `data.columns`. At most 500 columns are generated; when the data has more fields, the rest are left out and one `console.warn` says so.
+- **Type**: from the sampled values (the first 100). Only numbers or `BigInt`s (or a typed array): `number`. Only booleans: `boolean`. Only `Date` objects or ISO 8601 date strings (`2024-03-05`, `2024-03-05T10:30:00Z`): `date`. Anything else, a mix, or no value at all: `text`.
+- **Header**: the field name. `id` and `field` are the field name too.
+- **Left out**: fields whose sampled values are all objects or arrays (nothing is flattened), names containing a dot (a dotted `field` is a path), the empty name, names longer than 200 characters, and `__proto__`, `constructor` and `prototype`. Rows that are not objects are skipped. Field names are data: they are shown as text, never as markup.
+- **Reading**: `grid.columns` returns the generated definitions (plain JSON, available as soon as `data` is assigned), and everything else treats them like assigned columns: sorting, filtering, the column menu, `grid.view`, export. Assign `grid.columns = grid.columns.map(...)` to take them over and adjust them.
+- **When they change**: new data with the same field names and types keeps the definitions and the view (widths, order, sort); data with other fields generates new ones; data without rows keeps what is shown.
+- **Stopping**: generation stops as soon as a non-empty `columns` is assigned, and data and columns assigned in the same task never generate anything. A view assigned before any columns exist is applied to the generated columns, and again to your columns if they arrive later. `grid.autoColumns = false` (or `auto-columns="false"`) turns generation off; a grid that then has rows but no columns draws nothing and says so once with `console.warn`.
+
+Generated columns are a starting point: they have no formats, are not editable and carry no aggregates. Assign `columns` for anything beyond showing the data.
 
 ### Value types
 
