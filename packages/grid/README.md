@@ -402,7 +402,7 @@ grid.filters = {
 - `conditions` holds text, number or date filters, both of the same `kind`; a set filter or another compound inside is not a valid filter. **At most two conditions** are used (more are dropped with a warning). A compound of one condition is that condition and is read back in the single shape. Anything else malformed (an unknown `join`, no conditions, mixed kinds, an invalid condition) is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot understand.
 - It is evaluated where filters are (in the Worker from 50,000 rows), and exactly for integers beyond 2^53 in both conditions.
 - It is plain JSON in `grid.filters` and `grid.view`, and round-trips through both.
-- In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel; the header's description reads the same.
+- In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel and is named by the column and that text ("Filter Amount: > 50 and ≤ 200"); the header's description reads the same.
 
 **Integers beyond 2^53.** A number filter compares exactly, as integers and not as rounded doubles, whenever the column (of `type: 'number'`) holds `BigInt` values, a `BigInt64Array`/`BigUint64Array`, or decimal strings of 16 or more digits, or when the operand itself is such an integer. This holds for `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte` and `between`:
 
@@ -1457,6 +1457,7 @@ grid.messages = {
 | **Filter panel and filter row** | |
 | `filterTitle` | `Filter: {column}` |
 | `filterRowLabel` | `Filter {column}` |
+| `filterRowSummaryLabel` | `{label}: {summary}` |
 | `filtered` | `Filtered: {description}` |
 | `filterBy` | `Filter by` |
 | `filterModeCondition` | `Condition` |

@@ -83,6 +83,7 @@ export const DEFAULT_MESSAGES = {
   // ---- filter panel and filter row
   filterTitle: 'Filter: {column}',
   filterRowLabel: 'Filter {column}',
+  filterRowSummaryLabel: '{label}: {summary}',
   filtered: 'Filtered: {description}',
   filterBy: 'Filter by',
   filterModeCondition: 'Condition',

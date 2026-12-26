@@ -646,7 +646,8 @@ describe('ae-grid filter row', () => {
     const summary = header(grid, 'city').querySelector('[part="filter-summary"]') as HTMLElement;
     expect(summary.tagName).to.equal('BUTTON');
     expect(summary.textContent).to.equal('2 values selected');
-    expect(summary.getAttribute('aria-label')).to.equal('Filter City');
+    // The name holds the text the button shows.
+    expect(summary.getAttribute('aria-label')).to.equal('Filter City: 2 values selected');
     expect(summary.tabIndex).to.equal(-1);
     await expect(grid).to.be.accessible();
     summary.click();
