@@ -2,8 +2,17 @@
  * Internal seams of `<ae-grid>`. Nothing here is exported from the package.
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
+import type { ColumnState } from './columns.js';
 import type { RowMetrics } from './viewport.js';
-import type { AeGridColumnType, AeGridFilter, AeGridFormat, AeGridRowId } from '../types.js';
+import type {
+  AeGridChangeSource,
+  AeGridFilters,
+  AeGridSortItem,
+  AeGridColumnType,
+  AeGridFilter,
+  AeGridFormat,
+  AeGridRowId,
+} from '../types.js';
 
 /** A validated column. Created only by the column model. */
 export interface Col {
@@ -159,12 +168,59 @@ export interface RenderWindow {
 }
 
 /**
- * Paints rows of one kind. Data rows use the built-in painter; a grouping slice registers a
- * painter for its group rows with `Renderer.setRowPainter(kind, painter)`.
+ * Paints rows of one kind. Data rows use the built-in painter; a layer registers a painter for
+ * its own kind (group rows, detail rows) with `GridHost.setRowPainter(kind, painter)`.
  */
 export interface RowPainter {
-  /** Fill `rowEl` for the view row. Return true if the row is laid out as regular cells. */
-  paint(rowEl: HTMLElement, viewIndex: number, state: RenderState): void;
+  /**
+   * Fill `cell` for the view row. A non-data row has exactly one grid cell, spanning the row; the
+   * renderer creates it, keeps it focusable as the row's active cell, and the painter owns its
+   * content.
+   */
+  paint(cell: HTMLElement, viewIndex: number, state: RenderState): void;
+}
+
+/**
+ * What a layer may use of the grid. Layers never reach into the element's private fields; if a
+ * layer needs something that is not here, add it here.
+ */
+export interface GridHost {
+  /** The `<ae-grid>` element, for reading public properties. */
+  readonly element: HTMLElement;
+  /** The body row group: parent for overlays that scroll with the rows. */
+  readonly body: HTMLElement;
+  readonly layout: ColumnLayout;
+  readonly view: RowView;
+  readonly source: RowSource;
+  readonly metrics: RowMetrics;
+  /** Subtract from a row's virtual top (`metrics.top`) to get its offset inside `body`. */
+  readonly scrollOffset: number;
+  /** The active cell, or null when the grid has no columns. */
+  readonly active: CellRef | null;
+  /** Formatted text of a cell, as rendered. */
+  text(sourceIndex: number, col: Col): string;
+  /** Raw value of a cell. */
+  value(sourceIndex: number, col: Col): unknown;
+  /** Rendered element of a cell (row -1 is the header), or null outside the rendered window. */
+  cellElement(row: number, colId: string): HTMLElement | null;
+  /** Move the active cell, scroll it into view, render, and optionally focus it. */
+  setActive(row: number, colId: string, focus: boolean): void;
+  /** Render now. Pass true when cell text may have changed. */
+  repaint(contentChanged?: boolean): void;
+  /** Run the layers' `transformView` again over the pipeline's last result (expand/collapse). */
+  refreshView(): void;
+  /** Dispatch a bubbling, composed event from the element. */
+  emit(name: string, detail: unknown): void;
+  /** Register the painter for a non-data row kind. */
+  setRowPainter(kind: number, painter: RowPainter): void;
+  /** Change the sort through the same path as the header, so events and view state follow. */
+  setSort(sort: AeGridSortItem[], source: AeGridChangeSource): void;
+  /** Change the column filters; events and view state follow. */
+  setFilters(filters: AeGridFilters, source: AeGridChangeSource): void;
+  /** Column order, widths, pins and hidden columns. */
+  columnState(): ColumnState;
+  /** Replace column order, widths, pins and hidden columns; a view-change event follows. */
+  setColumnState(state: Partial<ColumnState>, source: AeGridChangeSource): void;
 }
 
 /**
@@ -173,6 +229,14 @@ export interface RowPainter {
  */
 export interface GridLayer {
   readonly name: string;
+  /** Called once, after the grid's first render. Keep the host for later use. */
+  connect(host: GridHost): void;
+  /**
+   * Turn the pipeline's view into the view to show (for example flatten groups according to
+   * their expansion state). Runs whenever the pipeline delivers a result, possibly before
+   * `connect`, and again on `GridHost.refreshView()`.
+   */
+  transformView?(view: RowView): RowView;
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
   /** Return true when the pointer event was handled. */

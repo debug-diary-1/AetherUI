@@ -129,6 +129,11 @@ export const gridStyles = css`
     outline: none;
   }
 
+  .cell.full-row {
+    inset-inline-start: 0;
+    width: 100%;
+  }
+
   .cell.pinned {
     position: sticky;
     flex: none;

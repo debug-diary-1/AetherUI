@@ -39,6 +39,8 @@ interface RowRec {
   keepId: string | null;
   selected: boolean | null;
   cells: Map<string, CellRec>;
+  /** The single cell of a non-data row. */
+  full: HTMLElement | null;
 }
 
 export type HitPart = 'cell' | 'resize' | 'check';
@@ -108,6 +110,7 @@ export class Renderer {
       keepId: null,
       selected: null,
       cells: new Map(),
+      full: null,
     };
   }
 
@@ -299,14 +302,33 @@ export class Renderer {
         for (const [id, rec] of row.cells) this.releaseCell(row, id, rec);
         row.layoutVersion = -1;
       }
+      if (!row.full) {
+        // One cell spanning the row: it is what the active cell and focus land on.
+        const full = document.createElement('div');
+        full.className = 'cell full-row';
+        full.setAttribute('role', 'gridcell');
+        full.setAttribute('part', 'cell');
+        full.setAttribute('aria-colindex', '1');
+        full.tabIndex = -1;
+        row.el.appendChild(full);
+        row.full = full;
+      }
+      row.full.setAttribute('aria-colspan', String(Math.max(1, state.layout.cols.length)));
+      row.el.style.width = `${state.layout.totalWidth}px`;
+      row.el.removeAttribute('aria-selected');
+      row.el.classList.remove('selected');
+      row.selected = null;
       row.kind = kind;
       row.viewIndex = viewIndex;
+      row.source = -1;
       row.contentVersion = state.contentVersion;
-      if (painter) painter.paint(row.el, viewIndex, state);
+      if (painter) painter.paint(row.full, viewIndex, state);
       return;
     }
     if (row.kind !== ROW_DATA) {
+      if (row.full === this.activeEl) this.activeEl = null;
       row.el.replaceChildren(row.spacer);
+      row.full = null;
       row.kind = ROW_DATA;
       row.layoutVersion = -1;
     }
@@ -452,7 +474,10 @@ export class Renderer {
   /** Element of a rendered cell; `row` is a view index or -1 for the header. */
   cellElement(row: number, colId: string): HTMLElement | null {
     const rec = row === -1 ? this.header : this.rows.get(row);
-    return rec?.cells.get(colId)?.el ?? null;
+    if (!rec) return null;
+    // A non-data row has one cell, whatever the column.
+    if (rec.kind !== ROW_DATA) return rec.full;
+    return rec.cells.get(colId)?.el ?? null;
   }
 
   /** Update selection state of rendered rows without touching cell text. */

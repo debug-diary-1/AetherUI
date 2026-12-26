@@ -12,11 +12,12 @@ src/
   types.ts              public JSON types (columns, formats, filters, view, event details)
   styles.ts             structural CSS + token-driven defaults
   internal/
-    contracts.ts        the seams: Col, ColumnLayout, RowSource, RowView, RenderState, RowPainter, GridLayer
+    contracts.ts        the seams: Col, ColumnLayout, RowSource, RowView, RenderState, RowPainter, GridLayer, GridHost
     columns.ts          ColumnModel: validates column JSON, holds order/width/pin/hidden state, derives the layout
     format.ts           format validation + CellFormatter (one cached Intl formatter per column)
     row-source.ts       RowSource implementations for row objects and columnar data
     row-view.ts         IndexView: a RowView over a Uint32Array (or the identity)
+    layers.ts           the list of feature layers (one line per feature slice)
     pipeline-core.ts    filter and sort stages as ONE self-contained function (runs on main thread or in a Worker)
     pipeline.ts         Pipeline: key extraction, sync/Worker execution, stale-result handling
     view-state.ts       validation of sort, filters and quick filter
@@ -78,6 +79,8 @@ The flattened list the grid shows: `rowCount`, `kindAt(viewIndex)`, `sourceAt(vi
 3. Focus is restored to the active cell if a cell had focus and its element changed.
 4. `ae-grid-render` fires when the window, content version or layout version changed; layers get `afterPaint(window)`.
 
+When focus enters the grid from outside (Tab, or `focus()`), the grid reveals the active cell itself: the browser's own scroll-into-view does not know about scroll scaling or the sticky header.
+
 Lit's `render()` produces only the static skeleton and the empty/loading overlays. Rows and cells are created imperatively and never go through templates.
 
 ### Layout
@@ -121,32 +124,65 @@ Mutators set a flag with the source (`'user'` or `'api'`). After each update, `_
 
 ## Extension seams
 
-| Seam | Where | Use it for |
+Feature slices are built **against `internal/contracts.ts` only**. A slice adds its own module, registers it with one line, and does not edit `ae-grid.ts` or `renderer.ts`. If a slice needs something the contracts do not offer, the change is to add it to `GridHost` (and implement it in `AeGrid._host()`), not to reach into the element.
+
+| Seam | Contract | Use it for |
 | --- | --- | --- |
-| `GridLayer` | `contracts.ts`; `AeGrid._layers` | Feature layers. A layer can take `keydown` and `pointerdown` before the built-in handling (return `true` to consume), follow every paint with `afterPaint(window)`, add controls to header cells with `headerCell(cell, col)`, and clean up in `disconnect()`. |
-| `Renderer.setRowPainter(kind, painter)` | `renderer.ts` | Rows that are not data rows. The painter owns the row element's content. |
-| `RowView` | `contracts.ts` | Views with non-data rows (`kindAt`, `payloadAt`). |
-| Pipeline stage | `pipeline-core.ts` | Further index-to-index stages. |
-| `RowSource` | `contracts.ts` | Other places rows come from. |
-| `RowMetrics` | `viewport.ts` | Other row geometry. |
+| Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
+| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `active`; `text()`, `value()`, `cellElement()`; `setActive()`, `repaint()`, `refreshView()`, `emit()`, `setRowPainter()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`; `body` as the parent for overlays; `element` for public properties. |
+| Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
+| Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
+| Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
+| View | `GridLayer.transformView(view)` + `GridHost.refreshView()` | Turn the pipeline's `RowView` into the one shown, with rows of other kinds (`kindAt`, `payloadAt`). |
+| Row kinds | `RowPainter` via `GridHost.setRowPainter(kind, painter)` | Paint rows that are not data rows. Such a row has one renderer-owned grid cell spanning the row; it is what `cellElement()` returns for any column, so the active cell and focus work on it. The painter fills that cell. |
+| Pipeline stage | `pipeline-core.ts` | Further index-to-index stages that must run next to filter and sort (in the Worker). |
+| Rows | `RowSource` | Other places rows come from. |
+| Geometry | `RowMetrics` | Other row heights. |
+
+A layer skeleton:
+
+```ts
+// internal/editing.ts
+import type { CellRef, GridHost, GridLayer } from './contracts.js';
+
+export function editingLayer(): GridLayer {
+  let host: GridHost;
+  return {
+    name: 'editing',
+    connect(h) {
+      host = h;
+    },
+    keydown(event, active: CellRef | null) {
+      if (event.key !== 'F2' || !active || active.row < 0) return false;
+      // open an editor over host.cellElement(active.row, active.col.col.id) inside host.body
+      return true;
+    },
+  };
+}
+
+// internal/layers.ts
+export const layerFactories: ReadonlyArray<() => GridLayer> = [editingLayer];
+```
+
+New public surface (properties, events, column or view JSON keys) still has to be added to `ae-grid.ts`, `types.ts`, the README and the tests; keep that part of a slice small and separate from its layer.
 
 ### How to add…
 
-**Cell editing.** Add `internal/editing.ts` implementing `GridLayer`. In `keydown`, start editing on Enter/F2/printable keys for the active `CellRef`; in `pointerdown`, on double click. Render the editor as an overlay element inside `.body` positioned from the cell's rectangle (`Renderer.cellElement(row, colId)`), and reposition or commit in `afterPaint`. While an editor has focus the paint's focus restoration does nothing, because it only acts when a `.cell` had focus. Committing a value needs a public event (`ae-grid-cell-edit`) and leaves the data change to the host (data is never mutated by the grid); bump `_contentVersion` to refresh text. Column JSON gains `editable` and an `editor` description as data.
+**Cell editing.** A layer. `keydown`: start on Enter, F2 or a printable key for the `active` cell; `pointerdown`: on a double press. Put the editor element in `host.body`, positioned from `host.cellElement(row, colId)`'s rectangle, and reposition or commit it in `afterPaint`. The grid's own focus restoration only acts when a `.cell` had focus, so an editor keeps focus across paints; return focus with `host.setActive(row, colId, true)`. Commit with `host.emit('ae-grid-cell-edit', …)` and leave the data change to the application (the grid never mutates data); after the application assigns new data, or for optimistic display, call `host.repaint(true)`. Column JSON gains `editable` and an editor description as data.
 
-**Range selection and clipboard.** A `GridLayer` that consumes Shift+Arrow, Shift+click and drag. Store the range as view-row and column-index bounds. Draw it as one absolutely positioned overlay in `.body` computed from `metrics.top()` and the layout's `x`/`width` (so it does not depend on rendered cells), updated in `afterPaint`. Mark cells in range with `aria-selected` inside the paint by extending `RenderState` with an `inRange(viewIndex, colIndex)` callback read in `fillRow`. Copy reads values through `RowView.sourceAt` and `RowSource.value`, formatted with `CellFormatter`.
+**Range selection and clipboard.** A layer that consumes Shift+Arrow in `keydown` and Shift+press and drags in `pointerdown`. Keep the range as view-row and column-index bounds. Draw it as one absolutely positioned element in `host.body`, computed from `host.metrics.top(row) - host.scrollOffset` and the `x` and `width` of `host.layout.cols`, so it does not depend on which cells are rendered; update it in `afterPaint`. Copy reads `host.view.sourceAt(row)` and `host.text(source, col)` (or `host.value`). To expose range membership on cells (`aria-selected`), add an optional `cellState` callback to `RenderState` and have the layer supply it through a new `GridHost` method; that is the one contract addition this slice needs.
 
-**Grouping, aggregation, tree, pivot.** Add a `groupStage` after `sortStage` in `pipeline-core.ts` that turns the sorted index into groups (group keys are key columns, so it stays in the Worker) and returns group boundaries and aggregates alongside the index; extend `CoreResult`. On the main thread, build a `RowView` whose flattened rows are either data rows or group rows (a new kind constant) according to the expansion state; expansion changes re-flatten without re-running the Worker. Register a `RowPainter` for the group kind. Group and aggregate descriptions belong in `AeGridView` as JSON. Keyboard: `sourceAt()` is -1 for group rows, which the active-cell and selection code already tolerates.
+**Grouping, aggregation, tree, pivot.** Grouping keys and aggregates are computed next to the sort: add a `groupStage` after `sortStage` in `pipeline-core.ts` and extend `CoreRequest`/`CoreResult` with the group description and the resulting group boundaries and aggregate values, so the heavy part stays in the Worker. The layer implements `transformView(view)`: it wraps the pipeline's view in a `RowView` whose rows are group rows (a new kind constant, `sourceAt()` -1, `payloadAt()` the group) or data rows, according to its expansion state. Expanding or collapsing changes that state and calls `host.refreshView()`; the Worker does not run again. `host.setRowPainter(GROUP_KIND, painter)` draws group rows into their full-width cell; `keydown` handles expand and collapse on the `active` row when `host.view.kindAt(active.row)` is the group kind. Group and aggregate descriptions belong in `AeGridView` as JSON. Selection and the active cell already tolerate rows whose `sourceAt()` is -1 (they are never selected, and the active cell keeps its position when the view changes).
 
-**Export.** A module that walks `RowView` and `ColumnLayout` and formats through `CellFormatter`; expose it as a method. No rendering involved. For large exports, chunk the walk.
+**Export.** No layer needed: a module that walks a `RowView` and a `ColumnLayout` and formats through `CellFormatter`, exposed as a public method on the element. For large exports, chunk the walk.
 
-**Column menus, filter UI, reordering.** A `GridLayer` using `headerCell()` to add a menu button to each header cell (keep it out of the tab order; open it from the keyboard in `keydown`). Menus change state only through the existing mutators (`_setSort`, the `filters` setter, `ColumnModel.setState`), so events and view state stay consistent. Use `'column-state'` as the view-change reason for order, pin and visibility changes.
+**Column menus, filter UI, reordering.** A layer. `headerCell(cell, col)` adds a menu button (keep it out of the tab order and open it from `keydown` on the active header cell). The menu changes state only through `host.setSort()`, `host.setFilters()` and `host.setColumnState()`, so events and view state stay consistent (`setColumnState` reports the view-change reason `'column-state'`). Read the current state from `host.columnState()` and `host.element`'s public `sort` and `filters`.
 
-**Server-side and infinite rows.** Implement `RowSource` with `isLoaded()` returning false for missing blocks and a way to request them; have the renderer show a placeholder when `isLoaded` is false (one check in `fillRow`), and bump `_contentVersion` when a block arrives. Sorting and filtering are then the server's job: replace `Pipeline` for such sources with one that forwards the `PipelineQuery` and returns an identity view over the server's row count.
+**Server-side and infinite rows.** A `RowSource` whose `isLoaded()` is false for missing blocks. Two contract additions are needed: a public way to assign such a source (a `data` shape or a new property), and a placeholder path in the renderer's row fill when `isLoaded()` is false. Sorting and filtering are then the server's job: the source receives the `PipelineQuery` instead of the local `Pipeline` and reports an identity view over the server's row count. When a block arrives, repaint with changed content.
 
-**Master/detail.** A row kind with its own `RowPainter`, plus a `RowMetrics` that supports per-row heights for the expanded detail rows.
+**Master/detail.** A layer with `transformView` inserting detail rows of its own kind after expanded rows and a `RowPainter` for them, plus a `RowMetrics` implementation with per-row heights (the element currently always creates `FixedRowMetrics`; make that choice replaceable through `GridHost` when this slice starts).
 
-**Custom cell rendering.** Keep it out of the column JSON. If it is added, make it a host-registered function keyed by a name the JSON refers to, off by default, and call it from `fillRow`.
+**Custom cell rendering.** Keep it out of the column JSON. If it is added, make it a host-registered function keyed by a name the JSON refers to, off by default.
 
 ## Testing
 
@@ -158,4 +194,6 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Text sort of a very high-cardinality column still collates every distinct string once (in the Worker).
 - Posting a text column to the Worker clones its strings on the main thread (a stall of a few hundred milliseconds for 1M rows, once per column).
 - Number filters compare integers beyond 2^53 as doubles.
+- Non-data rows (the full-width cell and `RowPainter`) and `transformView` have no caller yet, so they are exercised by no test. The first slice that uses them should add one.
+- Pointer presses on a non-data row are not hit-tested by the grid; the layer that owns the kind handles them in `pointerdown` (its `hit` is null there).
 - Only Chromium is tested in this repository's grid suite.

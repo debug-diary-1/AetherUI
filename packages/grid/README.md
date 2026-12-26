@@ -127,7 +127,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. |
+| `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. |
 | `getView(options?)` | `AeGridView` | Same as `view`. `getView({ selection: true })` adds `selection`, the selected row ids. |
 | `getRow(rowIndex)` | `{ rowId, data } \| null` | Row at a position of the current view. For row-object data, `data` is your original object; for columnar data it is a new object with one key per field. |
 | `getRowIds(start?, end?)` | `(string \| number)[]` | Ids of view rows `start` (inclusive, default 0) to `end` (exclusive, default `rowCount`). |
@@ -135,7 +135,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `scrollToRow(rowIndex)` | `void` | Scrolls the minimum distance that makes the row fully visible. Renders synchronously. |
 | `scrollToColumn(columnId)` | `void` | Scrolls the column into view. |
 | `focusCell(rowIndex, columnId)` | `void` | Makes the cell active, scrolls it into view and focuses it. `rowIndex` `-1` is the header row. |
-| `focus(options?)` | `void` | Focuses the active cell. |
+| `focus(options?)` | `void` | Scrolls the active cell into view and focuses it. |
 | `getCellElement(rowIndex, columnId)` | `HTMLElement \| null` | The rendered cell, or `null` when it is outside the rendered window. |
 | `setColumnWidth(columnId, width)` | `void` | Sets a width in CSS pixels, clamped to the column's limits. |
 | `selectAll()` | `void` | Selects every row of the current view (`selectionMode="multiple"`). |
@@ -281,7 +281,7 @@ Set `selectionMode` to `single` or `multiple`.
 | Shift+Space | – | selects the range from the last toggled row |
 | Ctrl/⌘+A | – | selects all rows of the current view |
 
-With `checkboxSelection`, a checkbox column is pinned at the start. Plain clicks on a row then no longer select; the checkbox, Ctrl/⌘+click and Space do. In `multiple` mode the header checkbox (click, or Space/Enter on its header cell) selects or clears all rows of the current, filtered view and shows a mixed state when only some are selected.
+With `checkboxSelection`, a checkbox column is pinned at the start. It counts as a column in `aria-colcount` and `aria-colindex`, and its id is `ae-grid:select` wherever a column id is reported (`activeCell`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `data-column-id`); it is never part of a view. Plain clicks on a row then no longer select; the checkbox, Ctrl/⌘+click and Space do. In `multiple` mode the header checkbox (click, or Space/Enter on its header cell) selects or clears all rows of the current, filtered view and shows a mixed state when only some are selected.
 
 Selection belongs to rows, not positions: it survives sorting and filtering, including rows that are filtered out. Selected rows have `aria-selected="true"`.
 
@@ -304,6 +304,8 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Tab / Shift+Tab | Leave the grid |
 
 Shift+Arrow is reserved for range selection and does nothing yet. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
+
+When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
 
 Pointer: pressing a cell makes it active and focuses it; clicking a header sorts; dragging the handle at the end of a header resizes the column.
 
@@ -391,7 +393,7 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 
 ## Performance notes
 
-- Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on. The Worker is created from an inline Blob; if that is not possible (for example a Content Security Policy without `worker-src blob:`), the grid warns once and does the work on the main thread.
+- Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on. The Worker is created from an inline Blob; if that is not possible (for example a Content Security Policy without `worker-src blob:`) or the Worker fails, the grid warns once and does the work on the main thread.
 - The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them.
 - Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string.
 - Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting.

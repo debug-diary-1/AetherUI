@@ -5,6 +5,7 @@ import type {
   CellRef,
   Col,
   FilterSpec,
+  GridHost,
   GridLayer,
   LaidCol,
   RenderState,
@@ -14,6 +15,7 @@ import type {
 } from './internal/contracts.js';
 import { REGION_CENTER } from './internal/contracts.js';
 import { CellFormatter } from './internal/format.js';
+import { layerFactories } from './internal/layers.js';
 import { Pipeline } from './internal/pipeline.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
@@ -213,7 +215,10 @@ export class AeGrid extends LitElement {
   private _selection = new SelectionModel();
   private _metrics: RowMetrics = new FixedRowMetrics(0, DEFAULT_ROW_HEIGHT);
   private _scale = new ScrollScale();
-  private _layers: GridLayer[] = [];
+  private _layers: GridLayer[] = layerFactories.map((create) => create());
+  /** The pipeline's last result, before layers transformed it. */
+  private _pipelineView: RowView | null = null;
+  private _revealOnFocus = true;
 
   // Requested (raw) and resolved (validated against the columns) sort and filters
   private _sortInput: unknown = [];
@@ -567,9 +572,18 @@ export class AeGrid extends LitElement {
 
   /** Move focus to the active cell. */
   focus(options?: FocusOptions): void {
-    const el = this._renderer?.activeElement;
-    if (el) el.focus(options);
+    if (!this._renderer) {
+      super.focus(options);
+      return;
+    }
+    // Reveal with the grid's own scrolling; the browser's would not know about scroll scaling.
+    this._revealActive();
+    this._paint();
+    const el = this._renderer.activeElement;
+    this._revealOnFocus = false;
+    if (el) el.focus({ ...options, preventScroll: true });
     else super.focus(options);
+    this._revealOnFocus = true;
   }
 
   /** Select every row of the current view (`selectionMode="multiple"`). */
@@ -749,8 +763,13 @@ export class AeGrid extends LitElement {
   }
 
   /** A new view arrived from the pipeline: keep the active cell on its row. */
-  private _adoptView(view: RowView): void {
+  private _adoptView(pipelineView: RowView): void {
     const previousRow = this._activeRow;
+    this._pipelineView = pipelineView;
+    let view = pipelineView;
+    for (const layer of this._layers) {
+      if (layer.transformView) view = layer.transformView(view);
+    }
     this._view = view;
     this._contentVersion++;
     if (previousRow >= 0) {
@@ -984,9 +1003,36 @@ export class AeGrid extends LitElement {
       if (laid) this._revealColumn(laid);
     }
     this._paint();
-    if (focus) this._renderer.activeElement?.focus({ preventScroll: true });
+    if (focus) {
+      this._revealOnFocus = false;
+      this._renderer.activeElement?.focus({ preventScroll: true });
+      this._revealOnFocus = true;
+    }
     if (changed) this._emitCellFocus();
   }
+
+  /** Scroll the active cell into view, below the header and between the pinned columns. */
+  private _revealActive(): void {
+    this._validateActive();
+    this._syncGeometry();
+    if (this._activeRow >= 0) this._revealRow(this._activeRow);
+    const laid = this._activeColId ? this._columns.layout.byId.get(this._activeColId) : undefined;
+    if (laid) this._revealColumn(laid);
+  }
+
+  /** Focus arrived from outside (Tab): bring the active cell into view ourselves. */
+  private _onFocusIn = (event: FocusEvent): void => {
+    if (!this._revealOnFocus) return;
+    const from = event.relatedTarget;
+    if (from instanceof Node && this._base.contains(from)) return;
+    if (!(event.target instanceof HTMLElement) || !event.target.classList.contains('cell')) return;
+    const top = this._scale.virtualTop;
+    const x = this._scrollX;
+    this._revealActive();
+    // Undo whatever the browser scrolled on its own, then show the true position.
+    this._applyScrollTop(this._scale.moveTo(this._scale.virtualTop));
+    if (top !== this._scale.virtualTop || x !== this._scrollX) this._paint();
+  };
 
   private _emitCellFocus(): void {
     const laid = this._activeColId ? this._columns.layout.byId.get(this._activeColId) : undefined;
@@ -1270,7 +1316,10 @@ export class AeGrid extends LitElement {
     this._base.addEventListener('keydown', this._onKeyDown);
     this._base.addEventListener('pointerdown', this._onPointerDown);
     this._base.addEventListener('click', this._onClick);
+    this._base.addEventListener('focusin', this._onFocusIn);
     this._observe();
+    const host = this._host();
+    for (const layer of this._layers) layer.connect(host);
   }
 
   protected updated(): void {
@@ -1320,6 +1369,65 @@ export class AeGrid extends LitElement {
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
     this._measure();
+  }
+
+  /** The interface layers work against (see GridHost in internal/contracts.ts). */
+  private _host(): GridHost {
+    // Getters below must read the element's current state, so they need a stable reference.
+    // oxlint-disable-next-line typescript/no-this-alias
+    const grid = this;
+    const renderer = this._renderer as Renderer;
+    return {
+      element: grid,
+      body: grid._body,
+      get layout() {
+        return grid._columns.layout;
+      },
+      get view() {
+        return grid._view;
+      },
+      get source() {
+        return grid._source;
+      },
+      get metrics() {
+        return grid._metrics;
+      },
+      get scrollOffset() {
+        return grid._scale.offset;
+      },
+      get active() {
+        grid._validateActive();
+        return grid._activeRef();
+      },
+      text: grid._text,
+      value: (sourceIndex, col) => grid._source.value(sourceIndex, col),
+      cellElement: (row, colId) => renderer.cellElement(row, colId),
+      setActive: (row, colId, focus) => grid._setActive(row, colId, focus),
+      repaint: (contentChanged) => {
+        if (contentChanged) grid._contentVersion++;
+        grid._paint();
+      },
+      refreshView: () => {
+        if (!grid._pipelineView) return;
+        grid._adoptView(grid._pipelineView);
+        grid.requestUpdate();
+      },
+      emit: (name, detail) => grid._emit(name, detail),
+      setRowPainter: (kind, painter) => renderer.setRowPainter(kind, painter),
+      setSort: (sort, source) => grid._setSort(sort, source),
+      setFilters: (filters, source) => {
+        grid._filtersInput = filters;
+        grid._modelsDirty = true;
+        grid._filterFlag = source;
+        grid.requestUpdate();
+      },
+      columnState: () => grid._columns.getState(),
+      setColumnState: (state, source) => {
+        grid._columns.setState({ ...grid._columns.getState(), ...state });
+        grid._viewFlag = { reason: 'column-state', source };
+        grid.requestUpdate();
+      },
+    };
   }
 
   private _text = (sourceIndex: number, col: Col): string =>

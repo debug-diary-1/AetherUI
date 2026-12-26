@@ -339,7 +339,8 @@ export class Pipeline {
       worker.onmessageerror = () => this.onWorkerFailure('a worker message could not be read');
       this.worker = worker;
       return worker;
-    } catch {
+    } catch (error) {
+      warn(`sorting and filtering stay on the main thread: ${String(error)}`);
       this.workerBroken = true;
       return null;
     }

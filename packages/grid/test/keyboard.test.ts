@@ -151,6 +151,50 @@ describe('ae-grid keyboard and focus', () => {
     expect(activeBox(grid).top).to.be.at.least(box.top + 36 - 1);
   });
 
+  it('brings the active cell back into view when focus returns to the grid', async () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      for (const rowCount of [20_000, 1_000_000]) {
+        const grid = await mount(columnar(rowCount, 40));
+        const box = viewport(grid).getBoundingClientRect();
+        const visible = () => {
+          const r = activeBox(grid);
+          return (
+            r.top >= box.top + 36 - 1 &&
+            r.bottom <= box.top + viewport(grid).clientHeight + 1 &&
+            r.left >= box.left - 1 &&
+            r.right <= box.left + viewport(grid).clientWidth + 1
+          );
+        };
+        grid.focusCell(5000, 'c20');
+        outside.focus();
+        expect(document.activeElement).to.equal(outside);
+        await scrollTo(grid, Math.round(viewport(grid).scrollHeight / 2), 0);
+
+        grid.focus();
+        expect(document.activeElement, `${rowCount} rows`).to.equal(grid);
+        expect(focused(grid)).to.deep.equal([5002, 21]);
+        expect(root(grid).activeElement?.textContent).to.equal(
+          String((grid.data as never as { columns: Record<string, number[]> }).columns.c20[5000]),
+        );
+        expect(visible(), `${rowCount} rows: visible after focus()`).to.equal(true);
+
+        // The same when focus arrives the way Tab delivers it: directly on the tab stop.
+        outside.focus();
+        await scrollTo(grid, 0, 0);
+        (root(grid).querySelector('[tabindex="0"]') as HTMLElement).focus();
+        await grid.whenIdle();
+        expect(focused(grid)).to.deep.equal([5002, 21]);
+        expect(visible(), `${rowCount} rows: visible after tabbing in`).to.equal(true);
+        expect(at(grid, 'ArrowDown')).to.deep.equal([5003, 21]);
+        expect(visible()).to.equal(true);
+      }
+    } finally {
+      outside.remove();
+    }
+  });
+
   it('follows the active row through sorting and filtering', async () => {
     const data = people(600);
     const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });

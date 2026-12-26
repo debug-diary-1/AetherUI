@@ -177,6 +177,59 @@ describe('ae-grid sorting', () => {
   });
 });
 
+describe('ae-grid without a usable Worker', () => {
+  const n = 60_000;
+  const value = new Float64Array(n);
+  for (let i = 0; i < n; i++) value[i] = (i * 7919) % n;
+  const expected = Array.from({ length: n }, (_, i) => i).sort((a, b) => value[b] - value[a]);
+
+  async function sortWith(FakeWorker: unknown): Promise<string[]> {
+    const realWorker = window.Worker;
+    const realWarn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (message: string) => warnings.push(String(message));
+    (window as unknown as { Worker: unknown }).Worker = FakeWorker;
+    try {
+      const grid = await mount({
+        columns: [{ id: 'value', type: 'number' }],
+        data: { columns: { value }, rowCount: n },
+      });
+      grid.sort = [{ column: 'value', direction: 'desc' }];
+      await grid.whenIdle();
+      expect(grid.getRowIds(0, 50)).to.deep.equal(expected.slice(0, 50));
+      expect(grid.hasAttribute('aria-busy')).to.equal(false);
+    } finally {
+      window.Worker = realWorker;
+      console.warn = realWarn;
+    }
+    return warnings.filter((message) => message.includes('main thread'));
+  }
+
+  it('falls back to the main thread when the Worker cannot be created', async () => {
+    const warnings = await sortWith(
+      class {
+        constructor() {
+          throw new Error('blocked by policy');
+        }
+      },
+    );
+    expect(warnings.length).to.equal(1);
+  });
+
+  it('finishes the pending request on the main thread when the Worker fails', async () => {
+    const warnings = await sortWith(
+      class {
+        onerror: ((event: Event) => void) | null = null;
+        postMessage(message: { t: string }) {
+          if (message.t === 'run') setTimeout(() => this.onerror?.(new Event('error')), 0);
+        }
+        terminate() {}
+      },
+    );
+    expect(warnings.length).to.be.at.most(1);
+  });
+});
+
 describe('ae-grid filtering', () => {
   it('applies text filters', async () => {
     const name = (row: Person) => (row.name ?? '').toLowerCase();
