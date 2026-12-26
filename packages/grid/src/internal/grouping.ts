@@ -49,6 +49,9 @@ export const MAX_TOGGLED = 2000;
 const MAX_KEY_TEXT = 500;
 /** Narrowest the label of a group row gets when aggregates follow it. */
 const MIN_LEAD_WIDTH = 160;
+/** Aggregates slice: what a value keeps of a column it shares with the label, and the label's least. */
+const SHARED_VALUE_WIDTH = 120;
+const MIN_SHARED_LEAD = 40;
 const NONE = 0xffffffff;
 /** CSS pixels in front of a tree cell's text that take a press as "toggle". */
 const TREE_TOGGLE_WIDTH = 26;
@@ -88,6 +91,11 @@ export interface GroupingLayer extends GridLayer {
   setTree(input: unknown): void;
   /** Tree data: where the data row at a display index is in the tree, or null when rows are not a tree. */
   treeInfo(rowIndex: number): AeGridTreeInfo | null;
+  /**
+   * Pivot slice: the rows on display are (or stop being) the row groups of a pivot, which this
+   * layer shows as a tree. With `forget`, what was remembered about open rows is dropped.
+   */
+  setPivoting(on: boolean, forget: boolean): void;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -95,7 +103,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** The JSON key of a group: the group column's value, reduced the way the pipeline compares it. */
-function groupKey(value: unknown, col: Col): AeGridGroupKey {
+export function groupKey(value: unknown, col: Col): AeGridGroupKey {
   switch (col.type) {
     case 'number': {
       const big = toBigInt(value);
@@ -123,7 +131,7 @@ function groupKey(value: unknown, col: Col): AeGridGroupKey {
 }
 
 /** A string that identifies a key, including its type. */
-function keyToken(key: AeGridGroupKey): string {
+export function keyToken(key: AeGridGroupKey): string {
   if (key === null) return '0';
   return (typeof key === 'string' ? 's' : typeof key === 'number' ? 'n' : 'b') + String(key);
 }
@@ -218,9 +226,13 @@ export function groupingLayer(): GroupingLayer {
   let signature: string | undefined;
   let grandTotal = false;
   let tree: AeGridTree | null = null;
+  /** Pivot slice: the pivot layer supplies the rows as a tree. */
+  let pivoting = false;
   let defaultExpanded = false;
   /** Groups whose state is the opposite of the default, by path token, oldest first. */
   const toggled = new Map<string, AeGridGroupKey[]>();
+  /** Pivot slice: the expansion of the rows that are not on display (the groups while pivoting). */
+  let aside: { toggled: Array<[string, AeGridGroupKey[]]>; defaultExpanded: boolean } | null = null;
   let resolvedFor: unknown;
   let resolvedDefs: readonly Col[] | null = null;
   let resolved: ResolvedGroup = { items: [], cols: [] };
@@ -254,6 +266,8 @@ export function groupingLayer(): GroupingLayer {
   /** Cells that carry the indentation and toggle of a tree row. */
   const treeCells = new Set<HTMLElement>();
   let swallowClick = false;
+  /** Aggregates slice: what stands in the flow of the body in front of the pinned total row. */
+  let pinSpacer: HTMLElement | null = null;
   /** The element that carries this layer's listeners while connected. */
   let listening: HTMLElement | null = null;
   /** The click that ends a press on a tree toggle must not select the row. */
@@ -313,6 +327,8 @@ export function groupingLayer(): GroupingLayer {
   }
 
   function pathOf(d: GroupData, node: number): AeGridGroupKey[] {
+    // Pivot slice: the row groups of a pivot are named by their keys, like groups.
+    if (d.paths) return d.paths.pathOf(node);
     if (d.tree) return [keyOf(d, node)];
     const path: AeGridGroupKey[] = [];
     for (let g = node; g >= 0; g = d.parent[g]) path.unshift(keyOf(d, g));
@@ -321,6 +337,7 @@ export function groupingLayer(): GroupingLayer {
 
   /** The node with this key path, or -1. Walks the siblings of each level once. */
   function findNode(d: GroupData, path: readonly AeGridGroupKey[]): number {
+    if (d.paths) return d.paths.find(path);
     if (d.tree) {
       const id = path[0];
       if (path.length !== 1 || (typeof id !== 'string' && typeof id !== 'number')) return -1;
@@ -678,6 +695,8 @@ export function groupingLayer(): GroupingLayer {
     pinEnd.className = 'group-pin group-pin-end';
     const layout = state.layout;
     let firstX = Infinity;
+    let firstValue: HTMLElement | null = null;
+    let firstEnd = 0;
     for (const laid of layout.cols) {
       const fn = laid.col.aggregate;
       if (!fn) continue;
@@ -691,8 +710,12 @@ export function groupingLayer(): GroupingLayer {
           : laid.region === 1
             ? layout.leftWidth + laid.x
             : layout.leftWidth + layout.centerWidth + laid.x;
-      firstX = Math.min(firstX, x);
       const value = element('span', 'group-value');
+      if (x < firstX) {
+        firstX = x;
+        firstValue = value;
+        firstEnd = x + laid.width;
+      }
       value.setAttribute('data-column-id', laid.col.id);
       value.style.cssText =
         laid.region === 2
@@ -709,15 +732,47 @@ export function groupingLayer(): GroupingLayer {
     }
     if (pinStart.firstChild) children.unshift(pinStart);
     if (pinEnd.firstChild) children.push(pinEnd);
-    lead.style.maxWidth = firstX === Infinity ? '' : `${Math.max(MIN_LEAD_WIDTH, firstX)}px`;
+    // Aggregates slice: the label never covers a value. Up to the first value's column the label
+    // has the row to itself; when that column starts under the label (it is the first column, or
+    // close to it), the two share it: the value keeps the end of the column, to the size of a
+    // number, and the label is cut short in front of it.
+    let leadWidth = firstX === Infinity ? Infinity : Math.max(MIN_LEAD_WIDTH, firstX);
+    if (firstValue && firstX < leadWidth) {
+      const room = Math.min(SHARED_VALUE_WIDTH, Math.max(0, (firstEnd - firstX) * 0.6));
+      leadWidth = Math.max(MIN_SHARED_LEAD, firstEnd - room);
+      const style = (firstValue as HTMLElement).style;
+      style.paddingInlineStart = `${Math.max(0, leadWidth - firstX)}px`;
+      style.textAlign = 'end';
+    }
+    lead.style.maxWidth = leadWidth === Infinity ? '' : `${leadWidth}px`;
     cell.replaceChildren(...children);
   }
 
   const ROW_ATTRIBUTES = ['aria-level', 'aria-posinset', 'aria-setsize', 'aria-expanded'];
 
+  /**
+   * Aggregates slice: display index of the total row, which is pinned to the bottom of the
+   * viewport, or -1. It is the last row of the view: the grand-total row of a grouped grid, or
+   * the total row of a pivot.
+   */
+  function pinnedIndex(d: GroupData | null): number {
+    if (!d) return -1;
+    if (showTotal) return dataEnd;
+    const node = d.tree && d.totalNode !== undefined ? d.totalNode : -1;
+    return node >= 0 && node < viewTop.length ? viewTop[node] : -1;
+  }
+
+  /** Tell the grid which row is pinned, so it stays rendered and reveals rows clear of it. */
+  function syncPinned(d: GroupData | null): number {
+    const h = host;
+    const pin = pinnedIndex(d);
+    if (h) h.setPinnedRow(pin, pin < 0 ? 0 : h.metrics.height(pin));
+    return pin;
+  }
+
   function undecorate(row: HTMLElement): void {
     for (const name of ROW_ATTRIBUTES) row.removeAttribute(name);
-    row.classList.remove('group-row', 'total-row');
+    row.classList.remove('group-row', 'total-row', 'pinned-total');
     row.setAttribute('part', 'row');
     row.style.removeProperty('--_level');
     applied.delete(row);
@@ -743,6 +798,9 @@ export function groupingLayer(): GroupingLayer {
     }
     const treeColumn = d && d.tree ? treeColumnId() : undefined;
     const treeSeen = new Set<HTMLElement>();
+    const pin = syncPinned(d);
+    let pinSeen = false;
+    const rollSeen = new Set<HTMLElement>();
     if (!d) {
       for (const row of decorated) undecorate(row);
       decorated.clear();
@@ -751,7 +809,7 @@ export function groupingLayer(): GroupingLayer {
       for (const child of h.body.children) {
         if (child.getAttribute('role') !== 'row') continue;
         const row = child as HTMLElement;
-        const i = Number(row.getAttribute('aria-rowindex')) - 2;
+        const i = Number(row.getAttribute('aria-rowindex')) - 1 - h.headerRows;
         let signature = 'data';
         let kind = ROW_DATA;
         if (showTotal && i === dataEnd) {
@@ -763,6 +821,8 @@ export function groupingLayer(): GroupingLayer {
           if (d.tree) {
             const state = d.childCount[g] === 0 ? 'leaf' : open[g] ? '1' : '0';
             signature = `tree|${d.level[g]}|${d.pos[g]}|${set}|${state}`;
+            // Pivot slice: the total row of a pivot is a row of the tree.
+            if (g === d.totalNode) kind = ROW_TOTAL;
             // The renderer resets a cell's classes whenever it lays it out, so the tree cell is
             // checked on every paint rather than remembered.
             const cell = treeColumn === undefined ? null : h.cellElement(i, treeColumn);
@@ -772,6 +832,21 @@ export function groupingLayer(): GroupingLayer {
               if (cell.getAttribute('data-tree') !== value) cell.setAttribute('data-tree', value);
               treeSeen.add(cell);
             }
+            // Aggregates slice: a row with children shows the aggregates of its subtree in the
+            // columns that have one. Like the tree cell, checked on every paint.
+            if (state !== 'leaf' && d.aggs.length > 0 && !d.paths) {
+              for (let a = 0; a < d.query.aggregates.length; a++) {
+                // The column that shows the hierarchy keeps the row's own text: it names the row.
+                if (d.query.aggregates[a].col.id === treeColumn) continue;
+                const rolled = h.cellElement(i, d.query.aggregates[a].col.id);
+                // A cell that is being edited holds its editor, not text.
+                if (!rolled || rolled.firstElementChild) continue;
+                const text = aggregateText(d, a, g, h);
+                if (rolled.textContent !== text) rolled.textContent = text;
+                if (!rolled.hasAttribute('data-rollup')) rolled.setAttribute('data-rollup', '');
+                rollSeen.add(rolled);
+              }
+            }
           } else if (locOffset === 0) {
             kind = ROW_GROUP;
             signature = `group|${d.level[g]}|${d.pos[g]}|${set}|${open[g]}`;
@@ -779,12 +854,30 @@ export function groupingLayer(): GroupingLayer {
             signature = `data|${d.depth}|${locOffset}|${d.count[g]}`;
           }
         }
+        if (i === pin) {
+          // Pinned to the bottom edge by CSS (sticky). Its place in the flow, after the spacer,
+          // is where the row would be anyway, so at the end of the rows it sits exactly there.
+          signature += '|pin';
+          pinSeen = true;
+          const limit = (parseFloat(h.body.style.height) || 0) - h.metrics.height(i);
+          const top = Math.max(0, Math.min(limit, h.metrics.top(i) - h.scrollOffset));
+          if (!pinSpacer) {
+            pinSpacer = document.createElement('div');
+            pinSpacer.className = 'pin-spacer';
+            pinSpacer.setAttribute('role', 'presentation');
+          }
+          if (h.body.firstChild !== pinSpacer) h.body.insertBefore(pinSpacer, h.body.firstChild);
+          const height = `${top}px`;
+          if (pinSpacer.style.height !== height) pinSpacer.style.height = height;
+        }
+        if (kind === ROW_TOTAL) signature += '|total';
         if (applied.get(row) === signature) continue;
         applied.set(row, signature);
         decorated.add(row);
         const parts = signature.split('|');
         row.classList.toggle('group-row', kind === ROW_GROUP);
         row.classList.toggle('total-row', kind === ROW_TOTAL);
+        row.classList.toggle('pinned-total', i === pin);
         row.setAttribute(
           'part',
           kind === ROW_GROUP ? 'row group-row' : kind === ROW_TOTAL ? 'row total-row' : 'row',
@@ -805,6 +898,23 @@ export function groupingLayer(): GroupingLayer {
         if (parts[0] === 'data') row.style.removeProperty('--_level');
         else row.style.setProperty('--_level', parts[1]);
       }
+    }
+    // Aggregates slice: cells that showed a roll-up and now belong to a row without one get
+    // their own text back.
+    for (const cell of h.body.querySelectorAll<HTMLElement>('[data-rollup]')) {
+      if (rollSeen.has(cell)) continue;
+      cell.removeAttribute('data-rollup');
+      const rowEl = cell.parentElement as HTMLElement;
+      const at = Number(rowEl.getAttribute('aria-rowindex')) - 1 - h.headerRows;
+      const laid = h.layout.byId.get(cell.getAttribute('data-column-id') ?? '');
+      const source = h.view.sourceAt(at);
+      if (laid && source >= 0 && !cell.firstElementChild) {
+        cell.textContent = h.text(source, laid.col);
+      }
+    }
+    if (!pinSeen && pinSpacer) {
+      pinSpacer.remove();
+      pinSpacer = null;
     }
     // Cells that are no longer the tree cell of a rendered tree row lose their marks.
     for (const cell of treeCells) {
@@ -844,7 +954,7 @@ export function groupingLayer(): GroupingLayer {
     for (const target of event.composedPath()) {
       if (target === body) break;
       if (target instanceof HTMLElement && target.getAttribute('role') === 'row') {
-        return Number(target.getAttribute('aria-rowindex')) - 2;
+        return Number(target.getAttribute('aria-rowindex')) - 1 - (host?.headerRows ?? 1);
       }
     }
     return -1;
@@ -890,16 +1000,22 @@ export function groupingLayer(): GroupingLayer {
         if (signature !== undefined && signature !== next) toggled.clear();
       }
       signature = next;
-      if (tree) {
-        if (cols.length > 0) warn('group is ignored while tree is set');
-        query.tree = { parentField: tree.parentField };
-        return;
-      }
-      if (cols.length === 0 && !grandTotal) return;
       const aggregates: AggregateSpec[] = [];
       for (const col of columns.all) {
         if (col.aggregate && !col.special) aggregates.push({ col, fn: col.aggregate });
       }
+      if (tree) {
+        if (cols.length > 0) warn('group is ignored while tree is set');
+        // Aggregates slice: rows with children show the aggregates of their subtree.
+        query.tree = {
+          parentField: tree.parentField ?? '',
+          pathField: tree.pathField,
+          pathDelimiter: tree.pathDelimiter,
+          aggregates,
+        };
+        return;
+      }
+      if (cols.length === 0 && !grandTotal) return;
       const levels: GroupLevelSpec[] = cols.map((col, k) => {
         const item = items[k];
         const sorted = query.sort.find((entry) => entry.col.id === col.id);
@@ -926,6 +1042,7 @@ export function groupingLayer(): GroupingLayer {
       if (!groups) {
         data = null;
         positions = leaves = null;
+        syncPinned(null);
         return view;
       }
       if (groups !== data) {
@@ -934,6 +1051,7 @@ export function groupingLayer(): GroupingLayer {
         applyExpansion(groups);
       }
       rebuild(groups);
+      syncPinned(groups);
       return createView(groups);
     },
 
@@ -941,7 +1059,7 @@ export function groupingLayer(): GroupingLayer {
       const { items } = resolve(columns);
       const state: Record<string, unknown> = {};
       if (items.length > 0) state.group = items.map((item) => ({ ...item }));
-      if ((items.length > 0 || tree) && (defaultExpanded || toggled.size > 0)) {
+      if ((items.length > 0 || tree || pivoting) && (defaultExpanded || toggled.size > 0)) {
         state.expansion = {
           default: defaultExpanded ? 'expanded' : 'collapsed',
           toggled: [...toggled.values()].map((path) => path.slice()),
@@ -1165,21 +1283,48 @@ export function groupingLayer(): GroupingLayer {
     },
 
     get tree() {
-      return tree ? { parentField: tree.parentField } : null;
+      return tree ? { ...tree } : null;
     },
 
     setTree(input) {
       let next: AeGridTree | null = null;
       if (isObject(input) && typeof input.parentField === 'string' && input.parentField !== '') {
         next = { parentField: input.parentField.slice(0, 200) };
+      } else if (isObject(input) && typeof input.pathField === 'string' && input.pathField !== '') {
+        // Aggregates slice: rows that give their own path.
+        next = { pathField: input.pathField.slice(0, 200) };
+        const delimiter = input.pathDelimiter;
+        if (typeof delimiter === 'string' && delimiter.length >= 1 && delimiter.length <= 8) {
+          if (delimiter !== '/') next.pathDelimiter = delimiter;
+        } else if (delimiter !== undefined && delimiter !== null) {
+          warn('tree.pathDelimiter must be a string of 1 to 8 characters; using "/"');
+        }
       } else if (input !== null && input !== undefined) {
-        warn('tree must be { parentField: "<field>" } and was ignored');
+        warn('tree must be { parentField: "<field>" } or { pathField: "<field>" } and was ignored');
       }
       // Rows are identified differently in a tree: what was remembered for the groups or the
       // tree on display no longer applies. Before anything is on display (a saved view assigned
       // ahead of `tree`), what is remembered is meant for the rows to come and is kept.
       if ((next === null) !== (tree === null) && data && data.depth > 0) toggled.clear();
       tree = next;
+    },
+
+    setPivoting(on, forget) {
+      if (on === pivoting) return;
+      pivoting = on;
+      // The rows are named differently in a pivot: what was remembered for one kind of rows does
+      // not apply to the other. It is set aside and comes back when the grid returns to them, so
+      // leaving pivot mode shows the groups (or the tree) as they were.
+      const mine = aside;
+      aside = forget ? { toggled: [...toggled], defaultExpanded } : null;
+      if (forget) {
+        toggled.clear();
+        defaultExpanded = false;
+        if (mine) {
+          for (const [key, path] of mine.toggled) toggled.set(key, path);
+          defaultExpanded = mine.defaultExpanded;
+        }
+      }
     },
 
     treeInfo(rowIndex) {
@@ -1193,6 +1338,10 @@ export function groupingLayer(): GroupingLayer {
         descendantCount: d.size[node] - 1,
         expanded: d.childCount[node] > 0 && open[node] === 1,
         parentId: parent < 0 ? null : d.source.rowId(rowAt(d, parent)),
+        // Aggregates slice
+        ...(d.childCount[node] > 0 && d.aggs.length > 0 && !d.paths
+          ? { aggregates: aggregatesOf(d, node) }
+          : null),
       };
     },
   };

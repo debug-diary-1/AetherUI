@@ -2,6 +2,8 @@ import { columnMenuLayer } from './column-menu.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
+import { pivotLayer } from './pivot.js';
+import { statusBarLayer } from './status-bar.js';
 import { rangesLayer } from './ranges.js';
 
 /**
@@ -37,13 +39,24 @@ import { rangesLayer } from './ranges.js';
  * sees them (F2 and typing still edit). Apart from that their order among each other documents
  * intent; all of them must precede ranges.
  *
+ * 0. `pivotLayer` claims no keys and no presses. It is first because of `transformView`, which runs
+ *    in this order too: it turns a pivot result into rows that it hands to `groupingLayer` as tree
+ *    data, so it must run before the grouping layer flattens them. Its `afterPaint` (the header
+ *    rows above the column headers, and with them the number of header rows) also runs before the
+ *    layers that read row indices from the DOM.
+ *
+ * 5. `statusBarLayer` claims no keys and no presses and transforms nothing. It is last so that its
+ *    `afterPaint` reads the ranges and the view after every other layer has settled them.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
+  pivotLayer, // pivot mode: generated columns and rows, the header rows above the column headers
   groupingLayer, // row groups, aggregates, grand total, tree data
   editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
+  statusBarLayer, // the status bar: last, it claims nothing and reads what the others left
 ];

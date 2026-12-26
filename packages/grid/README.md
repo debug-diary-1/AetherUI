@@ -141,7 +141,10 @@ await grid.whenIdle();
 | `clipboardOptions` | – | `AeGridCopyOptions` | `{}` | Defaults for Ctrl/⌘+C and `copy()`: `{ values, headers, html, guardFormulas }`. See [Copy](#copy). |
 | `group` | – | `AeGridGroupItem[]` | `[]` | Group levels, outermost first. See [Grouping and aggregation](#grouping-and-aggregation). |
 | `grandTotal` | `grand-total` | `boolean` | `false` | Adds a last row with the aggregates of all filtered rows. |
-| `tree` | – | `{ parentField: string } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
+| `tree` | – | `{ parentField } \| { pathField, pathDelimiter? } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
+| `pivot` | – | `AeGridPivot \| null` | `null` | Pivot mode: `{ rows, columns, values, rowTotals, grandTotal, maxColumns }`. See [Pivot](#pivot). |
+| `aggregates` | – | `Record<columnId, aggregate \| null>` | `{}` | Aggregates chosen on top of the column definitions. See [Choosing aggregates](#choosing-aggregates). |
+| `statusBar` | `status-bar` | `boolean` | `false` | Shows a bar under the rows with row counts and the numbers of the selected cells. See [Status bar](#status-bar). |
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
 
@@ -188,6 +191,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `applyEdits(edits)` | `{ applied, rejected }` | Writes `[{ rowId, columnId, value }, …]` into `data` in place, as one undo step. See [Changing cells from code](#changing-cells-from-code). |
 | `undo()` / `redo()` | `boolean` | Reverts / repeats the latest write the grid made. `false` when there is nothing to undo or redo. |
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
+| `getPivotColumns()` | `AeGridPivotColumn[]` | The columns generated for the pivot on display: `{ id, kind, keys, column, aggregate, header }`. Empty outside pivot mode. See [Pivot](#pivot). |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
 
 ## Columns
@@ -325,12 +329,13 @@ Open it with the button, a right click on the header, or from the keyboard on a 
 | Clear filter | Removes the column's filter. |
 | Pin left / Pin right / Unpin | Freezes the column at the inline-start or inline-end edge. |
 | Group by this column / Ungroup | Adds the column as the innermost group level, or removes it from `grid.group` (see [Grouping and aggregation](#grouping-and-aggregation)). Not offered with [tree data](#tree-data). |
+| Aggregate ▸ | A submenu: Sum, Average, Minimum, Maximum, Count, Distinct count, None (Sum and Average only for number and boolean columns). The choice is `grid.aggregates[columnId]`; see [Choosing aggregates](#choosing-aggregates). Offered while the grid is grouped, has a total row or shows tree data; not in pivot mode. |
 | Auto-size this column / Auto-size all columns | Like `autoSizeColumns()`. |
 | Hide column | Hides it (not offered for the last visible column). |
 | Choose columns… | Opens the [column chooser](#column-chooser). |
 | Reset columns | Like `resetColumns()`. |
 
-Sort items are missing for columns with `sortable: false`, filter items for `filterable: false`. The menu follows the WAI-ARIA menu pattern: `role="menu"` with `menuitem` and `menuitemcheckbox` children, ArrowUp/ArrowDown (wrapping), Home/End, type-ahead by first letters, Enter or Space to activate, Escape or Tab to close. Closing returns focus to the header cell; after "Hide column" focus goes to the header that took its place. To remove the button but keep the keyboard menu, hide the part: `ae-grid::part(header-menu-button) { display: none; }`.
+Sort items are missing for columns with `sortable: false`, filter items for `filterable: false`. The menu follows the WAI-ARIA menu pattern: `role="menu"` with `menuitem` and `menuitemcheckbox` children, ArrowUp/ArrowDown (wrapping), Home/End, type-ahead by first letters, Enter or Space to activate, Escape or Tab to close. An item with a submenu has `aria-haspopup="menu"` and `aria-expanded`; ArrowRight (ArrowLeft in right-to-left layouts), Enter or Space opens it and moves to its checked item, the arrows stay inside it, and ArrowLeft or Escape closes it and returns to its item (a second Escape closes the menu). Its items are `menuitemradio`. The focused item is the menu's one tab stop (roving `tabindex`). Closing returns focus to the header cell; after "Hide column" focus goes to the header that took its place. To remove the button but keep the keyboard menu, hide the part: `ae-grid::part(header-menu-button) { display: none; }`.
 
 ### Filter panel
 
@@ -435,11 +440,24 @@ Set `aggregate` on a column to show one value per group for it:
 - `min`, `max`, `first` and `last` report the cell's original value (for example your `Date` object or ISO string), and show it formatted like a cell.
 - `sum` and `avg` on a text or date column, and unknown function names, are ignored with a warning.
 
-Aggregates are shown through the column's `format`; `count` and `countDistinct` are shown as plain integers. On a group row and the total row each aggregate sits under its column and follows it when the column is moved, resized or hidden; aggregates of pinned columns stay pinned while the row scrolls sideways. The group's label takes the space before the first aggregate (at least 160 px), so an aggregate on the very first column is covered by it.
+Aggregates are shown through the column's `format`; `count` and `countDistinct` are shown as plain integers. On a group row and the total row each aggregate sits under its column and follows it when the column is moved, resized or hidden; aggregates of pinned columns stay pinned while the row scrolls sideways. The group's label takes the space before the first aggregate (at least 160 px). When the first aggregate's column starts inside that space (it is the first column, or close to it), label and value share the column: the value keeps the end of it (up to 120 px, at most 60 % of the column) and the label is cut short with an ellipsis in front of it, so the label never covers a value.
+
+### Choosing aggregates
+
+A column's `aggregate` can be changed without touching `columns`:
+
+```js
+grid.aggregates = { total: 'avg', customer: 'countDistinct', paid: null }; // null: no aggregate
+grid.aggregates; // only the columns that differ from their definition
+```
+
+- The same choice is made in the column menu's **Aggregate** submenu, and it is the `aggregates` key of [`view`](#view-state), so it is saved and restored with the view. A view without the key returns every column to its definition. Each change fires `ae-grid-view-change` with `reason: 'aggregate'`.
+- Values are validated like `aggregate` in a column: unknown column ids and function names, and `sum`/`avg` on a column that is not a number or boolean, are ignored with one console warning; `'none'` is read as `null`; at most 2,000 entries are read.
+- It applies to group rows, the total row and [tree roll-ups](#tree-data). In [pivot mode](#pivot) the values come from `pivot.values`.
 
 ### Grand total
 
-`grid.grandTotal = true` adds one row after all others (`getRowKind(grid.rowCount - 1) === 'total'`) with the number of filtered rows and every column's aggregate over them. It works with and without `group`. It is the last row of the view and scrolls with it (Ctrl+End reaches it); it is not pinned.
+`grid.grandTotal = true` adds one row after all others (`getRowKind(grid.rowCount - 1) === 'total'`) with the number of filtered rows and every column's aggregate over them. It works with and without `group`. It is the last row of the view (Ctrl+End reaches it; `aria-rowindex` is its place in the row order) and it **stays visible at the bottom edge of the viewport** while the rows scroll behind it; when the rows do not fill the viewport it sits directly under the last row. The keyboard never leaves the focused row behind it. Like group rows it is written to a copy or an export only with `groupRows: true`.
 
 ### Expanding and collapsing
 
@@ -513,8 +531,73 @@ grid.getRow(1);
 - **Sorting** orders siblings; children stay under their parent. **Filters** keep every row that passes and all its ancestors, so a match is always shown in its place in the tree. `filteredRowCount` counts those rows.
 - **Expanding and collapsing** work like groups: rows start collapsed (roots only), `expandAll()`, `collapseAll()`, `setRowExpanded(rowIndex, expanded)` and `setGroupExpanded([rowId], expanded)`, the keys in [Keyboard](#keyboard), and a press on the toggle. `ae-grid-expand` reports `path: [rowId]`. The state is `view.expansion` with row ids as one-element paths (`{ default: 'collapsed', toggled: [['eu'], ['no']] }`), bounded like group expansion. Opening and closing never recomputes the tree.
 - The tree is built where sorting runs (the Worker from 50,000 rows): one million rows work, and the DOM stays at the visible rows.
-- `tree` is a property like `rowId` (it says what the data means) and is not part of `view`. While `tree` is set, `group`, column aggregates and `grandTotal` are not applied. Setting or clearing `tree` clears the remembered expansion.
-- Not included: a path field (`['Europe', 'Norway']`) as the parent relation, aggregates rolled up the tree, and loading children on demand.
+- `tree` is a property like `rowId` (it says what the data means) and is not part of `view`. While `tree` is set, `group` and `grandTotal` are not applied. Setting or clearing `tree` clears the remembered expansion.
+- Not included: loading children on demand.
+
+**Path field.** Instead of naming its parent, a row can give its own path from the top of the tree:
+
+```js
+grid.tree = { pathField: 'path' }; // or { pathField: 'path', pathDelimiter: '::' }
+grid.data = [
+  { path: 'docs', name: 'docs' },
+  { path: 'docs/api', name: 'api' },
+  { path: ['docs', 'api', 'grid.md'], name: 'grid.md', size: 12 },
+];
+```
+
+- A path is an **array of segments** (strings or numbers) or **one string with `pathDelimiter` between the segments**. The delimiter is `"/"` by default and can be any string of 1 to 8 characters; a segment of an array may contain it. Empty segments are dropped (`'/docs//api/'` is `docs`, `api`), at most 64 segments of at most 500 characters are read, and a value that is not a path (empty, a number, an object) makes the row a top-level row.
+- A row is the child of the row whose path is the **longest proper prefix** of its own. Rows are not invented for prefixes that no row has: `src/deep/file.ts` without rows for `src` and `src/deep` is a top-level row. With duplicate paths the first row owns the path. `rowId` is not needed.
+- `parentField` wins when both are given.
+
+**Roll-up aggregates.** With tree data, a column's `aggregate` (or `grid.aggregates`) is computed for every row that has children over **the row itself and every row below it** that is on display after filtering (matches and the ancestors kept for them). Empty cells are skipped as always; a sum over no values is blank. The row's cell in that column shows the roll-up instead of its own value (marked `data-rollup`, bold by default); rows without children show their own values, and so does the column that shows the hierarchy (its text names the row). `getRow(i).tree.aggregates` holds the values by column id; `getRow(i).data` and a copy or an export still give the row's own values. Roll-ups are computed in the pipeline from each subtree's own rows by the exact kernels (nothing is added up from rounded parts); a tree so deep that this would take more than about 64 visits per row gets no roll-ups.
+
+## Pivot
+
+`grid.pivot` turns the rows into a cross table, as data:
+
+```js
+grid.pivot = {
+  rows: [{ column: 'country' }, { column: 'city' }], // row groups, outermost first (up to 8)
+  columns: [{ column: 'year' }],                     // their value combinations become columns (up to 8)
+  values: [{ column: 'amount', aggregate: 'sum' }],  // one generated column per combination and value (up to 20)
+  rowTotals: true,   // also one column per value over all combinations
+  grandTotal: true,  // also a last row over all rows, pinned to the bottom
+  maxColumns: 1000,  // cap on generated value columns: 1 to 1,900, default 1,000
+};
+grid.pivot = null;   // back to the rows
+```
+
+- **Rows.** One row per row group, expandable like [tree data](#tree-data) (same keyboard, `expandAll()`, `setRowExpanded()`, `setGroupExpanded(path)`, `view.expansion` with key paths, `role="treegrid"`). `getRow(i)` reports `{ rowId, data, tree, pivot: { path, level, count, total } }`: `data` holds the row's cells by generated column id, `path` its keys, `count` its number of data rows; `rowId` is the JSON of the path, `'total'` for the grand-total row. Without `rows` there is one row, the total.
+- **Generated columns** have stable ids that `sort`, `columnWidths`, `columnOrder`, `pinned`, `hidden`, `ranges`, `copy()` and the exports use like any column id:
+
+  | Id | Column |
+  | --- | --- |
+  | `pivot:rows` | The row groups (pinned left). |
+  | `pivot:<JSON array of keys>:<value column>:<aggregate>` | One value for one combination, e.g. `pivot:["Norway",2024]:amount:sum`; with no `columns`, `pivot:[]:amount:sum`. Keys are the values of the pivot columns as JSON (`null` for empty, text keys cut at 500 characters). |
+  | `pivot:total:<value column>:<aggregate>` | A row total (with `rowTotals`). |
+
+  `grid.getPivotColumns()` lists them with their `kind`, `keys`, `column`, `aggregate` and `header`. Combinations are ordered by key, empty keys last.
+- **Header.** One header row per pivot column sits above the column headers; a cell spans the columns that share a key. They are real rows of `columnheader` cells with `aria-colindex` and `aria-colspan`, so the row indices of the body follow them (`aria-rowindex` of the first body row is the number of header rows plus one). A column header shows its value (`Amount (sum)`); its accessible name and its header in a copy or an export is the whole path (`Norway / 2024 / Amount (sum)`).
+- **Results are exact** and defined like [aggregates](#aggregates): every cell is computed from its own rows, sums are correctly rounded (BigInt for integers beyond 2^53), empty cells are skipped. A combination that has no rows, or no values, is **blank** (`null`) for `sum`, `avg`, `min`, `max`, `first`, `last`, and **0** for `count` and `countDistinct`.
+- **Sorting.** `sort` names generated columns: `pivot:rows` orders row groups by key, a value or total column by its value, with children ordered inside their parent, blanks last (`nulls`) and the total row always last. A sort entry on a column of the data is ignored in pivot mode. Header clicks and the column menu work as usual.
+- **Filters apply before pivoting** (`filters`, `quickFilter` on the columns of the data); `filteredRowCount` and `ae-grid-filter` count data rows. Generated columns cannot be filtered or grouped.
+- **Editing and row selection are off** in pivot mode: cells are aggregates, `startEditing()`, `applyEdits()` and `paste()` change nothing, and `selectedRowIds` is kept untouched for when the rows are shown again. `group`, `tree`, `grandTotal` (the property) and `aggregates` are not applied, but kept: leaving pivot mode shows the groups or the tree as they were, with the same rows open.
+- **Copy and export write what is shown:** the displayed rows (open groups and the total row included, children of closed groups not), with the flattened headers.
+- **Column cap.** When the pivot columns have more combinations than `maxColumns` allows (`floor(maxColumns / values.length)` combinations), the first ones by key are shown, the row totals still cover every row, a console warning and a polite announcement say how many are shown, and `ae-grid-pivot` reports `truncated: true`.
+- **View.** `view.pivot` round-trips; with it, the column state in the view names generated columns. `grid.pivot = null` (or a view without `pivot`) restores the columns of the data exactly as they were. `ae-grid-pivot` fires when a pivot is on display or pivot mode ended: `{ pivot, rowCount, columnCount, totalColumnCount, truncated, source }`.
+- The pivot is computed where sorting runs (the Worker from 50,000 rows); one million rows pivoted by low-cardinality columns works, and only the visible rows, columns and header cells are in the DOM. Opening and closing row groups never recomputes it.
+- Limits: hostile or wrong values (unknown columns, a column used twice, unknown aggregates, `sum`/`avg` of text) are ignored with one warning each. Sorting by a value column whose pivot-column key is an integer beyond 2^53 does not find the column. The cells of the header rows above the column headers are not focusable; the column headers carry the full path as their name.
+
+## Status bar
+
+`grid.statusBar = true` (or the `status-bar` attribute) adds a bar under the rows:
+
+- **Row counts:** `Rows` (`totalRowCount`), `Filtered` (`filteredRowCount`, while it differs) and `Selected` (`selectedCount`, while `selectionMode` is not `none`).
+- **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data.
+- Large selections are read in slices of 20,000 cells between tasks, so the page stays responsive; a new selection abandons the one being read. At most **2,000,000 cells** are read; beyond that the bar says "Of the first 2,000,000 cells" and the result has `truncated: true`. Sums use compensated (Neumaier) summation.
+- `ae-grid-status-change` reports what the bar shows: `{ rowCount, filteredRowCount, selectedCount, range }` with `range: { cellCount, count, sum, avg, min, max, truncated } | null`.
+- The grid is `role="grid"` and may only own rows, so the bar is `aria-hidden`; the numbers of a selection are announced politely through the live region once they stand still for half a second.
+- Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max` or `truncated`); height `--ae-grid-status-bar-height` (default `2rem`).
 
 ## View state
 
@@ -534,6 +617,8 @@ grid.getRow(1);
   // group: [{ column: 'country' }]                              only while rows are grouped
   // expansion: { default: 'collapsed', toggled: [['Norway']] }  only when some group is open
   // grandTotal: true                                            only when the total row is on
+  // aggregates: { total: 'avg' }                                only for columns whose aggregate differs from its definition
+  // pivot: { rows: [...], columns: [...], values: [...] }       only in pivot mode; the column keys above then name generated columns
 }
 ```
 
@@ -955,7 +1040,9 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-column-move` | `{ columnId, fromIndex, toIndex, columnOrder, source }` | A column moved. Indices are positions in `view.columnOrder`. |
 | `ae-grid-column-visibility` | `{ columnId, visible, hidden, source }` | A column was shown or hidden; `hidden` lists all hidden ids. One event per column. |
 | `ae-grid-column-pin` | `{ columnId, pin, pinned, source }` | A column was pinned (`'left'`, `'right'`) or unpinned (`null`); `pinned` is `{ left, right }`. |
-| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'` or `'view'` (assignment of `view`). |
+| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'`, `'aggregate'` (`aggregates`), `'pivot'` or `'view'` (assignment of `view`). |
+| `ae-grid-pivot` | `{ pivot, rowCount, columnCount, totalColumnCount, truncated, source }` | A pivot was computed and is on display, or pivot mode ended (`pivot: null`). `columnCount` is the number of generated value and total columns, `totalColumnCount` what there would be without `maxColumns`. |
+| `ae-grid-status-change` | `{ rowCount, filteredRowCount, selectedCount, range }` | With `statusBar`: the row counts or the numbers of the selected cells changed (`range` is `null` without selected cells). |
 | `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
 | `ae-grid-expand` | `{ rowIndex, path, expanded, rowCount, source }` | A group was expanded or collapsed (`rowIndex`: its display position, `path`: its key path), or all groups were (`rowIndex` `-1`, `path` `null`). `rowCount` is the number of rows on display afterwards. |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
@@ -1000,6 +1087,8 @@ While rows are grouped the host's role is `treegrid`, and rows carry the tree at
 [part="row total-row"]   the grand-total row: same content as a group row, label "Total", no toggle
 ```
 
+In pivot mode the header has one more `role="row"` per pivot column above the column headers (`part="header-row header-group-row"`, cells `role="columnheader"` with `aria-colindex` and `aria-colspan`), `aria-rowcount` and the rows' `aria-rowindex` count them, and the host's role is `treegrid`. With `statusBar`, a `div part="status-bar" aria-hidden="true"` follows the viewport inside `base`.
+
 With tree data the host's role is also `treegrid`. Rows keep their cells; each row has `aria-level`, `aria-posinset`, `aria-setsize`, and `aria-expanded` when it has children. The cell that shows the hierarchy has the class `tree-cell` and `data-tree="open" | "closed" | "leaf"`; its toggle is drawn in the cell's padding (`::part(cell)` rules apply to it as to any cell).
 
 - `aria-level` is 1 for the outermost groups; `aria-posinset`/`aria-setsize` give a group's position among its siblings and a row's position in its group.
@@ -1024,6 +1113,8 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 `base`, `viewport`, `header`, `header-row`, `header-cell`, `header-label`, `sort-indicator`, `resize-handle`, `body`, `row`, `cell`, `checkbox`, `empty`, `loading`, `range`, `editor`, `editor-input`, `editor-message`.
 
 Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `group-toggle`, `group-label`, `group-count`, `group-value`.
+
+Pivot: `header-group-row` (in addition to `header-row`), `header-group-cell`, `header-group-label`. Status bar: `status-bar`, `status-counts`, `status-range`, `status-item`. Column menu: `menu-submenu`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -1065,6 +1156,9 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-editor-bg`, `--ae-grid-editor-fg`, `--ae-grid-editor-border-color` | Cell editor (default: grid background, text color and accent color) |
 | `--ae-grid-editor-invalid-color` | Editor outline and message background for an invalid value (default `--ae-color-error`) |
 | `--ae-grid-editor-message-bg`, `--ae-grid-editor-message-fg` | Validation message |
+| `--ae-grid-header-group-border-color` | Border between the header cells above the column headers in pivot mode (default: the header border) |
+| `--ae-grid-rollup-font-weight` | Weight of a tree row's roll-up aggregate (default `600`) |
+| `--ae-grid-status-bar-height`, `--ae-grid-status-bar-bg`, `--ae-grid-status-bar-fg`, `--ae-grid-status-bar-border-color`, `--ae-grid-status-bar-font-size` | Status bar (defaults `2rem`, the grid's background and text color, the grid border, `0.8125rem`) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1105,7 +1199,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut and a fill handle for cell ranges, column groups for ordinary columns (multi-row headers exist in pivot mode only), rows invented for missing path prefixes in a path tree, a total row for tree data, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

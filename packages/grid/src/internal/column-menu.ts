@@ -5,6 +5,7 @@
  * record of what happened. See INTERNALS.md, "Column menus".
  */
 import type {
+  AeGridAggregate,
   AeGridChangeSource,
   AeGridFilter,
   AeGridFilters,
@@ -49,6 +50,17 @@ export function columnUi(element: HTMLElement): ColumnUi | undefined {
   return registry.get(element);
 }
 
+/** Aggregates slice: what the "Aggregate" submenu of a column menu offers. */
+const AGGREGATE_CHOICES: ReadonlyArray<{ fn: AeGridAggregate | null; label: string }> = [
+  { fn: 'sum', label: 'Sum' },
+  { fn: 'avg', label: 'Average' },
+  { fn: 'min', label: 'Minimum' },
+  { fn: 'max', label: 'Maximum' },
+  { fn: 'count', label: 'Count' },
+  { fn: 'countDistinct', label: 'Distinct count' },
+  { fn: null, label: 'None' },
+];
+
 /** The public properties of the element this layer reads. */
 interface GridElement extends HTMLElement {
   filterRow: boolean;
@@ -58,6 +70,10 @@ interface GridElement extends HTMLElement {
   filters: AeGridFilters;
   group: AeGridGroupItem[];
   tree: AeGridTree | null;
+  /** Pivot slice */
+  pivot: object | null;
+  /** Aggregates slice */
+  grandTotal: boolean;
   readonly scrollElement: HTMLElement | null;
 }
 
@@ -229,10 +245,30 @@ export function columnMenuLayer(): GridLayer {
       { id: 'unpin', label: 'Unpin', disabled: !pin },
       null,
     );
-    // Grouping: tree data has its own hierarchy, so the item is left out there.
-    if (!grid.tree) {
+    // Grouping: tree data has its own hierarchy, so the item is left out there. Pivot slice: so
+    // do the rows of a pivot.
+    if (!grid.tree && !grid.pivot) {
       const grouped = grid.group.some((item) => item.column === col.id);
       items.push({ id: 'group', label: grouped ? 'Ungroup' : 'Group by this column' }, null);
+    }
+    // Aggregates slice: what the column shows in group rows, the total row and tree parents.
+    if (!grid.pivot && (grid.tree || grid.grandTotal || grid.group.length > 0)) {
+      const numeric = col.type === 'number' || col.type === 'boolean';
+      items.push(
+        {
+          id: 'aggregate',
+          label: 'Aggregate',
+          submenu: AGGREGATE_CHOICES.filter(
+            (choice) => numeric || (choice.fn !== 'sum' && choice.fn !== 'avg'),
+          ).map((choice) => ({
+            id: `aggregate:${choice.fn ?? 'none'}`,
+            label: choice.label,
+            checked: col.aggregate === choice.fn,
+            radio: true,
+          })),
+        },
+        null,
+      );
     }
     items.push(
       { id: 'autosize', label: 'Auto-size this column', disabled: !col.resizable },
@@ -285,6 +321,12 @@ export function columnMenuLayer(): GridLayer {
     const index = host.layout.byId.get(col.id)?.index ?? 0;
     closeCurrent(false);
     const name = nameOf(col);
+    // Aggregates slice
+    const choice = AGGREGATE_CHOICES.find((item) => id === `aggregate:${item.fn ?? 'none'}`);
+    if (choice) {
+      host.setAggregate(col.id, choice.fn, 'user');
+      announce(choice.fn ? `${name}: ${choice.label.toLowerCase()}` : `${name}: no aggregate`);
+    }
     switch (id) {
       case 'sort-asc':
         setSortOf(col, 'asc');

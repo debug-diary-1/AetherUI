@@ -1,0 +1,329 @@
+/**
+ * Status bar slice: an optional bar under the rows (`grid.statusBar = true`) with the row counts
+ * (total, filtered, selected) and, while cells are selected, the count, sum, average, minimum and
+ * maximum of the numbers among them.
+ *
+ * The counts are properties the grid already has. The numbers of a selection are read in slices
+ * between tasks, so a selection of a million cells never blocks a frame; a new selection or new
+ * data abandons the run in progress, and above `MAX_CELLS` cells the rest is left out and the
+ * result says so.
+ *
+ * The grid element is `role="grid"` and may only own rows, so the bar is hidden from assistive
+ * technology and what it shows about a selection is announced through the shared live region.
+ */
+import type { AeGridRangeStats, AeGridResolvedRange, AeGridStatusEventDetail } from '../types.js';
+import { announce } from './announce.js';
+import type { Col, GridHost, GridLayer } from './contracts.js';
+
+/** Cells read per slice, and in total for one selection. */
+const SLICE_CELLS = 20_000;
+export const MAX_STATUS_CELLS = 2_000_000;
+/** How long the numbers must stand still before they are announced. */
+const ANNOUNCE_DELAY = 500;
+
+/** The public properties of the element this layer reads. */
+interface GridElement extends HTMLElement {
+  statusBar: boolean;
+  locale: string;
+  readonly totalRowCount: number;
+  readonly filteredRowCount: number;
+  readonly selectedCount: number;
+  selectionMode: string;
+  ranges: AeGridResolvedRange[];
+}
+
+interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+const CHANGE_EVENTS = ['ae-grid-range-change', 'ae-grid-selection-change'];
+
+const ITEMS: ReadonlyArray<[keyof AeGridRangeStats, string]> = [
+  ['count', 'Count'],
+  ['sum', 'Sum'],
+  ['avg', 'Average'],
+  ['min', 'Min'],
+  ['max', 'Max'],
+];
+
+export function statusBarLayer(): GridLayer {
+  let host: GridHost | null = null;
+  let bar: HTMLElement | null = null;
+  let countsEl: HTMLElement | null = null;
+  let rangeEl: HTMLElement | null = null;
+  let countsKey = '';
+  let rangeKey = '';
+  /** Identifies the run in progress; a newer one makes it stop. */
+  let run = 0;
+  let stats: AeGridRangeStats | null = null;
+  let reported = '';
+  let announceTimer: ReturnType<typeof setTimeout> | undefined;
+  let numberFormat: Intl.NumberFormat | null = null;
+  let numberLocale: string | undefined;
+
+  const grid = () => (host as GridHost).element as GridElement;
+
+  function number(value: number): string {
+    const locale = grid().locale || undefined;
+    if (!numberFormat || numberLocale !== locale) {
+      numberLocale = locale;
+      try {
+        numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 });
+      } catch {
+        numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+      }
+    }
+    return numberFormat.format(value);
+  }
+
+  function item(name: string, label: string, value: string): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'status-item';
+    el.setAttribute('part', 'status-item');
+    el.setAttribute('data-item', name);
+    const text = document.createElement('span');
+    text.className = 'status-label';
+    text.textContent = `${label}: `;
+    const amount = document.createElement('span');
+    amount.className = 'status-value';
+    amount.textContent = value;
+    el.append(text, amount);
+    return el;
+  }
+
+  function remove(): void {
+    run++;
+    clearTimeout(announceTimer);
+    if (bar) {
+      bar.parentElement?.classList.remove('has-status-bar');
+      bar.remove();
+    }
+    bar = countsEl = rangeEl = null;
+    countsKey = rangeKey = reported = '';
+    stats = null;
+  }
+
+  /** Tell the application (and, for a selection, assistive technology) what the bar shows. */
+  function report(): void {
+    const h = host;
+    if (!h || !bar) return;
+    const el = grid();
+    const detail: AeGridStatusEventDetail = {
+      rowCount: el.totalRowCount,
+      filteredRowCount: el.filteredRowCount,
+      selectedCount: el.selectedCount,
+      range: stats ? { ...stats } : null,
+    };
+    const json = JSON.stringify(detail);
+    if (json === reported) return;
+    reported = json;
+    h.emit('ae-grid-status-change', detail);
+  }
+
+  function showStats(): void {
+    if (!rangeEl) return;
+    const s = stats;
+    if (!s) {
+      rangeEl.replaceChildren();
+      return;
+    }
+    const children: HTMLElement[] = [];
+    for (const [key, label] of ITEMS) {
+      const value = s[key] as number | null;
+      if (key !== 'count' && value === null) continue;
+      children.push(item(key, label, number(value as number)));
+    }
+    if (s.truncated) {
+      children.push(item('truncated', 'Of the first', `${number(MAX_STATUS_CELLS)} cells`));
+    }
+    rangeEl.replaceChildren(...children);
+  }
+
+  function announceStats(): void {
+    clearTimeout(announceTimer);
+    const s = stats;
+    if (!s || s.count === 0) return;
+    announceTimer = setTimeout(() => {
+      if (stats !== s || s.sum === null) return;
+      announce(
+        `Selected numbers: count ${number(s.count)}, sum ${number(s.sum)}, average ${number(
+          s.avg as number,
+        )}, minimum ${number(s.min as number)}, maximum ${number(s.max as number)}${
+          s.truncated ? `, of the first ${number(MAX_STATUS_CELLS)} cells` : ''
+        }.`,
+      );
+    }, ANNOUNCE_DELAY);
+  }
+
+  /** Read the numbers of the selected cells in slices; a cell in several ranges counts once. */
+  async function compute(boxes: Box[], cellCount: number): Promise<void> {
+    const h = host as GridHost;
+    const mine = ++run;
+    const view = h.view;
+    const cols: Col[] = h.layout.cols.map((laid) => laid.col);
+    let count = 0;
+    let sum = 0;
+    let compensation = 0;
+    let min = Infinity;
+    let max = -Infinity;
+    let read = 0;
+    let sliced = 0;
+    let truncated = false;
+    outer: for (let k = 0; k < boxes.length; k++) {
+      const box = boxes[k];
+      for (let r = box.top; r <= box.bottom; r++) {
+        // Slices end between rows; each yields to the browser before the next.
+        if (sliced >= SLICE_CELLS) {
+          sliced = 0;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (mine !== run || !host) return;
+        }
+        const width = box.right - box.left + 1;
+        if (read + width > MAX_STATUS_CELLS) {
+          truncated = true;
+          break outer;
+        }
+        read += width;
+        sliced += width;
+        const source = view.sourceAt(r);
+        // Group rows and total rows have no cells of their own.
+        if (source < 0) continue;
+        for (let c = box.left; c <= box.right; c++) {
+          const col = cols[c];
+          if (!col || col.special) continue;
+          let seen = false;
+          for (let j = 0; j < k && !seen; j++) {
+            const other = boxes[j];
+            seen = r >= other.top && r <= other.bottom && c >= other.left && c <= other.right;
+          }
+          if (seen) continue;
+          const raw = h.value(source, col);
+          const value = typeof raw === 'bigint' ? Number(raw) : raw;
+          if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+          count++;
+          // Neumaier summation: the error of each addition is carried along.
+          const next = sum + value;
+          compensation +=
+            Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
+          sum = next;
+          if (value < min) min = value;
+          if (value > max) max = value;
+        }
+      }
+    }
+    if (mine !== run || !host) return;
+    const total = sum + compensation;
+    stats = {
+      cellCount,
+      count,
+      sum: count ? total : null,
+      avg: count ? total / count : null,
+      min: count ? min : null,
+      max: count ? max : null,
+      truncated,
+    };
+    showStats();
+    report();
+    announceStats();
+  }
+
+  function sync(): void {
+    const h = host;
+    if (!h) return;
+    const el = grid();
+    if (el.statusBar !== true) {
+      if (bar) remove();
+      return;
+    }
+    if (!bar) {
+      const base = h.body.closest('.base');
+      if (!base) return;
+      bar = document.createElement('div');
+      bar.className = 'status-bar';
+      bar.setAttribute('part', 'status-bar');
+      bar.setAttribute('aria-hidden', 'true');
+      countsEl = document.createElement('span');
+      countsEl.className = 'status-counts';
+      countsEl.setAttribute('part', 'status-counts');
+      rangeEl = document.createElement('span');
+      rangeEl.className = 'status-range';
+      rangeEl.setAttribute('part', 'status-range');
+      bar.append(countsEl, rangeEl);
+      base.appendChild(bar);
+      base.classList.add('has-status-bar');
+    }
+    // Row counts.
+    const total = el.totalRowCount;
+    const filtered = el.filteredRowCount;
+    const selected = el.selectedCount;
+    const selecting = el.selectionMode !== 'none';
+    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}`;
+    if (nextCounts !== countsKey && countsEl) {
+      countsKey = nextCounts;
+      const children = [item('rows', 'Rows', number(total))];
+      if (filtered !== total) children.push(item('filtered', 'Filtered', number(filtered)));
+      if (selecting || selected > 0) children.push(item('selected', 'Selected', number(selected)));
+      countsEl.replaceChildren(...children);
+    }
+    // The selected cells: computed again when the selection, the rows or their values change.
+    const ranges = el.ranges;
+    const layout = h.layout;
+    const nextRange = `${JSON.stringify(ranges)}|${h.contentVersion}|${layout.version}|${h.view.rowCount}`;
+    if (nextRange !== rangeKey) {
+      rangeKey = nextRange;
+      const boxes: Box[] = [];
+      let cellCount = 0;
+      for (const range of ranges) {
+        const from = layout.byId.get(range.startColumn);
+        const to = layout.byId.get(range.endColumn);
+        if (!from || !to) continue;
+        const box = {
+          top: Math.max(0, Math.min(range.startRow, range.endRow)),
+          bottom: Math.min(h.view.rowCount - 1, Math.max(range.startRow, range.endRow)),
+          left: Math.min(from.index, to.index),
+          right: Math.max(from.index, to.index),
+        };
+        if (box.bottom < box.top) continue;
+        boxes.push(box);
+        cellCount += (box.bottom - box.top + 1) * (box.right - box.left + 1);
+      }
+      if (boxes.length === 0) {
+        run++;
+        clearTimeout(announceTimer);
+        stats = null;
+        showStats();
+      } else {
+        void compute(boxes, cellCount);
+      }
+    }
+    // While a selection is being read, its numbers are reported when they are complete.
+    if (stats || ranges.length === 0) report();
+  }
+
+  const onChange = () => {
+    queueMicrotask(sync);
+  };
+
+  return {
+    name: 'status-bar',
+
+    connect(h) {
+      host = h;
+      // A selection can change without a paint of the rows.
+      for (const name of CHANGE_EVENTS) h.element.addEventListener(name, onChange);
+    },
+
+    disconnect() {
+      if (host) for (const name of CHANGE_EVENTS) host.element.removeEventListener(name, onChange);
+      remove();
+      host = null;
+    },
+
+    afterPaint() {
+      sync();
+    },
+  };
+}

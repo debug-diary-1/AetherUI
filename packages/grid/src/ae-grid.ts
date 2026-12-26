@@ -28,6 +28,7 @@ import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
 import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
+import type { PivotLayer } from './internal/pivot.js';
 import { layerFactories } from './internal/layers.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
@@ -62,7 +63,10 @@ import type {
   AeGridFilterEventDetail,
   AeGridFilters,
   AeGridPasteEventDetail,
+  AeGridAggregate,
   AeGridPasteOptions,
+  AeGridPivot,
+  AeGridPivotColumn,
   AeGridRange,
   AeGridGroupItem,
   AeGridGroupKey,
@@ -154,6 +158,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridGroupItem[]} group - Group levels, outermost first; rows are shown under expandable group rows
  * @property {boolean} grandTotal - Show a last row with the aggregates of all rows
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
+ * @property {AeGridPivot} pivot - Pivot mode: `{ rows, columns, values }`; `null` (default) shows the data as rows
+ * @property {Record<string, AeGridAggregate|null>} aggregates - Aggregates chosen for columns on top of their definitions (`null`: none)
+ * @property {boolean} statusBar - Show a bar under the rows with the row counts and the count, sum, average, minimum and maximum of the selected cells
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
  *
@@ -175,6 +182,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
+ * @fires {CustomEvent<AeGridPivotEventDetail>} ae-grid-pivot - A pivot was computed and is on display, or pivot mode ended
+ * @fires {CustomEvent<AeGridStatusEventDetail>} ae-grid-status-change - With `statusBar`: the row counts or the numbers of the selected cells changed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
@@ -223,6 +232,14 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart group-label - Column header and key of a group, or "Total"
  * @csspart group-count - Number of rows of a group or of the total
  * @csspart group-value - An aggregate on a group or total row, under its column
+ * @csspart header-group-row - A header row above the column headers (pivot keys); also has `header-row`
+ * @csspart header-group-cell - A cell of such a row, spanning the columns that share a key
+ * @csspart header-group-label - Text of such a cell
+ * @csspart status-bar - The status bar under the rows (with `statusBar`)
+ * @csspart status-counts - Its row counts
+ * @csspart status-range - Its numbers about the selected cells
+ * @csspart status-item - One labelled value of the status bar; `data-item` names it
+ * @csspart menu-submenu - A submenu of a column menu, under its item
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
@@ -321,6 +338,8 @@ export class AeGrid extends LitElement {
     loading: { type: Boolean, reflect: true },
     // Column menus slice
     filterRow: { type: Boolean, attribute: 'filter-row' },
+    // Status bar slice
+    statusBar: { type: Boolean, attribute: 'status-bar' },
     // range selection, clipboard and export slice
     cellSelection: { type: String, attribute: 'cell-selection', noAccessor: true },
     ranges: { attribute: false, noAccessor: true },
@@ -329,6 +348,10 @@ export class AeGrid extends LitElement {
     group: { attribute: false, noAccessor: true },
     grandTotal: { type: Boolean, attribute: 'grand-total', noAccessor: true },
     tree: { attribute: false, noAccessor: true },
+    // Pivot slice
+    pivot: { attribute: false, noAccessor: true },
+    // Aggregates slice
+    aggregates: { attribute: false, noAccessor: true },
     // --- cell editing
     editMode: { type: String, attribute: 'edit-mode', noAccessor: true },
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
@@ -337,6 +360,12 @@ export class AeGrid extends LitElement {
   declare loading: boolean;
   /** Show a compact filter input under every column header. Default `false`. */
   declare filterRow: boolean;
+  /**
+   * Status bar slice: show a bar under the rows with the number of rows (and of filtered and
+   * selected rows) and, while cells are selected, the count, sum, average, minimum and maximum of
+   * the numbers among them.
+   */
+  declare statusBar: boolean;
 
   private _columnsInput: AeGridColumn[] = [];
   private _dataInput: AeGridData = [];
@@ -348,7 +377,8 @@ export class AeGrid extends LitElement {
   private _checkboxSelection = false;
 
   // Models
-  private _columns = new ColumnModel();
+  /** The application's columns. `_columns` (below) is what is displayed. */
+  private _userColumns = new ColumnModel();
   private _formatter = new CellFormatter();
   private _source: RowSource = createRowSource([], '');
   private _view: RowView = new IndexView(null, 0);
@@ -357,6 +387,31 @@ export class AeGrid extends LitElement {
   private _metrics: RowMetrics = new FixedRowMetrics(0, DEFAULT_ROW_HEIGHT);
   private _scale = new ScrollScale();
   private _layers: GridLayer[] = layerFactories.map((create) => create());
+  // Pivot slice (the behavior lives in internal/pivot.ts)
+  private _pivoting = this._layers.find((layer) => layer.name === 'pivot') as PivotLayer;
+  /** Number of ARIA header rows: more than 1 while a layer shows rows above the column headers. */
+  private _headerRows = 1;
+  // Aggregates slice: the row pinned to the bottom of the viewport and the height it covers.
+  private _pinnedRow = -1;
+  private _bottomInset = 0;
+
+  /** The columns on display: the application's, or the generated columns of a pivot. */
+  private get _columns(): ColumnModel {
+    return this._pivoting.shown?.columns ?? this._userColumns;
+  }
+
+  /** The rows on display: `data`, or the rows of a pivot. `_source` is always `data`. */
+  private get _shown(): RowSource {
+    return this._pivoting.shown?.source ?? this._source;
+  }
+
+  /** The column a sort entry names; in pivot mode a generated column, which may not exist yet. */
+  private _sortColumn(id: string): Col | undefined {
+    return this._pivoting.active(this._userColumns)
+      ? this._pivoting.sortColumn(id, this._userColumns)
+      : this._userColumns.get(id);
+  }
+
   /** The pipeline's last result, before layers transformed it. */
   private _pipelineView: RowView | null = null;
   private _revealOnFocus = true;
@@ -434,6 +489,9 @@ export class AeGrid extends LitElement {
     super();
     this.loading = false;
     this.filterRow = false;
+    this.statusBar = false;
+    // Pivot slice: row and column keys are formatted like cells of their columns.
+    this._pivoting.formatWith((value, col) => this._formatter.text(value, col));
   }
 
   // ---------------------------------------------------------------- properties
@@ -446,13 +504,13 @@ export class AeGrid extends LitElement {
   set columns(value: AeGridColumn[]) {
     const old = this._columnsInput;
     this._columnsInput = value;
-    this._columns.setDefs(value);
+    this._userColumns.setDefs(value);
     this._formatter.reset();
     this._contentVersion++;
     this._modelsDirty = true;
     this._pipelineDirty = true;
     this._viewBaseline = null;
-    if (this._pendingView !== undefined && this._columns.all.length > 0) {
+    if (this._pendingView !== undefined && this._userColumns.all.length > 0) {
       const view = this._pendingView;
       this._pendingView = undefined;
       this._applyViewInput(view);
@@ -566,7 +624,7 @@ export class AeGrid extends LitElement {
   }
 
   set view(value: AeGridView) {
-    if (this._columns.all.length === 0 && value !== null && value !== undefined) {
+    if (this._userColumns.all.length === 0 && value !== null && value !== undefined) {
       // Columns may be assigned after the view; apply it once they are known.
       this._pendingView = value;
       return;
@@ -694,7 +752,7 @@ export class AeGrid extends LitElement {
    * under group rows that expand and collapse. Assigning validates against the columns.
    */
   get group(): AeGridGroupItem[] {
-    return this._grouping.group(this._columns);
+    return this._grouping.group(this._userColumns);
   }
 
   set group(value: AeGridGroupItem[]) {
@@ -777,6 +835,70 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end grouping slice
 
+  // ---------------------------------------------------------------- pivot slice
+
+  /**
+   * Pivot mode as data: `{ rows: [{ column }], columns: [{ column }], values: [{ column,
+   * aggregate }], rowTotals, grandTotal, maxColumns }`. The rows that pass the filters are grouped
+   * by `rows`, and every combination of the values of `columns` becomes one generated column per
+   * value. `null` (default) leaves pivot mode. While pivoting, `sort`, column widths, order, pins
+   * and hidden columns refer to the generated columns (see `getPivotColumns()`), `group`, `tree`
+   * and `grandTotal` are not applied, and rows cannot be selected or edited.
+   */
+  get pivot(): AeGridPivot | null {
+    return this._pivoting.pivot(this._userColumns);
+  }
+
+  set pivot(value: AeGridPivot | null) {
+    const was = this._pivoting.active(this._userColumns);
+    this._pivoting.setPivot(value, 'api');
+    const now = this._pivoting.active(this._userColumns);
+    // Open row groups are remembered by key: they stay while only the pivot's details change.
+    if (was !== now) this._grouping.setPivoting(now, true);
+    // Sort entries name generated columns in pivot mode and the grid's own columns outside it.
+    this._modelsDirty = true;
+    this._pipelineDirty = true;
+    this._viewFlag = { reason: 'pivot', source: 'api' };
+    this.requestUpdate();
+  }
+
+  /**
+   * The columns generated for the pivot on display, in definition order: the row labels
+   * (`pivot:rows`), one column per key combination and value
+   * (`pivot:<JSON array of keys>:<value column>:<aggregate>`), then the row totals
+   * (`pivot:total:<value column>:<aggregate>`). Empty outside pivot mode.
+   */
+  getPivotColumns(): AeGridPivotColumn[] {
+    return this._pivoting.describeColumns();
+  }
+
+  // ---------------------------------------------------------------- end pivot slice
+
+  // ---------------------------------------------------------------- aggregates slice
+
+  /**
+   * Aggregates chosen for columns on top of their definitions: `{ [columnId]: 'sum' | 'avg' |
+   * 'min' | 'max' | 'count' | 'countDistinct' | 'first' | 'last' | null }` (`null`: no aggregate).
+   * Reading it returns only the columns that differ from their definition. The "Aggregate" submenu
+   * of a column menu changes it, and it is the `aggregates` key of the view.
+   */
+  get aggregates(): Record<string, AeGridAggregate | null> {
+    return this._userColumns.getAggregates();
+  }
+
+  set aggregates(value: Record<string, AeGridAggregate | null>) {
+    this._setAggregates(value, 'api');
+  }
+
+  private _setAggregates(value: unknown, source: AeGridChangeSource): void {
+    if (!this._userColumns.setAggregates(value)) return;
+    this._pipelineDirty = true;
+    this._viewFlag = { reason: 'aggregate', source };
+    this.requestUpdate();
+  }
+
+  // ---------------------------------------------------------------- end aggregates slice
+
   /** Number of rows in `data`. */
   get totalRowCount(): number {
     return this._source.rowCount;
@@ -808,8 +930,11 @@ export class AeGrid extends LitElement {
     };
     if (options && options.selection) view.selection = this.selectedRowIds;
     if (options && options.ranges) view.ranges = this.ranges;
+    // Aggregates slice
+    const aggregates = this._userColumns.getAggregates();
+    if (Object.keys(aggregates).length > 0) view.aggregates = aggregates;
     // Grouping slice: layers add their own keys (only when they differ from the default view).
-    for (const layer of this._layers) Object.assign(view, layer.viewState?.(this._columns));
+    for (const layer of this._layers) Object.assign(view, layer.viewState?.(this._userColumns));
     return view;
   }
 
@@ -842,7 +967,7 @@ export class AeGrid extends LitElement {
   /** Index in the current view of the row with this id, or -1 when it is filtered out or unknown. */
   indexOfRow(rowId: AeGridRowId): number {
     if (typeof rowId !== 'string' && typeof rowId !== 'number') return -1;
-    return this._view.viewIndexOf(this._source.indexOfId(rowId));
+    return this._view.viewIndexOf(this._shown.indexOfId(rowId));
   }
 
   /** Scroll so that the row at `rowIndex` (index in the current view) is visible. */
@@ -930,10 +1055,17 @@ export class AeGrid extends LitElement {
         format: (value, col) => this._formatter.text(value, col),
       });
     }
-    const info = { rowId: this._source.rowId(source), data: this._source.row(source) };
+    const info: AeGridRowInfo = {
+      rowId: this._shown.rowId(source),
+      data: this._shown.row(source),
+    };
     // Grouping slice: with tree data, a row also reports where it is in the tree.
     const tree = this._grouping.treeInfo(rowIndex);
-    return tree ? { ...info, tree } : info;
+    if (tree) info.tree = tree;
+    // Pivot slice: a row of a pivot reports its row group.
+    const pivot = this._pivoting.shown ? this._pivoting.describeRow(source) : null;
+    if (pivot) info.pivot = pivot;
+    return info;
   }
 
   /** Set a column's width in CSS pixels (clamped to the column's limits). */
@@ -1154,17 +1286,21 @@ export class AeGrid extends LitElement {
   /** Id of the data row at a display index; null for rows that are not data rows (grouping slice). */
   private _rowIdAt(viewIndex: number): AeGridRowId | null {
     const source = this._view.sourceAt(viewIndex);
-    return source >= 0 ? this._source.rowId(source) : null;
+    return source >= 0 ? this._shown.rowId(source) : null;
   }
 
   private _syncSelectColumn(): void {
-    this._columns.setSelectColumn(this._checkboxSelection && this._selectionMode !== 'none');
+    this._userColumns.setSelectColumn(this._checkboxSelection && this._selectionMode !== 'none');
   }
 
   private _setSource(): void {
     const previous = this._source;
-    const activeId = this._activeSource >= 0 ? previous.rowId(this._activeSource) : null;
-    const held = this._heldActive;
+    // Pivot slice: while a pivot is on display the active row is one of its rows, not one of
+    // `data`; it is found again when the pivot of the new data arrives (`_adoptView`).
+    const pivoted = this._pivoting.shown !== null;
+    const activeId =
+      !pivoted && this._activeSource >= 0 ? previous.rowId(this._activeSource) : null;
+    const held = pivoted ? null : this._heldActive;
     const heldId = held && held.source >= 0 ? previous.rowId(held.source) : null;
     const selectedIds =
       this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
@@ -1185,7 +1321,7 @@ export class AeGrid extends LitElement {
       !this._quickFilter &&
       Object.keys(this._filters).length === 0 &&
       // Grouping slice: a layer that shapes the rows has nothing to show before the pipeline ran.
-      !this._layers.some((layer) => layer.shapesRows?.(this._columns));
+      !this._layers.some((layer) => layer.shapesRows?.(this._userColumns));
     this._pipelineView = null;
     // With sorting or filtering active there is nothing valid to show until the pipeline has run.
     this._view = plain
@@ -1200,8 +1336,10 @@ export class AeGrid extends LitElement {
   private _resolveModels(): void {
     if (!this._modelsDirty) return;
     this._modelsDirty = false;
-    const sort = normalizeSort(this._sortInput, this._columns);
-    const filters = normalizeFilters(this._filtersInput, this._columns);
+    // Pivot slice: a sort names displayed columns (generated ones in pivot mode); filters always
+    // name the application's columns and apply before pivoting.
+    const sort = normalizeSort(this._sortInput, { get: (id) => this._sortColumn(id) });
+    const filters = normalizeFilters(this._filtersInput, this._userColumns);
     if (!sameJson(sort, this._sort)) {
       this._sort = sort;
       this._sortIndex = new Map(sort.map((item, index) => [item.column, index]));
@@ -1221,7 +1359,11 @@ export class AeGrid extends LitElement {
     } else if (value !== null && value !== undefined) {
       warn('view must be an object; the default view was applied');
     }
-    this._columns.setState(view);
+    // Pivot slice: with a pivot in the view, its column state names generated columns that may
+    // not exist yet; the pivot layer keeps it for them.
+    if (!this._pivoting.holdColumnState(view, this._userColumns)) this._userColumns.setState(view);
+    // Aggregates slice
+    if (this._userColumns.setAggregates(view.aggregates)) this._pipelineDirty = true;
     this._sortInput = view.sort;
     this._filtersInput = view.filters;
     this._modelsDirty = true;
@@ -1236,6 +1378,7 @@ export class AeGrid extends LitElement {
     for (const layer of this._layers) {
       if (layer.applyView?.(view)) this._pipelineDirty = true;
     }
+    this._grouping.setPivoting(this._pivoting.active(this._userColumns), false);
     this._sortFlag = this._filterFlag = 'api';
     this._viewFlag = { reason: 'view', source: 'api' };
     this.requestUpdate();
@@ -1272,23 +1415,25 @@ export class AeGrid extends LitElement {
   private _runPipeline(): void {
     const sort: SortSpec[] = [];
     for (const item of this._sort) {
-      const col = this._columns.get(item.column);
+      const col = this._sortColumn(item.column);
       if (col) sort.push({ col, direction: item.direction, nulls: item.nulls ?? 'last' });
     }
     const filters: FilterSpec[] = [];
     for (const id of Object.keys(this._filters)) {
-      const col = this._columns.get(id);
+      const col = this._userColumns.get(id);
       if (col) filters.push({ col, filter: this._filters[id] });
     }
     const query: PipelineQuery = {
       sort,
       filters,
       quickFilter: this._quickFilter,
-      quickFilterCols: this._quickFilter ? this._columns.all.filter((col) => col.filterable) : [],
+      quickFilterCols: this._quickFilter
+        ? this._userColumns.all.filter((col) => col.filterable)
+        : [],
       locale: this._formatter.resolvedLocale,
     };
     // Grouping slice: layers add their part of the query.
-    for (const layer of this._layers) layer.extendQuery?.(query, this._columns);
+    for (const layer of this._layers) layer.extendQuery?.(query, this._userColumns);
     const result = this._pipeline.run(query);
     if (!(result instanceof Promise)) {
       this._pending = null;
@@ -1319,6 +1464,10 @@ export class AeGrid extends LitElement {
       previousRow = held.row;
       this._activeSource = held.source;
     }
+    // Pivot slice: the rows on display can come from another source after this (entering or
+    // leaving pivot mode, the pivot of new data); the active row is then found by its id.
+    const shownBefore = this._shown;
+    const activeId = this._activeSource >= 0 ? shownBefore.rowId(this._activeSource) : null;
     this._pipelineView = pipelineView;
     let view = pipelineView;
     for (const layer of this._layers) {
@@ -1326,6 +1475,10 @@ export class AeGrid extends LitElement {
     }
     this._view = view;
     this._contentVersion++;
+    if (this._shown !== shownBefore) {
+      this._activeSource = activeId === null ? -1 : this._shown.indexOfId(activeId);
+      this._selectionVersion++;
+    }
     if (previousRow >= 0) {
       let row = this._activeSource >= 0 ? view.viewIndexOf(this._activeSource) : -1;
       if (row < 0) {
@@ -1438,7 +1591,7 @@ export class AeGrid extends LitElement {
   /** Toggle one row, as the checkbox, Ctrl+click and Space do. */
   private _toggleRow(viewIndex: number): void {
     const source = this._view.sourceAt(viewIndex);
-    if (source < 0 || this._selectionMode === 'none') return;
+    if (source < 0 || this._selectionMode === 'none' || this._pivoting.shown) return;
     const select = !this._selection.has(source);
     if (select && this._selectionMode === 'single') this._selection.clear();
     this._selection.set(source, select);
@@ -1450,7 +1603,7 @@ export class AeGrid extends LitElement {
   private _selectRangeTo(viewIndex: number, keepOthers: boolean): void {
     const anchor =
       this._selection.anchor >= 0 ? this._view.viewIndexOf(this._selection.anchor) : -1;
-    if (this._selectionMode !== 'multiple' || anchor < 0) {
+    if (this._selectionMode !== 'multiple' || anchor < 0 || this._pivoting.shown) {
       this._toggleRow(viewIndex);
       return;
     }
@@ -1462,7 +1615,7 @@ export class AeGrid extends LitElement {
   /** Select only this row (plain click when there is no checkbox column). */
   private _selectOnly(viewIndex: number): void {
     const source = this._view.sourceAt(viewIndex);
-    if (source < 0) return;
+    if (source < 0 || this._pivoting.shown) return;
     this._selection.anchor = source;
     if (this._selection.count === 1 && this._selection.has(source)) return;
     this._selection.clear();
@@ -1471,7 +1624,7 @@ export class AeGrid extends LitElement {
   }
 
   private _toggleAll(source: AeGridChangeSource): void {
-    if (this._selectionMode !== 'multiple') return;
+    if (this._selectionMode !== 'multiple' || this._pivoting.shown) return;
     const all = this._computeHeaderCheck() === 'true';
     const rows = this._dataView;
     if (this._selection.setRange(rows, 0, rows.rowCount - 1, !all)) {
@@ -1519,7 +1672,15 @@ export class AeGrid extends LitElement {
   }
 
   private get _bodyHeight(): number {
-    return Math.max(0, this._viewportHeight - this._headerHeight - this._headerExtra);
+    return Math.max(
+      0,
+      this._viewportHeight - this._headerHeight - this._headerExtra - this._headerLead,
+    );
+  }
+
+  /** Pivot slice: height of the header rows above the column headers. */
+  private get _headerLead(): number {
+    return (this._headerRows - 1) * this._headerHeight;
   }
 
   private get _rtl(): boolean {
@@ -1536,7 +1697,9 @@ export class AeGrid extends LitElement {
     const top = this._metrics.top(viewIndex);
     const bottom = top + this._metrics.height(viewIndex);
     const viewTop = this._scale.virtualTop;
-    const height = this._bodyHeight;
+    // Aggregates slice: a row pinned to the bottom covers the last rows of the viewport.
+    const inset = viewIndex === this._pinnedRow ? 0 : this._bottomInset;
+    const height = Math.max(this._metrics.height(viewIndex), this._bodyHeight - inset);
     if (top < viewTop) this._applyScrollTop(this._scale.moveTo(top));
     else if (bottom > viewTop + height) this._applyScrollTop(this._scale.moveTo(bottom - height));
   }
@@ -1609,7 +1772,7 @@ export class AeGrid extends LitElement {
       columnIndex: laid.index + 1,
       value:
         this._activeRow >= 0 && this._activeSource >= 0 && !laid.col.special
-          ? this._source.value(this._activeSource, laid.col)
+          ? this._shown.value(this._activeSource, laid.col)
           : undefined,
     });
   }
@@ -1726,7 +1889,7 @@ export class AeGrid extends LitElement {
       }
       case 'a':
       case 'A':
-        if (!ctrl || this._selectionMode !== 'multiple') return;
+        if (!ctrl || this._selectionMode !== 'multiple' || this._pivoting.shown) return;
         if (this._selection.setRange(this._dataView, 0, this._dataView.rowCount - 1, true)) {
           this._selectionChanged(null, true, 'user');
         }
@@ -1825,7 +1988,7 @@ export class AeGrid extends LitElement {
       rowIndex: hit.row,
       rowId: this._rowIdAt(hit.row),
       columnId: col.id,
-      value: source >= 0 && !col.special ? this._source.value(source, col) : undefined,
+      value: source >= 0 && !col.special ? this._shown.value(source, col) : undefined,
     });
   };
 
@@ -1980,7 +2143,7 @@ export class AeGrid extends LitElement {
   private _syncGeometry(): void {
     const layout = this._columns.layout;
     const count = this._view.rowCount;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
@@ -1988,10 +2151,14 @@ export class AeGrid extends LitElement {
     }
     const physical = this._scale.resize(this._metrics.total, this._bodyHeight);
     this._base.style.setProperty('--_rh', `${this._rowHeight}px`);
-    this._base.style.setProperty('--_hh', `${this._headerHeight + this._headerExtra}px`);
+    this._base.style.setProperty(
+      '--_hh',
+      `${this._headerHeight + this._headerExtra + this._headerLead}px`,
+    );
+    this._base.style.setProperty('--_hl', `${this._headerLead}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
-    this.setAttribute('aria-rowcount', String(count + 1));
+    this.setAttribute('aria-rowcount', String(count + this._headerRows));
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
@@ -2014,10 +2181,11 @@ export class AeGrid extends LitElement {
         return grid._view;
       },
       get dataView() {
-        return grid._dataView;
+        // Pivot slice: the rows of a pivot are what is displayed; there are no hidden data rows.
+        return grid._pivoting.shown ? grid._view : grid._dataView;
       },
       get source() {
-        return grid._source;
+        return grid._shown;
       },
       get metrics() {
         return grid._metrics;
@@ -2030,7 +2198,7 @@ export class AeGrid extends LitElement {
         return grid._activeRef();
       },
       text: grid._text,
-      value: (sourceIndex, col) => grid._source.value(sourceIndex, col),
+      value: (sourceIndex, col) => grid._shown.value(sourceIndex, col),
       cellElement: (row, colId) => renderer.cellElement(row, colId),
       setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
@@ -2046,6 +2214,12 @@ export class AeGrid extends LitElement {
       setRowPainter: (kind, painter) => renderer.setRowPainter(kind, painter),
       setSort: (sort, source) => grid._setSort(sort, source),
       setGroup: (group, source) => grid._setGroup(group, source),
+      // Status bar slice
+      get contentVersion() {
+        return grid._contentVersion;
+      },
+      setAggregate: (columnId, fn, source) =>
+        grid._setAggregates({ ...grid._userColumns.getAggregates(), [columnId]: fn }, source),
       setFilters: (filters, source) => {
         grid._filtersInput = filters;
         grid._modelsDirty = true;
@@ -2102,6 +2276,28 @@ export class AeGrid extends LitElement {
         grid._cellSelected = test;
         grid._syncMultiselectable();
       },
+      // Pivot slice
+      header: grid._body.previousElementSibling as HTMLElement,
+      get headerRows() {
+        return grid._headerRows;
+      },
+      setHeaderRows: (count) => {
+        const rows = Number.isFinite(count) ? Math.min(17, Math.max(1, Math.floor(count))) : 1;
+        if (rows === grid._headerRows) return;
+        grid._headerRows = rows;
+        renderer.setHeaderRows(rows);
+        // Also called from afterPaint, inside an update; the next one starts right after it.
+        queueMicrotask(() => grid.requestUpdate());
+      },
+      // Aggregates slice
+      setPinnedRow: (viewIndex, inset) => {
+        const row = Number.isInteger(viewIndex) && viewIndex >= 0 ? viewIndex : -1;
+        const covered = row >= 0 && Number.isFinite(inset) ? Math.max(0, inset) : 0;
+        if (row === grid._pinnedRow && covered === grid._bottomInset) return;
+        grid._pinnedRow = row;
+        grid._bottomInset = covered;
+        queueMicrotask(() => grid.requestUpdate());
+      },
       // Grouping slice (it also uses `format` above)
       viewChanged: (reason, source) => {
         grid._viewFlag = { reason, source };
@@ -2128,9 +2324,11 @@ export class AeGrid extends LitElement {
   }
 
   private _text = (sourceIndex: number, col: Col): string =>
-    this._formatter.text(this._source.value(sourceIndex, col), col);
+    this._formatter.text(this._shown.value(sourceIndex, col), col);
 
-  private _isSelected = (sourceIndex: number): boolean => this._selection.has(sourceIndex);
+  // Pivot slice: the rows of a pivot are not rows of `data` and cannot be selected.
+  private _isSelected = (sourceIndex: number): boolean =>
+    !this._pivoting.shown && this._selection.has(sourceIndex);
 
   private _sortStateOf = (colId: string) => {
     const index = this._sortIndex.get(colId);
@@ -2146,7 +2344,7 @@ export class AeGrid extends LitElement {
     return {
       layout: this._columns.layout,
       view: this._view,
-      source: this._source,
+      source: this._shown,
       metrics: this._metrics,
       virtualTop: this._scale.virtualTop,
       scrollOffset: this._scale.offset,
@@ -2158,9 +2356,13 @@ export class AeGrid extends LitElement {
       contentVersion: this._contentVersion,
       text: this._text,
       isSelected: this._isSelected,
-      selectable: this._selectionMode !== 'none',
+      selectable: this._selectionMode !== 'none' && !this._pivoting.shown,
       sortStateOf: this._sortStateOf,
-      headerCheck: this._selectionMode === 'multiple' ? this._computeHeaderCheck() : null,
+      headerCheck:
+        this._selectionMode === 'multiple' && !this._pivoting.shown
+          ? this._computeHeaderCheck()
+          : null,
+      pinnedRow: this._pinnedRow,
       cellSelected: this._cellSelected ?? undefined,
       cellReadOnly: this._cellReadOnly,
     };

@@ -93,7 +93,8 @@ export const gridStyles = css`
 
   .header-row {
     position: relative;
-    height: 100%;
+    /* Pivot slice: header rows above this one take --_hl of the header's height. */
+    height: calc(100% - var(--_hl, 0px));
     font-weight: var(--ae-grid-header-font-weight, 600);
     color: var(--ae-grid-header-fg, var(--_fg));
     background: var(
@@ -475,6 +476,99 @@ export const gridStyles = css`
 
   /* ---- end grouping slice ---- */
 
+  /* ---- aggregates slice: a tree row with children shows the aggregate of its subtree ---- */
+
+  .cell[data-rollup] {
+    font-weight: var(--ae-grid-rollup-font-weight, 600);
+  }
+
+  /* ---- aggregates slice: the total row stays at the bottom edge of the viewport. It is the one
+     row in the flow, after a spacer as tall as the rows before it, and sticky from there. ---- */
+
+  .pin-spacer {
+    pointer-events: none;
+  }
+
+  .row.pinned-total {
+    position: sticky;
+    top: auto;
+    bottom: 0;
+    inset-inline-start: auto;
+    z-index: 3;
+    transform: none !important;
+    box-shadow: 0 -1px 0 var(--ae-grid-row-border-color, var(--_border));
+  }
+
+  /* ---- pivot slice: header rows above the column headers, one per pivot column ---- */
+
+  .cell.header-group-cell {
+    display: flex;
+    align-items: center;
+    line-height: normal;
+    user-select: none;
+    /* Not a scroll container, so the label can stick to the viewport's edge inside the cell. */
+    overflow: clip;
+    border-inline-end: 1px solid
+      var(--ae-grid-header-group-border-color, var(--ae-grid-header-border-color, var(--_border)));
+  }
+
+  .header-group-label {
+    position: sticky;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---- end pivot slice ---- */
+
+  /* ---- status bar slice: a bar under the viewport; the viewport gives up the height ---- */
+
+  .base.has-status-bar {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .base.has-status-bar > .viewport {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+
+  .base.has-status-bar > .overlay {
+    bottom: var(--ae-grid-status-bar-height, 2rem);
+  }
+
+  .status-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    box-sizing: border-box;
+    height: var(--ae-grid-status-bar-height, 2rem);
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: hidden;
+    border-top: 1px solid var(--ae-grid-status-bar-border-color, var(--_border));
+    background: var(--ae-grid-status-bar-bg, var(--_bg));
+    color: var(--ae-grid-status-bar-fg, var(--_fg));
+    font-size: var(--ae-grid-status-bar-font-size, 0.8125rem);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .status-counts,
+  .status-range {
+    display: flex;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .status-label {
+    opacity: 0.75;
+  }
+
+  /* ---- end status bar slice ---- */
+
   /* --- cell editing: one editor element, placed inside the cell being edited */
 
   .cell:has(> .editor) {
@@ -758,6 +852,29 @@ export const gridStyles = css`
 
   .menu-item[aria-checked='true'] .menu-check::before {
     content: '✓';
+  }
+
+  /* Aggregates slice: a submenu opens under its item, indented. */
+  .menu-arrow {
+    margin-inline-start: auto;
+    padding-inline-start: 0.75rem;
+  }
+
+  .menu-arrow::before {
+    content: '▸';
+  }
+
+  .menu-item[aria-expanded='true'] .menu-arrow::before {
+    content: '▾';
+  }
+
+  .menu-submenu {
+    margin-inline-start: 1rem;
+    border-inline-start: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+  }
+
+  .menu-submenu[hidden] {
+    display: none;
   }
 
   .menu-separator {

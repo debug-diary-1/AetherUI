@@ -21,6 +21,8 @@ src/
     row-view.ts         IndexView: a RowView over a Uint32Array (or the identity)
     layers.ts           the list of feature layers (one line per feature slice)
     grouping.ts         grouping layer: expansion state, the flattened view, group and total rows, treegrid keyboard
+    pivot.ts            pivot layer: validated pivot, PivotTable (rows + generated columns), header rows above the column headers
+    status-bar.ts       status bar layer: row counts and the numbers of the selected cells, read in slices
     pipeline-core.ts    filter, sort and group stages as ONE self-contained function (runs on main thread or in a Worker)
     pipeline.ts         Pipeline: key extraction, sync/Worker execution, stale-result handling
     view-state.ts       validation of sort, filters and quick filter
@@ -252,14 +254,16 @@ export function notesLayer(): GridLayer {
 
 ### The layers together
 
-`layerFactories` is `[groupingLayer, editingLayer, columnMenuLayer, rangesLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
+`layerFactories` is `[pivotLayer, groupingLayer, editingLayer, columnMenuLayer, rangesLayer, statusBarLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
+| pivot | Nothing (no keys, no presses) | First because `transformView` also runs in this order: it turns a pivot result into tree-shaped rows that the grouping layer then flattens, and its `afterPaint` sets the number of header rows before the layers that read row indices from the DOM. |
 | grouping | Enter, Space, ArrowLeft, ArrowRight without modifiers, on a group row or on the tree cell of a tree row; the backward arrow on the first cell of a row inside a group (to its group row); presses on non-data rows | Before editing, so Enter on a group row toggles it and never starts an edit; before ranges, so the plain arrows there are not navigation. |
 | editing | Enter, F2, Backspace, Delete and printable keys on a data cell (`begin()` refuses rows that are not `ROW_DATA`); Ctrl/⌘+Z/Y anywhere; everything while an editor is open (through `suspendKeys`, so no layer is even asked) | Before ranges, which would take Escape and Ctrl+A and clear the range on navigation. |
 | column menu | Chords on the header row only (Alt+ArrowDown, Shift+F10, ContextMenu, F2, Ctrl/⌘+Shift+ArrowLeft/Right) | Before ranges, so a keyboard column move is not read as a range extension, and so its `afterPaint` has reserved the filter row's height before ranges positions its rectangles. Popups and filter inputs stop their own key events. |
-| ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last: the only claims not tied to a kind of row. |
+| ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last of the claiming layers: the only claims not tied to a kind of row. |
+| status bar | Nothing | Last: its `afterPaint` reads the ranges and the view after every other layer has settled them. |
 
 A layer that answers a plain navigation key (an arrow, Home, End or a page key without modifiers) by moving the active cell keeps that key from the layers after it. `_onKeyDown` then calls `navigated()` on those layers; ranges clears its range there, as it does for navigation it sees itself. Keys that toggle (Enter, Space, an arrow that opens or closes) do not move the active cell and leave ranges alone.
 
@@ -268,7 +272,9 @@ Layers do not import each other. Where one needs another, it goes through the el
 - ranges reads group rows for `groupRows` copies and exports through the element's `getRow()` (`snapshot()` in `ranges.ts`), and the filtered data rows through `GridHost.dataView`;
 - ranges hands an unprevented paste to editing through `GridHost.applyUserEdits()` (null unless `editMode` is `apply`), see [Paste](#paste);
 - editing reads the selected ranges for Delete through the element's `ranges` property;
-- the column menu changes the grouping through `GridHost.setGroup()`;
+- the column menu changes the grouping through `GridHost.setGroup()` and a column's aggregate through `GridHost.setAggregate()`;
+- the element tells grouping that the rows are those of a pivot with `GroupingLayer.setPivoting()`; the pivot layer hands it the rows as `GroupData` with `tree: true`, `paths` and `totalNode` through `transformView`;
+- the status bar reads the element's `ranges`, `totalRowCount`, `filteredRowCount` and `selectedCount`, and `GridHost.contentVersion`;
 - grouping needs nothing from editing: `Pipeline.cellsChanged()` reports an edit to a grouped or aggregated column like one to a sorted column (their keys are in the query's `needed` set), and the query runs again.
 
 `test/integration.test.ts` holds the tests of these interactions; a new layer adds its cases there.
@@ -442,6 +448,37 @@ Not part of this layer, but found by it: `_setSource()` shows an empty stand-in 
 
 Tests in `test/` cross the public interface only: properties, methods, events, and the shadow DOM through roles, ARIA attributes and CSS parts. `test/helpers.ts` has the fixtures. `test/integration.test.ts` covers what the layers do together (key ownership, ranges with popups, copy and export under column changes and grouping, paste and Delete as edits, edits under grouping, and one-million-row runs of each). Large-data tests use typed-array columns; the 200,000-row test is the one that exercises the Worker path, and the consumer smoke test (`scripts/consumer-smoke.test.mjs`) exercises it again from a minified bundle of the packed tarball.
 
+## Pivot (`pivot.ts`, the pivot stage in `pipeline-core.ts`)
+
+**Shape.** The pivot is computed by the pipeline and shown as ordinary rows and columns, so nothing downstream needs to know about it. `pivotLayer.extendQuery` puts `query.pivot` on the query (and moves `query.sort` into it: in pivot mode sort entries name generated columns and order row groups). `Pipeline.buildPivot` translates it to `CorePivotRequest` (key column ids, the aggregate kernels' specs with `blank: true`, `maxCombos = floor(maxColumns / values)`), and `pivotStage` returns a `CorePivot` on the result, which `wrap` puts on the view as `view.pivot` (`PivotData`). The Worker posts and transfers it like groups. `pivotLayer.transformView` then builds a `PivotTable`:
+
+- a `RowSource` whose rows are the row-group nodes (and the grand-total node), with `value(node, col)`, `rowId` (the JSON key path, `'total'`), `indexOfId`, `derived: true` (paste refuses a derived source);
+- a second `ColumnModel` filled with generated `Col`s through `setGenerated()`;
+- a `GroupData` with `tree: true`, `paths` (key paths instead of row ids) and `totalNode`, which it returns as the view's `groups`. The grouping layer flattens it like tree data, so expanding, the treegrid keyboard and ARIA are its code.
+
+The element has two getters for this: `_columns` (the pivot's `ColumnModel` or `_userColumns`) and `_shown` (the pivot's `RowSource` or `_source`). Everything that draws or reads displayed cells uses them; filters, the quick filter, view state of layers and `extendQuery` use `_userColumns`. Leaving pivot mode therefore restores the columns exactly: their state was never touched. Row selection is switched off while a pivot is shown (its rows are not rows of `data`), and `_adoptView` finds the active row again by id whenever `_shown` changes. `GroupingLayer.setPivoting()` swaps the remembered expansion between "groups or tree" and "pivot rows" when the mode flips, so each comes back as it was.
+
+**Pivot stage.** Filter, then order the rows by the row keys with the group stage's radix passes and derive the node arrays (`level`, `parent`, `size`, `childCount`, `pos`, `firstRow`, `count`). The pivot columns are reduced to one dense combination code per row (a `Map` per column pair, densified progressively); combinations are sorted by key, empties last, and cut at `maxCombos` (`comboTotal` keeps the real number). For each level, and once for the grand total, one radix pass orders the rows by `node * K + combination`; every (node, combination) that has rows is then a contiguous run, handed to `aggregate()` as a synthetic node. So each cell is computed from its own rows by the exact kernels, nothing is merged, and the result is sparse: `cellStart[node]..cellStart[node+1]` indexes `cellCombo` and one `CoreAggValues` per value (CSR), bounded by the number of rows, not nodes x columns. Row totals and the grand total are aggregated from their rows the same way. Sibling order by a generated column, a total or the keys is applied before the nodes are laid out; the total node is always last.
+
+`PivotTable.value` does a binary search in the node's run; a missing combination is `null`, or `0` for counts. With `blank`, the sum kernels return "none" for no values, which is what makes "rows but no values" blank as well.
+
+**Ids.** `pivot:rows`, `pivot:<JSON keys>:<column>:<fn>`, `pivot:total:<column>:<fn>`. `parseId` reads an id back without the data, so a sort on a generated column that is not on display yet (a view restored in one go) becomes a placeholder `Col` (`sortColumn`) and reaches the first pipeline run. Column state of a view that sets a pivot is held (`holdColumnState`) until the generated columns exist.
+
+**Header rows.** `pivotLayer.afterPaint` keeps one `role="row"` element per pivot column above the leaf header row inside `GridHost.header`. Their cells are runs of adjacent laid-out columns that share a key prefix and region, computed from the layout alone (`computeRuns`), positioned from its offsets (sticky for pinned regions like header cells), with `aria-colindex`/`aria-colspan`; only runs near the viewport exist. `GridHost.setHeaderRows(n)` tells the element and the renderer how many header rows there are: the header's height, `--_hl`, `aria-rowcount` and every body `aria-rowindex` (`viewIndex + 1 + headerRows`) follow. Code that reads a row index from the DOM uses `GridHost.headerRows`.
+
+## Aggregates slice: pinned total, choices, roll-ups, path trees
+
+- **Pinned total row.** The grouping layer calls `GridHost.setPinnedRow(viewIndex, height)` for the last row when it is a total row (the grand total, or a pivot's `totalNode`). The element passes it to the renderer as `RenderState.pinnedRow` (kept rendered like the active row) and subtracts the height when it reveals a row. `decorate()` gives the row the class `pinned-total` (`position: sticky; bottom: 0`, no transform) and keeps a `.pin-spacer` in front of it in the body's flow, as tall as the row's natural top, so the row is in flow exactly where it belongs and sticks from there. Nothing is measured.
+- **Label and first-column value.** `paint()` gives the label up to the first aggregate's column (at least `MIN_LEAD_WIDTH`). When that column starts inside the label's space, the label's width is cut to leave the value the end of the column and the value gets a start padding of the label's width, so the two never overlap.
+- **Chosen aggregates.** `ColumnModel.setAggregates()` validates `{ columnId: fn | null }` against the definitions and writes the effective function into `Col.aggregate`, which is what the grouping query, the painter and `groupRows` copies read; the definitions' own values are kept to restore them. `getAggregates()` returns only the differences (`view.aggregates`). The column menu calls `GridHost.setAggregate()`.
+- **Submenus** (`menu.ts`). A `MenuEntry` may have `submenu` and `radio`. A submenu is a `role="menu"` element after its item, hidden until opened; keys are handled per level (the list the focused item belongs to). Items use a roving `tabindex`.
+- **Tree roll-ups.** `query.tree.aggregates` become `CoreTreeRequest.aggs`. In pre-order the subtree of node `g` is rows `g .. g + size[g]`, so `treeStage` hands the kernels synthetic nodes (`start = g`, `span = size[g]` for rows with children) and gets one exact value per parent. The work is the sum of subtree sizes; above `64 * rows + 1e6` no roll-ups are computed. `decorate()` writes the text into the parent's cells (`data-rollup`) after every paint and restores a cell's own text when it no longer shows a roll-up.
+- **Path trees.** `buildTree` makes the path field a key column of its own (`keyId` gives it the id `path<delimiter>|<field>`, apart from the text keys of a visible column on the same field) whose keys are the segments joined by U+001F (`toPathKey`, by the delimiter kept for that `Col`); `treeParents` maps each path to its first row and gives every row the row of its longest proper prefix as parent. The rest of the tree stage is unchanged.
+
+## Status bar (`status-bar.ts`)
+
+A layer with no claims. `afterPaint` (and `ae-grid-range-change`, which can happen without a paint) calls `sync()`: it creates or removes the bar (appended to `.base`, which becomes a flex column so the viewport gives up the height and the element's `ResizeObserver` does the rest), rewrites the counts when they changed, and starts `compute()` when the key of ranges, `contentVersion`, layout version and row count changed. `compute()` walks the range rectangles row by row, yields with `setTimeout(0)` every `SLICE_CELLS` cells, stops when a newer run started, and stops reading at `MAX_STATUS_CELLS`. The result is shown, reported once (`ae-grid-status-change`, deduplicated by JSON) and announced after a delay.
+
 ## Known gaps
 
 - DOM order of rows and cells is not visual order (recycling). Screen readers in grid navigation mode use the indices; browse-mode reading order can differ.
@@ -449,13 +486,13 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - The quick filter keeps the text of high-cardinality number and date columns in the Worker once a word made of digits or date characters was used (about 8-25 MB per column per million rows).
 - Exact number filters and exact big-integer sort keys are computed on the main thread (the filter mask in slices when it is for the Worker, the sort ranks in one go). Set filters and the quick filter still see integers beyond 2^53 as doubles.
 - Scaled scrolling: scrollbar buttons and track clicks are positions like any other and move proportionally, not by a page; only wheel and touch move 1:1.
-- The label of a group row takes the space before the first aggregate, at least 160 px (`MIN_LEAD_WIDTH`), so an aggregate on the first column is covered by it.
-- The column menu has no aggregate chooser; `aggregate` is set in the column JSON.
-- The total row is the last row of the view, not a pinned row.
+- The pinned total row is a row of the body made sticky; the rows behind it are still rendered there, and a range overlay over the total row is drawn at the row's natural place, not at the pinned one.
+- A submenu of a column menu opens in place under its item, not as a flyout.
 - Resolving remembered key paths after a pipeline run reads one value per sibling group on the main thread (only for parents that have remembered children): about one pass over the outermost groups when any outermost group is toggled.
 - Expansion state of groups beyond the `MAX_TOGGLED` cap, or with keys longer than 500 characters, is not remembered across pipeline runs.
-- Tree data: only a parent-id field (no path field), no aggregates rolled up the tree (`group`, `aggregate` and `grandTotal` are not applied while `tree` is set), and levels deeper than 255 are reported as 255.
-- Pivot is not implemented.
+- Tree data: `group` and `grandTotal` are not applied while `tree` is set (no total row for a tree), and levels deeper than 255 are reported as 255. A path tree does not invent rows for missing prefixes. Roll-ups are display text written after the paint: `getRow().data`, copies and exports give the row's own value, and very deep trees (more than about 64 subtree visits per row) get none.
+- Pivot: sorting by a value column whose pivot-column key is an exact big integer does not match (the key is not sent); keys that differ only after 500 characters get a numbered id; the cells of the header rows above the column headers are not focusable (the leaf headers carry the full path as their accessible name); row selection, editing and paste are off; with more combinations than `maxColumns` the hidden ones are only in the row totals.
+- Status bar: the bar is `aria-hidden` (announcements carry the numbers); a range over several million cells takes a few seconds of sliced work before the numbers appear; strings are English.
 - Pointer presses on a non-data row are not hit-tested by the grid; the layer that owns the kind handles them in `pointerdown` (its `hit` is null there).
 - Only Chromium is tested in this repository's grid suite.
 - Column menus: column groups are not implemented. Header dragging ignores touch input. Strings in menus, panels and announcements are English and not configurable. Set-filter counts are over all rows of the data, not over the rows that pass the other filters. On a browser without the Popover API a popup opened from a pinned header stacks inside that cell's stacking context.

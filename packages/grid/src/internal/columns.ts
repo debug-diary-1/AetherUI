@@ -216,6 +216,10 @@ export class ColumnModel {
   private selectColumn = false;
   private cached: ColumnLayout | null = null;
   private version = 0;
+  // Aggregates slice: the aggregates the definitions give, and the ones chosen on top of them.
+  private aggregateBase = new Map<string, AeGridAggregate | null>();
+  private aggregateInput: unknown = undefined;
+  private aggregateChoice = new Map<string, AeGridAggregate | null>();
 
   /** Replace the definitions. State for ids that still exist is kept. */
   setDefs(input: unknown): void {
@@ -238,6 +242,97 @@ export class ColumnModel {
       }
     } else if (input !== undefined && input !== null) {
       warn('columns must be an array; showing no columns');
+    }
+    this.defs = defs;
+    this.defsById = byId;
+    for (const map of [this.widths, this.pins, this.hiddenState]) {
+      for (const id of map.keys()) if (!byId.has(id)) map.delete(id);
+    }
+    if (this.order) this.order = this.order.filter((id) => byId.has(id));
+    this.aggregateBase = new Map(defs.map((col) => [col.id, col.aggregate]));
+    this.resolveAggregates();
+    this.invalidate();
+  }
+
+  // ---------------------------------------------------------------- aggregates slice
+
+  /**
+   * Validate the chosen aggregates against the definitions and make them the columns'
+   * `aggregate`. Returns whether a column changed.
+   */
+  private resolveAggregates(): boolean {
+    const input = this.aggregateInput;
+    const choice = new Map<string, AeGridAggregate | null>();
+    if (input !== undefined && input !== null) {
+      if (typeof input !== 'object' || Array.isArray(input)) {
+        warn('aggregates must be an object of column id to aggregate and was ignored');
+      } else if (this.defs.length > 0) {
+        // Columns may be assigned later: nothing is checked (or warned about) before that.
+        const unknown: string[] = [];
+        for (const id of Object.keys(input).slice(0, MAX_COLUMNS)) {
+          const col = this.defsById.get(id);
+          const raw = (input as Record<string, unknown>)[id];
+          if (!col || col.special) {
+            if (unknown.length < 5) unknown.push(id);
+            continue;
+          }
+          const fn = raw === null || raw === 'none' ? null : raw;
+          if (fn !== null && !AGGREGATES.includes(fn as AeGridAggregate)) {
+            warn(`aggregates["${id}"]: unknown aggregate ${describe(raw)}`);
+            continue;
+          }
+          if ((fn === 'sum' || fn === 'avg') && col.type !== 'number' && col.type !== 'boolean') {
+            warn(`aggregates["${id}"]: aggregate "${fn}" needs a number or boolean column`);
+            continue;
+          }
+          // Only what differs from the definition is a choice.
+          if (fn !== this.aggregateBase.get(id)) choice.set(id, fn as AeGridAggregate | null);
+        }
+        if (unknown.length) warn(`aggregates refers to unknown columns: ${describe(unknown)}`);
+      }
+    }
+    this.aggregateChoice = choice;
+    let changed = false;
+    for (const col of this.defs) {
+      const next = choice.has(col.id)
+        ? (choice.get(col.id) as AeGridAggregate | null)
+        : (this.aggregateBase.get(col.id) ?? null);
+      if (col.aggregate === next) continue;
+      (col as { aggregate: AeGridAggregate | null }).aggregate = next;
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** The chosen aggregates that differ from the definitions (`null`: none). */
+  getAggregates(): Record<string, AeGridAggregate | null> {
+    const out: Record<string, AeGridAggregate | null> = {};
+    for (const [id, fn] of this.aggregateChoice) out[id] = fn;
+    return out;
+  }
+
+  /** Replace the chosen aggregates. Returns whether a column's aggregate changed. */
+  setAggregates(input: unknown): boolean {
+    this.aggregateInput = input;
+    const changed = this.resolveAggregates();
+    if (changed) this.invalidate();
+    return changed;
+  }
+
+  // ---------------------------------------------------------------- end aggregates slice
+
+  /**
+   * Pivot slice: replace the definitions with columns the grid generated itself (already valid
+   * `Col`s, so their ids are not cut to the length of a hand-written id). State for ids that
+   * still exist is kept, as in `setDefs`.
+   */
+  setGenerated(cols: readonly Col[]): void {
+    const defs: Col[] = [];
+    const byId = new Map<string, Col>();
+    for (const col of cols.slice(0, MAX_COLUMNS)) {
+      if (byId.has(col.id)) continue;
+      byId.set(col.id, col);
+      defs.push(col);
     }
     this.defs = defs;
     this.defsById = byId;

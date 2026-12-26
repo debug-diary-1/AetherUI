@@ -63,7 +63,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** A clean copy of a sort model: known sortable columns, one entry per column, valid directions. */
-export function normalizeSort(input: unknown, columns: ColumnModel): AeGridSortItem[] {
+export function normalizeSort(input: unknown, columns: Pick<ColumnModel, 'get'>): AeGridSortItem[] {
   if (input === undefined || input === null) return [];
   if (!Array.isArray(input)) {
     warn('sort must be an array of { column, direction } and was ignored');
