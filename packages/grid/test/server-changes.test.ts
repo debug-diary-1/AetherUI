@@ -136,7 +136,7 @@ describe('ae-grid server-side row changes', () => {
 
     it('changes the page on display, and reads only that page again when a row moved onto it', async () => {
       const table = sales(60);
-      const { grid, server } = await serverGrid(table, { pagination: { pageSize: 5 } });
+      const { grid, server } = await serverGrid(table, {}, { pagination: { pageSize: 5 } });
       expect(ids(grid)).to.deep.equal(['s0', 's1', 's2', 's3', 's4']);
       const before = server.requests.length;
       // Added at the top: the page shows the new row and loses its last one. Nothing is asked for.
@@ -144,8 +144,8 @@ describe('ae-grid server-side row changes', () => {
       expect(grid.applyRowChanges({ add: [fresh('a')], addIndex: 0 }).added).to.equal(1);
       await settle(grid, server);
       expect(ids(grid)).to.deep.equal(['a', 's0', 's1', 's2', 's3']);
-      expect(grid.pageInfo?.rowCount).to.equal(61);
-      expect(grid.pageInfo?.pageCount).to.equal(13);
+      expect(grid.getPage()?.rowCount).to.equal(61);
+      expect(grid.getPage()?.pageCount).to.equal(13);
       expect(server.requests.length).to.equal(before);
       // Removed from the page: the first row of the next page moves up. It was pushed there by
       // the row that was added, so it is here already.
@@ -159,13 +159,13 @@ describe('ae-grid server-side row changes', () => {
       expect(grid.applyRowChanges({ remove: ['s0'] }).removed).to.equal(1);
       await settle(grid, server);
       expect(ids(grid)).to.deep.equal(['a', 's2', 's3', 's4', 's5']);
-      expect(grid.pageInfo?.rowCount).to.equal(59);
-      expect(grid.pageInfo?.pageCount).to.equal(12);
+      expect(grid.getPage()?.rowCount).to.equal(59);
+      expect(grid.getPage()?.pageCount).to.equal(12);
       expect(server.since(before).map((request) => [request.page, request.startRow])).to.deep.equal(
-        [[0, 0]],
+        [[1, 0]],
       );
       // The other pages are as the server has them.
-      grid.page = 1;
+      grid.goToPage(2);
       await settle(grid, server);
       expect(ids(grid)).to.deep.equal(server.table.slice(5, 10).map((entry) => entry.id));
     });

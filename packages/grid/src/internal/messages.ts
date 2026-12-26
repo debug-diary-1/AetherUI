@@ -100,11 +100,12 @@ export const DEFAULT_MESSAGES = {
   rowSendNoTargets: 'There is no place to send rows to',
   rowSendRefused: 'The rows were not taken',
   rowSendUnnamed: 'Place {number}',
-  // Quick slice: pagination
+  // Pagination. The "Open" texts are for a server that has not said how many rows there are.
   pagerLabel: 'Pagination',
   pagerPageSize: 'Rows per page',
   pagerAuto: 'Fit',
   pagerRows: '{first}–{last} of {total}',
+  pagerRowsOpen: '{first}–{last}',
   pagerNoRows: 'No rows to page',
   pagerPage: 'Page',
   pagerOf: 'of {pages}',
@@ -113,6 +114,7 @@ export const DEFAULT_MESSAGES = {
   pagerNext: 'Next page',
   pagerLast: 'Last page',
   pagerAnnounce: 'Page {page} of {pages}, rows {first} to {last} of {total}',
+  pagerAnnounceOpen: 'Page {page}',
   // Quick slice: a condition and a value list on one column
   filterModeBoth: 'Condition and values',
   filterClearCondition: 'Clear the condition',
@@ -536,11 +538,6 @@ export const DEFAULT_MESSAGES = {
   // ---- server slice
   serverNoGroups: 'The answer held no groups.',
   serverOpenLimit: 'At most {limit} rows can be open at once. Close some first.',
-  pagerSummary: 'Rows {from} to {to} of {total}',
-  pagerSummaryOpen: 'Rows {from} to {to}',
-  pagerEmpty: 'Rows 0 of 0',
-  pagerSize: 'Rows per page',
-  pagerAnnounceOpen: 'Page {page}',
   detailLoading: 'Loading details',
   detailLoaded: 'Details loaded',
   detailError: 'The details could not be loaded.',

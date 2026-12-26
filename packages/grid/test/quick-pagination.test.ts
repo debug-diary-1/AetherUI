@@ -781,7 +781,7 @@ describe('ae-grid pagination', () => {
       expect(grid.view.pagination).to.equal(undefined);
     });
 
-    it('asks a server only for the rows of the page', async () => {
+    it('asks a server for the page: the rows of the page are the rows of the view', async () => {
       const grid = await mount(
         { columns: peopleColumns, rowId: 'id' },
         { width: 900, height: 400 },
@@ -806,19 +806,28 @@ describe('ae-grid pagination', () => {
       grid.remote = { rowCount: 5000 };
       grid.pagination = { pageSize: 20, page: 101 };
       await grid.whenIdle();
-      await until(() => grid.getCellElement(2000, 'id')?.textContent === 'r2000');
+      await until(() => grid.getCellElement(0, 'id')?.textContent === 'r2000');
       await grid.whenIdle();
-      expect(page(grid)).to.deep.include({
+      expect(page(grid)).to.deep.equal({
         page: 101,
         pageCount: 250,
-        firstRow: 2000,
-        lastRow: 2019,
+        pageSize: 20,
+        rowCount: 5000,
+        from: 2001,
+        to: 2020,
+        firstRow: 0,
+        lastRow: 19,
       });
-      expect(grid.getCellElement(2000, 'id')?.textContent).to.equal('r2000');
-      expect(requests.length).to.be.greaterThan(0);
+      expect(grid.rowCount).to.equal(20);
+      expect(grid.getRow(19)?.rowId).to.equal('r2019');
       expect(
-        requests.every((request) => request.startRow <= 2019 && request.endRow > 2000),
-      ).to.equal(true);
+        requests.map((request) => [
+          request.page,
+          request.pageSize,
+          request.startRow,
+          request.endRow,
+        ]),
+      ).to.deep.equal([[101, 20, 2000, 2020]]);
     });
   });
 

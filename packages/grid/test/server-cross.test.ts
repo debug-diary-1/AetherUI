@@ -36,8 +36,9 @@ describe('ae-grid server features together', () => {
     const table = sales(120);
     const { grid, server } = await serverGrid(
       table,
-      { group: true, pagination: { pageSize: 2 } },
+      { group: true },
       {
+        pagination: { pageSize: 2 },
         group: [{ column: 'country' }],
         selectionMode: 'multiple',
         detail: { remote: true, columns: orderColumns },
@@ -59,11 +60,11 @@ describe('ae-grid server features together', () => {
     await settle(grid, server);
     const details = () => server.requests.filter((request) => request.detailOf !== undefined);
     expect(details().map((request) => request.detailOf)).to.deep.equal([first[1]]);
-    grid.page = 1;
+    grid.goToPage(2);
     await settle(grid, server);
     expect(shown(grid)).to.deep.equal([`> ${String(groups[2].key)}`, `> ${String(groups[3].key)}`]);
     expect(grid.getDetailElement(first[1])).to.equal(null);
-    grid.page = 0;
+    grid.goToPage(1);
     await settle(grid, server);
     expect(shown(grid)).to.deep.equal([
       `> ${String(groups[0].key)}`,
@@ -74,7 +75,7 @@ describe('ae-grid server features together', () => {
     expect((grid.getDetailElement(first[1]) as AeGrid).tagName).to.equal('AE-GRID');
     expect(details().length).to.equal(1);
     expect(grid.selectedRowIds).to.deep.equal([first[1], first[2]]);
-    expect(grid.view.page).to.equal(undefined);
+    expect(grid.view.pagination).to.equal(undefined);
     expect(grid.view.detailExpanded).to.deep.equal([first[1]]);
     expect(grid.view.expansion).to.deep.equal({
       default: 'collapsed',
@@ -232,8 +233,8 @@ describe('ae-grid server features together', () => {
     const table = sales(60);
     const { grid, server } = await serverGrid(
       table,
-      { group: true, pagination: { pageSize: 3 } },
-      { group: [{ column: 'country' }] },
+      { group: true },
+      { group: [{ column: 'country' }], pagination: { pageSize: 3 } },
     );
     grid.setRowExpanded(1, true);
     await settle(grid, server);
@@ -245,9 +246,9 @@ describe('ae-grid server features together', () => {
     await settle(grid, server);
     expect(shown(grid)).to.deep.equal(before);
     expect(root(grid).querySelector('[part="pager"]') !== null).to.equal(true);
-    grid.page = 1;
+    grid.goToPage(2);
     await settle(grid, server);
-    expect(grid.pageInfo?.page).to.equal(1);
+    expect(grid.getPage()?.page).to.equal(2);
     expect(grid.rowCount).to.equal(3);
   });
 
@@ -255,18 +256,19 @@ describe('ae-grid server features together', () => {
     const table = sales(60);
     const { grid, server } = await serverGrid(
       table,
-      { group: true, pagination: { pageSize: 5 } },
-      { group: [{ column: 'country' }] },
+      { group: true },
+      { group: [{ column: 'country' }], pagination: { pageSize: 5 } },
     );
     expect(grid.getAttribute('role')).to.equal('treegrid');
     expect(root(grid).querySelector('[part="pager"]') !== null).to.equal(true);
     grid.remote = { debounce: 0 };
+    grid.pagination = false;
     await settle(grid, server);
-    // The server does not group: plain rows, no pager.
+    // The server does not group and rows are not paged: plain rows, no pager.
     expect(grid.getAttribute('role')).to.equal('grid');
     expect(grid.getRow(0)?.rowId).to.equal('s0');
     expect(root(grid).querySelector('[part="pager"]')).to.equal(null);
-    expect(grid.pageInfo).to.equal(null);
+    expect(grid.getPage()).to.equal(null);
     expect(root(grid).querySelectorAll('[aria-level]').length).to.equal(0);
     grid.remote = null;
     grid.data = table.slice(0, 6);
@@ -286,8 +288,8 @@ describe('ae-grid server features together', () => {
     const table = sales(60);
     const { grid, server } = await serverGrid(
       table,
-      { group: true, pagination: { pageSize: 3 } },
-      { group: [{ column: 'country' }], dir: 'rtl' },
+      { group: true },
+      { group: [{ column: 'country' }], dir: 'rtl', pagination: { pageSize: 3 } },
     );
     grid.setAttribute('dir', 'rtl');
     await settle(grid, server);
@@ -298,7 +300,7 @@ describe('ae-grid server features together', () => {
     // First, Previous, Next, Last run from the right.
     const lefts = buttons.map((button) => button.getBoundingClientRect().left);
     expect(lefts[0] > lefts[1] && lefts[1] > lefts[2] && lefts[2] > lefts[3]).to.equal(true);
-    expect(left('[part~="pager-summary"]') > lefts[0]).to.equal(true);
+    expect(left('[part~="pager-status"]') > lefts[0]).to.equal(true);
     const toggle = root(grid).querySelector('.group-toggle') as HTMLElement;
     const label = root(grid).querySelector('.group-label') as HTMLElement;
     expect(toggle.getBoundingClientRect().left > label.getBoundingClientRect().left).to.equal(true);

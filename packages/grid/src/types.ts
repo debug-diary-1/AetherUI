@@ -678,22 +678,20 @@ export interface AeGridView {
    * pager. Present only while `pagination` is on and one of the two differs from its start.
    */
   pagination?: { page?: number; pageSize?: number | 'auto' };
-  /** Server slice: the page on display (zero-based). Present only with `remote.pagination`, when not 0. */
-  page?: number;
-  /** Server slice: rows per page. Present only when it differs from `remote.pagination.pageSize`. */
-  pageSize?: number;
 }
 
 // ---------------------------------------------------------------- quick slice: pagination
 
 /**
- * Rows shown one page at a time, with a pager under the rows. Sorting, filtering and grouping
- * work on all rows; a page is a part of their result.
+ * Rows shown one page at a time, with a pager under the rows: one setting for local rows and
+ * for server-side rows. With local rows, sorting, filtering and grouping work on all rows and a
+ * page is a part of their result. With `remote` the server sends one page at a time.
  */
 export interface AeGridPagination {
   /**
    * Rows of a page: a whole number from 1 to 1,000,000 (default 100), or `"auto"` for as many
-   * rows as fit the grid's height, so that a page never scrolls.
+   * rows as fit the grid's height, so that a page never scrolls. With server-side rows: at most
+   * 1,000, and `"auto"` is refused (pages of 100 rows).
    */
   pageSize?: number | 'auto';
   /** The page to show, counted from 1. Default 1. A page past the last one shows the last one. */
@@ -708,25 +706,35 @@ export interface AeGridPagination {
   /**
    * While rows are grouped or a tree: `true` (default) counts top-level rows, and a page holds
    * `pageSize` of them together with every row open under them, so a group is never cut by a
-   * page. `false` counts every displayed row; an open group may go on to the next page.
+   * page. `false` counts every displayed row; an open group may go on to the next page. A
+   * server's groups are always paged by top-level row.
    */
   keepGroups?: boolean;
 }
 
-/** What `getPage()` and `ae-grid-page-change` report. */
+/** What `getPage()` and `ae-grid-page-change` report, for local rows and server-side rows alike. */
 export interface AeGridPageInfo {
   /** The page on display, counted from 1. */
   page: number;
-  /** Number of pages; at least 1. */
-  pageCount: number;
+  /**
+   * Number of pages; at least 1. `null` with server-side rows while the server has not said how
+   * many rows there are.
+   */
+  pageCount: number | null;
   /** Rows of a page (the resolved number when `pageSize` is `"auto"`). */
   pageSize: number;
-  /** Rows that are divided into pages: displayed rows, or top-level rows with `keepGroups`. */
-  rowCount: number;
+  /**
+   * Rows that are divided into pages: displayed rows, or top-level rows with `keepGroups` and
+   * with a server's groups. `null` with server-side rows while their number is unknown.
+   */
+  rowCount: number | null;
   /** Numbers of the first and last of them on this page, counted from 1; 0 when there are none. */
   from: number;
   to: number;
-  /** View indices of the first and last row of the page; -1 when the page is empty. */
+  /**
+   * View indices of the first and last row of the page; -1 when the page is empty. With
+   * server-side rows the view holds the rows of the page only, so `firstRow` is 0.
+   */
   firstRow: number;
   lastRow: number;
 }
@@ -960,10 +968,8 @@ export interface AeGridViewChangeEventDetail {
     | 'column-groups'
     // Side bar slice
     | 'side-bar'
-    // Quick slice
-    | 'pagination'
-    // server slice
-    | 'page';
+    // The page or the page size (`pagination`)
+    | 'pagination';
   source: AeGridChangeSource;
 }
 
@@ -1344,12 +1350,6 @@ export interface AeGridRemote {
    * Default field `"childCount"`. `true` is `{}`. Default `false`.
    */
   tree?: boolean | { childCountField?: string };
-  /**
-   * Show the result in pages: only the rows of `grid.page` are displayed, with a pager under the
-   * rows. `pageSize` 1 to 1000 (default 100); `pageSizes` are the sizes the pager offers (at
-   * most 12, default 25, 50, 100, 250). `true` is `{}`. Default `false`.
-   */
-  pagination?: boolean | { pageSize?: number; pageSizes?: number[] };
 }
 
 /** One entry of `pivotSort` in a rows request: what a sort on a generated pivot column means. */
@@ -1407,8 +1407,9 @@ export interface AeGridRowsRequestEventDetail {
   /** `remote.pivot`: the entries of `sort` that name generated columns, read back. */
   pivotSort?: AeGridRowsPivotSort[];
   /**
-   * `remote.pagination`: the page on display (zero-based) and its size. A request for rows of the
-   * top level then asks for exactly that page: `startRow` is `page * pageSize`.
+   * While the grid's `pagination` is on: the page on display (counted from 1) and its size. A
+   * request for rows of the top level then asks for exactly that page: `startRow` is
+   * `(page - 1) * pageSize`.
    */
   page?: number;
   pageSize?: number;
@@ -1528,29 +1529,6 @@ export interface AeGridRowChangesResult {
   removed: number;
   /** Entries that named no loaded row, group or level, or were not objects. */
   missed: number;
-}
-
-/** Where a paged grid is (`grid.pageInfo`). */
-export interface AeGridRemotePageInfo {
-  /** Zero-based. */
-  page: number;
-  pageSize: number;
-  /** `null` while the number of rows is unknown. */
-  pageCount: number | null;
-  rowCount: number | null;
-  /** One-based positions of the page's first and last row in the result; 0 while it is empty. */
-  firstRow: number;
-  lastRow: number;
-  pageSizes: number[];
-}
-
-/** Detail of `ae-grid-page-change`. */
-export interface AeGridRemotePageChangeEventDetail {
-  page: number;
-  pageSize: number;
-  pageCount: number | null;
-  rowCount: number | null;
-  source: AeGridChangeSource;
 }
 
 /** Detail of `ae-grid-filter-values-request`: a filter panel needs the distinct values of a column. */

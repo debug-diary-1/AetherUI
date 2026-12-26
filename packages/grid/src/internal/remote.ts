@@ -28,8 +28,12 @@ import type {
 } from './contracts.js';
 import { ROW_REMOTE_ERROR, ROW_SERVER_GROUP, ROW_SERVER_TOTAL } from './contracts.js';
 import { toEpoch } from './format.js';
-import { createPager } from './pager.js';
-import type { Pager } from './pager.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE as MAX_LOCAL_PAGE_SIZE,
+  MAX_SERVER_PAGE_SIZE as MAX_PAGE_SIZE,
+} from './pagination.js';
+import type { PageSource, ServerPaging } from './pagination.js';
 import { SelectionModel } from './selection.js';
 import { createLevelsUi } from './server-levels.js';
 import type { LevelsUi } from './server-levels.js';
@@ -59,8 +63,6 @@ import type {
   AeGridFilters,
   AeGridGroupItem,
   AeGridGroupKey,
-  AeGridRemotePageChangeEventDetail,
-  AeGridRemotePageInfo,
   AeGridPivot,
   AeGridPivotRowInfo,
   AeGridRemote,
@@ -95,10 +97,6 @@ const MAX_MESSAGE = 300;
 const VALUES_TIMEOUT = 30_000;
 const MAX_VALUE_REQUESTS = 16;
 const MAX_LABELS = 50_000;
-/** Pagination: rows of a page, and how many page sizes the pager offers. */
-export const DEFAULT_PAGE_SIZE = 100;
-export const MAX_PAGE_SIZE = 1000;
-export const MAX_PAGE_SIZES = 12;
 /** Most open rows whose state differs from the default that are remembered (and stored in a view). */
 export const MAX_SERVER_TOGGLED = 2000;
 /** Most generated columns a server's pivot may describe (the cap of a pivot computed here). */
@@ -121,7 +119,8 @@ interface Config {
   group: boolean;
   pivot: boolean;
   tree: { childCountField: string } | null;
-  pagination: { pageSize: number; pageSizes: number[] } | null;
+  /** The grid's `pagination` as the pagination layer hands it over; not a key of `remote`. */
+  pagination: ServerPaging | null;
 }
 
 interface AggregateRef {
@@ -262,34 +261,6 @@ function flag(value: unknown, what: string): boolean {
   return value === true;
 }
 
-function normalizePagination(input: unknown): Config['pagination'] {
-  if (input === undefined || input === null || input === false) return null;
-  if (input !== true && !isObject(input)) {
-    warn('remote.pagination must be true or { pageSize, pageSizes } and was ignored');
-    return null;
-  }
-  const raw = input === true ? {} : input;
-  const pageSize = clampInt(
-    raw.pageSize,
-    1,
-    MAX_PAGE_SIZE,
-    DEFAULT_PAGE_SIZE,
-    'remote.pagination.pageSize',
-  );
-  const sizes = new Set<number>();
-  if (Array.isArray(raw.pageSizes)) {
-    for (const entry of raw.pageSizes.slice(0, 100) as unknown[]) {
-      if (typeof entry !== 'number' || !Number.isFinite(entry)) continue;
-      const size = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.round(entry)));
-      if (sizes.size < MAX_PAGE_SIZES) sizes.add(size);
-    }
-  } else if (raw.pageSizes !== undefined && raw.pageSizes !== null) {
-    warn('remote.pagination.pageSizes must be an array of numbers and was ignored');
-  }
-  if (sizes.size === 0) for (const size of [25, 50, 100, 250]) sizes.add(size);
-  return { pageSize, pageSizes: [...sizes].sort((a, b) => a - b) };
-}
-
 function normalize(input: unknown): Config | null {
   if (input === null || input === undefined || input === false) return null;
   if (!isObject(input)) {
@@ -328,8 +299,15 @@ function normalize(input: unknown): Config | null {
     group: flag(input.group, 'remote.group'),
     pivot: flag(input.pivot, 'remote.pivot'),
     tree,
-    pagination: normalizePagination(input.pagination),
+    pagination: null,
   };
+}
+
+/** `remote.pagination` is not a setting: pages are the grid's `pagination`, for any rows. */
+function refusePagination(input: unknown): void {
+  if (isObject(input) && input.pagination !== undefined) {
+    warn('remote.pagination is not a setting; set the pagination property of the grid instead');
+  }
 }
 
 /** The settings as the property reports them: what the server does is listed only when it does. */
@@ -344,12 +322,6 @@ function publicConfig(config: Config): AeGridRemote {
   if (config.group) out.group = true;
   if (config.pivot) out.pivot = true;
   if (config.tree) out.tree = { ...config.tree };
-  if (config.pagination) {
-    out.pagination = {
-      pageSize: config.pagination.pageSize,
-      pageSizes: config.pagination.pageSizes.slice(),
-    };
-  }
   return out;
 }
 
@@ -529,10 +501,16 @@ export interface RemoteLayer extends GridLayer {
   pivotInfo(rowIndex: number): AeGridPivotRowInfo | null;
   /** Add, replace and remove rows in the loaded blocks without asking the server. */
   applyChanges(changes: unknown): AeGridRowChangesResult;
-  /** Pagination: where the grid is, or null when rows are not paged. */
-  readonly pageInfo: AeGridRemotePageInfo | null;
-  setPage(page: unknown, source: AeGridChangeSource): boolean;
-  setPageSize(size: unknown, source: AeGridChangeSource): boolean;
+  /**
+   * Pages: the grid's `pagination` as it applies to a server (null: rows are not paged). With
+   * it a block is a page and the view holds the rows of one page. `restart` goes to the page the
+   * setting names, or the first. Returns whether the rows have to be asked for again.
+   */
+  setPaging(paging: ServerPaging | null, restart: boolean): boolean;
+  /** Where the pages are, for the pagination layer, which owns the pager and the event. */
+  readonly paging: PageSource;
+  /** Called when the page, its size or the number of pages may have changed. */
+  onPage: ((source: AeGridChangeSource) => void) | null;
   /** The pivot layer's door: called with a server's pivot columns; returns their ids in order. */
   bindPivot(apply: (result: ServerPivotResult | null) => string[]): void;
   /**
@@ -591,9 +569,8 @@ export function remoteLayer(): RemoteLayer {
   // Pagination
   let page = 0;
   let pageSize = DEFAULT_PAGE_SIZE;
-  let pager: Pager | null = null;
+  let paging: ServerPaging | null = null;
   let pageSource: AeGridChangeSource = 'api';
-  let pageReported = '';
   /** A view was assigned: its page is not reset by the query it also sets. */
   let pageFromView = false;
   /** The page of a view that was assigned while rows were not paged. */
@@ -855,7 +832,8 @@ export function remoteLayer(): RemoteLayer {
       detail.parentIds = path.slice() as AeGridRowId[];
     }
     if (view.config.pagination) {
-      detail.page = page;
+      // Counted from 1, like every page the grid's interface names.
+      detail.page = page + 1;
       detail.pageSize = pageSize;
     }
     return detail;
@@ -1615,7 +1593,7 @@ export function remoteLayer(): RemoteLayer {
     s.invalidate();
   }
 
-  function pageInfoOf(view: ServerView): AeGridRemotePageInfo {
+  function pageInfoOf(view: ServerView): NonNullable<ReturnType<PageSource['info']>> {
     const root = view.store.root;
     const first = page * pageSize;
     const shown = Math.max(0, Math.min(pageSize, root.count - first));
@@ -1624,55 +1602,36 @@ export function remoteLayer(): RemoteLayer {
       pageSize,
       pageCount: pageCount(view),
       rowCount: root.known ? root.count : null,
-      firstRow: shown > 0 ? first + 1 : 0,
-      lastRow: first + shown,
-      pageSizes: (view.config.pagination as NonNullable<Config['pagination']>).pageSizes.slice(),
+      from: shown > 0 ? first + 1 : 0,
+      to: shown > 0 ? first + shown : 0,
     };
   }
 
-  /** Bring the pager in line, and report a page that changed. */
+  /** The pagination layer shows the page and tells the page of the document about it. */
   function syncPage(): void {
-    const h = host;
-    if (!h) return;
-    const view = live();
-    const paged = view && view.config.pagination ? view : null;
-    if (!paged) {
-      pager?.sync(null);
-      pageReported = '';
+    const by = pageSource;
+    pageSource = 'api';
+    if (current && current.config.pagination) layer.onPage?.(by);
+  }
+
+  /** `pagination` was set, or `remote` was: where the pages start. */
+  function adoptPaging(was: ServerPaging | null, restart: boolean): void {
+    const now = config ? config.pagination : null;
+    if (!now) {
+      page = 0;
       return;
     }
-    if (!pager) {
-      pager = createPager(h, {
-        goTo: (to) => layer.setPage(to, 'user'),
-        setSize: (size) => layer.setPageSize(size, 'user'),
-      });
+    if (restart || !was || was.pageSize !== now.pageSize) pageSize = now.pageSize;
+    if (restart || !was) {
+      page = now.page ?? 0;
+      // A view that was assigned before rows were paged said where to be.
+      if (!was && heldPage) {
+        if (heldPage.pageSize !== undefined) pageSize = heldPage.pageSize;
+        if (heldPage.page !== undefined) page = heldPage.page;
+        pageFromView = true;
+      }
     }
-    const info = pageInfoOf(paged);
-    pager.sync(info);
-    const json = JSON.stringify([info.page, info.pageSize, info.pageCount, info.rowCount]);
-    if (json === pageReported) return;
-    const first = pageReported === '';
-    const moved =
-      !first &&
-      JSON.stringify(JSON.parse(pageReported).slice(0, 2)) !==
-        JSON.stringify([info.page, info.pageSize]);
-    pageReported = json;
-    if (first) return;
-    h.emit('ae-grid-page-change', {
-      page: info.page,
-      pageSize: info.pageSize,
-      pageCount: info.pageCount,
-      rowCount: info.rowCount,
-      source: pageSource,
-    } satisfies AeGridRemotePageChangeEventDetail);
-    if (moved) {
-      announce(
-        info.pageCount === null
-          ? h.msg('pagerAnnounceOpen', { page: info.page + 1 })
-          : h.msg('pagerAnnounce', { page: info.page + 1, pages: info.pageCount }),
-      );
-    }
-    pageSource = 'api';
+    heldPage = null;
   }
 
   /** Show another page of the same server view. */
@@ -1692,8 +1651,48 @@ export function remoteLayer(): RemoteLayer {
       h.setActive(0, active.col.col.id, false, true);
     }
     h.repaint(true);
-    h.viewChanged('page', source);
+    h.viewChanged('pagination', source);
     syncPage();
+  }
+
+  function setPage(input: number, source: AeGridChangeSource): boolean {
+    const view = current;
+    if (!view || !view.config.pagination) return false;
+    if (typeof input !== 'number' || !Number.isFinite(input)) {
+      warn(`page ${describe(input)} is not a page number and was ignored`);
+      return false;
+    }
+    const count = pageCount(view);
+    const max = count === null ? Math.floor((MAX_REMOTE_ROWS - 1) / pageSize) : count - 1;
+    const next = Math.max(0, Math.min(max, Math.floor(input)));
+    if (next === page) return false;
+    page = next;
+    turnPage(view, source);
+    return true;
+  }
+
+  function setPageSize(input: number, source: AeGridChangeSource): boolean {
+    const view = current;
+    if (!view || !view.config.pagination) return false;
+    if (typeof input !== 'number' || !Number.isFinite(input)) {
+      warn(`pageSize ${describe(input)} is not a number and was ignored`);
+      return false;
+    }
+    const next = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.round(input)));
+    if (next === pageSize) return false;
+    // The page that holds the row that was first on display.
+    const first = page * pageSize;
+    pageSize = next;
+    page = Math.floor(first / next);
+    const old = view.store.root;
+    const fresh = createView(view.store.idField, view.state, view.json, view.plan);
+    fresh.store.root.count = old.count;
+    fresh.store.root.known = old.known;
+    fresh.store.root.seenEnd = old.seenEnd;
+    setCurrent(fresh);
+    syncPivot(fresh);
+    turnPage(fresh, source, view.source);
+    return true;
   }
 
   // ---------------------------------------------------------------- rows added and removed
@@ -1945,24 +1944,10 @@ export function remoteLayer(): RemoteLayer {
     configure(input) {
       const was = config;
       config = normalize(input);
+      refusePagination(input);
       stale = true;
-      if (config && config.pagination) {
-        const sizeChanged =
-          !was?.pagination || was.pagination.pageSize !== config.pagination.pageSize;
-        if (sizeChanged) pageSize = config.pagination.pageSize;
-        if (!was?.pagination) {
-          page = 0;
-          // A view that was assigned before rows were paged said where to be.
-          if (heldPage) {
-            if (heldPage.pageSize !== undefined) pageSize = heldPage.pageSize;
-            if (heldPage.page !== undefined) page = heldPage.page;
-            pageFromView = true;
-          }
-        }
-        heldPage = null;
-      } else {
-        page = 0;
-      }
+      if (config) config.pagination = paging;
+      adoptPaging(was ? was.pagination : null, false);
       if (!config) {
         for (const [id, entry] of pending) cancel(id, entry.at, 'view');
         setCurrent(null);
@@ -1978,8 +1963,16 @@ export function remoteLayer(): RemoteLayer {
         const plan = current && !stale ? current.plan : planOf(lastExtras);
         const state = current ? current.state : queryState(null);
         const next = createView(idField, state, JSON.stringify(state), plan);
+        // The same rows, read again or paged another way: their number is the best guess.
+        if (current && current.config === config) {
+          next.store.root.count = current.store.root.count;
+          next.store.root.known = current.store.root.known;
+          next.store.root.seenEnd = current.store.root.seenEnd;
+        }
         stale = false;
         setCurrent(next);
+        // A page that is not the first is asked for also while nobody knows how many there are.
+        clampPage(next);
         syncPivot(next);
       }
       return (current as ServerView).source;
@@ -2270,48 +2263,22 @@ export function remoteLayer(): RemoteLayer {
 
     applyChanges,
 
-    get pageInfo() {
-      return current && current.config.pagination ? pageInfoOf(current) : null;
-    },
+    onPage: null,
 
-    setPage(input, source) {
-      const view = current;
-      if (!view || !view.config.pagination) return false;
-      if (typeof input !== 'number' || !Number.isFinite(input)) {
-        warn(`page ${describe(input)} is not a page number and was ignored`);
-        return false;
-      }
-      const count = pageCount(view);
-      const max = count === null ? Math.floor((MAX_REMOTE_ROWS - 1) / pageSize) : count - 1;
-      const next = Math.max(0, Math.min(max, Math.floor(input)));
-      if (next === page) return false;
-      page = next;
-      turnPage(view, source);
+    setPaging(next, restart) {
+      const was = config ? config.pagination : null;
+      paging = next;
+      if (!config) return false;
+      config.pagination = next;
+      adoptPaging(was, restart);
+      stale = true;
       return true;
     },
 
-    setPageSize(input, source) {
-      const view = current;
-      if (!view || !view.config.pagination) return false;
-      if (typeof input !== 'number' || !Number.isFinite(input)) {
-        warn(`pageSize ${describe(input)} is not a number and was ignored`);
-        return false;
-      }
-      const next = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.round(input)));
-      if (next === pageSize) return false;
-      // The page that holds the row that was first on display.
-      const first = page * pageSize;
-      pageSize = next;
-      page = Math.floor(first / next);
-      const old = view.store.root;
-      const fresh = createView(view.store.idField, view.state, view.json, view.plan);
-      fresh.store.root.count = old.count;
-      fresh.store.root.known = old.known;
-      fresh.store.root.seenEnd = old.seenEnd;
-      setCurrent(fresh);
-      syncPivot(fresh);
-      turnPage(fresh, source, view.source);
-      return true;
+    paging: {
+      info: () => (current && current.config.pagination ? pageInfoOf(current) : null),
+      goTo: (to, source) => setPage(to, source),
+      setSize: (size, source) => setPageSize(size, source),
     },
 
     bindPivot(apply) {
@@ -2347,10 +2314,6 @@ export function remoteLayer(): RemoteLayer {
               }
             : undefined;
       }
-      if (current.config.pagination) {
-        if (page > 0) state.page = page;
-        if (pageSize !== current.config.pagination.pageSize) state.pageSize = pageSize;
-      }
       return state;
     },
 
@@ -2382,22 +2345,26 @@ export function remoteLayer(): RemoteLayer {
         typeof value === 'number' && Number.isFinite(value)
           ? Math.min(MAX_REMOTE_ROWS, Math.max(0, Math.floor(value)))
           : undefined;
-      if (view.page !== undefined && typeof view.page !== 'number') {
-        warn('view.page must be a number and was ignored');
-      }
-      if (view.pageSize !== undefined && typeof view.pageSize !== 'number') {
-        warn('view.pageSize must be a number and was ignored');
-      }
+      // `view.pagination` is `{ page, pageSize }` with the page counted from 1; the pagination
+      // layer says what is wrong with one that is not.
+      const saved = isObject(view.pagination) ? view.pagination : {};
+      const wholeIn = (value: unknown, max: number): number | undefined =>
+        typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max
+          ? value
+          : undefined;
+      const namedPage = wholeIn(saved.page, Number.MAX_SAFE_INTEGER);
+      const savedPage = namedPage === undefined ? undefined : pageOf(namedPage - 1);
+      const savedSize = sizeOf(wholeIn(saved.pageSize, MAX_LOCAL_PAGE_SIZE));
       if (!c || !c.pagination) {
         // Kept for when rows are paged: `view` may be assigned before `remote`.
-        const held = { page: pageOf(view.page), pageSize: sizeOf(view.pageSize) };
+        const held = { page: savedPage, pageSize: savedSize };
         heldPage = held.page === undefined && held.pageSize === undefined ? null : held;
       }
       if (!c) return false;
       let moved = false;
       if (c.pagination) {
-        const size = sizeOf(view.pageSize) ?? c.pagination.pageSize;
-        const to = pageOf(view.page) ?? 0;
+        const size = savedSize ?? c.pagination.pageSize;
+        const to = savedPage ?? 0;
         moved = size !== pageSize || to !== page;
         // Another page size is another store: its blocks are the pages.
         if (size !== pageSize) stale = true;

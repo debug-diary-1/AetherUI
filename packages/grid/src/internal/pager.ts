@@ -1,209 +1,195 @@
 /**
- * Server slice: the pager, the strip of controls under the rows that moves between pages.
+ * The pager, the bar under the rows that shows which page of rows is on display and turns the
+ * pages. It knows nothing about where the pages come from: it draws a `PagerState` and reports
+ * what the user asked for through `PagerActions`. The pagination layer is its only user, for
+ * pages cut from local rows and for pages a server sends alike; a server may not have said yet
+ * how many rows there are, and then the counts are `null`.
  *
- * It knows nothing about where pages come from: whoever pages rows (the remote layer, for pages
- * a server delivers) gives it a `PagerModel` to show and two actions to call. It draws that model
- * and nothing else, so a second owner of pages can drive the same strip.
- *
- * The grid element is `role="grid"` and may only own rows, so the strip is a cell of a chrome row
- * after the rows (`Chrome.foot`); its controls are native buttons, a select and a number field,
- * reached with Tab after the grid.
+ * The controls are native: a `select` for the page size, buttons for first, previous, next and
+ * last, and a number field for the page. A button that cannot be used is `aria-disabled` and
+ * stays focusable, so focus is not lost on the last page.
  */
-import { chromeOf } from './chrome.js';
-import type { GridHost } from './contracts.js';
 import { h } from './popup.js';
+import type { Msg } from './messages.js';
 
-/** What a pager shows. Counts that are not known yet are null. */
-export interface PagerModel {
-  /** Zero-based. */
+export interface PagerState {
+  /** One-based page on display. */
   page: number;
-  pageSize: number;
+  /** At least 1; null while the number of rows is unknown. */
   pageCount: number | null;
-  rowCount: number | null;
-  /** One-based positions of the first and last row of the page in the whole result; 0 when empty. */
-  firstRow: number;
-  lastRow: number;
-  /** The sizes offered; the current size is shown also when it is not among them. */
-  pageSizes: number[];
+  /** Rows a page holds; shown as chosen in the size list. */
+  pageSize: number;
+  /** The size is the number of rows that fit the grid's height. */
+  auto: boolean;
+  /** Sizes offered, ascending; empty for no size list. */
+  sizes: readonly number[];
+  /** Whether the size list also offers the size that fits the height. */
+  offerAuto: boolean;
+  /**
+   * Paged rows in all pages (null while unknown), and the one-based numbers of the first and
+   * last on this page (0 when the page is empty).
+   */
+  total: number | null;
+  from: number;
+  to: number;
 }
 
 export interface PagerActions {
   goTo(page: number): void;
-  setSize(size: number): void;
+  setSize(size: number | 'auto'): void;
 }
 
-export interface Pager {
-  /** Show this model; null takes the strip away. */
-  sync(model: PagerModel | null): void;
+export interface PagerBar {
+  readonly el: HTMLElement;
+  update(state: PagerState): void;
 }
 
-/** Height of the strip: a CSS length. */
-const FOOT_HEIGHT = 'var(--ae-grid-pager-height, 2.5rem)';
+const STEPS = [
+  ['first', 'pagerFirst', '\u00ab'],
+  ['previous', 'pagerPrevious', '\u2039'],
+  ['next', 'pagerNext', '\u203a'],
+  ['last', 'pagerLast', '\u00bb'],
+] as const;
 
-export function createPager(host: GridHost, actions: PagerActions): Pager {
-  let root: HTMLElement | null = null;
-  let summary: HTMLElement;
-  let sizeLabel: HTMLElement;
-  let size: HTMLSelectElement;
-  let pageLabel: HTMLElement;
-  let input: HTMLInputElement;
-  let ofLabel: HTMLElement;
-  let first: HTMLButtonElement;
-  let previous: HTMLButtonElement;
-  let next: HTMLButtonElement;
-  let last: HTMLButtonElement;
-  let shown: PagerModel | null = null;
-  let key = '';
-  let integers: Intl.NumberFormat | null = null;
-  let integersLocale = '\u0000';
+export function pagerBar(
+  msg: Msg,
+  number: (value: number) => string,
+  actions: PagerActions,
+  id: string,
+): PagerBar {
+  const el = h('div', 'pager', { part: 'pager', role: 'group', 'aria-label': msg('pagerLabel') });
+  let shown: PagerState | null = null;
 
-  function integer(value: number): string {
-    const locale = String((host.element as { locale?: string }).locale ?? '');
-    if (!integers || locale !== integersLocale) {
-      integersLocale = locale;
-      try {
-        integers = new Intl.NumberFormat(locale || undefined);
-      } catch {
-        integers = new Intl.NumberFormat();
-      }
+  const sizeLabel = h('label', 'pager-size-label', { for: `${id}-size` }, msg('pagerPageSize'));
+  const size = h('select', 'popup-input pager-size', { part: 'pager-size', id: `${id}-size` });
+  const sizeBox = h('span', 'pager-group pager-size-box');
+  sizeBox.append(sizeLabel, size);
+  size.addEventListener('change', () => {
+    const value = size.value === 'auto' ? 'auto' : Number(size.value);
+    if (value === 'auto' || (Number.isInteger(value) && value >= 1)) actions.setSize(value);
+  });
+
+  // What is on the page, in words; said by the grid's live region when the page turns.
+  const status = h('span', 'pager-status', { part: 'pager-status' });
+
+  const buttons = new Map<string, HTMLButtonElement>();
+  for (const [name, label, glyph] of STEPS) {
+    const button = h('button', 'pager-button', {
+      part: 'pager-button',
+      type: 'button',
+      'data-go': name,
+      'aria-label': msg(label),
+      title: msg(label),
+    });
+    button.appendChild(h('span', 'pager-glyph', { 'aria-hidden': 'true' }, glyph));
+    button.addEventListener('click', () => {
+      if (!shown || button.getAttribute('aria-disabled') === 'true') return;
+      const page =
+        name === 'first'
+          ? 1
+          : name === 'previous'
+            ? shown.page - 1
+            : name === 'next'
+              ? shown.page + 1
+              : (shown.pageCount ?? shown.page);
+      actions.goTo(page);
+    });
+    buttons.set(name, button);
+  }
+
+  const pageLabel = h('label', 'pager-page-label', { for: `${id}-page` }, msg('pagerPage'));
+  const page = h('input', 'popup-input pager-page', {
+    part: 'pager-page',
+    id: `${id}-page`,
+    type: 'number',
+    inputmode: 'numeric',
+    min: '1',
+    step: '1',
+  });
+  const pageOf = h('span', 'pager-of', { id: `${id}-of` });
+  page.setAttribute('aria-describedby', `${id}-of`);
+  const commit = () => {
+    if (!shown) return;
+    const wanted = Math.floor(Number(page.value));
+    // Not a page: the field shows the page on display again.
+    if (page.value.trim() === '' || !Number.isFinite(wanted)) {
+      page.value = String(shown.page);
+      return;
     }
-    return integers.format(value);
-  }
+    const to = Math.min(shown.pageCount ?? Infinity, Math.max(1, wanted));
+    // The page on display: nothing turns, and the field says so again.
+    if (to === shown.page) page.value = String(shown.page);
+    else actions.goTo(to);
+  };
+  page.addEventListener('change', commit);
+  page.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commit();
+    } else if (event.key === 'Escape' && shown) {
+      // What was typed is given up; the key still reaches the grid.
+      page.value = String(shown.page);
+    }
+  });
+  const pageBox = h('span', 'pager-group pager-page-box');
+  pageBox.append(pageLabel, page, pageOf);
 
-  function button(name: string, to: () => number): HTMLButtonElement {
-    const el = h('button', `pager-button pager-${name}`, { type: 'button', part: 'pager-button' });
-    el.append(h('span', 'pager-glyph', { 'aria-hidden': 'true' }));
-    el.addEventListener('click', () => {
-      if (!shown || el.getAttribute('aria-disabled') === 'true') return;
-      actions.goTo(to());
-    });
-    return el;
-  }
+  const steps = h('span', 'pager-group pager-steps');
+  steps.append(
+    buttons.get('first') as HTMLElement,
+    buttons.get('previous') as HTMLElement,
+    pageBox,
+    buttons.get('next') as HTMLElement,
+    buttons.get('last') as HTMLElement,
+  );
+  el.append(sizeBox, status, steps);
 
-  function build(): HTMLElement {
-    const el = h('div', 'pager', { role: 'group', part: 'pager' });
-    summary = h('span', 'pager-summary', { part: 'pager-summary' });
-    sizeLabel = h('label', 'pager-size-label');
-    size = h('select', 'pager-size', { part: 'pager-size' });
-    const sizeText = h('span', 'pager-size-text');
-    sizeLabel.append(sizeText, size);
-    size.addEventListener('change', () => {
-      const value = Number(size.value);
-      if (Number.isFinite(value) && value > 0) actions.setSize(value);
-    });
-    first = button('first', () => 0);
-    previous = button('previous', () => (shown as PagerModel).page - 1);
-    next = button('next', () => (shown as PagerModel).page + 1);
-    last = button('last', () => ((shown as PagerModel).pageCount ?? 1) - 1);
-    pageLabel = h('label', 'pager-page-label');
-    const pageText = h('span', 'pager-page-text');
-    input = h('input', 'pager-page', {
-      part: 'pager-page',
-      type: 'text',
-      inputmode: 'numeric',
-      autocomplete: 'off',
-      size: '4',
-    });
-    pageLabel.append(pageText, input);
-    ofLabel = h('span', 'pager-of');
-    const commit = (): void => {
-      if (!shown) return;
-      const typed = Number(input.value.trim());
-      if (input.value.trim() === '' || !Number.isFinite(typed)) {
-        input.value = String(shown.page + 1);
-        return;
-      }
-      const max = shown.pageCount ?? Infinity;
-      const to = Math.max(1, Math.min(max, Math.floor(typed))) - 1;
-      if (to === shown.page) input.value = String(shown.page + 1);
-      else actions.goTo(to);
-    };
-    input.addEventListener('change', commit);
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        commit();
-      } else if (event.key === 'Escape' && shown) {
-        input.value = String(shown.page + 1);
-      }
-    });
-    const nav = h('span', 'pager-nav');
-    nav.append(first, previous, pageLabel, ofLabel, next, last);
-    el.append(summary, sizeLabel, nav);
-    return el;
-  }
-
-  function enable(el: HTMLButtonElement, on: boolean, label: string): void {
-    // Not the `disabled` attribute: a button that is disabled while it has focus drops the focus
-    // to the page, and the next press of Tab starts at the top of the document.
-    if (on) el.removeAttribute('aria-disabled');
-    else el.setAttribute('aria-disabled', 'true');
-    el.setAttribute('aria-label', label);
-    el.title = label;
-  }
-
+  let sizeKey = '';
   return {
-    sync(model) {
-      const chrome = chromeOf(host);
-      if (!model) {
-        if (!shown) return;
-        shown = null;
-        key = '';
-        chrome.setFoot(null);
-        root?.remove();
-        return;
+    el,
+    update(state) {
+      shown = state;
+      const key = `${state.sizes.join()}|${state.offerAuto}`;
+      if (key !== sizeKey) {
+        sizeKey = key;
+        size.replaceChildren();
+        if (state.offerAuto) size.appendChild(h('option', '', { value: 'auto' }, msg('pagerAuto')));
+        for (const entry of state.sizes) {
+          size.appendChild(h('option', '', { value: String(entry) }, number(entry)));
+        }
       }
-      if (!root) root = build();
-      if (!shown) {
-        chrome.foot.append(root);
-        chrome.setFoot(FOOT_HEIGHT);
-      }
-      shown = model;
-      const msg = host.msg;
-      const locale = String((host.element as { locale?: string }).locale ?? '');
-      const next_ = JSON.stringify([model, locale, msg('pagerLabel'), msg('pagerSummary')]);
-      if (next_ === key) return;
-      key = next_;
-      root.setAttribute('aria-label', msg('pagerLabel'));
-      summary.textContent =
-        model.lastRow === 0
-          ? msg('pagerEmpty')
-          : model.rowCount === null
-            ? msg('pagerSummaryOpen', {
-                from: integer(model.firstRow),
-                to: integer(model.lastRow),
-              })
-            : msg('pagerSummary', {
-                from: integer(model.firstRow),
-                to: integer(model.lastRow),
-                total: integer(model.rowCount),
+      sizeBox.hidden = state.sizes.length === 0;
+      size.value = state.auto ? 'auto' : String(state.pageSize);
+      status.textContent =
+        state.to === 0
+          ? msg('pagerNoRows')
+          : state.total === null
+            ? msg('pagerRowsOpen', { first: number(state.from), last: number(state.to) })
+            : msg('pagerRows', {
+                first: number(state.from),
+                last: number(state.to),
+                total: number(state.total),
               });
-      (sizeLabel.firstChild as HTMLElement).textContent = msg('pagerSize');
-      const sizes = new Set(model.pageSizes);
-      sizes.add(model.pageSize);
-      const wanted = [...sizes].sort((a, b) => a - b);
-      if (wanted.join() !== [...size.options].map((option) => option.value).join()) {
-        size.replaceChildren(
-          ...wanted.map((value) => {
-            const option = h('option', '', { value: String(value) }, integer(value));
-            return option;
-          }),
-        );
+      const atStart = state.page <= 1;
+      // Of a result of unknown length there may be a next page while this one has rows, and
+      // nobody knows the last.
+      const atEnd = state.pageCount === null ? state.to === 0 : state.page >= state.pageCount;
+      for (const [name, button] of buttons) {
+        const off =
+          name === 'first' || name === 'previous'
+            ? atStart
+            : atEnd || (name === 'last' && state.pageCount === null);
+        if (off) button.setAttribute('aria-disabled', 'true');
+        else button.removeAttribute('aria-disabled');
       }
-      size.value = String(model.pageSize);
-      (pageLabel.firstChild as HTMLElement).textContent = msg('pagerPage');
+      if (state.pageCount === null) page.removeAttribute('max');
+      else page.max = String(state.pageCount);
       // Not while the user is typing a page number.
-      if (input !== (root.getRootNode() as ShadowRoot).activeElement || input.value === '') {
-        input.value = String(model.page + 1);
+      if ((el.getRootNode() as ShadowRoot).activeElement !== page || page.value === '') {
+        page.value = String(state.page);
       }
-      ofLabel.textContent =
-        model.pageCount === null ? '' : msg('pagerOf', { pages: integer(model.pageCount) });
-      const back = model.page > 0;
-      const more = model.pageCount === null ? model.lastRow > 0 : model.page < model.pageCount - 1;
-      enable(first, back, msg('pagerFirst'));
-      enable(previous, back, msg('pagerPrevious'));
-      enable(next, more, msg('pagerNext'));
-      enable(last, more && model.pageCount !== null, msg('pagerLast'));
+      pageOf.textContent =
+        state.pageCount === null ? '' : msg('pagerOf', { pages: number(state.pageCount) });
     },
   };
 }

@@ -39,9 +39,18 @@ export const gridStyles = css`
     display: none;
   }
 
+  /*
+   * The root wrapper, defined here and nowhere else. The chrome lies beside it (see
+   * internal/chrome.ts) and the wrapper gives up the space the chrome takes, so everything
+   * inside it keeps its geometry: the advanced filter bar above (--_bar), the side bar at one
+   * side (--_side-start, --_side-end) and the pager below (--_foot). The status bar is inside
+   * the wrapper, at its end.
+   */
   .base {
     position: relative;
-    height: 100%;
+    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
+    margin-block-start: var(--_bar, 0px);
+    margin-inline: var(--_side-start, 0px) var(--_side-end, 0px);
   }
 
   .viewport {
@@ -2873,15 +2882,7 @@ export const gridStyles = css`
 
   /* ---------------------------------------------------------------- advanced filter and side bar slice */
 
-  /*
-   * The chrome is a row beside the root wrapper (see internal/chrome.ts). The wrapper gives up
-   * the space the bar and the side bar take, so everything inside it keeps its geometry.
-   */
-  .base {
-    height: calc(100% - var(--_bar, 0px));
-    margin-block-start: var(--_bar, 0px);
-    margin-inline: var(--_side-start, 0px) var(--_side-end, 0px);
-  }
+  /* The chrome is a row beside the root wrapper (see internal/chrome.ts and .base above). */
 
   .chrome {
     position: absolute;
@@ -3551,21 +3552,25 @@ export const gridStyles = css`
     }
   }
 
-  /* ---------------------------------------------------------------- quick slice: pagination */
+  /* ---------------------------------------------------------------- pagination */
 
   /*
-   * The pager is in the chrome row's foot, under the rows and beside the side bar. The wrapper
-   * gives up its height like it gives up the bar's.
+   * The pager is the foot: a cell of a chrome row of its own after the rows (so Tab reaches it
+   * after them), across the whole width at the bottom of the grid. From the top: the advanced
+   * filter bar, then the rows with the side bar beside them, then the status bar, then the
+   * pager. The wrapper gives up the pager's height like it gives up the bar's (.base), and the
+   * side bar ends above the status bar, which is the last thing inside the wrapper.
    */
-  .base {
-    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
+
+  .chrome-side {
+    inset-block-end: calc(var(--_foot, 0px) + var(--_sbh, 0px));
   }
 
   .chrome-foot {
     position: absolute;
     box-sizing: border-box;
     inset-block-end: 0;
-    inset-inline: var(--_side-start, 0px) var(--_side-end, 0px);
+    inset-inline: 0;
     height: var(--_foot, 0px);
     pointer-events: auto;
     overflow: hidden;
@@ -3665,13 +3670,24 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
 
+    .pager-button {
+      border-color: ButtonText;
+    }
+
     .pager-button[aria-disabled='true'] {
       opacity: 1;
       color: GrayText;
+      border-color: GrayText;
+    }
+
+    .pager-size:focus-visible,
+    .pager-page:focus-visible,
+    .pager-button:focus-visible {
+      outline-color: Highlight;
     }
   }
 
-  /* ---------------------------------------------------------------- end quick slice: pagination */
+  /* ---------------------------------------------------------------- end pagination */
 
   /* ---------------------------------------------------------------- quick slice: rows between grids */
 
@@ -3725,163 +3741,6 @@ export const gridStyles = css`
 
   /* ---------------------------------------------------------------- server slice */
 
-  /*
-   * The pager is a cell of a chrome row after the rows (see internal/chrome.ts and
-   * internal/pager.ts). The wrapper and the side bar give up the height it takes.
-   */
-  .base {
-    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
-  }
-
-  .chrome-side {
-    inset-block-end: var(--_foot, 0px);
-  }
-
-  .chrome-foot {
-    position: absolute;
-    inset-block-end: 0;
-    inset-inline: 0;
-    box-sizing: border-box;
-    height: var(--_foot, 0px);
-    pointer-events: auto;
-    color: var(--ae-grid-pager-fg, var(--ae-grid-chrome-fg, var(--ae-grid-header-fg, var(--_fg))));
-    background: var(
-      --ae-grid-pager-bg,
-      var(
-        --ae-grid-chrome-bg,
-        var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
-      )
-    );
-    border-top: 1px solid var(--ae-grid-header-border-color, var(--_border));
-  }
-
-  .pager {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    box-sizing: border-box;
-    height: 100%;
-    padding: 0 0.5rem;
-    overflow: hidden;
-    font-size: var(--ae-grid-pager-font-size, 0.8125rem);
-    white-space: nowrap;
-  }
-
-  .pager-summary {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .pager-size-label,
-  .pager-page-label,
-  .pager-nav {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 0.375rem;
-  }
-
-  .pager-size,
-  .pager-page {
-    box-sizing: border-box;
-    height: 1.75rem;
-    margin: 0;
-    padding: 0 0.25rem;
-    font: inherit;
-    color: var(--ae-grid-popup-fg, var(--_fg));
-    background: var(--ae-grid-input-bg, var(--_bg));
-    border: 1px solid var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
-    border-radius: 3px;
-  }
-
-  .pager-page {
-    width: 3.5rem;
-    text-align: center;
-  }
-
-  .pager-button {
-    position: relative;
-    flex: none;
-    box-sizing: border-box;
-    width: 1.75rem;
-    height: 1.75rem;
-    margin: 0;
-    padding: 0;
-    font: inherit;
-    color: inherit;
-    background: none;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    cursor: pointer;
-  }
-
-  .pager-button:hover {
-    background: color-mix(in srgb, currentColor 12%, transparent);
-  }
-
-  .pager-button[aria-disabled='true'] {
-    opacity: 0.4;
-    background: none;
-    cursor: default;
-  }
-
-  .pager-size:focus-visible,
-  .pager-page:focus-visible,
-  .pager-button:focus-visible {
-    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
-    outline-offset: -1px;
-  }
-
-  /* A chevron that points to the end (next, last) or to the start (previous, first). */
-  .pager-glyph::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 0.375rem;
-    height: 0.375rem;
-    border-block-end: 2px solid currentColor;
-    border-inline-end: 2px solid currentColor;
-    transform: translate(-70%, -50%) rotate(-45deg);
-  }
-
-  .pager-glyph:dir(rtl)::before {
-    transform: translate(-30%, -50%) rotate(45deg);
-  }
-
-  .pager-first .pager-glyph::before,
-  .pager-previous .pager-glyph::before {
-    transform: translate(-30%, -50%) rotate(135deg);
-  }
-
-  .pager-first .pager-glyph:dir(rtl)::before,
-  .pager-previous .pager-glyph:dir(rtl)::before {
-    transform: translate(-70%, -50%) rotate(-135deg);
-  }
-
-  /* First and last: the chevron runs into a bar. */
-  .pager-first .pager-glyph::after,
-  .pager-last .pager-glyph::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    height: 0.625rem;
-    border-inline-start: 2px solid currentColor;
-    transform: translateY(-50%);
-  }
-
-  .pager-first .pager-glyph::after {
-    inset-inline-start: 0.3125rem;
-  }
-
-  .pager-last .pager-glyph::after {
-    inset-inline-end: 0.3125rem;
-  }
-
-  /* A detail whose content is on its way from the server, or could not be loaded. */
-  .detail-loading,
   .detail-error {
     display: flex;
     align-items: center;
@@ -3925,24 +3784,10 @@ export const gridStyles = css`
   }
 
   @media (forced-colors: active) {
-    .chrome-foot {
-      border-color: CanvasText;
-    }
-
-    .pager-button,
     .detail-retry {
       border-color: ButtonText;
     }
 
-    .pager-button[aria-disabled='true'] {
-      opacity: 1;
-      color: GrayText;
-      border-color: GrayText;
-    }
-
-    .pager-size:focus-visible,
-    .pager-page:focus-visible,
-    .pager-button:focus-visible,
     .detail-retry:focus-visible {
       outline-color: Highlight;
     }

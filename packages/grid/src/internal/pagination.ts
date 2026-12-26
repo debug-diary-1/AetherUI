@@ -1,8 +1,13 @@
 /**
- * Quick slice: client-side pagination. The rows of the view are shown one page at a time, with a
- * pager under the rows (internal/pager-bar.ts).
+ * Pagination: the rows are shown one page at a time, with a pager under them (internal/pager.ts).
+ * This layer is the one owner of everything about pages that the page of the document sees: the
+ * `pagination` setting, `getPage()`, `goToPage()`, Alt+PageDown and Alt+PageUp, `view.pagination`,
+ * the announcement and `ae-grid-page-change`. Pages come from one of two places. With local rows
+ * they are cut from the view, as described next. With server-side rows the server sends a page
+ * and the view holds its rows only: the remote layer is then this layer's `PageSource`, and
+ * nothing is cut.
  *
- * A page is a WINDOW over the view, not another view: every view index keeps its meaning for the
+ * A page of local rows is a WINDOW over the view, not another view: every view index keeps its meaning for the
  * layers that hold on to them (grouping, ranges, editing, selection), `aria-rowindex` stays the
  * row's place among all rows, and nothing is copied per row. The grid wraps its row metrics in
  * `PageRowMetrics`, in which only the rows of the page have a height, and the renderer draws no
@@ -15,8 +20,8 @@ import { announce } from './announce.js';
 import { chromeOf } from './chrome.js';
 import { ROW_TOTAL } from './contracts.js';
 import type { CellRef, GridHost, GridLayer, RowView } from './contracts.js';
-import { pagerBar } from './pager-bar.js';
-import type { PagerBar } from './pager-bar.js';
+import { pagerBar } from './pager.js';
+import type { PagerBar } from './pager.js';
 import type { RowMetrics } from './viewport.js';
 import { warn } from './warn.js';
 
@@ -24,6 +29,8 @@ import { warn } from './warn.js';
 export const DEFAULT_PAGE_SIZE = 100;
 /** The largest page size. A page is scrolled like any rows, so its size costs nothing. */
 export const MAX_PAGE_SIZE = 1_000_000;
+/** The largest page a server is asked for: one answer holds the whole page. */
+export const MAX_SERVER_PAGE_SIZE = 1000;
 /** Sizes the pager offers when `pageSizes` is not given. */
 export const DEFAULT_PAGE_SIZES: readonly number[] = [25, 50, 100, 250];
 /** The most sizes the pager offers. */
@@ -69,6 +76,37 @@ export class PageRowMetrics implements RowMetrics {
   }
 }
 
+/**
+ * Pages that are not cut from the rows of the view: with server-side rows the server sends one
+ * page, and the view holds the rows of that page only. The remote layer is the one source; it
+ * keeps the page and the size (another result starts at its first page, a count that arrives
+ * may end the pages earlier), and the pagination layer asks it and shows what it says.
+ */
+export interface PageSource {
+  /** Where the source is, or null while its rows are not paged. Zero-based page. */
+  info(): {
+    page: number;
+    pageSize: number;
+    /** Null while the server has not said how many rows there are. */
+    pageCount: number | null;
+    rowCount: number | null;
+    /** One-based positions of the page's first and last row in the whole result; 0 when empty. */
+    from: number;
+    to: number;
+  } | null;
+  /** Zero-based. Returns whether another page is asked for now. */
+  goTo(page: number, source: AeGridChangeSource): boolean;
+  setSize(size: number, source: AeGridChangeSource): boolean;
+}
+
+/** What the remote layer is told about `pagination`: null while it is off. */
+export interface ServerPaging {
+  pageSize: number;
+  pageSizes: number[];
+  /** Zero-based page to start at, when the setting names one. */
+  page?: number;
+}
+
 interface Config {
   pageSize: number | 'auto';
   /** Sizes for the pager's list; empty for none. */
@@ -79,7 +117,14 @@ interface Config {
 
 export interface PaginationLayer extends GridLayer {
   get(): AeGridPagination | false;
-  set(value: unknown): void;
+  /** Returns whether the setting differs from the one in effect. */
+  set(value: unknown): boolean;
+  /** Where pages come from when they are not cut from the view (see `PageSource`). */
+  setSource(source: PageSource): void;
+  /** The setting as a server pages by it: `null` while pagination is off. */
+  forServer(): ServerPaging | null;
+  /** The source turned a page, or learnt how many there are: show it and tell the page. */
+  sourceChanged(by: AeGridChangeSource): void;
   /** What is on display; null while pagination is off. */
   info(): AeGridPageInfo | null;
   goTo(page: unknown, source: AeGridChangeSource): boolean;
@@ -170,8 +215,56 @@ export function paginationLayer(): PaginationLayer {
   let source: AeGridChangeSource = 'api';
   let bar: PagerBar | null = null;
   let barFor = '';
+  /** The setting as it was last assigned, to tell an equal one. */
+  let assigned = 'false';
+  /** The page the setting named, one-based, or 0. */
+  let named = 0;
+  let pages: PageSource | null = null;
+  /**
+   * A page was asked for (in the pager, with the keys or by `goToPage()`), so the turn is said.
+   * A page that follows something else (the active cell, a filter that leaves fewer pages) is
+   * not: what moved it has its own words.
+   */
+  let asked = false;
 
   const sizeSetting = (): number | 'auto' => chosen ?? (config as Config).pageSize;
+
+  /** The rows of a page a server is asked for: a number, and no more than one answer holds. */
+  const serverSize = (c: Config, say: boolean): number => {
+    if (c.pageSize === 'auto') {
+      if (say) {
+        warn(
+          `pagination.pageSize "auto" does not work with server-side rows; pages of ${DEFAULT_PAGE_SIZE} rows are used`,
+        );
+      }
+      return DEFAULT_PAGE_SIZE;
+    }
+    if (c.pageSize > MAX_SERVER_PAGE_SIZE && say) {
+      warn(`pagination.pageSize is at most ${MAX_SERVER_PAGE_SIZE} with server-side rows`);
+    }
+    return Math.min(c.pageSize, MAX_SERVER_PAGE_SIZE);
+  };
+
+  /**
+   * What the server's pages are, in the words of `getPage()`: the view holds the rows of the
+   * page only, so its first and last paged rows are the page.
+   */
+  const served = (view: RowView): AeGridPageInfo | null => {
+    const at = config && pages ? pages.info() : null;
+    if (!at) return null;
+    const end = pagedEnd(view);
+    totalRow = end < view.rowCount ? end : -1;
+    return {
+      page: at.page + 1,
+      pageCount: at.pageCount,
+      pageSize: at.pageSize,
+      rowCount: at.rowCount,
+      from: at.from,
+      to: at.to,
+      firstRow: end > 0 ? 0 : -1,
+      lastRow: end - 1,
+    };
+  };
 
   /** The rows that are paged: all of the view but a total row at its end. */
   const pagedEnd = (view: RowView): number => {
@@ -232,7 +325,7 @@ export function paginationLayer(): PaginationLayer {
 
   const measure = (view: RowView): AeGridPageInfo => {
     const h = host as GridHost;
-    return compute(view, h.bodyHeight, h.rowHeight);
+    return served(view) ?? compute(view, h.bodyHeight, h.rowHeight);
   };
 
   const number = (value: number): string => {
@@ -244,7 +337,12 @@ export function paginationLayer(): PaginationLayer {
   };
 
   const setSize = (size: number | 'auto', from: AeGridChangeSource) => {
-    if (!config || !host || size === sizeSetting()) return;
+    if (!config || !host) return;
+    if (pages?.info()) {
+      if (size !== 'auto') pages.setSize(size, from);
+      return;
+    }
+    if (size === sizeSetting()) return;
     // The first row of the page stays on display at the new size.
     const anchor = now && now.from > 0 ? now.from - 1 : 0;
     chosen = size === config.pageSize ? null : size;
@@ -305,9 +403,10 @@ export function paginationLayer(): PaginationLayer {
 
     get() {
       if (!config) return false;
+      const at = pages?.info();
       return {
-        pageSize: sizeSetting(),
-        page: now ? now.page : page,
+        pageSize: at ? at.pageSize : sizeSetting(),
+        page: at ? at.page + 1 : now ? now.page : page,
         pageSizes: config.pageSizes.length > 0 ? [...config.pageSizes] : false,
         pager: config.pager,
         keepGroups: config.keepGroups,
@@ -315,17 +414,28 @@ export function paginationLayer(): PaginationLayer {
     },
 
     set(value) {
+      // A framework may assign the setting again on every render: an equal one changes nothing,
+      // and above all does not turn back to the first page.
+      let key = '';
+      try {
+        key = JSON.stringify(value ?? false) ?? '';
+      } catch {
+        // Not a setting that can be compared; it is read as a new one.
+      }
+      if (key !== '' && key === assigned) return false;
+      assigned = key;
       const next = normalize(value);
       const was = config !== null;
       config = next;
       chosen = null;
       page = 1;
+      named = 0;
       if (next && value !== true) {
         const wanted = (value as Record<string, unknown>).page;
         if (wanted !== undefined) {
           const at = whole(wanted, 1, Number.MAX_SAFE_INTEGER);
           if (at === null) warn('pagination.page must be a whole number of 1 or more');
-          else page = at;
+          else page = named = at;
         }
       }
       now = null;
@@ -333,6 +443,25 @@ export function paginationLayer(): PaginationLayer {
       if (was !== (next !== null)) told = '';
       syncBar();
       host?.repaint();
+      return true;
+    },
+
+    setSource(source) {
+      pages = source;
+    },
+
+    forServer() {
+      if (!config) return null;
+      const sizes = config.pageSizes.filter((size) => size <= MAX_SERVER_PAGE_SIZE);
+      const out: ServerPaging = { pageSize: serverSize(config, true), pageSizes: sizes };
+      if (named > 0) out.page = named - 1;
+      return out;
+    },
+
+    sourceChanged(by) {
+      if (!pages?.info()) return;
+      if (by !== 'api') source = by;
+      report();
     },
 
     info() {
@@ -342,20 +471,35 @@ export function paginationLayer(): PaginationLayer {
 
     goTo(wanted, from) {
       if (!config || !host) return false;
-      const current = now ?? measure(host.view);
+      const paged = pages?.info() ? pages : null;
+      const current = paged ? measure(host.view) : (now ?? measure(host.view));
       let next: number | null = null;
       if (wanted === 'first') next = 1;
-      else if (wanted === 'last') next = current.pageCount;
-      else if (wanted === 'next') next = current.page + 1;
+      else if (wanted === 'last') {
+        // Nobody knows the last page of a result of unknown length.
+        if (current.pageCount === null) return false;
+        next = current.pageCount;
+      } else if (wanted === 'next') next = current.page + 1;
       else if (wanted === 'previous') next = current.page - 1;
       else if (typeof wanted === 'number' && Number.isFinite(wanted)) next = Math.floor(wanted);
       if (next === null) {
         warn('goToPage takes a page number, "first", "previous", "next" or "last"');
         return false;
       }
-      next = Math.min(current.pageCount, Math.max(1, next));
+      next = Math.min(current.pageCount ?? Number.MAX_SAFE_INTEGER, Math.max(1, next));
+      if (paged) {
+        source = from;
+        asked = true;
+        const turned = paged.goTo(next - 1, from);
+        if (!turned) {
+          source = 'api';
+          asked = false;
+        }
+        return turned;
+      }
       if (next === current.page) return false;
       page = next;
+      asked = true;
       source = from;
       host.viewChanged('pagination', from);
       host.repaint();
@@ -364,18 +508,24 @@ export function paginationLayer(): PaginationLayer {
 
     window(view, bodyHeight, rowHeight) {
       if (!config) return null;
+      const all = served(view);
+      if (all) {
+        // The view is the page: nothing is cut from it.
+        now = all;
+        return null;
+      }
       now = compute(view, bodyHeight, rowHeight);
       return { first: now.firstRow < 0 ? 0 : now.firstRow, last: now.lastRow, page: now.page };
     },
 
     follow(view, row) {
-      if (!config || !host || row < 0 || row >= pagedEnd(view)) return;
+      if (!config || !host || pages?.info() || row < 0 || row >= pagedEnd(view)) return;
       const size = (now ?? measure(view)).pageSize;
       page = Math.floor(unitOf(view, row) / size) + 1;
     },
 
     place(view, row, follow) {
-      if (!config || !host || row < 0 || row >= pagedEnd(view)) return row;
+      if (!config || !host || pages?.info() || row < 0 || row >= pagedEnd(view)) return row;
       const at = measure(view);
       if (row >= at.firstRow && row <= at.lastRow) return row;
       if (follow) {
@@ -388,6 +538,7 @@ export function paginationLayer(): PaginationLayer {
     clampKey(from, to, key) {
       // The header and the total row (in its band under the pages) are reached as always.
       if (!config || !now || to < 0 || to === totalRow || now.lastRow < 0) return to;
+      if (pages?.info()) return to;
       const { firstRow, lastRow } = now;
       // From the header, the rows start at the top of the page.
       if (from < 0) return Math.min(lastRow, to + firstRow);
@@ -410,6 +561,14 @@ export function paginationLayer(): PaginationLayer {
     viewState() {
       if (!config) return {};
       const state: { page?: number; pageSize?: number | 'auto' } = {};
+      const at = pages?.info();
+      if (at) {
+        if (at.page > 0) state.page = at.page + 1;
+        if (at.pageSize !== serverSize(config, false)) state.pageSize = at.pageSize;
+        return state.page === undefined && state.pageSize === undefined
+          ? {}
+          : { pagination: state };
+      }
       const shown = now ? now.page : page;
       if (shown > 1) state.page = shown;
       if (chosen !== null) state.pageSize = chosen;
@@ -445,49 +604,69 @@ export function paginationLayer(): PaginationLayer {
     },
 
     afterPaint() {
+      report();
+    },
+  };
+
+  /** Bring the pager in line with the page on display, and tell a page that changed. */
+  function report(): void {
+    {
       const h = host;
       if (!h) return;
       // The pager's words follow the message table and the locale.
       syncBar();
-      if (!config || !now) return;
+      if (!config) return;
+      const all = served(h.view);
+      if (all) now = all;
+      if (!now) return;
       if (bar) {
         const setting = sizeSetting();
         const sizes = config.pageSizes.length > 0 ? new Set(config.pageSizes) : null;
         // The size in effect is always in the list.
         if (sizes && setting !== 'auto') sizes.add(setting);
+        if (all && sizes) {
+          sizes.clear();
+          for (const size of config.pageSizes) if (size <= MAX_SERVER_PAGE_SIZE) sizes.add(size);
+          sizes.add(all.pageSize);
+        }
         bar.update({
           page: now.page,
           pageCount: now.pageCount,
           pageSize: now.pageSize,
-          auto: setting === 'auto',
+          auto: !all && setting === 'auto',
           sizes: sizes ? [...sizes].sort((a, b) => a - b) : [],
-          offerAuto: config.pageSize === 'auto' || setting === 'auto',
+          offerAuto: !all && (config.pageSize === 'auto' || setting === 'auto'),
           total: now.rowCount,
           from: now.from,
           to: now.to,
         });
       }
-      const key = `${now.page}|${now.pageCount}|${now.pageSize}|${now.rowCount}|${now.firstRow}|${now.lastRow}`;
+      const key = `${now.page}|${now.pageCount}|${now.pageSize}|${now.rowCount}|${now.firstRow}|${now.lastRow}|${now.from}|${now.to}`;
       if (key === told) return;
       const first = told === '';
       const turned = !first && told.split('|')[0] !== String(now.page);
       told = key;
       const by = source;
       source = 'api';
+      const say = asked;
+      asked = false;
       if (first) return;
-      if (turned && by === 'user') {
+      if (turned && say) {
         announce(
-          h.msg('pagerAnnounce', {
-            page: number(now.page),
-            pages: number(now.pageCount),
-            first: number(now.from),
-            last: number(now.to),
-            total: number(now.rowCount),
-          }),
+          now.pageCount === null || now.rowCount === null
+            ? // Of a result of unknown length the rows of the page are not known before they arrive.
+              h.msg('pagerAnnounceOpen', { page: number(now.page) })
+            : h.msg('pagerAnnounce', {
+                page: number(now.page),
+                first: number(now.from),
+                last: number(now.to),
+                pages: number(now.pageCount),
+                total: number(now.rowCount),
+              }),
         );
       }
       h.emit('ae-grid-page-change', { ...now, source: by });
-    },
-  };
+    }
+  }
   return layer;
 }

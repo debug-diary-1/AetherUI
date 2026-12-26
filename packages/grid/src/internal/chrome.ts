@@ -26,7 +26,6 @@ export interface Chrome {
   setSide(position: 'start' | 'end', width: string | null): void;
   /** Keep the dialogs cell rendered while something is open in it. */
   setDialogs(open: boolean): void;
-  // ---- server slice
   /**
    * Cell below the rows, for the pager. It is in a row of its own after the rows, so that Tab
    * reaches it after the grid.
@@ -41,18 +40,18 @@ const registry = new WeakMap<HTMLElement, Chrome>();
 const chromeRows = new WeakMap<HTMLElement, HTMLElement>();
 
 /** Custom property with the height of what lies under the rows and the side bar (the status bar). */
-const FOOT = '--_sbh';
+const STATUS = '--_sbh';
 
 /**
  * The height of the status bar, which runs under the rows and under the side bar: the wrapper
  * lays out what is above the bar with it, and the side bar ends where the bar starts. Does not
  * create the chrome; a chrome made later takes the height from the wrapper.
  */
-export function setFoot(base: HTMLElement, height: string | null): void {
+export function setStatusBarHeight(base: HTMLElement, height: string | null): void {
   for (const el of [base, chromeRows.get(base)]) {
     if (!el) continue;
-    if (height === null) el.style.removeProperty(FOOT);
-    else el.style.setProperty(FOOT, height);
+    if (height === null) el.style.removeProperty(STATUS);
+    else el.style.setProperty(STATUS, height);
   }
 }
 
@@ -72,8 +71,8 @@ export function chromeOf(host: GridHost): Chrome {
   root.insertBefore(row, root.firstChild);
   chromeRows.set(base, row);
   // The status bar may have been there first: the chrome ends where it starts.
-  const under = base.style.getPropertyValue(FOOT);
-  if (under) row.style.setProperty(FOOT, under);
+  const under = base.style.getPropertyValue(STATUS);
+  if (under) row.style.setProperty(STATUS, under);
   const sync = () => {
     row.hidden = bar.hidden && side.hidden && dialogs.hidden;
   };
@@ -103,7 +102,7 @@ export function chromeOf(host: GridHost): Chrome {
   const ruler = h('div', 'chrome-side-ruler', { 'aria-hidden': 'true' });
   side.append(ruler);
   new ResizeObserver(measureSide).observe(ruler);
-  // ---- server slice: the row after the rows
+  // The row after the rows.
   const after = h('div', 'chrome chrome-after', { role: 'row', part: 'chrome' });
   const foot = h('div', 'chrome-foot', { role: 'gridcell' });
   after.hidden = foot.hidden = true;

@@ -117,7 +117,6 @@ import type {
   AeGridPinnedRows,
   AeGridRemote,
   AeGridRowsResponse,
-  AeGridRemotePageInfo,
   AeGridRefreshOptions,
   AeGridRowChanges,
   AeGridRowChangesResult,
@@ -236,8 +235,6 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridPinnedRows} pinnedRows - Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
  * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
  * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce, timeout }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
- * @property {number} page - Server slice: with `remote.pagination`, the page on display (zero-based)
- * @property {number} pageSize - Server slice: with `remote.pagination`, the rows per page (1 to 1000)
  * @property {AeGridColumnGroup[]} columnGroups - Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
  * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
@@ -284,7 +281,6 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
  * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
  * @fires {CustomEvent<AeGridRowsCancelEventDetail>} ae-grid-rows-cancel - Server-side rows: the grid no longer waits for these rows requests (`requestIds`), so the page can stop working on them
- * @fires {CustomEvent<AeGridPageChangeEventDetail>} ae-grid-page-change - With `remote.pagination`: the page, the page size or the number of pages changed
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  * @fires {CustomEvent<AeGridContextMenuEventDetail>} ae-grid-context-menu - The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
@@ -368,11 +364,6 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart detail-value - Value of a field in a `keyValue` detail
  * @csspart row-error - Message on a row whose block the server failed to deliver
  * @csspart retry-button - Button on such a row that asks for the rows again
- * @csspart pager - Server slice: the strip under the rows that moves between pages
- * @csspart pager-summary - Text of the pager that says which rows are shown
- * @csspart pager-size - The select of the pager that sets the rows per page
- * @csspart pager-button - A button of the pager (first, previous, next, last page)
- * @csspart pager-page - The field of the pager that holds the page number
  * @csspart detail-loading - Server slice: shown in a detail while its content is on the way
  * @csspart detail-error - Server slice: message in a detail whose content could not be loaded
  * @csspart detail-retry - Server slice: button in such a detail that asks again
@@ -1451,6 +1442,8 @@ export class AeGrid extends LitElement {
 
   set remote(value: AeGridRemote | null) {
     const old = this._remote.config;
+    // With `pagination` on, a server sends pages: the remote layer is told the setting.
+    if (value) this._remote.setPaging(this._paging.forServer(), false);
     this._remote.configure(value);
     // Columns are generated from `data` only while `data` is what is shown.
     this._autoDirty = true;
@@ -1532,36 +1525,6 @@ export class AeGrid extends LitElement {
       return { added: 0, updated: 0, removed: 0, missed: 0 };
     }
     return this._remote.applyChanges(changes);
-  }
-
-  /**
-   * Server slice: with `remote.pagination`, the page on display, zero-based. Assigning a page
-   * beyond the last one shows the last one. 0 while rows are not paged.
-   */
-  get page(): number {
-    return this._remote.pageInfo?.page ?? 0;
-  }
-
-  set page(value: number) {
-    this._remote.setPage(value, 'api');
-  }
-
-  /** Server slice: with `remote.pagination`, the rows per page (1 to 1000). 0 while rows are not paged. */
-  get pageSize(): number {
-    return this._remote.pageInfo?.pageSize ?? 0;
-  }
-
-  set pageSize(value: number) {
-    this._remote.setPageSize(value, 'api');
-  }
-
-  /**
-   * Server slice: where a paged grid is, `{ page, pageSize, pageCount, rowCount, firstRow,
-   * lastRow, pageSizes }` (`pageCount` and `rowCount` are `null` while the server has not said
-   * how many rows there are), or `null` while rows are not paged.
-   */
-  get pageInfo(): AeGridRemotePageInfo | null {
-    return this._remote.pageInfo;
   }
 
   /**
@@ -2151,19 +2114,26 @@ export class AeGrid extends LitElement {
 
   /** The pagination layer (internal/pagination.ts). */
   private get _paging(): PaginationLayer {
-    this._pagingLayer ??= this._layers.find(
-      (layer) => layer.name === 'pagination',
-    ) as PaginationLayer;
+    if (!this._pagingLayer) {
+      const paging = this._layers.find((layer) => layer.name === 'pagination') as PaginationLayer;
+      this._pagingLayer = paging;
+      // Pages of server-side rows are the server's: the remote layer keeps them, and this layer
+      // shows them and speaks for both.
+      paging.setSource(this._remote.paging);
+      this._remote.onPage = (source) => paging.sourceChanged(source);
+    }
     return this._pagingLayer;
   }
 
   /**
    * Show the rows one page at a time, with a pager under them: `true` (100 rows a page), or
    * `{ pageSize: 50 | 'auto', page: 1, pageSizes: [25, 50, 100] | false, pager: true,
-   * keepGroups: true }`. `false` (default) shows all rows. Sorting, filtering, grouping,
-   * selection and cell ranges work on all rows; the page is a part of their result. Reading
-   * gives `false` or the settings with the page on display. The page, and a size chosen in the
-   * pager, are part of `view`.
+   * keepGroups: true }`. `false` (default) shows all rows. With local rows, sorting, filtering,
+   * grouping, selection and cell ranges work on all rows and the page is a part of their result.
+   * With server-side rows (`remote`) the server sends one page (`page` and `pageSize` in
+   * `ae-grid-rows-request`; a size of at most 1000) and the view holds the rows of that page.
+   * Reading gives `false` or the settings with the page on display. The page, and a size chosen
+   * in the pager, are part of `view`. Assigning an equal setting again changes nothing.
    */
   get pagination(): AeGridPagination | boolean {
     return this._paging.get();
@@ -2171,13 +2141,18 @@ export class AeGrid extends LitElement {
 
   set pagination(value: AeGridPagination | boolean) {
     const old = this._paging.get();
-    this._paging.set(value);
+    if (!this._paging.set(value)) return;
+    // Server-side rows come in pages then, and are asked for again.
+    if (this._remote.config && this._remote.setPaging(this._paging.forServer(), true)) {
+      this._setSource();
+    }
     this.requestUpdate('pagination', old);
   }
 
   /**
    * What is on display while `pagination` is on: `{ page, pageCount, pageSize, rowCount, from,
-   * to, firstRow, lastRow }`; `null` while it is off.
+   * to, firstRow, lastRow }`; `null` while it is off. `pageCount` and `rowCount` are `null`
+   * while a server has not said how many rows there are.
    */
   getPage(): AeGridPageInfo | null {
     this._resolveModels();

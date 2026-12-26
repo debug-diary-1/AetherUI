@@ -13,7 +13,7 @@
  */
 import type { AeGridRangeStats, AeGridResolvedRange, AeGridStatusEventDetail } from '../types.js';
 import { announce } from './announce.js';
-import { setFoot } from './chrome.js';
+import { setStatusBarHeight } from './chrome.js';
 import type { MessageKey } from './messages.js';
 import type { Col, GridHost, GridLayer } from './contracts.js';
 import { distinctCells } from './range-parts.js';
@@ -122,7 +122,7 @@ export function statusBarLayer(): GridLayer {
     sizes = null;
     if (bar) {
       bar.parentElement?.classList.remove('has-status-bar');
-      if (bar.parentElement) setFoot(bar.parentElement, null);
+      if (bar.parentElement) setStatusBarHeight(bar.parentElement, null);
       bar.remove();
     }
     bar = countsEl = rangeEl = null;
@@ -309,7 +309,7 @@ export function statusBarLayer(): GridLayer {
       // The bar wraps in a narrow grid: what is laid out above it follows its real height.
       const shown = bar;
       sizes = new ResizeObserver(() => {
-        setFoot(base as HTMLElement, `${shown.offsetHeight}px`);
+        setStatusBarHeight(base as HTMLElement, `${shown.offsetHeight}px`);
         markCut();
       });
       sizes.observe(shown);

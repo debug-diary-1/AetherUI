@@ -149,9 +149,6 @@ await grid.whenIdle();
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
 | `remote` | – | `AeGridRemote \| null` | `null` | Server-side rows: the page provides rows in blocks on request. See [Server-side rows](#server-side-rows). |
-| `page` | – | `number` | `0` | With `remote.pagination`: the page on display, zero-based. See [Pages](#pages). |
-| `pageSize` | – | `number` | `100` | With `remote.pagination`: rows per page, 1–1000. |
-| `pageInfo` | – | `AeGridPageInfo \| null` | read-only | `{ page, pageSize, pageCount, rowCount, firstRow, lastRow, pageSizes }`; `null` without `remote.pagination`. |
 | `detail` | – | `AeGridDetail \| null` | `null` | Master/detail: what a row shows under its cells when it is opened. See [Master/detail](#masterdetail). |
 | `pinnedRows` | – | `{ top?, bottom? }` | `{ top: [], bottom: [] }` | Rows that stay in view above and below the scrolling rows. See [Pinned rows](#pinned-rows). |
 | `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
@@ -1255,7 +1252,6 @@ Four more keys of `remote` hand whole features to the server. Each is off by def
 | `group` | `boolean` | `false` | The server groups. While `grid.group` (or `grandTotal`) is set, the grid asks for one level of groups at a time and for the rows of a group when it is opened. See [Groups from the server](#groups-from-the-server). |
 | `tree` | `boolean \| { childCountField? }` | `false` | The rows are a tree the server holds; the children of a row are asked for when it is opened. `childCountField` (default `"childCount"`) names the field of a row that says whether it has children. See [A tree from the server](#a-tree-from-the-server). |
 | `pivot` | `boolean` | `false` | The server pivots. While `grid.pivot` is set, the server names the generated columns and the grid builds the header groups. See [A pivot from the server](#a-pivot-from-the-server). |
-| `pagination` | `boolean \| { pageSize?, pageSizes? }` | `false` | Show the result in pages with a pager under the rows. `pageSize` 1–1000 (default 100); `pageSizes` the sizes the pager offers (at most 12; default 25, 50, 100, 250). See [Pages](#pages). |
 
 When more than one applies, a pivot wins over a tree and a tree over groups. All of them go through the one door, `ae-grid-rows-request` → `provideRows()` / `failRows()`; the extra keys of the request say what is asked for:
 
@@ -1267,7 +1263,7 @@ When more than one applies, a pivot wins over a tree and a tree over groups. All
 | `grandTotal` | `remote.group`, while `grandTotal` is on | `true`: answer the top level with `total`. |
 | `parentId`, `parentIds` | `remote.tree` | The row whose children are asked for (`null`: the top rows), and the ids of its ancestors and its own, outermost first. |
 | `pivot`, `pivotSort` | `remote.pivot`, while the grid pivots | The pivot as in `grid.pivot`, and the entries of `sort` that name generated columns, read back as `{ by: 'rows' \| 'value' \| 'total', keys?, column?, aggregate?, direction, nulls }`. |
-| `page`, `pageSize` | `remote.pagination` | The page on display (zero-based) and its size. |
+| `page`, `pageSize` | the grid's [`pagination`](#pagination) | The page on display (counted from 1) and its size. |
 | `detailOf` | `detail.remote` | The request is for the [detail](#masterdetail) of the row with this id. |
 
 `startRow` and `endRow` always count **inside the level that is asked for**: rows 0 to 100 of the children of one group, of one row, or of the top level. Every level is loaded in blocks like the flat list, so a group with a million rows costs what a flat list of a million rows costs.
@@ -1360,20 +1356,23 @@ grid.pivot = { rows: ['country'], columns: ['year'], values: [{ column: 'amount'
 ### Pages
 
 ```js
-grid.remote = { rowCount: 1_000_000, pagination: { pageSize: 50 } };
-grid.page = 3;                 // zero-based
-grid.pageInfo;                 // { page: 3, pageSize: 50, pageCount: 20000, rowCount: 1000000, firstRow: 151, lastRow: 200, pageSizes: [25, 50, 100, 250] }
-grid.addEventListener('ae-grid-page-change', (e) => save(e.detail)); // { page, pageSize, pageCount, rowCount, source }
+grid.remote = { rowCount: 1_000_000 };
+grid.pagination = { pageSize: 50 };     // the same setting as for local rows
+grid.goToPage(4);
+grid.getPage();                // { page: 4, pageCount: 20000, pageSize: 50, rowCount: 1000000, from: 151, to: 200, firstRow: 0, lastRow: 49 }
+grid.addEventListener('ae-grid-page-change', (e) => save(e.detail));
 ```
 
-With `pagination` the grid shows only the rows of one page and asks for exactly that page: one request per page with `startRow = page * pageSize`, `endRow = startRow + pageSize`, and `page` and `pageSize` for servers that count that way. A page that was shown is kept (up to `maxBlocks` pages), so going back does not ask again.
+Pages are the grid's [`pagination`](#pagination): one setting, one pager, one event and one set of methods for local rows and for a server. `remote` has no key for it. With `remote` set, a page is what the server sends: the grid shows only the rows of one page and asks for exactly that page, one request per page with `startRow = (page - 1) * pageSize`, `endRow = startRow + pageSize`, and `page` (counted from 1) and `pageSize` for servers that count that way. A page that was shown is kept (up to `maxBlocks` pages), so going back does not ask again.
 
-- **The pager** is a toolbar under the rows (`pager` part, a labelled `role="group"`): the range shown and the total, a "Rows per page" select, First / Previous / Next / Last buttons and a page number field. It is reached with Tab after the grid's cells; a button that cannot be used is `aria-disabled` and stays focusable, so focus is never lost when the first or last page is reached. A page turn is announced ("Page 4 of 20,000"). `--ae-grid-pager-height` (default `2.5rem`) sets its height.
-- **`page` and `pageSize`** are properties; they are clamped to what exists, and are part of `view` (`view.page` while not 0, `view.pageSize` while it differs from the configured size). `ae-grid-view-change` has the reason `'page'`.
+What differs from pages of local rows:
+
+- **The view holds the rows of the page only.** `rowCount`, `aria-rowcount`, row numbers (`rowNumbers`) and `aria-rowindex` count within the page; `getPage().firstRow` is 0. `from` and `to` are the positions in the whole result.
+- **Page size**: a whole number from 1 to 1,000 (one answer holds a page). A larger one is cut to 1,000 with a warning, and `'auto'` is refused with a warning (pages of 100 rows); the size list offers no "Fit".
 - **A change of the sort or a filter goes back to the first page.** `refreshRows()` reads the current page again.
-- **Unknown length.** Without `rowCount` the pager shows "Rows 151 to 200", Last is disabled, and Next works until a page comes back short.
-- **With groups, a tree or a pivot** the pages are pages of the **top level**: 50 top-level groups (or top rows) per page, each with all of its children when it is opened.
-- Row numbers (`rowNumbers`) and `aria-rowindex` count within the page. Selection is by row id and survives page turns; `selectAll()` selects the loaded rows of the page on display.
+- **Unknown length.** Until the server has said how many rows there are, `pageCount` and `rowCount` are `null`, the pager shows "151–200" without a total, Last is disabled and `goToPage('last')` returns `false`; Next works until a page comes back short. A page from a saved view is asked for as it is and corrected when the number of rows is known.
+- **With groups, a tree or a pivot from the server** the pages are pages of the **top level**: 50 top-level groups (or top rows) per page, each with all of its children when it is opened. `keepGroups: false` does not apply.
+- Selection is by row id and survives page turns; `selectAll()` selects the loaded rows of the page on display. Exports and copies write the rows of the view, which is the page: `scope: 'page'` and `scope: 'view'` are the same.
 
 ### Changes without reading again
 
@@ -1444,7 +1443,7 @@ grid.pagination = { pageSize: 25, pageSizes: [25, 100], pager: true, keepGroups:
 grid.pagination = false;                                 // all rows (default)
 ```
 
-Pagination is client-side: sorting, filtering and grouping work on all rows, and a page is a part of their result. Rows on other pages are still rows of the view: `rowCount`, `aria-rowcount` and every `aria-rowindex` are those of all rows, and a view index means the same row with and without pages.
+One setting pages local rows and [server-side rows](#pages). With local rows, sorting, filtering and grouping work on all rows and a page is a part of their result: rows on other pages are still rows of the view, so `rowCount`, `aria-rowcount` and every `aria-rowindex` are those of all rows, and a view index means the same row with and without pages. With `remote` the server sends one page and the view holds its rows only; [Pages](#pages) lists what differs. Assigning an equal setting again changes nothing, so a framework that assigns it on every render does not turn back to the first page.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1456,9 +1455,9 @@ Pagination is client-side: sorting, filtering and grouping work on all rows, and
 
 Reading `grid.pagination` gives `false` or these settings with the page on display. Anything that is not `false`, `true` or an object turns pagination off with a warning; a key that is not understood is ignored with a warning.
 
-**The pager** (`part="pager"`, a labelled group under the rows, beside the side bar) holds, in this order: the page-size list (`part="pager-size"`, "Rows per page"), the text "101–150 of 600" (`part="pager-status"`), and First, Previous, the page number field (`part="pager-page"`, "Page … of 12"), Next and Last (`part="pager-button"`). The numbers are formatted for `locale` and every word comes from the [message table](#localisation). All controls are native and reached with Tab; Enter in the page field goes to that page (clamped to the pages there are). A button that cannot be used is `aria-disabled` and keeps the focus, so focus is never lost at the last page. In a narrow grid the words go and the buttons stay. With `keepGroups` the numbers count top-level rows.
+**The pager** (`part="pager"`, a labelled group across the whole width at the bottom of the grid, under the rows, the side bar and the [status bar](#status-bar), and after the rows in the Tab order) holds, in this order: the page-size list (`part="pager-size"`, "Rows per page"), the text "101–150 of 600" (`part="pager-status"`), and First, Previous, the page number field (`part="pager-page"`, "Page … of 12"), Next and Last (`part="pager-button"`). The numbers are formatted for `locale` and every word comes from the [message table](#localisation). All controls are native and reached with Tab; Enter in the page field goes to that page (clamped to the pages there are). A button that cannot be used is `aria-disabled` and keeps the focus, so focus is never lost at the last page. In a narrow grid the words go and the buttons stay. With `keepGroups` the numbers count top-level rows.
 
-**Keyboard in the rows.** The navigation keys stay on the page: ArrowDown on the last row of the page stays there (or goes to the total row, which is under every page), ArrowUp on the first row goes to the header, Ctrl+Home and Ctrl+End go to the first and last row of the page (Ctrl+End to the total row when there is one). **Alt+PageDown** and **Alt+PageUp** turn to the next and previous page from any cell; the active cell moves to the first row of the new page in the same column, and a page turned by the user is announced ("Page 2 of 12, rows 51 to 100 of 600").
+**Keyboard in the rows.** The navigation keys stay on the page: ArrowDown on the last row of the page stays there (or goes to the total row, which is under every page), ArrowUp on the first row goes to the header, Ctrl+Home and Ctrl+End go to the first and last row of the page (Ctrl+End to the total row when there is one). **Alt+PageDown** and **Alt+PageUp** turn to the next and previous page from any cell; the active cell moves to the first row of the new page in the same column, and a page that was asked for (in the pager, with these keys, or by `goToPage()`) is announced ("Page 2 of 12, rows 51 to 100 of 600"). A page that follows something else (the active cell, a filter that leaves fewer pages) is not.
 
 **From code.** `grid.goToPage(3)`, `goToPage('next' | 'previous' | 'first' | 'last')`, and `grid.getPage()` → `{ page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow }` (`from`/`to` count the paged rows from 1; `firstRow`/`lastRow` are view indices, -1 on an empty page). `ae-grid-page-change` fires with the same object plus `source` whenever any of it changes: a page turn (`source: 'user'` from the pager or the keys, `'api'` otherwise), another page size, or fewer or more rows after a filter. `focusCell()` and `scrollToRow()` with a row on another page turn to that page: the active cell is always on the page shown. A focused cell that a sort or filter moves takes its page with it; without focus in the rows the page stays and the active cell comes to it.
 
@@ -1470,7 +1469,7 @@ With the rest of the grid:
 - **Export**: `scope: 'page'` writes the data rows of the page on display; `scope: 'view'` (default) writes all rows.
 - **The total row** and [pinned rows](#pinned-rows) are in their bands under and above every page.
 - **View state**: `view.pagination = { page, pageSize }` holds the page when it is not the first and a size chosen in the pager when it differs from `pagination.pageSize`; a view without the key is the first page at the configured size. `ae-grid-view-change` fires with reason `'pagination'`.
-- **[Server-side rows](#server-side-rows)**: pages are windows over the remote rows, so the grid asks only for the blocks of the page on display.
+- **[Server-side rows](#server-side-rows)**: the server sends the page; see [Pages](#pages) for what differs.
 - **[Master/detail](#masterdetail)**: an open detail makes its page taller; it does not move rows to another page.
 
 Not done: a check box that selects only the rows of the page, and a pager above the rows.
@@ -1548,7 +1547,6 @@ The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row
   // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
   // sideBar: { open: 'columns' }                               only while the side bar shows another panel than `grid.sideBar` says
   // pagination: { page: 3, pageSize: 25 }                      only while `pagination` is on: the page when it is not the first, a size chosen in the pager
-  // page: 3, pageSize: 50                                      only with remote.pagination: `page` while not 0, `pageSize` while it differs from the configured size
 }
 ```
 
@@ -2555,20 +2553,6 @@ grid.messages = {
 | `remoteNoRows` | `The answer held no rows.` |
 | `serverNoGroups` | `The answer held no groups.` |
 | `serverOpenLimit` | `At most {limit} rows can be open at once. Close some first.` |
-| **Pager** | |
-| `pagerLabel` | `Pagination` |
-| `pagerSummary` | `Rows {from} to {to} of {total}` |
-| `pagerSummaryOpen` | `Rows {from} to {to}` |
-| `pagerEmpty` | `Rows 0 of 0` |
-| `pagerSize` | `Rows per page` |
-| `pagerPage` | `Page` |
-| `pagerOf` | `of {pages}` |
-| `pagerFirst` | `First page` |
-| `pagerPrevious` | `Previous page` |
-| `pagerNext` | `Next page` |
-| `pagerLast` | `Last page` |
-| `pagerAnnounce` | `Page {page} of {pages}` |
-| `pagerAnnounceOpen` | `Page {page}` |
 | **Master/detail** | |
 | `detailLabel` | `Details` |
 | `detailShown` | `Details shown` |
@@ -2791,6 +2775,7 @@ grid.messages = {
 | `pagerPageSize` | `Rows per page` |
 | `pagerAuto` | `Fit` |
 | `pagerRows` | `{first}–{last} of {total}` |
+| `pagerRowsOpen` | `{first}–{last}` (server-side rows of unknown length) |
 | `pagerNoRows` | `No rows to page` |
 | `pagerPage` | `Page` |
 | `pagerOf` | `of {pages}` |
@@ -2799,6 +2784,7 @@ grid.messages = {
 | `pagerNext` | `Next page` |
 | `pagerLast` | `Last page` |
 | `pagerAnnounce` | `Page {page} of {pages}, rows {first} to {last} of {total}` |
+| `pagerAnnounceOpen` | `Page {page}` (server-side rows of unknown length) |
 | **Calculated columns** | |
 | `formulaSyntax` | `The formula cannot be read` |
 | `formulaUnknownColumn` | `The formula refers to the unknown column "{name}"` |
@@ -2943,7 +2929,6 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter?, group?, groupKeys?, aggregates?, grandTotal?, parentId?, parentIds?, pivot?, pivotSort?, page?, pageSize?, detailOf? }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive) of one level, or (`detailOf`) the detail of a row. Answer with `provideRows()` or `failRows()`. See [What else the server can do](#what-else-the-server-can-do). |
 | `ae-grid-rows-cancel` | `{ requestIds, reason }` | Server-side rows: the grid no longer waits for these requests (`reason`: `'view'`, `'refresh'`, `'evicted'`, `'timeout'`, `'removed'`). Only requests whose event was fired are named. |
-| `ae-grid-page-change` | `{ page, pageSize, pageCount, rowCount, source }` | With `remote.pagination`: the page, the page size or the number of pages changed. |
 | `ae-grid-filter-values-request` | `{ requestId, columnId, field, limit, filters, quickFilter, advancedFilter?, rowFilter?, search? }` | Server-side rows: a filter panel needs the distinct values of a column. Answer with `provideFilterValues()`. |
 | `ae-grid-detail-toggle` | `{ rowId, rowIndex, expanded, source }` | The detail of a row was opened or closed. `rowIndex` is the row's display position, `-1` when it is not on display. |
 
@@ -2959,7 +2944,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-row-drag-start` | `{ rowIds, rows, rowCount, truncated, source }` | Rows are about to leave the grid: a handle drag left it, or a place was chosen in "Send rows to". **Cancelable.** `rows` are the data objects, at most 5,000. See [Rows to another grid or element](#rows-to-another-grid-or-element). |
 | `ae-grid-row-drop` | `{ rows, rowIds, rowCount, index, beforeRowId, effect, from, source }` | Rows are dropped on this grid (`rowDrop`). **Cancelable.** `index` is the view index they land in front of, `effect` `'move'` or `'copy'`, `from` the grid they come from or `null`. With `editMode="apply"` the grid then inserts copies into `data`. |
 | `ae-grid-row-drag-end` | `{ rowIds, rowCount, dropped, effect, target, source }` | The rows that left were taken or not (`dropped`); `effect` is `'move'`, `'copy'` or `'none'`, `target` is `'grid'`, `'element'` or `null`. **Cancelable**: with `editMode="apply"` the grid then removes moved rows from `data`. |
-| `ae-grid-page-change` | `{ page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow, source }` | The page on display, the page size or the number of pages changed. See [Pagination](#pagination). |
+| `ae-grid-page-change` | `{ page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow, source }` | The page on display, the page size, the number of pages or the rows of the page changed, for local rows and server-side rows alike (`pageCount` and `rowCount` are `null` while a server has not said how many rows there are). See [Pagination](#pagination). |
 | `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |
 | `ae-grid-context-menu-action` | `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }` | An item of the cell context menu was chosen. **Cancelable** (for a built-in item, the grid then does nothing). |
 | `ae-grid-find` | `{ query, matchCount, capped, searching, current, partial? }` | The find changed: a new query, a finished or restarted count, another current match. `current` is `{ rowIndex, columnId }` or `null`; `partial: true` with server-side rows (the count is that of the loaded rows). See [Find in grid](#find-in-grid). |
@@ -3059,7 +3044,7 @@ Side bar: `side-tools`, `side-switch`, `side-bar`, `side-tabs`, `side-tab`, `sid
 
 Column menu and filter UI: `filter-part-head`, `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
-Server-side rows: `row-error`, `retry-button`; the pager: `pager`, `pager-summary`, `pager-size`, `pager-button`, `pager-page`. Master/detail: `detail-toggle`, `detail`, `detail-grid`, `detail-fields`, `detail-label`, `detail-value`, `detail-loading`, `detail-error`, `detail-retry`. Pinned rows: `pinned-top`, `pinned-bottom` (the bands), `pinned-row`, `pinned-cell`.
+Server-side rows: `row-error`, `retry-button`. Master/detail: `detail-toggle`, `detail`, `detail-grid`, `detail-fields`, `detail-label`, `detail-value`, `detail-loading`, `detail-error`, `detail-retry`. Pinned rows: `pinned-top`, `pinned-bottom` (the bands), `pinned-row`, `pinned-cell`.
 
 ```css
 ae-grid::part(header-cell) { text-transform: uppercase; }
@@ -3212,7 +3197,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, a server's pivot with `applyRowChanges()` (refresh it instead), moving a row to another group or position with an `update` of `applyRowChanges()` (remove and add it), `selectAll()` beyond the loaded rows of a server, a pager for local `data`, details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
+Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, a server's pivot with `applyRowChanges()` (refresh it instead), moving a row to another group or position with an `update` of `applyRowChanges()` (remove and add it), `selectAll()` beyond the loaded rows of a server, details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
 
 ## Not supported together
 
