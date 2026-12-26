@@ -15,6 +15,8 @@ export const MAX_FORMULA_LENGTH = 1000;
 export const MAX_FORMULA_NODES = 500;
 /** How many calculated columns may build on one another. */
 export const MAX_FORMULA_DEPTH = 16;
+/** How many calculated columns a grid computes; each is a column of the data's length. */
+export const MAX_FORMULA_COLUMNS = 64;
 const MAX_NESTING = 48;
 const MAX_ARGUMENTS = 50;
 
@@ -30,6 +32,7 @@ export const ISSUE_MARKERS: Record<FormulaIssueCode, string> = {
   'too-complex': '#ERROR',
   arguments: '#ERROR',
   'too-deep': '#ERROR',
+  'too-many': '#ERROR',
   'unknown-function': '#NAME?',
   'unknown-column': '#REF!',
   'depends-on-error': '#REF!',
@@ -312,6 +315,10 @@ export function planFormulas(columns: readonly Col[]): CalcColumn[] {
     if (typeof col.formula !== 'string') continue;
     const plan: CalcColumn = { col, ast: null, deps: [], issue: null, signature: '' };
     plans.set(col.id, plan);
+    if (plans.size > MAX_FORMULA_COLUMNS) {
+      plan.issue = { code: 'too-many' };
+      continue;
+    }
     const parsed = parseFormula(col.formula);
     if (!parsed.ok) {
       plan.issue = { code: parsed.code, position: parsed.pos, name: parsed.name };

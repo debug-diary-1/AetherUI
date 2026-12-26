@@ -889,6 +889,8 @@ export interface AeGridFormulaIssue {
    * does not exist. `arguments`: a function has the wrong number of arguments. `too-long` /
    * `too-complex`: over 1,000 characters or 500 parts. `cycle`: calculated columns refer to each
    * other in a circle. `too-deep`: more than 16 calculated columns build on one another.
+   * `too-many`: the grid has more than 64 calculated columns; the ones after the 64th are not
+   * computed.
    * `depends-on-error`: it refers to a calculated column that has an issue. `big-integer`: it
    * refers to a column holding integers beyond 2^53, which formulas do not compute with.
    */
@@ -901,6 +903,7 @@ export interface AeGridFormulaIssue {
     | 'too-complex'
     | 'cycle'
     | 'too-deep'
+    | 'too-many'
     | 'depends-on-error'
     | 'big-integer';
   message: string;

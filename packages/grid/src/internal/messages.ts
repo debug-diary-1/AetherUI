@@ -302,6 +302,7 @@ export const DEFAULT_MESSAGES = {
   formulaTooComplex: 'The formula has too many parts or is nested too deep',
   formulaCycle: 'The formula refers to itself, directly or through other columns',
   formulaTooDeep: 'Too many calculated columns build on one another',
+  formulaTooMany: 'The grid computes at most 64 calculated columns',
   formulaDependsOnError: 'The formula reads the column "{name}", which cannot be computed',
   formulaBigInteger: 'The formula reads a column with integers beyond 2^53',
   formulaDivisionByZero: 'Division by zero',

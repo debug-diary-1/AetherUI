@@ -30,6 +30,7 @@ const ISSUE_MESSAGES: Record<FormulaIssueCode, MessageKey> = {
   'too-complex': 'formulaTooComplex',
   cycle: 'formulaCycle',
   'too-deep': 'formulaTooDeep',
+  'too-many': 'formulaTooMany',
   'depends-on-error': 'formulaDependsOnError',
   'big-integer': 'formulaBigInteger',
 };
