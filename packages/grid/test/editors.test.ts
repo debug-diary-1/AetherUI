@@ -1020,11 +1020,14 @@ describe('ae-grid richer editors', () => {
   });
 
   describe('number', () => {
-    it('reads "12,5 %" as 0.125 in a German grid and a bare number as the number', async () => {
+    // Changed by the wave-3 integration, which decided the rule the slice left open: in the
+    // editor of a percent column a bare number is a number of percent ("12" is 12 %, stored as
+    // 0.12), and the editor shows the value that way. It used to store a bare number as typed.
+    it('reads "12,5 %" as 0.125 in a German grid and a bare number as percent', async () => {
       const { grid, data } = await mountRows(12, { locale: 'de-DE' });
       grid.startEditing(0, 'share');
-      // The editor shows the stored number.
-      expect(input(grid).value).to.equal('0,5');
+      // The editor shows the number of percent.
+      expect(input(grid).value).to.equal('50');
       type(grid, '12,5 %');
       press(grid, 'Enter');
       expect(data[0].share).to.equal(0.125);
@@ -1033,9 +1036,25 @@ describe('ae-grid richer editors', () => {
       press(grid, 'Enter');
       expect(data[1].share).to.equal(0.125);
       grid.startEditing(2, 'share');
-      type(grid, '0,25');
+      type(grid, '25');
       press(grid, 'Enter');
       expect(data[2].share).to.equal(0.25);
+      grid.startEditing(5, 'share');
+      type(grid, '0,25');
+      press(grid, 'Enter');
+      expect(data[5].share).to.equal(0.0025);
+      // Opened and committed without a change, the value stays what it was.
+      grid.startEditing(2, 'share');
+      expect(input(grid).value).to.equal('25');
+      press(grid, 'Enter');
+      expect(data[2].share).to.equal(0.25);
+      // A value that arrives without the editor is the number itself: a copied 0.12 is 0.12.
+      grid.focusCell(6, 'share');
+      grid.paste('0,12');
+      expect(data[6].share).to.equal(0.12);
+      grid.focusCell(7, 'share');
+      grid.paste('12 %');
+      expect(data[7].share).to.equal(0.12);
       grid.startEditing(3, 'share');
       type(grid, '%7');
       press(grid, 'Enter');
@@ -1165,8 +1184,9 @@ describe('ae-grid richer editors', () => {
         { share: { editor: { spinner: true, min: 0, max: 1 } } },
       );
       grid.startEditing(0, 'share');
+      // (Wave-3 integration: the editor of a percent column shows percent, so 0.51 reads 51.)
       press(grid, 'ArrowUp');
-      expect(input(grid).value).to.equal('0.51');
+      expect(input(grid).value).to.equal('51');
       press(grid, 'PageUp');
       press(grid, 'Enter');
       expect(data[0].share).to.equal(0.61);

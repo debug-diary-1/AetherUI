@@ -368,23 +368,41 @@ function round(value: number, places: number): number {
   return shift(Math.round(shift(value, places)), -places);
 }
 
-/** A number as a number editor shows it: every digit, the locale's decimal separator. */
-export function richNumberText(value: unknown, locale: string | undefined): string {
-  return formatEditNumber(value, locale);
+/**
+ * A number as a number editor shows it: every digit, the locale's decimal separator. With
+ * `percent` (the editor of a column whose format is a percentage) it is the number of percent:
+ * 0.25 is shown as 25, which is what a bare number typed there means.
+ */
+export function richNumberText(
+  value: unknown,
+  locale: string | undefined,
+  percent = false,
+): string {
+  const shown =
+    percent && typeof value === 'number' && Number.isFinite(value) ? round(value * 100, 10) : value;
+  return formatEditNumber(shown, locale);
 }
 
 /**
- * Read a number typed or pasted into a column with a richer number editor. A percent sign,
- * as the locale writes it and wherever it stands, divides by 100 (`12,5 %` is 0.125); in a
+ * Read a number typed (`typed`) or pasted into a column with a richer number editor. A percent
+ * sign, as the locale writes it and wherever it stands, divides by 100 (`12,5 %` is 0.125); in a
  * currency column the currency's symbol, code or name may stand before or after the number.
  * `precision` rounds the stored number.
  */
-export function parseRichNumber(spec: EditorSpec, text: string, ctx: ParseContext): Parsed {
+export function parseRichNumber(
+  spec: EditorSpec,
+  text: string,
+  ctx: ParseContext,
+  typed = false,
+): Parsed {
   const extra = spec.extra ?? NO_EXTRA;
   let s = text.trim();
   if (s !== '' && s.length <= 200) {
     const marks = numberMarks(ctx.locale, extra.currency);
-    let percent = false;
+    // Typed into the editor of a percent column, a bare number is a number of percent: 12 is
+    // 12 %, stored as 0.12. A value that comes without an editor (a paste, a fill) is the
+    // number itself unless it carries a percent sign, so a copied 0.12 is pasted as 0.12.
+    let percent = typed && extra.style === 'percent';
     for (const sign of marks.percent) {
       if (s.includes(sign)) {
         percent = true;
@@ -536,7 +554,7 @@ function timeValue(spec: EditorSpec, text: string, ctx: ParseContext): Parsed {
 /** The text of a richer date or time control, validated and turned into the value to store. */
 export function parseRichText(spec: EditorSpec, text: string, ctx: ParseContext): Parsed | null {
   const widget = spec.extra ? spec.extra.widget : null;
-  if (widget === 'number') return parseRichNumber(spec, text, ctx);
+  if (widget === 'number') return parseRichNumber(spec, text, ctx, true);
   if (widget === 'datetime') return dateTimeValue(spec, text, ctx);
   if (widget === 'time') return timeValue(spec, text, ctx);
   return null;

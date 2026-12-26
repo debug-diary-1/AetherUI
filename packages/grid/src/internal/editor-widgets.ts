@@ -183,8 +183,11 @@ function numberWidget(ctx: WidgetContext): EditorWidget {
     });
     return parsed && parsed.ok && typeof parsed.value === 'number' ? parsed.value : NaN;
   };
+  // The editor of a percent column works in percent: 0.25 is shown, typed and stepped as 25.
+  const percent = !!extra && extra.style === 'percent';
+  if (percent) input.value = richNumberText(ctx.value, ctx.locale, true);
   const step = (steps: number): void => {
-    input.value = richNumberText(spin(spec, current(), steps), ctx.locale);
+    input.value = richNumberText(spin(spec, current(), steps), ctx.locale, percent);
     sync();
     fire(input);
   };
