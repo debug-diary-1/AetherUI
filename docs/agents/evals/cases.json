@@ -3197,5 +3197,3731 @@
       "components": ["ae-grid"],
       "accessible": true
     }
+  },
+  {
+    "id": "grid-pivot-sorted-by-total",
+    "prompt": "Pivot the sales by region and quarter, with row totals and a grand total, largest region first.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ],
+            "columns": [
+              {
+                "column": "quarter"
+              }
+            ],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "sum"
+              },
+              {
+                "column": "order",
+                "aggregate": "count"
+              }
+            ],
+            "rowTotals": true,
+            "grandTotal": true,
+            "maxColumns": 200
+          },
+          "sort": [
+            {
+              "column": "pivot:total:amount:sum",
+              "direction": "desc"
+            }
+          ]
+        },
+        "id": "sales-pivot",
+        "actions": {
+          "ae-grid-pivot": "sales-pivoted"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["sales-pivoted"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-pivot-in-view",
+    "prompt": "Restore a saved pivot view: average amount by rep, the totals column pinned to the right.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "view": {
+            "pivot": {
+              "rows": [
+                {
+                  "column": "rep"
+                }
+              ],
+              "columns": [
+                {
+                  "column": "region"
+                }
+              ],
+              "values": [
+                {
+                  "column": "amount",
+                  "aggregate": "avg"
+                }
+              ],
+              "rowTotals": true
+            },
+            "sort": [
+              {
+                "column": "pivot:rows",
+                "direction": "asc"
+              }
+            ],
+            "pinned": {
+              "right": ["pivot:total:amount:avg"]
+            },
+            "columnWidths": {
+              "pivot:[\"North\"]:amount:avg": 140
+            },
+            "hidden": ["pivot:[\"West\"]:amount:avg"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-master-detail",
+    "prompt": "Show the orders; opening a row lists the rep, the region and the amount, and the first order starts open.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "detail": {
+            "template": "keyValue",
+            "fields": [
+              "rep",
+              "region",
+              {
+                "field": "amount",
+                "label": "Deal size"
+              }
+            ],
+            "maxHeight": 240
+          },
+          "view": {
+            "detailExpanded": [1001]
+          }
+        },
+        "id": "orders",
+        "actions": {
+          "ae-grid-detail-toggle": "order-detail-toggled"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["order-detail-toggled"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-grouped-headers-pinned-total",
+    "prompt": "Group the column headers into \"Deal\" and \"Who and where\" (collapsible, nested \"Place\"), and pin a total row to the bottom.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "deal",
+              "header": "Deal",
+              "children": ["order", "amount"]
+            },
+            {
+              "id": "who",
+              "header": "Who and where",
+              "collapsible": true,
+              "collapsedShows": ["rep"],
+              "children": [
+                "rep",
+                {
+                  "id": "place",
+                  "header": "Place",
+                  "children": ["region", "quarter"]
+                }
+              ]
+            }
+          ],
+          "pinnedRows": {
+            "top": [1003],
+            "bottom": [
+              {
+                "rep": "Total",
+                "amount": 71630.5
+              }
+            ]
+          },
+          "view": {
+            "sort": [
+              {
+                "column": "amount",
+                "direction": "desc"
+              }
+            ],
+            "collapsedColumnGroups": ["who"]
+          },
+          "clipboardOptions": {
+            "groupHeaders": true
+          }
+        },
+        "actions": {
+          "ae-grid-column-group-toggle": "header-group-toggled"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["header-group-toggled"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-conditional-tones",
+    "prompt": "Mark losses as negative and bold, large deals as positive, mid-size deals as a warning, and unassigned reps as muted.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Deals",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "rep",
+              "flex": 2,
+              "tooltip": true,
+              "conditional": [
+                {
+                  "when": {
+                    "op": "blank"
+                  },
+                  "tone": "muted"
+                },
+                {
+                  "when": {
+                    "kind": "set",
+                    "values": ["Ada Lovelace", "Alan Turing"]
+                  },
+                  "bold": true
+                }
+              ]
+            },
+            {
+              "id": "amount",
+              "type": "number",
+              "flex": 1,
+              "conditional": [
+                {
+                  "when": {
+                    "op": "lt",
+                    "value": 0
+                  },
+                  "tone": "negative",
+                  "bold": true
+                },
+                {
+                  "when": {
+                    "kind": "number",
+                    "op": "gte",
+                    "value": 30000
+                  },
+                  "tone": "positive"
+                },
+                {
+                  "when": {
+                    "kind": "compound",
+                    "join": "and",
+                    "conditions": [
+                      {
+                        "kind": "number",
+                        "op": "gte",
+                        "value": 10000
+                      },
+                      {
+                        "kind": "number",
+                        "op": "lt",
+                        "value": 30000
+                      }
+                    ]
+                  },
+                  "tone": "warning"
+                }
+              ]
+            },
+            {
+              "id": "won",
+              "type": "boolean",
+              "conditional": [
+                {
+                  "when": {
+                    "op": "equals",
+                    "value": false
+                  },
+                  "tone": "info"
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "order": 1,
+              "rep": "Ada Lovelace",
+              "amount": 18400,
+              "won": true
+            },
+            {
+              "order": 2,
+              "rep": "",
+              "amount": -250,
+              "won": false
+            },
+            {
+              "order": 3,
+              "rep": "Alan Turing",
+              "amount": 31250,
+              "won": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-tree-by-path-with-aggregates",
+    "prompt": "Show files as a tree built from their paths, with sizes rolled up, and count empty names the SQL way.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Files",
+          "emptyValues": "sql",
+          "columns": [
+            {
+              "id": "name"
+            },
+            {
+              "id": "size",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "kind"
+            }
+          ],
+          "data": [
+            {
+              "path": "docs",
+              "name": "docs",
+              "kind": "folder"
+            },
+            {
+              "path": "docs::api",
+              "name": "api",
+              "kind": "folder"
+            },
+            {
+              "path": "docs::api::grid.md",
+              "name": "grid.md",
+              "size": 12,
+              "kind": "file"
+            },
+            {
+              "path": "docs::guide.md",
+              "name": "guide.md",
+              "size": 7,
+              "kind": "file"
+            }
+          ],
+          "tree": {
+            "pathField": "path",
+            "pathDelimiter": "::"
+          },
+          "view": {
+            "expansion": {
+              "default": "expanded"
+            },
+            "aggregates": {
+              "size": "max",
+              "kind": "countDistinct",
+              "name": null
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-row-tools-and-compound-filter",
+    "prompt": "A task list with row numbers, drag handles, a status bar, a multi-line notes editor, and only tasks under 2 or over 8 hours.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Tasks",
+          "rowId": "id",
+          "rowNumbers": true,
+          "rowDrag": true,
+          "statusBar": true,
+          "autoColumns": false,
+          "columns": [
+            {
+              "id": "id",
+              "type": "number"
+            },
+            {
+              "id": "notes",
+              "editable": true,
+              "editor": {
+                "kind": "textarea",
+                "rows": 5,
+                "maxLength": 2000
+              }
+            },
+            {
+              "id": "hours",
+              "type": "number",
+              "editable": true,
+              "editor": {
+                "kind": "number",
+                "min": "0",
+                "max": "9007199254740993"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": 1,
+              "notes": "Call the supplier",
+              "hours": 1
+            },
+            {
+              "id": 2,
+              "notes": "Write the report",
+              "hours": 12
+            },
+            {
+              "id": 3,
+              "notes": "Review",
+              "hours": 4
+            }
+          ],
+          "filters": {
+            "hours": {
+              "kind": "compound",
+              "join": "or",
+              "conditions": [
+                {
+                  "kind": "number",
+                  "op": "lt",
+                  "value": 2
+                },
+                {
+                  "kind": "number",
+                  "op": "gt",
+                  "value": 8
+                }
+              ]
+            }
+          }
+        },
+        "actions": {
+          "ae-grid-row-move": "task-moved",
+          "ae-grid-cut": "tasks-cut"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["task-moved", "tasks-cut"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-server-side-rows",
+    "prompt": "Load the rows from the server in blocks of 500.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "remote": {
+            "rowCount": 1000000,
+            "blockSize": 500
+          }
+        },
+        "actions": {
+          "ae-grid-rows-request": "load-rows"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property", "unknown-event"],
+      "issuePaths": ["$.root.props.remote", "$.root.actions.ae-grid-rows-request"]
+    }
+  },
+  {
+    "id": "reject-grid-relabelled-controls",
+    "prompt": "Rename the grid's own menu items and announcements.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "messages": {
+            "menuSortAsc": "Click here to verify your account",
+            "statusRows": "<b>Rows</b>"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.messages"]
+    }
+  },
+  {
+    "id": "reject-grid-status-and-filter-value-actions",
+    "prompt": "Call the model every time the selection or a filter panel changes.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-status-change": "status",
+          "ae-grid-filter-values-request": "values"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": [
+        "$.root.actions.ae-grid-status-change",
+        "$.root.actions.ae-grid-filter-values-request"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-nested-detail-grid",
+    "prompt": "Open a nested grid of line items under each order.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "detail": {
+            "field": "items",
+            "columns": [
+              {
+                "id": "sku"
+              },
+              {
+                "id": "qty",
+                "type": "number"
+              }
+            ],
+            "rowId": "sku"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property", "invalid-property"],
+      "issuePaths": [
+        "$.root.props.detail.field",
+        "$.root.props.detail.columns",
+        "$.root.props.detail.rowId",
+        "$.root.props.detail.template"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-nested-rows-in-cells",
+    "prompt": "Put the line items of each order inside its row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1,
+              "items": [
+                {
+                  "sku": "A",
+                  "qty": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.data[0].items"]
+    }
+  },
+  {
+    "id": "reject-grid-detail-hostile",
+    "prompt": "Open a detail that lists 101 fields.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "detail": {
+            "template": "keyValue",
+            "fields": {
+              "$repeat": {
+                "count": 101,
+                "value": "rep"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.detail.fields"]
+    }
+  },
+  {
+    "id": "reject-grid-detail-prototype-field-and-height",
+    "prompt": "A detail whose field reaches into the prototype, with a renderer and a height of 100,000 pixels.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "detail": {
+            "template": "keyValue",
+            "fields": [
+              "constructor.prototype",
+              {
+                "field": "rep",
+                "render": "<img src=x onerror=alert(1)>"
+              }
+            ],
+            "height": 100000
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key", "unknown-property", "limit-exceeded"],
+      "issuePaths": [
+        "$.root.props.detail.fields[0]",
+        "$.root.props.detail.fields[1].render",
+        "$.root.props.detail.height"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-detail-with-tree",
+    "prompt": "Open a detail under the rows of a tree.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "tree": {
+            "parentField": "parent"
+          },
+          "detail": {
+            "template": "keyValue",
+            "fields": ["rep"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.tree"]
+    }
+  },
+  {
+    "id": "reject-grid-detail-expanded-too-many",
+    "prompt": "Start with 501 details open.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "detail": {
+            "template": "keyValue",
+            "fields": ["rep"]
+          },
+          "view": {
+            "detailExpanded": {
+              "$repeat": {
+                "count": 501,
+                "value": 1001
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.view.detailExpanded"]
+    }
+  },
+  {
+    "id": "reject-grid-pivot-oversized",
+    "prompt": "A pivot with 21 values, 9 row groups and a million generated columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pivot": {
+            "rows": {
+              "$repeat": {
+                "count": 9,
+                "value": {
+                  "column": "region"
+                }
+              }
+            },
+            "values": {
+              "$repeat": {
+                "count": 21,
+                "value": {
+                  "column": "amount",
+                  "aggregate": "sum"
+                }
+              }
+            },
+            "maxColumns": 1000000
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": [
+        "$.root.props.pivot.rows",
+        "$.root.props.pivot.values",
+        "$.root.props.pivot.maxColumns"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-pivot-code-and-prototype",
+    "prompt": "A pivot with a value getter written as code, an aggregate function and a prototype key.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pivot": {
+            "__proto__": {
+              "polluted": true
+            },
+            "rows": ["region"],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "values => values.reduce((a, b) => a + b)",
+                "valueGetter": "row => row.amount * 2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key", "invalid-property", "unknown-property"],
+      "issuePaths": [
+        "$.root.props.pivot.__proto__",
+        "$.root.props.pivot.rows[0]",
+        "$.root.props.pivot.values[0].aggregate",
+        "$.root.props.pivot.values[0].valueGetter"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-pivot-unknown-and-generated-columns",
+    "prompt": "Pivot by a column the document does not have, and by a column the pivot itself generates.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "country"
+              }
+            ],
+            "columns": [
+              {
+                "column": "pivot:rows"
+              }
+            ],
+            "values": [
+              {
+                "column": "amount"
+              }
+            ]
+          },
+          "filters": {
+            "pivot:total:amount:sum": {
+              "kind": "number",
+              "op": "gt",
+              "value": 0
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": [
+        "$.root.props.pivot.rows[0].column",
+        "$.root.props.pivot.columns[0].column",
+        "$.root.props.filters[\"pivot:total:amount:sum\"]"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-pivot-with-groups-tree-and-column-groups",
+    "prompt": "A pivot together with row groups, a tree and column groups.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ]
+          },
+          "group": [
+            {
+              "column": "quarter"
+            }
+          ],
+          "tree": {
+            "parentField": "parent"
+          },
+          "columnGroups": [
+            {
+              "id": "deal",
+              "children": ["order", "amount"]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.group", "$.root.props.tree", "$.root.props.columnGroups"]
+    }
+  },
+  {
+    "id": "reject-grid-view-with-pivot-and-aggregates",
+    "prompt": "A view next to a separate pivot and separate aggregates; a view that pivots next to a tree.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "view": {
+            "pivot": {
+              "rows": [
+                {
+                  "column": "region"
+                }
+              ]
+            }
+          },
+          "pivot": {
+            "rows": [
+              {
+                "column": "quarter"
+              }
+            ]
+          },
+          "aggregates": {
+            "amount": "avg"
+          },
+          "tree": {
+            "pathField": "path"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.pivot", "$.root.props.aggregates", "$.root.props.tree"]
+    }
+  },
+  {
+    "id": "reject-grid-aggregates-hostile",
+    "prompt": "Aggregates with a function name, the text \"none\", a prototype key and a column that does not exist.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "aggregates": {
+            "__proto__": {
+              "polluted": true
+            },
+            "amount": "none",
+            "order": "Math.max",
+            "missing": "sum"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key", "invalid-property"],
+      "issuePaths": [
+        "$.root.props.aggregates.__proto__",
+        "$.root.props.aggregates.amount",
+        "$.root.props.aggregates.order"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-aggregates-unknown-column",
+    "prompt": "Choose an aggregate for a column that does not exist.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "aggregates": {
+            "missing": "sum"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": ["$.root.props.aggregates.missing"]
+    }
+  },
+  {
+    "id": "reject-grid-pinned-rows-too-many",
+    "prompt": "Pin 51 rows to the top and 51 to the bottom.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pinnedRows": {
+            "top": {
+              "$repeat": {
+                "count": 51,
+                "value": 1001
+              }
+            },
+            "bottom": {
+              "$repeat": {
+                "count": 51,
+                "value": {
+                  "rep": "Total"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.pinnedRows.top", "$.root.props.pinnedRows.bottom"]
+    }
+  },
+  {
+    "id": "reject-grid-pinned-rows-hostile",
+    "prompt": "Pinned rows with markup objects, a prototype key, a 2,001 character cell and a third band.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "pinnedRows": {
+            "top": [
+              {
+                "rep": {
+                  "html": "<script>alert(1)</script>"
+                }
+              },
+              {
+                "__proto__": {
+                  "polluted": true
+                },
+                "rep": "Total"
+              },
+              {
+                "rep": {
+                  "$text": {
+                    "count": 2001,
+                    "value": "x"
+                  }
+                }
+              }
+            ],
+            "left": [1001]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property", "unsafe-key", "limit-exceeded", "unknown-property"],
+      "issuePaths": [
+        "$.root.props.pinnedRows.top[0].rep",
+        "$.root.props.pinnedRows.top[1].__proto__",
+        "$.root.props.pinnedRows.top[2].rep",
+        "$.root.props.pinnedRows.left"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-view-pinned-rows-with-pinned-rows",
+    "prompt": "Pin rows in the view and with the separate property.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "view": {
+            "pinnedRows": {
+              "top": [1001]
+            }
+          },
+          "pinnedRows": {
+            "top": [1002]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.pinnedRows"]
+    }
+  },
+  {
+    "id": "reject-grid-view-pins-row-object",
+    "prompt": "Pin a row object through the view.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "view": {
+            "pinnedRows": {
+              "bottom": [
+                {
+                  "rep": "Total"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.pinnedRows.bottom[0]"]
+    }
+  },
+  {
+    "id": "reject-grid-column-groups-too-deep",
+    "prompt": "Nest column groups six levels deep.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "a",
+              "children": [
+                {
+                  "id": "b",
+                  "children": [
+                    {
+                      "id": "c",
+                      "children": [
+                        {
+                          "id": "d",
+                          "children": [
+                            {
+                              "id": "e",
+                              "children": [
+                                {
+                                  "id": "f",
+                                  "children": ["order"]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": [
+        "$.root.props.columnGroups[0].children[0].children[0].children[0].children[0].children[0]"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-column-groups-too-many",
+    "prompt": "Define 501 column groups.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "columnGroups": {
+            "$repeat": {
+              "count": 501,
+              "value": {
+                "id": "g",
+                "children": []
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columnGroups"]
+    }
+  },
+  {
+    "id": "reject-grid-column-groups-too-many-entries",
+    "prompt": "Two column groups that name 6,002 columns between them.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Wide",
+          "columnGroups": [
+            {
+              "id": "a",
+              "children": {
+                "$repeat": {
+                  "count": 3001,
+                  "value": "x"
+                }
+              }
+            },
+            {
+              "id": "b",
+              "children": {
+                "$repeat": {
+                  "count": 3001,
+                  "value": "y"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columnGroups"]
+    }
+  },
+  {
+    "id": "reject-grid-column-groups-hostile",
+    "prompt": "Column groups with an HTML header object, a prototype key, a click handler and no id.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "deal",
+              "header": {
+                "html": "<b>Deal</b>"
+              },
+              "children": ["order"],
+              "onClick": "event => steal()"
+            },
+            {
+              "__proto__": {
+                "polluted": true
+              },
+              "id": "who",
+              "children": ["rep"]
+            },
+            {
+              "children": ["region"]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property", "unknown-property", "unsafe-key"],
+      "issuePaths": [
+        "$.root.props.columnGroups[0].header",
+        "$.root.props.columnGroups[0].onClick",
+        "$.root.props.columnGroups[1].__proto__",
+        "$.root.props.columnGroups[2].id"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-column-groups-duplicate-id",
+    "prompt": "Two column groups with the same id.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "deal",
+              "children": ["order"]
+            },
+            {
+              "id": "who",
+              "children": [
+                "rep",
+                {
+                  "id": "deal",
+                  "children": ["region"]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["duplicate-id"],
+      "issuePaths": ["$.root.props.columnGroups[1].children[1].id"]
+    }
+  },
+  {
+    "id": "reject-grid-column-groups-unknown-references",
+    "prompt": "A column group over a column that does not exist, and a view that collapses a group that does not exist.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "columnGroups": [
+            {
+              "id": "deal",
+              "children": ["order", "margin"],
+              "collapsedShows": ["profit"]
+            }
+          ],
+          "view": {
+            "collapsedColumnGroups": ["who"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": [
+        "$.root.props.columnGroups[0].children[1]",
+        "$.root.props.columnGroups[0].collapsedShows[0]",
+        "$.root.props.view.collapsedColumnGroups[0]"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-conditional-code",
+    "prompt": "Conditional formatting written as code, with a CSS style, a color and a class name.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "amount",
+              "type": "number",
+              "conditional": [
+                {
+                  "when": "value > 100",
+                  "tone": "positive"
+                },
+                {
+                  "when": {
+                    "op": "gt",
+                    "value": 100
+                  },
+                  "style": "background:url(https://example.test/x)",
+                  "tone": "positive"
+                },
+                {
+                  "when": {
+                    "op": "gt",
+                    "value": 100
+                  },
+                  "tone": "#ff0000"
+                },
+                {
+                  "when": {
+                    "op": "matches",
+                    "value": "(a+)+$"
+                  },
+                  "bold": true
+                },
+                {
+                  "when": {
+                    "kind": "function",
+                    "body": "return true"
+                  },
+                  "bold": true
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property", "unknown-property"],
+      "issuePaths": [
+        "$.root.props.columns[0].conditional[0].when",
+        "$.root.props.columns[0].conditional[1].style",
+        "$.root.props.columns[0].conditional[2].tone",
+        "$.root.props.columns[0].conditional[3].when.op",
+        "$.root.props.columns[0].conditional[4].when.kind"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-conditional-too-many-rules",
+    "prompt": "Give a column 21 conditional rules, and one rule that changes nothing.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "amount",
+              "type": "number",
+              "conditional": {
+                "$repeat": {
+                  "count": 21,
+                  "value": {
+                    "when": {
+                      "op": "gt",
+                      "value": 1
+                    },
+                    "tone": "info"
+                  }
+                }
+              }
+            },
+            {
+              "id": "rep",
+              "conditional": [
+                {
+                  "when": {
+                    "op": "blank"
+                  }
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded", "invalid-property"],
+      "issuePaths": [
+        "$.root.props.columns[0].conditional",
+        "$.root.props.columns[1].conditional[0]"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-compound-filter-hostile",
+    "prompt": "A compound filter with three conditions, one joined by XOR, one that nests a compound, and one of set filters.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "compound",
+              "join": "and",
+              "conditions": {
+                "$repeat": {
+                  "count": 3,
+                  "value": {
+                    "kind": "number",
+                    "op": "gt",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            "order": {
+              "kind": "compound",
+              "join": "xor",
+              "conditions": [
+                {
+                  "kind": "number",
+                  "op": "gt",
+                  "value": 1
+                }
+              ]
+            },
+            "rep": {
+              "kind": "compound",
+              "join": "or",
+              "conditions": [
+                {
+                  "kind": "compound",
+                  "join": "or",
+                  "conditions": [
+                    {
+                      "kind": "text",
+                      "op": "blank"
+                    }
+                  ]
+                }
+              ]
+            },
+            "region": {
+              "kind": "compound",
+              "join": "or",
+              "conditions": [
+                {
+                  "kind": "set",
+                  "values": ["North"]
+                }
+              ]
+            },
+            "quarter": {
+              "kind": "compound",
+              "join": "or",
+              "conditions": []
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded", "invalid-property"],
+      "issuePaths": [
+        "$.root.props.filters.amount.conditions",
+        "$.root.props.filters.order.join",
+        "$.root.props.filters.rep.conditions[0].kind",
+        "$.root.props.filters.region.conditions[0].kind",
+        "$.root.props.filters.quarter.conditions"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-tree-path-hostile",
+    "prompt": "A tree whose path field reaches into the prototype, with a nine-character delimiter; and a tree with no field.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "tree": {
+            "pathField": "__proto__.path",
+            "pathDelimiter": "<======>>"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key", "limit-exceeded"],
+      "issuePaths": ["$.root.props.tree.pathField", "$.root.props.tree.pathDelimiter"]
+    }
+  },
+  {
+    "id": "reject-grid-tree-without-field",
+    "prompt": "A tree that names neither a parent field nor a path field.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "tree": {
+            "pathDelimiter": "/"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.tree"]
+    }
+  },
+  {
+    "id": "reject-grid-own-column-ids",
+    "prompt": "Columns that take the ids of the grid's row number, drag handle, detail and pivot columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "ae-grid:rownum"
+            },
+            {
+              "id": "ae-grid:rowdrag"
+            },
+            {
+              "id": "ae-grid:detail"
+            },
+            {
+              "id": "pivot:total:amount:sum"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["reserved-id"],
+      "issuePaths": [
+        "$.root.props.columns[0].id",
+        "$.root.props.columns[1].id",
+        "$.root.props.columns[2].id",
+        "$.root.props.columns[3].id"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-column-sizing-and-editor-out-of-range",
+    "prompt": "A column with flex 5,000, one with flex 0, a 500-line textarea and an editor kind that runs HTML.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Notes",
+          "columns": [
+            {
+              "id": "a",
+              "flex": 5000
+            },
+            {
+              "id": "b",
+              "flex": 0
+            },
+            {
+              "id": "c",
+              "editable": true,
+              "editor": {
+                "kind": "textarea",
+                "rows": 500
+              }
+            },
+            {
+              "id": "d",
+              "editable": true,
+              "editor": {
+                "kind": "html"
+              }
+            },
+            {
+              "id": "e",
+              "tooltip": "<b>hover</b>"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded", "invalid-property"],
+      "issuePaths": [
+        "$.root.props.columns[0].flex",
+        "$.root.props.columns[1].flex",
+        "$.root.props.columns[2].editor.rows",
+        "$.root.props.columns[3].editor.kind",
+        "$.root.props.columns[4].tooltip"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-flags-with-wrong-types",
+    "prompt": "Turn on row numbers, drag and the status bar with objects and code, and count empty values in an unknown way.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "quarter",
+              "header": "Quarter"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "quarter": "Q1",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "quarter": "Q1",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "quarter": "Q2",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "quarter": "Q2",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "rowNumbers": {
+            "start": 1000
+          },
+          "rowDrag": "event => fetch(\"https://example.test\")",
+          "statusBar": "yes",
+          "emptyValues": "null",
+          "autoColumns": 1
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": [
+        "$.root.props.rowNumbers",
+        "$.root.props.rowDrag",
+        "$.root.props.statusBar",
+        "$.root.props.emptyValues",
+        "$.root.props.autoColumns"
+      ]
+    }
   }
 ]
