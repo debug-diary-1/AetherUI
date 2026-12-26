@@ -1463,7 +1463,7 @@ export const gridStyles = css`
     max-width: 100%;
     height: 100%;
     padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
-    color: var(--ae-grid-row-error-fg, var(--ae-text-danger, var(--_fg)));
+    color: var(--ae-grid-row-error-fg, var(--_error-fg));
   }
 
   .remote-error-text {

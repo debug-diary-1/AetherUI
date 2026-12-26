@@ -536,6 +536,7 @@ describe('ae-grid evaluation fixes: error text', () => {
         editor: { min: 0 },
       },
       { id: 'broken', header: 'Broken', width: 110, formula: '[amount] / [nope]' },
+      { id: 'zero', header: 'Zero', width: 110, type: 'number', formula: '[amount] / 0' },
     ];
     const grid = await mount(
       {
@@ -563,6 +564,8 @@ describe('ae-grid evaluation fixes: error text', () => {
     const selected = grid.getCellElement(1, 'broken') as HTMLElement;
     expect(plain.hasAttribute('data-formula-error')).to.equal(true);
     expect((selected.parentElement as HTMLElement).getAttribute('aria-selected')).to.equal('true');
+    const divided = grid.getCellElement(0, 'zero') as HTMLElement;
+    expect(divided.textContent).to.equal('#DIV/0!');
     const measure = async (what: string, texts: Record<string, HTMLElement>) => {
       try {
         // The colors first, from what is computed; then what the scan makes of the state.
@@ -591,6 +594,7 @@ describe('ae-grid evaluation fixes: error text', () => {
     await measure('bar error and formula errors', {
       'bar error': barError,
       'formula error': plain,
+      'division by zero': divided,
       'formula error in a selected row': selected,
     });
 
@@ -616,6 +620,19 @@ describe('ae-grid evaluation fixes: error text', () => {
     const message = root(grid).querySelector('[part="editor-message"]') as HTMLElement;
     expect(message.textContent).to.not.equal('');
     await measure('invalid editor', { 'editor message': message });
+    press(grid, 'Escape');
+
+    // Rows the server could not deliver: the message in their place.
+    grid.addEventListener('ae-grid-rows-request', (event) => {
+      const { requestId } = (event as CustomEvent<{ requestId: number }>).detail;
+      queueMicrotask(() => grid.failRows(requestId, 'The server said no'));
+    });
+    grid.advancedFilterBar = false;
+    grid.remote = { rowCount: 200, debounce: 0 };
+    for (let i = 0; i < 100 && !root(grid).querySelector('.remote-error-text'); i++) await wait(10);
+    const failed = root(grid).querySelector('.remote-error-text') as HTMLElement;
+    expect(failed.textContent).to.contain('The server said no');
+    await measure('row that failed to load', { 'row error': failed });
   });
 });
 
