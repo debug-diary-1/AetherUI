@@ -347,11 +347,11 @@ export function rowFeaturesLayer(): GridLayer {
     clearTimeout(tipTimer);
     tipTimer = 0;
     if (!tip) return;
-    const { el, cell, header } = tip;
+    const { el, cell } = tip;
     tip = null;
     document.removeEventListener('keydown', onDocumentKey, true);
     el.remove();
-    if (!header) describedBy(cell, states.get(cell)?.tone ?? null);
+    describedBy(cell, states.get(cell)?.tone ?? null);
   }
 
   /**
@@ -451,8 +451,9 @@ export function rowFeaturesLayer(): GridLayer {
     const left = Math.max(4, Math.min(rect.left, window.innerWidth - box.width - 4));
     el.style.top = `${top}px`;
     el.style.left = `${left}px`;
-    // A header is named by its whole text already; a cell is described by its tooltip.
-    if (col !== null) describedBy(cell, states.get(cell)?.tone ?? null);
+    // What shows the tooltip refers to it, a header like a cell: the tooltip is found from
+    // there, and it is not part of the header's name (headers are named by `aria-label`).
+    describedBy(cell, states.get(cell)?.tone ?? null);
   }
 
   function scheduleTip(target: TipTarget): void {

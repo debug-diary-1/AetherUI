@@ -15,6 +15,7 @@ import type {
   AeGridTree,
 } from '../types.js';
 import { announce } from './announce.js';
+import { setCellDescribedBy } from './cell-attrs.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
 import {
@@ -638,7 +639,7 @@ export function columnMenuLayer(): GridLayer {
         description.remove();
         descriptions.delete(columnId);
       }
-      cell.removeAttribute('aria-describedby');
+      setCellDescribedBy(cell, 'filter', null);
       return;
     }
     if (!descriptionHost) {
@@ -656,7 +657,8 @@ export function columnMenuLayer(): GridLayer {
     description.textContent = host.msg('filtered', {
       description: describeFilter(filter, host.msg),
     });
-    cell.setAttribute('aria-describedby', description.id);
+    // One piece of the attribute: a header's tooltip is another (cell-attrs.ts).
+    setCellDescribedBy(cell, 'filter', description.id);
   };
 
   const syncFilterCell = (parts: HeaderParts) => {

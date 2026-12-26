@@ -22,6 +22,11 @@ export const MAX_RICH_OPTIONS = 100_000;
 export const MAX_PROVIDED_OPTIONS = 10_000;
 const MAX_SELECT_OPTIONS = 1_000;
 const MAX_LABEL = 200;
+/**
+ * Characters of a choice's label that typing in a `richSelect` searches. The list shows the first
+ * `MAX_LABEL` of them; a label is not copied for the rest (see `RichOption.whole`).
+ */
+export const MAX_SEARCH_TEXT = 10_000;
 const MAX_DESCRIPTION = 300;
 const MAX_MAP_KEYS = 1_000;
 const MAX_MAP_OPTIONS = 100_000;
@@ -34,8 +39,14 @@ export interface RichOption extends EditorOption {
   readonly description: string;
   readonly group: string;
   readonly tone: string | null;
-  /** The label in lower case, for filtering. */
+  /** The label in lower case: what typed and pasted text is compared with. */
   readonly lower: string;
+  /**
+   * The text of a label that is longer than what the list shows, up to `MAX_SEARCH_TEXT`
+   * characters and as it was given, so that typing finds what stands in the part that is cut;
+   * '' for a label that is shown whole. It is the caller's string (or a slice of it), not a copy.
+   */
+  readonly whole: string;
 }
 
 export interface EditorExtra {
@@ -113,8 +124,10 @@ export function normalizeRichOptions(input: unknown, what: string, max: number):
     seen.add(value);
     const text = (field: unknown, limit: number): string =>
       typeof field === 'string' || typeof field === 'number' ? String(field).slice(0, limit) : '';
-    const label =
-      text(fields.label, MAX_LABEL) || (value === null ? '' : String(value).slice(0, MAX_LABEL));
+    const whole =
+      text(fields.label, MAX_SEARCH_TEXT) ||
+      (value === null ? '' : String(value).slice(0, MAX_SEARCH_TEXT));
+    const label = whole.slice(0, MAX_LABEL);
     out.push({
       value: value as OptionValue,
       label,
@@ -122,6 +135,7 @@ export function normalizeRichOptions(input: unknown, what: string, max: number):
       group: text(fields.group, MAX_LABEL),
       tone: TONES.includes(fields.tone as string) ? (fields.tone as string) : null,
       lower: label.toLowerCase(),
+      whole: whole.length > MAX_LABEL ? whole : '',
     });
   }
   if (ignored) warn(`${what}: ${ignored} unusable or repeated entries were ignored`);

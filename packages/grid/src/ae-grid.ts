@@ -769,6 +769,8 @@ export class AeGrid extends LitElement {
   ) as unknown as ContextFindNotesLayer;
   /** A layer computes in slices on the main thread (`GridHost.setWorking`). */
   private _working = false;
+  /** Work of a layer that `whenIdle()` waits for (`GridHost.idleAfter`). */
+  private _passes = new Set<Promise<unknown>>();
   // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
   private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
   private _cellWidget: CellWidget | null = null;
@@ -2029,13 +2031,15 @@ export class AeGrid extends LitElement {
 
   /**
    * Resolves when pending sorting, filtering and rendering have finished and the DOM shows the
-   * current state.
+   * current state. That includes the choices of an open dropdown editor whose list is still
+   * being filtered.
    */
   async whenIdle(): Promise<void> {
     do {
       await this.updateComplete;
       if (this._pending) await this._pending;
-    } while (this._pending || this.isUpdatePending);
+      if (this._passes.size > 0) await Promise.all(this._passes);
+    } while (this._pending || this.isUpdatePending || this._passes.size > 0);
     // A scroll position set from outside is rendered now rather than at the next scroll event.
     if (this._renderer) this._onScroll();
   }
@@ -3824,6 +3828,13 @@ export class AeGrid extends LitElement {
         grid.requestUpdate();
       },
       // Fill, batch editing, richer editors and cell renderers slice
+      idleAfter: (work) => {
+        const done = (): void => {
+          grid._passes.delete(pass);
+        };
+        const pass: Promise<void> = work.then(done, done);
+        grid._passes.add(pass);
+      },
       checkUserEdit: (edit) =>
         grid._editing ? grid._editing.check(edit) : { ok: false, reason: 'read-only', message: '' },
       get staging() {

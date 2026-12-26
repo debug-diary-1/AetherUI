@@ -25,6 +25,7 @@ import type {
   LaidCol,
 } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT } from './contracts.js';
+import { orderChildren } from './dom-order.js';
 import { describe, warn } from './warn.js';
 
 /** Deepest nesting of column groups; deeper groups are ignored. */
@@ -532,6 +533,9 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
     el.classList.toggle('collapsible', node.collapsible);
     el.classList.toggle('center', run.region === REGION_CENTER);
     if (parts.text.data !== node.header) parts.text.data = node.header;
+    // Named by its text alone, like a column header: a tooltip shown inside the cell is its
+    // description (row-features.ts) and must not be read as part of the name.
+    set('aria-label', node.header || null);
   }
 
   function removeRows(): void {
@@ -610,6 +614,10 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
       }
       const [first, last] = windows[level];
       const list = runs[level];
+      // The cells of the row per region, in the order they are shown in.
+      const start: HTMLElement[] = [];
+      const middle: HTMLElement[] = [];
+      const end: HTMLElement[] = [];
       for (let i = 0; i < list.length; i++) {
         const run = list[i];
         const inSight = run.region !== REGION_CENTER || (i >= first && i <= last);
@@ -621,17 +629,16 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
           cells.set(run.key, cell);
         }
         placeCell(cell, run, layout);
-        const parent =
-          run.region === REGION_CENTER
-            ? parts.el
-            : run.region === REGION_LEFT
-              ? parts.pinStart
-              : parts.pinEnd;
-        if (cell.el.parentNode !== parent) {
-          if (parent === parts.el) parent.insertBefore(cell.el, parts.pinEnd);
-          else parent.appendChild(cell.el);
-        }
+        (run.region === REGION_CENTER ? middle : run.region === REGION_LEFT ? start : end).push(
+          cell.el,
+        );
       }
+      // Runs are listed region by region from the inline start, and that is the order the cells
+      // have in the document, also after columns were moved, hidden or scrolled back in: a
+      // cell is inserted where it belongs, and one that holds the focus is never re-inserted.
+      orderChildren(parts.pinStart, start);
+      orderChildren(parts.el, middle, parts.pinEnd);
+      orderChildren(parts.pinEnd, end);
     }
     let lostFocus = false;
     for (const [cellKey, cell] of cells) {

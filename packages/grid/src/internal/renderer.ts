@@ -1,5 +1,6 @@
 import { defaultMsg, type Msg } from './messages.js';
 import { centerRange, SELECT_COLUMN_ID } from './columns.js';
+import { orderChildren } from './dom-order.js';
 import type { ColumnLayout, LaidCol, RenderState, RenderWindow, RowPainter } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, ROW_DATA } from './contracts.js';
 
@@ -331,6 +332,17 @@ export class Renderer {
     if (keepId) {
       const laid = layout.byId.get(keepId);
       if (laid) ensure(laid);
+    }
+    // Header cells stand in the document in the order they are shown in, so a column that was
+    // hidden and shown again, scrolled out and back or moved is read where it is seen. (Body
+    // cells are recycled between columns while scrolling and say where they are with
+    // `aria-colindex` only.)
+    if (header && (added || relayout)) {
+      const shown = [...row.cells.values()].sort((a, b) => a.laid.index - b.laid.index);
+      orderChildren(
+        row.el,
+        shown.map((rec) => rec.el),
+      );
     }
     row.c0 = c0;
     row.c1 = c1;

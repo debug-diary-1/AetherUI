@@ -27,6 +27,10 @@ export interface CustomCellContext {
 }
 export type CustomCellRenderer = (context: CustomCellContext) => void;
 
+/** The stars a rating fills: the value rounded and held to the scale. */
+const ratingStars = (value: number, max: number): number =>
+  Math.min(max, Math.max(0, Math.round(value)));
+
 const registry = new Map<string, CustomCellRenderer>();
 const MAX_RENDERERS = 200;
 
@@ -261,9 +265,10 @@ export function createCells(): CellsPart {
               ? Number(value)
               : NaN;
         if (!Number.isFinite(n)) return false;
-        const stars = Math.min(spec.max, Math.max(0, Math.round(n)));
-        // The name is part of the key: it follows `messages` and `locale`.
-        const label = h.msg('cellRating', { value: text, max: spec.max });
+        const stars = ratingStars(n, spec.max);
+        // The name says what is drawn: the stars that are filled, not the value they are
+        // rounded from. It is part of the key: it follows `messages`.
+        const label = h.msg('cellRating', { value: stars, max: spec.max });
         const key = `${stars}\n${label}`;
         if (key !== rec.key) {
           rec.key = key;
@@ -398,10 +403,12 @@ export function createCells(): CellsPart {
             : h.value(source, col);
         return typeof raw === 'string' && safeHref(raw) ? raw : text;
       }
-      case 'rating':
-        return Number.isFinite(numeric(h.value(source, col)))
-          ? h.msg('cellRating', { value: text, max: spec.max })
+      case 'rating': {
+        const n = numeric(h.value(source, col));
+        return Number.isFinite(n)
+          ? h.msg('cellRating', { value: ratingStars(n, spec.max), max: spec.max })
           : text;
+      }
       case 'boolean': {
         const value = h.value(source, col);
         const on = value === true || value === 1 || value === 'true';
