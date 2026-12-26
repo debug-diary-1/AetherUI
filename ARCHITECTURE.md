@@ -652,8 +652,14 @@ Virtualized data grid for very large data sets. It is one custom element; rows a
 - Sorting and filtering as index arrays over the caller's rows, in a Worker for large data
 - Columns, formats, filters, sort and view state as plain JSON, validated on assignment
 - Row selection and the ARIA grid keyboard model with a roving tab stop
+- Column menus, filter panels, a filter row, column reordering and a column chooser
+- Cell range selection, clipboard copy and paste, CSV and XLSX export
+- Row grouping with aggregates and a grand total, and tree data (the host is then a `treegrid`)
+- Cell editing with editors and validation as column JSON, bulk edits, undo and redo
 
-**Events**: `ae-grid-sort`, `ae-grid-filter`, `ae-grid-select`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `ae-grid-column-resize`, `ae-grid-view-change`, `ae-grid-render`
+Features beyond the core are internal layers (`/packages/grid/src/internal/layers.ts`); their order decides which one gets a key.
+
+**Events**: `ae-grid-sort`, `ae-grid-filter`, `ae-grid-select`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `ae-grid-column-resize`, `ae-grid-column-move`, `ae-grid-column-visibility`, `ae-grid-column-pin`, `ae-grid-view-change`, `ae-grid-group`, `ae-grid-expand`, `ae-grid-range-change`, `ae-grid-copy`, `ae-grid-paste`, `ae-grid-export`, `ae-grid-export-progress`, `ae-grid-cell-edit`, `ae-grid-render`
 
 **File**: `/packages/grid/src/ae-grid.ts:1`; module map and extension seams in `/packages/grid/INTERNALS.md`
 

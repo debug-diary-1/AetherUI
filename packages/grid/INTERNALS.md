@@ -209,12 +209,12 @@ Mutators set a flag with the source (`'user'` or `'api'`). After each update, `_
 
 ## Extension seams
 
-Feature slices are built **against `internal/contracts.ts` only**. A slice adds its own module, registers it with one line, and does not edit `ae-grid.ts` or `renderer.ts`. If a slice needs something the contracts do not offer, the change is to add it to `GridHost` (and implement it in `AeGrid._host()`), not to reach into the element.
+Feature slices are built **against `internal/contracts.ts` only**. A slice adds its own module, registers it with one line, and keeps its edits to `ae-grid.ts` and `renderer.ts` to its public members and to what the contracts need. If a slice needs something the contracts do not offer, the change is to add it to `GridHost` (and implement it in `AeGrid._host()`), not to reach into the element.
 
 | Seam | Contract | Use it for |
 | --- | --- | --- |
 | Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
-| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()` (optionally cancelable), `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `suspendKeys()`, `setCellReadOnly()`, `cellsChanged()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
+| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `dataView` (every filtered data row, also those of collapsed groups), `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()` (optionally cancelable), `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `setGroup()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `suspendKeys()`, `setCellReadOnly()`, `cellsChanged()`, `applyUserEdits()`; `scrollBy()`, `viewChanged()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
 | Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
 | Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
 | Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
@@ -229,27 +229,47 @@ Feature slices are built **against `internal/contracts.ts` only**. A slice adds 
 A layer skeleton:
 
 ```ts
-// internal/editing.ts
+// internal/notes.ts
 import type { CellRef, GridHost, GridLayer } from './contracts.js';
 
-export function editingLayer(): GridLayer {
+export function notesLayer(): GridLayer {
   let host: GridHost;
   return {
-    name: 'editing',
+    name: 'notes',
     connect(h) {
       host = h;
     },
     keydown(event, active: CellRef | null) {
-      if (event.key !== 'F2' || !active || active.row < 0) return false;
-      // open an editor over host.cellElement(active.row, active.col.col.id) inside host.body
+      if (event.key !== 'F9' || !active || active.row < 0) return false;
+      // act on host.cellElement(active.row, active.col.col.id)
       return true;
     },
   };
 }
 
-// internal/layers.ts
-export const layerFactories: ReadonlyArray<() => GridLayer> = [editingLayer];
+// internal/layers.ts: add it to `layerFactories` at the place its key claims call for
 ```
+
+### The layers together
+
+`layerFactories` is `[groupingLayer, editingLayer, columnMenuLayer, rangesLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
+
+| Layer | Claims | Why there |
+| --- | --- | --- |
+| grouping | Enter, Space, ArrowLeft, ArrowRight without modifiers, on a group row or on the tree cell of a tree row; presses on non-data rows | Before editing, so Enter on a group row toggles it and never starts an edit; before ranges, so the plain arrows there are not navigation. |
+| editing | Enter, F2, Backspace, Delete and printable keys on a data cell (`begin()` refuses rows that are not `ROW_DATA`); Ctrl/⌘+Z/Y anywhere; everything while an editor is open (through `suspendKeys`, so no layer is even asked) | Before ranges, which would take Escape and Ctrl+A and clear the range on navigation. |
+| column menu | Chords on the header row only (Alt+ArrowDown, Shift+F10, ContextMenu, F2, Ctrl/⌘+Shift+ArrowLeft/Right) | Before ranges, so a keyboard column move is not read as a range extension, and so its `afterPaint` has reserved the filter row's height before ranges positions its rectangles. Popups and filter inputs stop their own key events. |
+| ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last: the only claims not tied to a kind of row. |
+
+Layers do not import each other. Where one needs another, it goes through the element's public interface or through `GridHost`:
+
+- ranges reads group rows for `groupRows` copies and exports through the element's `getRow()` (`snapshot()` in `ranges.ts`), and the filtered data rows through `GridHost.dataView`;
+- ranges hands an unprevented paste to editing through `GridHost.applyUserEdits()` (null unless `editMode` is `apply`), see [Paste](#paste);
+- editing reads the selected ranges for Delete through the element's `ranges` property;
+- the column menu changes the grouping through `GridHost.setGroup()`;
+- grouping needs nothing from editing: `Pipeline.cellsChanged()` reports an edit to a grouped or aggregated column like one to a sorted column (their keys are in the query's `needed` set), and the query runs again.
+
+`test/integration.test.ts` holds the tests of these interactions; a new layer adds its cases there.
 
 New public surface (properties, events, column or view JSON keys) still has to be added to `ae-grid.ts`, `types.ts`, the README and the tests; keep that part of a slice small and separate from its layer.
 
@@ -303,6 +323,8 @@ One layer, `rangesLayer()` in `ranges.ts`, registered in `layers.ts`. The elemen
 - `GridHost.virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`: scroll geometry for overlays and for mapping pointer coordinates to cells that are not rendered.
 - `GridHost.format(value, col)` and `GridHost.locale`: the grid's formatter and locale, for values read from a snapshot.
 - `GridHost.setActive(row, colId, focus, reveal?)`: `reveal: false` focuses the active cell without scrolling to it.
+- `GridHost.scrollBy(dx, dy)`: scroll by exact amounts (virtual pixels down, CSS pixels towards the inline end). Under scroll scaling an assigned `scrollTop` is a proportional position, so the drag auto-scroll uses this.
+- `GridHost.dataView`: every filtered data row in the grid's order, for a whole-view export while groups are collapsed.
 
 ### Model
 
@@ -323,11 +345,11 @@ Because pinned cells are `position: sticky` (moved by the compositor) and the ov
 
 ### Dragging
 
-`pointerdown` records the anchor and listens on `window`. Each move maps the pointer to a cell with `cellAt()`: row from `metrics.indexAt()`, column by binary search in the region under the pointer, so cells outside the rendered window resolve too. Within 12 px of an edge of the body (or beyond it), a `requestAnimationFrame` loop scrolls by less than one viewport per frame, because the scroll scale maps larger jumps proportionally, then dispatches a `scroll` event so the grid paints before the range is extended again.
+`pointerdown` records the anchor and listens on `window`. Each move maps the pointer to a cell with `cellAt()`: row from `metrics.indexAt()`, column by binary search in the region under the pointer, so cells outside the rendered window resolve too. Within 12 px of an edge of the body (or beyond it), a `requestAnimationFrame` loop scrolls with `host.scrollBy()` by less than one viewport per frame (exact rows also where the scroll scale maps an assigned `scrollTop` proportionally), which paints, and then extends the range again.
 
 ### Reading cells: blocks, snapshot, sinks
 
-`cell-io.ts` defines a `Block` (view rows `top`..`bottom` and a list of `Col`s) and a `CellSnapshot` (blocks plus the `RowView` and `RowSource` current when the operation started, so new data assigned during a long export cannot mix in). `walkSync()` and `walkChunked()` feed data rows to a `RowSink`; rows whose `sourceAt()` is negative are skipped. `walkChunked` checks the `Slicer` every 64 rows and yields when 10 ms have passed. The slicer yields through a `MessageChannel` (no minimum delay) and every fourth time through `setTimeout`, so timers are not starved; it throws an `AbortError` when its signal aborts. Sinks: `ClipboardWriter`, `CsvWriter`, `XlsxWriter`.
+`cell-io.ts` defines a `Block` (view rows `top`..`bottom` and a list of `Col`s) and a `CellSnapshot` (blocks plus the `RowView` and `RowSource` current when the operation started, so new data assigned during a long export cannot mix in). `walkSync()` and `walkChunked()` feed data rows to a `RowSink`. A row whose `sourceAt()` is negative (a group row, the total row) is skipped, unless the snapshot has `summary()` and it accepts the row: the sink then gets `SUMMARY_ROW` as the source index and reads the cells through `cellValue()`, which asks the snapshot's `summaryValue(col)`. `SummaryText` marks text that stands in a cell as it is whatever the column's type (the group label, a count). The ranges layer builds such a snapshot for `groupRows: true` from the element's `getRow()`. A copy or export in slices reads group rows as they are when it reaches them, so expanding or collapsing while it runs changes what is written. `walkChunked` checks the `Slicer` every 64 rows and yields when 10 ms have passed. The slicer yields through a `MessageChannel` (no minimum delay) and every fourth time through `setTimeout`, so timers are not starved; it throws an `AbortError` when its signal aborts. Sinks: `ClipboardWriter`, `CsvWriter`, `XlsxWriter`.
 
 Text rules (`formattedText`, `rawText`) return the text and whether it is `typed`, meaning it came from a number, bigint, boolean, `Date`, or a numeric string in a number column. The formula guard is applied only to text that is not typed, which is why negative numbers are never prefixed.
 
@@ -337,13 +359,13 @@ Text rules (`formattedText`, `rawText`) return the text and whether it is `typed
 
 ### Paste
 
-`parseDelimited()` is a small state machine (quoted fields, CR/LF/CRLF, a cap on cells). `ValueParser` reads `Intl` once per paste for the locale's separators, digits and date order. The layer computes the target rectangle and the fill, builds `changes` and `rejected`, and dispatches a cancelable `ae-grid-paste`. It never writes data.
+`parseDelimited()` is a small state machine (quoted fields, CR/LF/CRLF, a cap on cells). `ValueParser` reads `Intl` once per paste for the locale's separators, digits and date order. The layer computes the target rectangle and the fill, builds `changes` and `rejected`, and dispatches a cancelable `ae-grid-paste`.
 
-Merge point with cell editing: the layer does not call into the editing slice. `detail.changes` uses the edit field names (`rowId`, `columnId`, `value`), so an `ae-grid-paste` listener in the editing slice (or one line after `dispatchEvent` in `pasteText()`) can pass it to `applyEdits(changes)` unchanged. Do one of the two, not both.
+What follows an unprevented event is `applyPaste()`: `detail.changes`, as the listeners left it, is resolved to source indices and columns and handed to `GridHost.applyUserEdits()`. With `editMode="request"` that returns null and nothing is written. With `editMode="apply"` the editing layer's `applyUser()` checks every cell like a user edit (`canEdit`, then `parseEdit` on the control state the value corresponds to, see `rawFor()`), writes the rest through its single write path as one undo step, and returns the refused cells, which the ranges layer appends to `detail.rejected`; `detail.applied` is the count. No `ae-grid-cell-edit` is dispatched for a paste.
 
 ### Export
 
-`planExport()` validates the options and builds the blocks; both writers run through `walkChunked`. CSV collects strings in pieces of 256K characters and makes the `Blob` from the pieces. XLSX (`xlsx.ts`) has two parts:
+`planExport()` validates the options and builds the blocks (for `scope: 'view'` without `groupRows` over `host.dataView`, otherwise over `host.view`); both writers run through `walkChunked`. CSV collects strings in pieces of 256K characters and makes the `Blob` from the pieces. XLSX (`xlsx.ts`) has two parts:
 
 - `ZipWriter`: files are stored, or deflated with `CompressionStream('deflate-raw')` when the platform has it. CRC-32 is computed incrementally while writing, and the local header is created when a file is closed and its sizes are known, so there are no data descriptors and no ZIP64 (sizes are checked against a 4 GB limit).
 - `XlsxWriter`: `[Content_Types].xml`, the two relationship parts, `workbook.xml` and `styles.xml` are written first (styles are known from the columns), then `sheet1.xml` row by row. Sheet XML is encoded in pieces of 128K characters and handed to the ZIP file between slices (`drain()`), so with compression only deflated bytes are kept. Cells carry `r` references; strings are inline, so there is no shared-strings pass.
@@ -353,7 +375,7 @@ Merge point with cell editing: the layer does not call into the editing slice. `
 `MAX_RANGES` 64, `SYNC_COPY_CELLS` 50,000, `MAX_COPY_CELLS` 20,000,000, `MAX_HTML_CELLS` 200,000, `MAX_PASTE_CELLS` 200,000, `MAX_PASTE_CHARS` 16,000,000, `MAX_EXPORT_CELLS` 50,000,000, `XLSX_MAX_ROWS` 1,048,576.
 ## Cell editing
 
-`internal/editing.ts` is a layer (`editingLayer`, the first entry of `layerFactories`); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
+`internal/editing.ts` is a layer (`editingLayer`, the second entry of `layerFactories`, after grouping; see [The layers together](#the-layers-together)); `internal/edit-spec.ts` holds everything about editing that is pure data. The element only forwards its public methods (`applyEdits`, `undo`, `redo`, `startEditing`, `stopEditing`) to the layer and stores the two properties (`editMode`, `readOnlyField`) the layer reads through `host.element`.
 
 ### Column data
 
@@ -387,24 +409,26 @@ A listener may assign `data` during that event. With sorting or filtering active
 
 ### Writes, keys and the view
 
-`write(items)` is the single write path (apply-mode commits, `applyEdits`, undo, redo): it skips values equal to the current ones, calls `RowSource.set`, records `{ source, colId, field, before, after }` with `after` read back from the data, and calls `host.cellsChanged(col, sourceIndices)` once per column.
+`write(items)` is the single write path (apply-mode commits, `applyEdits`, `applyUser` for pastes, `clearCells` for Delete, undo, redo): it skips values equal to the current ones, calls `RowSource.set`, records `{ source, colId, field, before, after }` with `after` read back from the data, and calls `host.cellsChanged(col, sourceIndices)` once per column.
 
 `cellsChanged` → `Pipeline.cellsChanged(col, indices)`:
 
-- one field can have several cached key columns (`text|f`, `number|f`, `date|f`, `boolean|f`, `exact|f`), each possibly on the main thread, in the local core and in the Worker. Every existing copy is patched with keys computed by the same converters `keyColumn` uses (`keyValue`); the Worker gets one `{ t: 'patch', id, i, v }` message, and `pipelineCore.patch` also drops the collation ranks derived from the column. A typed number column is its own key on the main thread, so only the Worker's clone needs the patch. Exact (bigint) rank keys are dropped and rebuilt on demand. More than 20,000 cells of one column drop the keys instead (`drop`), and they are extracted again at the next run.
-- it returns whether the last query read the column (`lastNeeded`). The element then sets `_pipelineDirty` and requests an update, so the usual path runs (`_runPipeline` → `_adoptView` → `transformView`), `whenIdle()` waits for it, and a result that was in flight is discarded. **This is the one place that decides whether an edit changes the view**; a stage that reads data differently (grouping keys, aggregates) has to make it return true for its columns.
+- one field can have several cached key columns, each possibly on the main thread, in the local core and in the Worker. The plain keys (`text|f`, `number|f`, `date|f`, `boolean|f`) are patched with keys computed by the same converters `keyColumn` uses (`keyValue`); the Worker gets one `{ t: 'patch', id, i, v }` message. `pipelineCore.patch` replaces the stored column entry, so everything derived from the keys is rebuilt by the next run: collation ranks, the dictionary and its lower-cased text, quick-filter text, group codes, tree parents. A typed number column is its own key on the main thread, so only the Worker's clone needs the patch. More than 20,000 cells of one column drop the keys instead (`drop`), and they are extracted again at the next run.
+- keys that depend on every value of the column, or that only the main thread can compute exactly, are dropped and rebuilt on demand: exact ranks (`exact|f`), exact values for big-integer sums (`big|f`) and the masks of exact number filters on the field (`mask|<column id>`; a mask remembers its field). A big integer written into a number column marks the field as big whether or not a key is cached.
+- a hand-over to the Worker that is under way for one of these ids has already sent some rows. `edited(id)` bumps a counter that `upload()` compares after every pause; when it changed, the hand-over starts over from row 0 with a fresh key job (the Worker's `appendColumn` starts a new column at row 0).
+- it returns whether the last query read the column (`lastNeeded`, the ids of the query's `needed` set: filters and their masks, the quick filter, sort keys, group levels, aggregates, tree parents and ids). The element then sets `_pipelineDirty` and requests an update, so the usual path runs (`_runPipeline` → `_adoptView` → `transformView`), `whenIdle()` waits for it, and a result that was in flight is discarded. **This is the one place that decides whether an edit changes the view**: a stage that reads rows must do so through key columns listed in `needed`.
 
-### History
+### Changes without an editor
 
-Undo steps are arrays of changes keyed by source index, kept per `RowSource` object: when `host.source` is a different object (any `data` or `rowId` assignment) the history is dropped. Undo replays a step backwards. Replays dispatch cancelable events with `source: 'undo' | 'redo'`; while one runs, `record()` ignores writes, so the natural request-mode listener (`applyEdits` on every event) neither double-records nor clears the redo stack. Bounds: 100 steps, 200,000 cells, 100,000 edits per `applyEdits` call.
+`applyUser(edits)` (pastes, see [Paste](#paste)) and `clearCells()` (Delete) change cells the user did not open an editor on, under the same rules. `rawFor()` turns a typed value into the state a control of the cell's editor would have, and `parseEdit` validates that, so there is one set of rules. `clearCells()` takes its cells from the element's `ranges` (else the active cell), asks for each with a cancelable `ae-grid-cell-edit`, and writes the rest as one step in `apply` mode; more than 100,000 cells are refused. `applyEdits()` before `connect()` is queued and run from the first `afterPaint`.
 
-### Read-only state
+### The active cell while data is replaced
 
-`host.setCellReadOnly(fn)` gives the renderer a predicate through `RenderState.cellReadOnly`; `fillRow` sets or removes `aria-readonly` per cell and remembers it on the cell record, so pooled cells stay right. The predicate is true for cells that cannot be edited when some visible column is editable (cached per `layout.version`). When that flag flips without a content change (columns hidden through the view), `afterPaint` repaints once. Row and cell flags are read with `source.value()` through a stand-in column for the field, never through `row()`, which allocates for columnar data.
+Not part of this layer, but found by it: `_setSource()` shows an empty stand-in view while a sort, filter or grouping has yet to run on new data (`_placeholder`). `_validateActive()` then has no row to keep the active cell on and parks it on the header; it now remembers where it was (`_heldActive`: view row and source index, remapped by row id when the source is replaced again), and `_adoptView()` puts it back unless `_setActive()` moved it meanwhile. The editing layer's own `settle()` (for a listener that assigns `data` during a commit) is unchanged and still decides where Enter or Tab leads.
 
 ## Testing
 
-Tests in `test/` cross the public interface only: properties, methods, events, and the shadow DOM through roles, ARIA attributes and CSS parts. `test/helpers.ts` has the fixtures. Large-data tests use typed-array columns; the 200,000-row test is the one that exercises the Worker path, and the consumer smoke test (`scripts/consumer-smoke.test.mjs`) exercises it again from a minified bundle of the packed tarball.
+Tests in `test/` cross the public interface only: properties, methods, events, and the shadow DOM through roles, ARIA attributes and CSS parts. `test/helpers.ts` has the fixtures. `test/integration.test.ts` covers what the layers do together (key ownership, ranges with popups, copy and export under column changes and grouping, paste and Delete as edits, edits under grouping, and one-million-row runs of each). Large-data tests use typed-array columns; the 200,000-row test is the one that exercises the Worker path, and the consumer smoke test (`scripts/consumer-smoke.test.mjs`) exercises it again from a minified bundle of the packed tarball.
 
 ## Known gaps
 
@@ -413,7 +437,8 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - The quick filter keeps the text of high-cardinality number and date columns in the Worker once a word made of digits or date characters was used (about 8-25 MB per column per million rows).
 - Exact number filters and exact big-integer sort keys are computed on the main thread (the filter mask in slices when it is for the Worker, the sort ranks in one go). Set filters and the quick filter still see integers beyond 2^53 as doubles.
 - Scaled scrolling: scrollbar buttons and track clicks are positions like any other and move proportionally, not by a page; only wheel and touch move 1:1.
-- Aggregates of pinned columns on group and total rows are positioned under their columns but do not stay pinned while scrolling sideways; the group label does.
+- The label of a group row takes the space before the first aggregate, at least 160 px (`MIN_LEAD_WIDTH`), so an aggregate on the first column is covered by it.
+- The column menu has no aggregate chooser; `aggregate` is set in the column JSON.
 - The total row is the last row of the view, not a pinned row.
 - Resolving remembered key paths after a pipeline run reads one value per sibling group on the main thread (only for parents that have remembered children): about one pass over the outermost groups when any outermost group is toggled.
 - Expansion state of groups beyond the `MAX_TOGGLED` cap, or with keys longer than 500 characters, is not remembered across pipeline runs.
@@ -427,5 +452,8 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Clipboard: no cut. Copy of several ranges stacks them without checking that they line up. Dates pasted with month names are parsed by `Date`, which depends on the engine.
 - XLSX: dates are written as UTC wall-clock time whatever the column's `timeZone`; optional fraction digits and compact notation fall back to the General format. Generated files were read back by the test suite, by openpyxl and by LibreOffice, not by Microsoft Excel.
 - The copy limit (20,000,000 cells) and the 4 GB ZIP limit are not reached by any test.
-- Cell editing: Delete does not clear a cell; an edit cannot be started by IME composition on a cell; validation messages are English only; the date editor works on the UTC calendar day and drops a time of day; a number typed with more than 15–17 significant digits is stored as a double even in a column that otherwise holds bigints; the validation message of the only row of a one-row grid relies on `overflow-clip-margin` (clipped where that is unsupported).
-- `applyEdits()` with a `rowId` field builds the id index on first use (one pass over the rows).
+- Cell editing: an edit cannot be started by IME composition on a cell; validation messages are English only; the date editor works on the UTC calendar day and drops a time of day; a number typed with more than 15–17 significant digits is stored as a double even in a column that otherwise holds bigints; the validation message of the only row of a one-row grid relies on `overflow-clip-margin` (clipped where that is unsupported).
+- `applyEdits()` with a `rowId` field builds the id index on first use (one pass over the rows); so does applying a paste. `applyEdits()` queued before the first render returns `{ applied: 0, rejected: [] }`.
+- Undo and redo of a step with many cells dispatch one `ae-grid-cell-edit` per cell. A paste applied in `apply` mode validates and writes up to 200,000 cells in one task.
+- A copy or export with `groupRows` that runs in slices reads group rows live; expanding or collapsing while it runs changes what is written.
+- Cell ranges are not part of `grid.view`; they are in `getView({ ranges: true })` only, like the row selection.

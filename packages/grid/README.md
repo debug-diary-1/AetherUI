@@ -6,7 +6,6 @@
 - **Index-based row model.** Sorting and filtering produce index arrays over your rows and never copy or change them. From 50,000 rows the work runs in a Worker, so the page stays responsive.
 - **The whole description is JSON.** Columns, formats, filters, sort and the complete view state are plain data with no callbacks, so a view can be saved, restored, diffed, or written by an AI. Everything assigned is validated; bad input is ignored or clamped with a console warning.
 - **ARIA grid keyboard model that survives recycling.** One tab stop, full arrow/Home/End/Page navigation including the header row, and the focused cell stays focused while its row is scrolled out of view, sorted or filtered.
-
 - **Grouping and aggregation as data.** Group rows by one or more columns, with exact sums, averages and other aggregates per group and a grand-total row; one million rows grouped into hundreds of thousands of groups stay usable. See [Grouping and aggregation](#grouping-and-aggregation).
 - **Tree data.** Rows that name their parent row are shown as an expandable hierarchy with the same keyboard model. See [Tree data](#tree-data).
 - **Column menus and filter UI.** Every header has a menu (sort, filter, pin, hide, auto-size); there is a filter panel per column, an optional filter row, column reordering by drag or keyboard, and a column chooser (see [Column menu, filter UI and column chooser](#column-menu-filter-ui-and-column-chooser)).
@@ -114,8 +113,8 @@ await grid.whenIdle();
 | Save and restore the view | `const saved = JSON.stringify(grid.view)` … `grid.view = JSON.parse(saved)` |
 | Select cells | `grid.ranges = [{ startRow: 0, endRow: 9, startColumn: 'id', endColumn: 'total' }]`; read: `grid.ranges`; clear: `grid.ranges = []` |
 | Copy the selected cells | `const { text, written } = await grid.copy()` (from a click handler); raw values: `grid.copy({ values: 'raw' })` |
-| Paste text | `grid.paste(text)` fires `ae-grid-paste` with the typed changes and returns its detail; the grid does not change data |
-| Export | `const blob = await grid.exportCsv()` / `await grid.exportXlsx()`; save as a file: `grid.exportCsv({ downloadFileName: 'orders.csv' })` |
+| Paste text | `grid.paste(text)` fires `ae-grid-paste` with the typed changes and returns its detail. With `editMode="apply"` the grid then writes them as one undo step; otherwise you apply them (see [Paste](#paste)) |
+| Export | `const blob = await grid.exportCsv()` / `await grid.exportXlsx()`; save as a file: `grid.exportCsv({ downloadFileName: 'orders.csv' })`; with group rows and totals: `grid.exportCsv({ groupRows: true })` |
 | Which build is this | `AeGrid.version` is the package version. A build handed over as a tarball is made with `pnpm --filter @aetherui-kit/grid build`, then `pnpm pack` in `packages/grid`; the tarball is named `aetherui-kit-grid-<version>-<short commit>.tgz` after the commit it was built from (`git rev-parse --short HEAD`), and contains `dist/`, `README.md`, `LICENSE` and `package.json`. |
 
 ## Properties
@@ -183,7 +182,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `selectAll()` | `void` | Selects every row of the current view (`selectionMode="multiple"`). |
 | `clearSelection()` | `void` | Deselects every row. |
 | `copy(options?)` | `Promise<AeGridCopyResult>` | Copies the selected ranges (or the active cell) to the clipboard. Resolves with `{ text, rowCount, columnCount, cellCount, written, truncated }`; `written` is `false` when the browser refused the clipboard, and `text` is complete either way. See [Copy](#copy). |
-| `paste(text, options?)` | `AeGridPasteEventDetail \| null` | Parses `text` and fires `ae-grid-paste`, as Ctrl/⌘+V does; returns the event's detail, or `null` when there is nothing to paste or nowhere to paste it. The grid does not change data. See [Paste](#paste). |
+| `paste(text, options?)` | `AeGridPasteEventDetail \| null` | Parses `text` and fires `ae-grid-paste`, as Ctrl/⌘+V does; returns the event's detail, or `null` when there is nothing to paste or nowhere to paste it. With `editMode="apply"` the changes are then written, and `detail.applied` says how many. See [Paste](#paste). |
 | `exportCsv(options?)` | `Promise<Blob>` | The current view or the selected ranges as CSV. See [Export](#export). |
 | `exportXlsx(options?)` | `Promise<Blob>` | The current view or the selected ranges as an XLSX workbook. See [Export](#export). |
 | `applyEdits(edits)` | `{ applied, rejected }` | Writes `[{ rowId, columnId, value }, …]` into `data` in place, as one undo step. See [Changing cells from code](#changing-cells-from-code). |
@@ -312,7 +311,7 @@ The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps r
 
 ## Column menu, filter UI and column chooser
 
-Every column header has a menu button (`::part(header-menu-button)`) and, while the column is filtered, a filter mark (`::part(filter-indicator)`). Everything these do goes through the same state as the properties and methods: the result is in `grid.sort`, `grid.filters` and `grid.view`, the usual events fire with `source: 'user'`, and nothing is stored anywhere else.
+Every column header has a menu button (`::part(header-menu-button)`) and, while the column is filtered, a filter mark (`::part(filter-indicator)`). Everything these do goes through the same state as the properties and methods: the result is in `grid.sort`, `grid.filters`, `grid.group` and `grid.view`, the usual events fire with `source: 'user'`, and nothing is stored anywhere else.
 
 ### Column menu
 
@@ -325,6 +324,7 @@ Open it with the button, a right click on the header, or from the keyboard on a 
 | Filter… | Opens the [filter panel](#filter-panel). |
 | Clear filter | Removes the column's filter. |
 | Pin left / Pin right / Unpin | Freezes the column at the inline-start or inline-end edge. |
+| Group by this column / Ungroup | Adds the column as the innermost group level, or removes it from `grid.group` (see [Grouping and aggregation](#grouping-and-aggregation)). Not offered with [tree data](#tree-data). |
 | Auto-size this column / Auto-size all columns | Like `autoSizeColumns()`. |
 | Hide column | Hides it (not offered for the last visible column). |
 | Choose columns… | Opens the [column chooser](#column-chooser). |
@@ -435,7 +435,7 @@ Set `aggregate` on a column to show one value per group for it:
 - `min`, `max`, `first` and `last` report the cell's original value (for example your `Date` object or ISO string), and show it formatted like a cell.
 - `sum` and `avg` on a text or date column, and unknown function names, are ignored with a warning.
 
-Aggregates are shown through the column's `format`; `count` and `countDistinct` are shown as plain integers.
+Aggregates are shown through the column's `format`; `count` and `countDistinct` are shown as plain integers. On a group row and the total row each aggregate sits under its column and follows it when the column is moved, resized or hidden; aggregates of pinned columns stay pinned while the row scrolls sideways. The group's label takes the space before the first aggregate (at least 160 px), so an aggregate on the very first column is covered by it.
 
 ### Grand total
 
@@ -483,6 +483,8 @@ Data rows are reported as before (`{ rowId, data }`, no `kind`). `aggregates` ha
 ### Grouping and selection
 
 Group rows and the total row are not selectable. "Select all" (`selectAll()`, Ctrl/⌘+A, the header checkbox) selects every filtered row, including rows inside collapsed groups; Shift+click and Shift+Space select the displayed rows of the range.
+
+Cell ranges, copy, paste and export treat group rows and the total row as described under [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports). Editing a cell of a grouped or aggregated column updates the groups at once (see [After an edit](#after-an-edit-sorting-filtering-and-grouping)).
 
 ## Tree data
 
@@ -599,6 +601,7 @@ Rules:
 
 - A range is a rectangle of **positions**, like a spreadsheet selection: sorting or filtering changes which rows are inside it. When the view gets shorter the range is cut to the rows that exist, and it is dropped when it starts beyond them or when one of its corner columns is hidden or removed. Ranges assigned before the grid has rows are applied when the rows arrive.
 - The checkbox column is never part of a range.
+- Moving, hiding or pinning a column between the two corner columns of a range leaves its corners alone and changes which cells are inside; `ae-grid-range-change` then fires with the new `cellCount` and `source: 'api'`.
 - Row selection and cell ranges are independent. A click with `selectionMode` set still selects rows as described under [Selection](#selection), and Ctrl/⌘+click only toggles a row. Shift+click extends both the row selection and the cell range; set `cell-selection="none"` if a grid should select rows only.
 - Invalid input is ignored with one console warning each: entries that are not objects, row numbers that are not finite numbers, unknown column ids, more than 64 ranges.
 
@@ -610,7 +613,8 @@ Ctrl/⌘+C, or `grid.copy()`, copies the selected ranges, or the active cell whe
 
 - **`text/plain`**: tab-separated values, one line per row, lines separated by `\n`. Text is copied whole, also where the cell shows it cut at 2,000 characters. A value that contains a tab, a line break or a double quote is wrapped in double quotes with quotes doubled, as spreadsheets expect.
 - **`text/html`**: the same cells as a `<table>`, for spreadsheets that prefer it. Cell text is escaped. Left out above 200,000 cells.
-- Several ranges are copied one under the other, in the order they were made. Rows that are not data rows are skipped.
+- Several ranges are copied one under the other, in the order they were made. Group rows and the total row are skipped unless `groupRows` is set.
+- Ctrl/⌘+C also copies the ranges while focus is on a header cell, for example right after a column menu closed. Inside a filter input, a popup or a cell editor it copies that control's own text.
 
 Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`grid.clipboardOptions = options`):
 
@@ -620,6 +624,7 @@ Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`gri
 | `headers` | `false` | Put the column headers in the first line. |
 | `html` | `true` | Also write the `text/html` table. |
 | `guardFormulas` | `false` | Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. |
+| `groupRows` | `false` | Also copy the group rows and the total row inside the selection (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 
 How the clipboard is reached:
 
@@ -636,31 +641,37 @@ button.addEventListener('click', async () => {
 
 ### Paste
 
-Ctrl/⌘+V, or `grid.paste(text)`, reads tab-separated text (what spreadsheets put on the clipboard). **The grid never changes your data.** It fires a cancelable `ae-grid-paste` event that lists what should change, and you apply it:
+Ctrl/⌘+V, or `grid.paste(text)`, reads tab-separated text (what spreadsheets put on the clipboard) and fires a cancelable `ae-grid-paste` event that lists what should change. Who writes the changes follows `editMode`, like for a committed editor (see [Who writes the data](#who-writes-the-data)):
 
-```js
-grid.addEventListener('ae-grid-paste', (event) => {
-  const { changes, rejected, range } = event.detail;
-  for (const { rowId, columnId, value } of changes) rowsById.get(rowId)[columnId] = value;
-  grid.data = [...rows]; // assign again to show the new values
-});
-```
+- **`editMode="request"` (default): the grid never changes your data.** You apply the changes. They have the member names of an edit, so `grid.applyEdits(event.detail.changes)` writes them in place as one undo step; or update your own store and assign `data` again:
+
+  ```js
+  grid.addEventListener('ae-grid-paste', (event) => {
+    const { changes, rejected, range } = event.detail;
+    for (const { rowId, columnId, value } of changes) rowsById.get(rowId)[columnId] = value;
+    grid.data = [...rows]; // assign again to show the new values
+  });
+  ```
+
+- **`editMode="apply"`: unless a listener calls `preventDefault()`, the grid writes the changes itself**, as **one undo step**, and holds every cell to the rules a user edit has: the column must be `editable`, the cell must not be read-only, and the value must pass the column's `editor` rules (`required`, `min`, `max`, `step`, `maxLength`, `pattern`, the options of a `select`). Cells that fail are not written; they are added to `detail.rejected` with `reason: 'read-only'` or `'invalid'` and a `message`, and `detail.applied` is the number of cells written. A listener may remove or change entries of `detail.changes` before the grid applies them. No `ae-grid-cell-edit` fires for a paste: the paste event is the request. The result is announced ("5 cells pasted; 2 could not be changed").
 
 | `detail` member | Meaning |
 | --- | --- |
 | `changes` | `{ rowId, rowIndex, columnId, value, text }` per cell: `text` is what was pasted, `value` is the text parsed for the column's type |
-| `rejected` | `{ rowId, rowIndex, columnId, text, reason }` for text that is not a value of the column's type (`'not-a-number'`, `'not-a-date'`, `'not-a-boolean'`); such cells are not in `changes` |
+| `rejected` | `{ rowId, rowIndex, columnId, text, reason }` for text that is not a value of the column's type (`'not-a-number'`, `'not-a-date'`, `'not-a-boolean'`); such cells are not in `changes`. With `editMode="apply"`, after the event, also the cells the grid refused to write (`'read-only'`, `'invalid'`, with `message`) |
 | `range` | The rectangle the paste covers, as a range |
 | `truncated` | `true` when cells were left out because of the limit |
 | `source` | `'user'` for Ctrl/⌘+V, `'api'` for `paste()` |
+| `applied` | Only with `editMode="apply"` and only after the event (`paste()` returns the detail with it): the number of cells the grid wrote |
 
 - **Where**: at the top left cell of the current range, or at the active cell when there is no range. Columns are taken in display order; the block is cut at the last row and column.
 - **Fill**: when the selection is a whole multiple of the pasted block in a direction, the block is repeated to fill it (one value fills the whole selection; a 2-row block fills a 6-row selection three times). Otherwise the block is pasted once from the top left cell.
 - **Parsing by column type**, with the grid's `locale`: numbers accept the locale's decimal and grouping characters and digits, plain notation (`1234.5`, `1e3`), currency symbols, `%` (divides by 100) and accounting negatives `(5)`; dates accept ISO 8601, the locale's numeric order (`3/5/2024`, `5.3.2024`) and month names `Date` understands, and are returned in the representation the cell already has (ISO text, epoch milliseconds, or a `Date`); booleans accept `true/false`, `yes/no`, `y/n`, `1/0`, `on/off` and the column's `trueText`/`falseText`. Empty text gives `null` for these types. Text columns get the text unchanged.
 - **Format**: fields are separated by tabs and may be quoted with `"` (then they may contain tabs, line breaks and doubled quotes). Text without tabs is split at commas only when it uses quoted fields (`"Doe, Jane",42`); plain text with commas is one cell. `paste(text, { delimiter: ',' })` (or `';'`, `'\t'`) forces a separator.
 - **Limits**: at most 200,000 cells per paste and 16 million characters of text; beyond that `truncated` is `true` and the cut is announced.
-- Calling `preventDefault()` on the event stops what follows it: the pasted rectangle does not become the selected range.
-- Only `text/plain` is read from the clipboard. Paste into an `<input>` inside the grid is left to the input.
+- Calling `preventDefault()` on the event stops what follows it: nothing is written, and the pasted rectangle does not become the selected range.
+- Group rows and the total row inside the pasted rectangle take no values; the lines of the block that fall on them are skipped.
+- Only `text/plain` is read from the clipboard. Paste into an `<input>` inside the grid (a filter input, a popup, an open cell editor) is left to the input.
 
 ### Export
 
@@ -670,13 +681,14 @@ const xlsx = await grid.exportXlsx({ sheetName: 'Orders' }); // Blob, .xlsx
 await grid.exportCsv({ scope: 'range', bom: true, downloadFileName: 'selection.csv' });
 ```
 
-Both methods wait for pending sorting and filtering, then write **the current view**: the filtered rows in sorted order, the visible columns in display order, with a header row. They return a `Promise<Blob>` and fire `ae-grid-export` (`{ format, rowCount, columnCount, size, truncated }`) when done. The work runs in slices of about 10 ms, so the page keeps responding; `ae-grid-export-progress` (`{ operation, rowsDone, rowCount }`) fires about ten times a second. A million rows take seconds rather than minutes; how many depends on the data, the format and the machine.
+Both methods wait for pending sorting and filtering, then write **the current view**: every data row that passes the filters, in the order the grid shows them (with grouping: group by group, including the rows of collapsed groups), the visible columns in display order, with a header row. They return a `Promise<Blob>` and fire `ae-grid-export` (`{ format, rowCount, columnCount, size, truncated }`) when done. The work runs in slices of about 10 ms, so the page keeps responding; `ae-grid-export-progress` (`{ operation, rowsDone, rowCount }`) fires about ten times a second. A million rows take seconds rather than minutes; how many depends on the data, the format and the machine.
 
 Options common to both (plain data except `signal`):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `scope` | `'view'` | `'view'`: every row of the view. `'range'`: the selected ranges, one under the other (the active cell when there is none); the header row comes from the first range. |
+| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other (the active cell when there is none); the header row comes from the first range. |
+| `groupRows` | `false` | Also write the group rows and the total row; the file then holds the rows as displayed (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 | `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` only). Hidden and unknown ids are ignored. |
 | `headers` | `true` | Write the header row. |
 | `values` | `'raw'` | `'raw'`: values (typed cells in XLSX). `'formatted'`: the text the grid shows. |
@@ -704,6 +716,17 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 - Integers beyond 2^53 are written as text so that no digit is lost; `NaN` and infinities are left empty.
 - The header row is bold and frozen; column widths follow the grid.
 - **Limits**: a worksheet holds 1,048,576 rows including the header, so at most 1,048,575 data rows are written. Either format stops at 50,000,000 cells. When rows are left out, `truncated` is `true` in `ae-grid-export`, and it is announced and logged with `console.warn`.
+### Group rows in ranges, copies and exports
+
+With [grouping](#grouping-and-aggregation), a cell range is still a rectangle of displayed rows and columns:
+
+- Group rows and the total row inside the rectangle count as rows of it (also in `cellCount`), and the rectangle is drawn across them. They have no cells of their own, so they are never marked `aria-selected`, take no pasted values, and are not cleared by Delete.
+- Expanding, collapsing or changing `group` moves other rows under a range, the same way sorting does; the range keeps its positions, is cut when the view gets shorter and is dropped when it starts beyond the last row (`ae-grid-range-change` with `source: 'api'`).
+- **Copy and export write data rows only by default**, the same in every format. With `groupRows: true` (an option of `copy()`, `clipboardOptions`, `exportCsv()` and `exportXlsx()`), group rows and the total row are written as rows too: the first written column that has no `aggregate` holds the group's key as displayed and its row count (`Oslo (12)`; `Total (300)` for the total row), every column with an `aggregate` holds its aggregate, and the other cells are empty. With `values: 'raw'` aggregates are written as values (numeric cells in XLSX); with `'formatted'` as the grid shows them.
+- An export of the whole view without `groupRows` holds every filtered data row, in grouped order, whether or not its group is expanded: the file does not depend on which groups happen to be open. With `groupRows: true` it holds the rows as displayed, so rows of collapsed groups are not in it. A copy and an export with `scope: 'range'` always read the displayed rows.
+
+Tree data has no group rows: every row is a data row and is copied and exported as one.
+
 ## Editing
 
 Set `editable: true` on a column to let users edit its cells. The editor and what it accepts are data on the column; there are no callbacks.
@@ -774,6 +797,7 @@ Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignore
 | F2 | Edit, with the caret at the end |
 | A printable key | Edit, replacing the value with that character (a `select` editor picks the first choice starting with it; date and checkbox editors keep their value) |
 | Backspace | Edit, starting empty (a checkbox keeps its value) |
+| Delete | Clear the cell, or every cell of the selected ranges, without opening an editor (see [Delete](#delete)) |
 | Double click | Edit |
 | Enter in the editor | Commit and move one row down (Shift+Enter: up) |
 | Tab / Shift+Tab in the editor | Commit and edit the next / previous editable cell, continuing in the next / previous row (read-only cells and up to 100 fully read-only rows are skipped). From the last editable cell the editor closes and focus stays on the cell, so the next Tab leaves the grid. |
@@ -799,6 +823,8 @@ Committing an editor dispatches `ae-grid-cell-edit` with `{ rowId, rowIndex, col
 - `editMode="request"` (default): the grid writes nothing. The cell keeps showing your data. Apply the change yourself: call `grid.applyEdits([{ rowId, columnId, value: newValue }])`, or update your data and assign `data` again. When the listener assigns `data`, the grid waits until it has sorted and filtered the new data, finds the cell the key leads to again by its row id (Enter: the row that was below; Tab: the next editable cell), and only then moves the focus there; `await grid.whenIdle()` covers it. Set `rowId` for this, since without it a row is identified by its index in `data`.
 - `editMode="apply"`: unless you call `preventDefault()`, the grid writes `newValue` into `data` in place, exactly as `applyEdits()` would.
 
+The same switch decides who writes a [paste](#paste) and a [Delete](#delete).
+
 What a write does, and nothing else:
 
 | `data` | Written |
@@ -822,17 +848,32 @@ const { applied, rejected } = grid.applyEdits([
 
 `applyEdits()` writes each value as given (`undefined` as `null`), as described in the table above, in both edit modes, whatever the column's `editable`, read-only fields and editor rules say: it is your code's write. It dispatches no `ae-grid-cell-edit`, so calling it from that event's listener cannot loop. Edits whose value equals the current one (or are both empty) are skipped. `applied` is the number of cells that changed. `rejected` lists up to 1,000 edits that were not written, each `{ rowId, columnId, reason }` with `reason` one of `unknown-row`, `unknown-column`, `not-writable` (see above) and `invalid-value` (the value cannot be stored there, for example text in a typed array). One call takes at most 100,000 edits and is one undo step. It works once the grid has rendered. Before the grid has rendered for the first time (`await grid.whenIdle()` after adding it to the document) `applyEdits()`, `undo()` and `redo()` change nothing.
 
+Called before the grid has rendered for the first time (right after `data` was assigned, for example), `applyEdits()` cannot reach the data yet: the call is queued and carried out with the first render, in order, each call as its own undo step. Such a call returns `{ applied: 0, rejected: [] }`; `await grid.whenIdle()` first if you need the result.
+
 ### Undo and redo
 
-Ctrl/⌘+Z on a cell, or `grid.undo()`, reverts the latest write the grid made: one committed edit in `apply` mode, or one whole `applyEdits()` call. Ctrl/⌘+Y, Ctrl/⌘+Shift+Z or `grid.redo()` repeats it. Each cell about to change dispatches a cancelable `ae-grid-cell-edit` with `source: 'undo'` or `'redo'` (`oldValue` is the current value); cells whose event is canceled are left alone. With the keyboard, focus moves to the first changed cell when it is in the view, and the result is announced.
+Ctrl/⌘+Z on a cell, or `grid.undo()`, reverts the latest write the grid made: one committed edit, one paste or one Delete in `apply` mode, or one whole `applyEdits()` call. Ctrl/⌘+Y, Ctrl/⌘+Shift+Z or `grid.redo()` repeats it. Each cell about to change dispatches a cancelable `ae-grid-cell-edit` with `source: 'undo'` or `'redo'` (`oldValue` is the current value); cells whose event is canceled are left alone. With the keyboard, focus moves to the first changed cell when it is in the view, and the result is announced. A step that changed many cells (a paste, a Delete over a range, an `applyEdits()` call) is undone or redone as a whole, and fires one `ae-grid-cell-edit` per cell.
 
 The history holds the last 100 steps and at most 200,000 cell changes. It is cleared when `data` or `rowId` is assigned, and a new write clears what could be redone. In `request` mode, edits you apply with `applyEdits()` from the event listener are undoable in the same way; the listener is called again for the undo, and its `applyEdits()` call is then recognized as part of that undo. Inside an open editor, Ctrl+Z is the text field's own undo.
 
-### After an edit: sorting and filtering
+### Delete
 
-Right after a write, the grid brings its sort and filter keys up to date for the written cells (also the copies its Worker holds), in time proportional to the number of cells. If the current sort, a column filter or the quick filter reads the edited column, the view is recomputed immediately: the row moves to its sorted position, or leaves the view when it no longer passes the filters. Below 50,000 rows that happens in the grid's next update (a microtask later), above when the Worker answers; `await grid.whenIdle()` covers both. The active cell stays on its row. An editor that is open on that row (after Tab) moves with it and is scrolled into view; if the row leaves the view, that editor closes without committing and says so.
+Delete on a cell empties it; with cell ranges selected it empties every cell of the ranges. It acts only on cells the user may edit, and it is an edit like any other:
 
-Edits to columns the view does not read recompute nothing. `grid.view` is not changed by editing.
+- Each cell to be emptied dispatches a cancelable `ae-grid-cell-edit` with `source: 'user'` and the empty value as `newValue` (`''` for a text editor, otherwise `null`; `NaN` is what a floating-point typed array stores).
+- In `editMode="apply"` the cells whose event was not canceled are written as **one undo step**, and the number is announced. In `editMode="request"` nothing is written; apply the events yourself.
+- A cell that may not be empty keeps its value, and that is announced ("3 cells cleared; 1 must have a value"): an editor with `required: true`, or a cell of an integer typed array. A checkbox (`boolean` editor) has no empty state and keeps its value too. Read-only cells, cells that are already empty, group rows and the total row are skipped without an event.
+- At most 100,000 cells are cleared at once; a larger selection is left alone, and that is announced.
+
+Backspace is different: it opens the editor on the active cell, empty, and nothing changes until that editor is committed. A grid without editable columns does not handle Delete at all.
+
+### After an edit: sorting, filtering and grouping
+
+Right after a write, the grid brings its sort and filter keys up to date for the written cells (also the copies its Worker holds), in time proportional to the number of cells (exact ranks and masks of a column with integers beyond 2^53 are rebuilt instead). If the current sort, a column filter or the quick filter reads the edited column, the view is recomputed immediately: the row moves to its sorted position, or leaves the view when it no longer passes the filters. Below 50,000 rows that happens in the grid's next update (a microtask later), above when the Worker answers; `await grid.whenIdle()` covers both. The active cell stays on its row. An editor that is open on that row (after Tab) moves with it and is scrolled into view; if the row leaves the view, that editor closes without committing and says so.
+
+The same holds for [grouping](#grouping-and-aggregation): an edit to a column with an `aggregate` recomputes the aggregates of its groups and the grand total, and an edit to a grouped column moves the row to the group of its new value (creating or removing groups as needed). With [tree data](#tree-data), an edit to the parent field moves the row and its descendants.
+
+Edits to columns the view does not read recompute nothing. `grid.view` is not changed by editing. Copy and export read the data as it is, so they include every edit.
 
 ### Read-only cells
 
@@ -865,9 +906,9 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+Space | Select the range from the last toggled row (`multiple`) |
 | Ctrl/⌘+A | Select all cells as a range; with `multiple` row selection also all rows |
 | Shift+Arrow keys, Shift+Home/End, Shift+PageUp/PageDown | Extend a cell range from the active cell (add Ctrl/⌘ to go to the edge) |
-| Escape | Clear the cell ranges |
+| Escape | Clear the cell ranges (an open popup or editor takes Escape first) |
 | Ctrl/⌘+C | Copy the ranges, or the active cell |
-| Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`) |
+| Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`; written by the grid with `editMode="apply"`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
 | ArrowRight on a group row | Expand the group; when it is expanded, move to its first child row |
 | ArrowLeft on a group row | Collapse the group; when it is collapsed, move to its parent group row |
@@ -876,12 +917,19 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | ArrowRight on the tree cell of a closed tree row | Expand the row (otherwise it moves one cell, as usual) |
 | ArrowLeft on the tree cell of a tree row | Collapse the row; when it is closed or has no children and the cell is the first, move to the parent row |
 | Enter on the tree cell of a tree row with children | Expand or collapse the row (also Space when selection is off) |
-| Tab / Shift+Tab | Leave the grid |
 | Enter, F2, a printable key or Backspace on an editable cell | Open the editor (see [Editing](#starting-committing-cancelling)) |
+| Delete on a cell of an editable grid | Clear the cell, or the selected ranges (see [Delete](#delete)) |
 | Ctrl/⌘+Z; Ctrl/⌘+Y or Ctrl/⌘+Shift+Z | Undo; redo writes the grid made |
 | Tab / Shift+Tab | Leave the grid (inside an editor: commit and edit the next / previous editable cell) |
 
 The range keys are described under [Cell ranges](#cell-ranges); with `cell-selection="none"` the grid leaves Shift+Arrow alone. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
+
+When several features could take a key, the more specific one wins:
+
+- A group row (and the tree cell of a tree row with children) keeps Enter, Space, ArrowLeft and ArrowRight. No key starts an edit there.
+- On a data cell, Enter, F2, Backspace, Delete and printable keys belong to editing when the grid has editable columns; Shift with the navigation keys, Ctrl/⌘+A and Escape belong to the cell ranges; plain navigation keys move the active cell.
+- On a header cell, no key starts an edit: Enter and Space sort, F2 goes to the column's filter, and the column menu has its own chords.
+- While a cell editor, a filter input or a popup has focus, every key and every clipboard event is that control's. Escape closes it first; the next Escape clears the cell ranges.
 
 A group row and the total row are one cell that spans all columns; ArrowUp/ArrowDown, Home/End, PageUp/PageDown and Ctrl+Home/Ctrl+End move through them like through any other row. When a group closes over the focused row, focus moves to that group row.
 
@@ -910,12 +958,12 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
 | `ae-grid-expand` | `{ rowIndex, path, expanded, rowCount, source }` | A group was expanded or collapsed (`rowIndex`: its display position, `path`: its key path), or all groups were (`rowIndex` `-1`, `path` `null`). `rowCount` is the number of rows on display afterwards. |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
-| `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or layout cut or dropped a range. |
+| `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges, or the number of cells in them, changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or column layout cut or dropped a range or changed its `cellCount`. |
 | `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |
-| `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** The grid does not apply the changes. |
+| `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** With `editMode="request"` the grid does not apply the changes; with `"apply"` it writes them after the event unless a listener called `preventDefault()`, and adds `applied` (see [Paste](#paste)). |
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
-| `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` does not fire it. |
+| `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 
 ## Rendered DOM
 
@@ -1034,6 +1082,7 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting; an exact number filter on such a column is evaluated on the main thread (in slices when it runs for the Worker).
 - Grouping and aggregation run in the same place as sorting (the Worker from 50,000 rows). The result comes back as typed arrays describing the group tree, so hundreds of thousands of groups cost a few megabytes, not objects. Expanding or collapsing costs one step per visible group and no work per data row; the DOM stays at the visible rows.
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
+- Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
 
 ## TypeScript
@@ -1042,7 +1091,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

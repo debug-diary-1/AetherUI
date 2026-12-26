@@ -2321,7 +2321,7 @@ describe('ae-grid integration: who gets a key when cells can be edited', () => {
       'ae-grid-copy',
       'ae-grid-paste',
       'ae-grid-expand',
-      'ae-grid-selection-change',
+      'ae-grid-select',
       'ae-grid-sort',
       'ae-grid-cell-edit',
     ]) {

@@ -162,14 +162,14 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridColumnMoveEventDetail>} ae-grid-column-move - A column moved in the column order
  * @fires {CustomEvent<AeGridColumnVisibilityEventDetail>} ae-grid-column-visibility - A column was shown or hidden
  * @fires {CustomEvent<AeGridColumnPinEventDetail>} ae-grid-column-pin - A column was pinned or unpinned
- * @fires {CustomEvent<AeGridRangeChangeEventDetail>} ae-grid-range-change - The cell ranges changed
+ * @fires {CustomEvent<AeGridRangeChangeEventDetail>} ae-grid-range-change - The cell ranges, or the number of cells in them, changed
  * @fires {CustomEvent<AeGridCopyEventDetail>} ae-grid-copy - Cells were copied, or the browser refused the clipboard
- * @fires {CustomEvent<AeGridPasteEventDetail>} ae-grid-paste - Text was pasted; `detail.changes` lists the cells to change. Cancelable. The grid does not change data.
+ * @fires {CustomEvent<AeGridPasteEventDetail>} ae-grid-paste - Text was pasted; `detail.changes` lists the cells to change. Cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise it does not change data
  * @fires {CustomEvent<AeGridExportEventDetail>} ae-grid-export - An export finished
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
- * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, undo, redo); cancelable
+ * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -1081,7 +1081,8 @@ export class AeGrid extends LitElement {
 
   /**
    * Paste tab-separated (or quoted comma-separated) text at the current range or the active cell,
-   * as Ctrl/⌘+V does. Fires `ae-grid-paste` and returns its detail; the grid does not change data.
+   * as Ctrl/⌘+V does. Fires `ae-grid-paste` and returns its detail. With `editMode="apply"` the
+   * grid then writes the changes as one undo step (`detail.applied`); otherwise it changes no data.
    * Returns null when there is nothing to paste or nowhere to paste it.
    */
   paste(text: string, options?: AeGridPasteOptions): AeGridPasteEventDetail | null {
@@ -1109,7 +1110,8 @@ export class AeGrid extends LitElement {
   /**
    * Write values into `data` in place: `[{ rowId, columnId, value }, …]`. Values are written as
    * given, whatever the column's `editable` and editor rules say; nothing is dispatched. The call
-   * is one undo step. Returns how many cells changed and which edits were refused.
+   * is one undo step. Returns how many cells changed and which edits were refused. Before the
+   * first render the call is queued and returns `{ applied: 0, rejected: [] }`.
    */
   applyEdits(edits: AeGridEdit[]): AeGridApplyEditsResult {
     return this._editing ? this._editing.apply(edits) : { applied: 0, rejected: [] };
