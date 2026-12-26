@@ -195,6 +195,33 @@ describe('<ae-grid> PDF export: a font of the page', () => {
     expect(detail.replacedCharacters).to.equal(2);
   });
 
+  it('composes what Unicode can compose and counts the marks that are left', async () => {
+    // Kana with a separate sound mark, a Hangul syllable in its three parts, a letter with an
+    // accent: each is one character. An accent without such a character stays a mark.
+    const font = makeFont({
+      glyphs: [
+        ...boxes(LAYOUT + 'がか한éx'),
+        { point: 0x301, width: 0 },
+        { point: 0x3099, width: 0 },
+      ],
+    });
+    const grid = await mount({
+      columns: named,
+      data: books(['か\u3099', '\u1112\u1161\u11ab', 'e\u0301', 'x\u0301']),
+      rowId: 'id',
+      locale: 'en-US',
+    });
+    const { pdf, detail } = await exported(grid, { font });
+    expect([0, 1, 2, 3].map((row) => titleOf(pdf, row))).to.deep.equal([
+      'が',
+      '한',
+      'é',
+      'x\u0301',
+    ]);
+    expect(detail.replacedCharacters).to.equal(0);
+    expect(detail.unshapedCharacters).to.equal(1);
+  });
+
   it('takes a second font for bold text', async () => {
     const glyphs = boxes(LAYOUT + 'abc');
     const font = makeFont({ glyphs });
@@ -486,7 +513,7 @@ describe('<ae-grid> PDF export: the structure of the file', () => {
         { id: 'title', header: 'Name', width: 200 },
         { id: 'qty', header: 'Qty', width: 80, type: 'number' },
       ] as AeGridColumn[],
-      columnGroups: [{ id: 'item', header: 'Item', children: ['title', 'qty'] }],
+      columnGroups: [{ id: 'item', header: 'Item', children: ['id', 'title'] }],
       data,
       rowId: 'id',
       locale: 'en-US',
@@ -496,8 +523,11 @@ describe('<ae-grid> PDF export: the structure of the file', () => {
     // Two header rows; the group header spans its two columns.
     const headRows = pdfElems(doc, 'THead')[0].kids;
     expect(headRows.length).to.equal(2);
-    const group = pdfElems(doc, 'TH').find((th) => th.text === 'Item');
-    expect(group?.dict).to.contain('/A<</O/Table/Scope/Column/ColSpan 2>>');
+    // A column outside the group has an empty cell of its own in that row.
+    expect(headRows[0].kids.map((th) => th.text)).to.deep.equal(['', 'Item', '']);
+    expect(headRows[0].kids[1].dict).to.contain('/A<</O/Table/Scope/Column/ColSpan 2>>');
+    expect(headRows[0].kids[2].dict).to.contain('/A<</O/Table/Scope/Column>>');
+    expect(headRows[1].kids.map((th) => th.text)).to.deep.equal(['Region', 'ID', 'Name', 'Qty']);
     // A merged cell is one cell of the first of its rows, with the number of rows it covers.
     const regions = pdfElems(doc, 'TD').filter((td) => td.text.startsWith('Region'));
     expect(regions.map((td) => td.text)).to.deep.equal(['Region 0', 'Region 1', 'Region 2']);
@@ -510,6 +540,32 @@ describe('<ae-grid> PDF export: the structure of the file', () => {
     const again = pdf.pages[1].texts.filter((text) => text.text.startsWith('Region '));
     expect(again[0].artifact).to.equal('Artifact');
     expect(again[0].mcid).to.equal(-1);
+  });
+
+  it('names the language and the document when the options do not', async () => {
+    const grid = await mount({ columns: wide, data: rowsOf(3), rowId: 'id' });
+    // No locale: the language the page says, else the browser's.
+    const fallback = document.documentElement.lang || navigator.language;
+    expect(fallback.length > 1).to.equal(true);
+    const plain = await exported(grid, {});
+    expect(plain.pdf.catalog).to.contain(`/Lang (${fallback})`);
+    // No title: nothing is drawn, the properties carry the accessible name of the grid.
+    expect(plain.pdf.info).to.contain('/Title (Test grid)');
+    expect(plain.pdf.catalog).to.contain('/DisplayDocTitle true');
+    expect(plain.pdf.structure?.kids.map((kid) => kid.role)).to.deep.equal(['Table']);
+    expect(pdfLines(plain.pdf.pages[0])[0]).to.deep.equal(['ID', 'Name', 'Qty']);
+    grid.setAttribute('lang', 'el');
+    grid.removeAttribute('aria-label');
+    const greek = await exported(grid, {});
+    expect(greek.pdf.catalog).to.contain('/Lang (el)');
+    expect(greek.pdf.info).not.to.contain('/Title');
+    expect(greek.pdf.catalog).not.to.contain('/DisplayDocTitle');
+    // The locale of the grid says more than the page around it; a title is the title.
+    grid.locale = 'de-CH';
+    await grid.whenIdle();
+    const swiss = await exported(grid, { title: 'Lager', tagged: false });
+    expect(swiss.pdf.catalog).to.contain('/Lang (de-CH)');
+    expect(swiss.pdf.info).to.contain('/Title (Lager)');
   });
 
   it('leaves the structure out of a large export unless it is asked for', async () => {

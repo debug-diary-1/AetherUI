@@ -83,9 +83,19 @@ function winAnsi(point: number): number {
  * who exports is told.
  */
 function unshaped(point: number): boolean {
-  if (point < 0x590) return false;
+  if (point < 0x300) return false;
+  // A combining mark that is still there after composing: it would have to be placed on its
+  // letter. The same for the parts of a Hangul syllable written apart and the kana sound marks.
+  if (point < 0x590) return point <= 0x36f || (point >= 0x483 && point <= 0x489);
   return (
     point <= 0x109f ||
+    (point >= 0x1100 && point <= 0x11ff) ||
+    (point >= 0x1ab0 && point <= 0x1aff) ||
+    (point >= 0x1dc0 && point <= 0x1dff) ||
+    (point >= 0x20d0 && point <= 0x20ff) ||
+    point === 0x3099 ||
+    point === 0x309a ||
+    (point >= 0xfe20 && point <= 0xfe2f) ||
     (point >= 0x1780 && point <= 0x18af) ||
     (point >= 0xa800 && point <= 0xaadf && !(point >= 0xa960 && point <= 0xa97f)) ||
     (point >= 0xfb1d && point <= 0xfdff) ||
@@ -295,6 +305,28 @@ function embeddedFace(font: PdfFont, thicken: boolean): Face {
   };
 }
 
+/** Whether a text holds characters that compose with the one before them (or, Hangul, with each other). */
+function composes(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x300) continue;
+    if (
+      code <= 0x36f ||
+      (code >= 0x483 && code <= 0x489) ||
+      (code >= 0x1100 && code <= 0x11ff) ||
+      (code >= 0x1ab0 && code <= 0x1aff) ||
+      (code >= 0x1dc0 && code <= 0x1dff) ||
+      (code >= 0x20d0 && code <= 0x20ff) ||
+      code === 0x3099 ||
+      code === 0x309a ||
+      (code >= 0xfe20 && code <= 0xfe2f)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Text as a face can draw it: one code per character. */
 class Encoder {
   /** Characters written as `?` because the fonts do not have them. */
@@ -316,8 +348,9 @@ class Encoder {
       }
       if (plain) return text;
     }
-    // A letter and its combining accent become the one character the font has.
-    if (/[\u0300-\u036f]/.test(text)) text = text.normalize('NFC');
+    // A letter and its combining mark become the one character there is for them: accents, the
+    // sound marks of kana, the parts of a Hangul syllable.
+    if (composes(text)) text = text.normalize('NFC');
     let out = '';
     for (let i = 0; i < text.length; i++) {
       let point = text.charCodeAt(i);
@@ -333,7 +366,7 @@ class Encoder {
       const code = face.code(point);
       if (code >= 0) {
         out += String.fromCharCode(code);
-        if (face.embedded && point >= 0x590 && unshaped(point)) this.unshaped++;
+        if (face.embedded && point >= 0x300 && unshaped(point)) this.unshaped++;
       } else if (code === -2) {
         out += String.fromCharCode(face.missing);
         this.replaced++;
@@ -487,6 +520,8 @@ export interface PdfWriterOptions {
   margin: number;
   fontSize: number;
   title: string;
+  /** A name for the properties of a file without a title (the grid's accessible name). */
+  name?: string;
   headers: boolean;
   repeatHeaders: boolean;
   pageNumbers: boolean;
@@ -550,6 +585,8 @@ interface Table {
   bandOf: number[];
   /** Header lines (column group lines, then the column headers), encoded. */
   head: string[][];
+  /** Per header line, how far the header of a column group reaches; null: not known. */
+  runs: Array<number[] | null>;
 }
 
 interface Cell {
@@ -791,9 +828,18 @@ export class PdfWriter implements RowSink {
     // Header lines are bold.
     const encode = (text: string): string => this.encoder.encode(text, false, this.strong);
     const head: string[][] = [];
-    if (snapshot.groupLines)
-      for (const line of snapshot.groupLines(block)) head.push(line.map(encode));
-    if (options.headers) head.push(cols.map((col) => encode(col.header)));
+    const runs: Array<number[] | null> = [];
+    if (snapshot.groupLines) {
+      const reach = snapshot.groupRuns ? snapshot.groupRuns(block) : [];
+      snapshot.groupLines(block).forEach((line, index) => {
+        head.push(line.map(encode));
+        runs.push(reach[index] && reach[index].length === cols.length ? reach[index] : null);
+      });
+    }
+    if (options.headers) {
+      head.push(cols.map((col) => encode(col.header)));
+      runs.push(null);
+    }
     return {
       block,
       scale,
@@ -820,6 +866,7 @@ export class PdfWriter implements RowSink {
       bands,
       bandOf,
       head,
+      runs,
     };
   }
 
@@ -890,8 +937,25 @@ export class PdfWriter implements RowSink {
       const headers = index === table.head.length - 1 && this.options.headers;
       for (let k = 0; k < cols.length; k++) {
         let across = 1;
-        if (!headers) {
-          // A column group's header reaches over its columns: up to the next header of the line.
+        const run = headers ? null : table.runs[index];
+        if (run) {
+          // A column group's header reaches over the columns of its group that are on this
+          // page; a column in no group has an empty cell of its own.
+          const band = table.bandOf[k];
+          if (run[k] === 0 && k > 0 && table.bandOf[k - 1] === band) {
+            cells.push(null);
+            continue;
+          }
+          while (
+            run[k] >= 0 &&
+            k + across < cols.length &&
+            run[k + across] === 0 &&
+            table.bandOf[k + across] === band
+          ) {
+            across++;
+          }
+        } else if (!headers) {
+          // Without that knowledge: up to the next header of the line.
           const band = table.bandOf[k];
           if (
             line[k] === '' &&
@@ -1484,7 +1548,7 @@ export class PdfWriter implements RowSink {
         root,
         `<</Type/StructTreeRoot/K ${this.docElem} 0 R/ParentTree ${tree} 0 R/ParentTreeNextKey ${count}>>`,
       );
-      marked = ` /MarkInfo << /Marked true >> /StructTreeRoot ${root} 0 R${options.title ? ' /ViewerPreferences << /DisplayDocTitle true >>' : ''}`;
+      marked = ` /MarkInfo << /Marked true >> /StructTreeRoot ${root} 0 R${options.title || options.name ? ' /ViewerPreferences << /DisplayDocTitle true >>' : ''}`;
     }
     this.object(1, `<< /Type /Catalog /Pages 2 0 R${language}${marked} >>`);
     if (options.font) {
@@ -1506,7 +1570,8 @@ export class PdfWriter implements RowSink {
     const now = new Date();
     const two = (value: number) => String(value).padStart(2, '0');
     const stamp = `D:${now.getUTCFullYear()}${two(now.getUTCMonth() + 1)}${two(now.getUTCDate())}${two(now.getUTCHours())}${two(now.getUTCMinutes())}${two(now.getUTCSeconds())}Z`;
-    const title = options.title ? ` /Title ${infoString(options.title.slice(0, 200))}` : '';
+    const named = options.title || options.name || '';
+    const title = named ? ` /Title ${infoString(named.slice(0, 200))}` : '';
     this.object(5, `<< /Producer (AetherUI grid)${title} /CreationDate (${stamp}) >>`);
     if (tagged) {
       // The objects kept in object streams can only be found through a cross-reference stream.
@@ -1591,6 +1656,8 @@ export class PdfWriter implements RowSink {
   }
 }
 
+/** Bytes given to the deflater at a time. */
+const DEFLATE_PIECE = 1 << 16;
 /** Deflate with the zlib wrapper, which is what the `FlateDecode` filter of PDF reads. */
 async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
   const stream = new CompressionStream('deflate') as unknown as {
@@ -1598,17 +1665,30 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
     readable: ReadableStream<Uint8Array>;
   };
   const writer = stream.writable.getWriter();
-  void writer.write(bytes);
-  void writer.close();
   const reader = stream.readable.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    length += value.length;
+  const read = (async (): Promise<void> => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      length += value.length;
+    }
+  })();
+  if (bytes.length <= DEFLATE_PIECE) {
+    void writer.write(bytes);
+  } else {
+    // Deflating is work of this thread: a large stream (a font, the cross-references of a
+    // million objects) goes in pieces, and other tasks get their turn between them.
+    const slicer = new Slicer(undefined, 6);
+    for (let at = 0; at < bytes.length; at += DEFLATE_PIECE) {
+      await writer.write(bytes.subarray(at, at + DEFLATE_PIECE));
+      if (slicer.due) await slicer.pause();
+    }
   }
+  void writer.close();
+  await read;
   if (chunks.length === 1) return chunks[0];
   const out = new Uint8Array(length);
   let at = 0;

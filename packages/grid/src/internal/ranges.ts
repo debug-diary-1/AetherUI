@@ -29,7 +29,14 @@ import { announce } from './announce.js';
 import { rowNumberColumn } from './columns.js';
 import { distinctCells, distinctParts } from './range-parts.js';
 import type { Block, CellSnapshot } from './cell-io.js';
-import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
+import {
+  groupHeaderLines,
+  groupHeaderRuns,
+  rowTotal,
+  SummaryText,
+  walkChunked,
+  walkSync,
+} from './cell-io.js';
 import { Slicer } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
@@ -1050,8 +1057,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     const groupLines = groupHeaders
       ? (block: Block) => groupHeaderLines(block.cols, h.columnGroupPath)
       : undefined;
+    const groupRuns = groupHeaders
+      ? (block: Block) => groupHeaderRuns(block.cols, h.columnGroupPath)
+      : undefined;
     // Batch editing slice: a copy or export holds what the cells show, staged values included.
-    if (!groupRows) return { blocks, view, source: h.shownSource, format, groupLines };
+    if (!groupRows) {
+      return { blocks, view, source: h.shownSource, format, groupLines, groupRuns };
+    }
     let label = '';
     let labelCol: Col | undefined;
     let aggregates: Record<string, unknown> = {};
@@ -1065,6 +1077,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       source: h.shownSource,
       format,
       groupLines,
+      groupRuns,
       outline(viewIndex, sourceIndex) {
         if (sourceIndex < 0) return level;
         if (!tree) return depth;
@@ -1917,7 +1930,14 @@ export function rangesLayer(): GridLayer & RangesApi {
       rtl: direction === 'auto' ? rtl() : direction === 'rtl',
       raw: plan.raw,
       compress: flag(raw, 'compress', true, what),
-      language: h.locale,
+      // The language of the text: the grid's locale, else what the page says around the grid,
+      // else the browser's.
+      language:
+        h.locale ||
+        h.element.closest('[lang]')?.getAttribute('lang') ||
+        (typeof navigator === 'undefined' ? '' : navigator.language),
+      // Without a title the file is named in its properties after the grid's accessible name.
+      name: (h.element.getAttribute('aria-label') ?? '').trim().slice(0, 200),
       font,
       boldFont,
       tagged,

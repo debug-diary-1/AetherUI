@@ -1308,7 +1308,11 @@ export interface AeGridPdfExportOptions extends AeGridExportOptions {
   margin?: number;
   /** Size of the text. Default 9; between 4 and 24. */
   fontSize?: number;
-  /** A heading above the table on the first page; also the document's title. At most 200 characters. */
+  /**
+   * A heading above the table on the first page; also the document's title. At most 200
+   * characters. Without it nothing is drawn and the document is titled, in its properties
+   * only, after the grid's `aria-label`.
+   */
   title?: string;
   /** Write "Page 1 of 9" under every page (the `pdfPage` message). Default `true`. */
   pageNumbers?: boolean;

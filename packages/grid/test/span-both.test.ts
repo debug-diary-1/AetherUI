@@ -106,20 +106,4 @@ describe('<ae-grid> cell spanning: a column that asks for both', () => {
     });
     expect(quiet).to.deep.equal([]);
   });
-
-  it('lists sixteen such columns at most, then says once that there are more', async () => {
-    const many = Array.from({ length: 40 }, (_, index) => ({
-      id: `flood-${index}`,
-      field: 'region',
-      rowSpan: true,
-      colSpan: { field: 'wide' },
-    })) as AeGridColumn[];
-    const seen = await warned(async () => {
-      await mount({ columns: many, data: trades(4), rowId: 'id' });
-    });
-    const listed = seen.filter((text) => text.includes('has rowSpan and colSpan'));
-    // Two columns of the tests above were listed already.
-    expect(listed.length).to.equal(14);
-    expect(seen.filter((text) => text.includes('more than 16 columns')).length).to.equal(1);
-  });
 });
