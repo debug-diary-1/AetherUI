@@ -11,6 +11,7 @@ import { groupingLayer } from './grouping.js';
 import { pivotLayer } from './pivot.js';
 import { statusBarLayer } from './status-bar.js';
 import { pinnedRowsLayer } from './pinned-rows.js';
+import { paginationLayer } from './pagination.js';
 import { rangesLayer } from './ranges.js';
 import { remoteLayer } from './remote.js';
 import { rowFeaturesLayer } from './row-features.js';
@@ -133,6 +134,7 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   pinnedRowsLayer, // pinned rows: bands above and below the scrolling rows
   rowFeaturesLayer, // row drag handles and row moves, conditional formatting, cell tooltips
+  paginationLayer, // quick slice: pages of rows and the pager (Alt+PageDown/PageUp); see INTERNALS "Pagination"
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
   touchLayer, // long-press cell ranges and range handles for touch
   sheetLayer, // fill handle, batch editing marks, richer editors, cell renderers

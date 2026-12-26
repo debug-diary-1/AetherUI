@@ -673,7 +673,65 @@ export interface AeGridView {
   advancedFilter?: AeGridAdvancedFilter;
   /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
   sideBar?: { open: AeGridSideBarPanel };
+  /**
+   * Quick slice: the page on display (when it is not the first) and a page size chosen in the
+   * pager. Present only while `pagination` is on and one of the two differs from its start.
+   */
+  pagination?: { page?: number; pageSize?: number | 'auto' };
 }
+
+// ---------------------------------------------------------------- quick slice: pagination
+
+/**
+ * Rows shown one page at a time, with a pager under the rows. Sorting, filtering and grouping
+ * work on all rows; a page is a part of their result.
+ */
+export interface AeGridPagination {
+  /**
+   * Rows of a page: a whole number from 1 to 1,000,000 (default 100), or `"auto"` for as many
+   * rows as fit the grid's height, so that a page never scrolls.
+   */
+  pageSize?: number | 'auto';
+  /** The page to show, counted from 1. Default 1. A page past the last one shows the last one. */
+  page?: number;
+  /**
+   * Page sizes offered in the pager (at most 20; default `[25, 50, 100, 250]`); `false` for no
+   * size list. The size in effect is always listed.
+   */
+  pageSizes?: number[] | false;
+  /** Show the pager under the rows. Default `true`. With `false` the pages are turned from code. */
+  pager?: boolean;
+  /**
+   * While rows are grouped or a tree: `true` (default) counts top-level rows, and a page holds
+   * `pageSize` of them together with every row open under them, so a group is never cut by a
+   * page. `false` counts every displayed row; an open group may go on to the next page.
+   */
+  keepGroups?: boolean;
+}
+
+/** What `getPage()` and `ae-grid-page-change` report. */
+export interface AeGridPageInfo {
+  /** The page on display, counted from 1. */
+  page: number;
+  /** Number of pages; at least 1. */
+  pageCount: number;
+  /** Rows of a page (the resolved number when `pageSize` is `"auto"`). */
+  pageSize: number;
+  /** Rows that are divided into pages: displayed rows, or top-level rows with `keepGroups`. */
+  rowCount: number;
+  /** Numbers of the first and last of them on this page, counted from 1; 0 when there are none. */
+  from: number;
+  to: number;
+  /** View indices of the first and last row of the page; -1 when the page is empty. */
+  firstRow: number;
+  lastRow: number;
+}
+
+export interface AeGridPageChangeEventDetail extends AeGridPageInfo {
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end quick slice: pagination
 
 // ---------------------------------------------------------------- column groups slice
 
@@ -841,7 +899,9 @@ export interface AeGridViewChangeEventDetail {
     // column groups slice
     | 'column-groups'
     // Side bar slice
-    | 'side-bar';
+    | 'side-bar'
+    // Quick slice
+    | 'pagination';
   source: AeGridChangeSource;
 }
 
@@ -1026,9 +1086,10 @@ export interface AeGridPasteOptions {
 export interface AeGridExportOptions {
   /**
    * `"view"` (default): every data row that passes the filters, in the grid's order, including the
-   * rows of collapsed groups. `"range"`: the selected cell ranges.
+   * rows of collapsed groups. `"range"`: the selected cell ranges. Quick slice, `"page"`: the data
+   * rows of the page on display (all rows as displayed while `pagination` is off).
    */
-  scope?: 'view' | 'range';
+  scope?: 'view' | 'range' | 'page';
   /**
    * Also write the group rows and the total row: the group's key and row count in the first column
    * without an aggregate, the aggregates in their columns. The file then holds the rows as

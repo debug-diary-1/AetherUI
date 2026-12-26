@@ -189,6 +189,12 @@ export interface RowView {
   /** Pivot slice: the pivot the pipeline computed for this view, if it pivoted. */
   readonly pivot?: PivotData;
   /**
+   * Quick slice: the rows without a parent of a grouped view or a tree, in display order:
+   * how many there are and the view index of the `ordinal`-th (from 0). Absent on a flat view,
+   * where every row is one. Pagination counts these to keep a group on one page.
+   */
+  readonly topRows?: { readonly count: number; at(ordinal: number): number };
+  /**
    * Server-side rows slice: the stretches of view rows `top..bottom` (inclusive pairs, ascending)
    * whose rows are loaded. Absent: every row is. Code that reads many rows (select all, copy,
    * export, `getRowIds`) walks these instead of every index, so its work is bounded by what is

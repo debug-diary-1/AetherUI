@@ -17,6 +17,11 @@ export interface RowMetrics {
   indexAt(y: number): number;
   /** Master/detail slice: rows differ in height, so the renderer sizes each row from `height()`. */
   readonly variable?: boolean;
+  /**
+   * Quick slice: with pagination only the view rows `first..last` have a place (`last < first`
+   * for an empty page); rows outside have no height and are not rendered. Absent: every row.
+   */
+  readonly page?: { readonly first: number; readonly last: number };
 }
 
 export class FixedRowMetrics implements RowMetrics {

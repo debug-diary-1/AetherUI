@@ -3459,4 +3459,126 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+
+  /* ---------------------------------------------------------------- quick slice: pagination */
+
+  /*
+   * The pager is in the chrome row's foot, under the rows and beside the side bar. The wrapper
+   * gives up its height like it gives up the bar's.
+   */
+  .base {
+    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
+  }
+
+  .chrome-foot {
+    position: absolute;
+    box-sizing: border-box;
+    inset-block-end: 0;
+    inset-inline: var(--_side-start, 0px) var(--_side-end, 0px);
+    height: var(--_foot, 0px);
+    pointer-events: auto;
+    overflow: hidden;
+    container-type: inline-size;
+    color: var(--ae-grid-pager-fg, var(--ae-grid-chrome-fg, var(--ae-grid-header-fg, var(--_fg))));
+    background: var(
+      --ae-grid-pager-bg,
+      var(
+        --ae-grid-chrome-bg,
+        var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
+      )
+    );
+    border-top: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem 1rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 0.5rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pager-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .pager-group[hidden] {
+    display: none;
+  }
+
+  .pager-size {
+    width: auto;
+  }
+
+  .pager-page {
+    width: 4.5rem;
+  }
+
+  .pager-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 1.875rem;
+    height: 1.875rem;
+    padding: 0;
+    font: inherit;
+    font-size: 1.125em;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .pager-button:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  .pager-button[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .pager-button[aria-disabled='true']:hover {
+    background: transparent;
+  }
+
+  .pager-button:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -1px;
+  }
+
+  /* First and last, previous and next point the other way where text runs the other way. */
+  .pager:dir(rtl) .pager-glyph {
+    display: inline-block;
+    transform: scaleX(-1);
+  }
+
+  /* A narrow grid keeps the buttons and the page; the words go first. */
+  @container (max-width: 34rem) {
+    .pager-size-label,
+    .pager-status {
+      display: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chrome-foot {
+      border-color: CanvasText;
+    }
+
+    .pager-button[aria-disabled='true'] {
+      opacity: 1;
+      color: GrayText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end quick slice: pagination */
 `;

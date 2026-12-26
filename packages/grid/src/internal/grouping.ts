@@ -582,10 +582,33 @@ export function groupingLayer(): GroupingLayer {
     return p === NONE ? -1 : p;
   }
 
+  /** Quick slice: the nodes without a parent, for pagination that keeps groups whole. */
+  let topNodes: Uint32Array | null = null;
+  let topNodesOf: GroupData | null = null;
+  function topRows(d: GroupData): RowView['topRows'] {
+    if (d.depth === 0 && !d.tree) return undefined;
+    return {
+      get count() {
+        return d.topCount;
+      },
+      at(ordinal) {
+        if (topNodesOf !== d || !topNodes) {
+          topNodes = new Uint32Array(d.topCount);
+          let k = 0;
+          for (let g = 0; g < d.nodeCount && k < topNodes.length; g += d.size[g]) topNodes[k++] = g;
+          topNodesOf = d;
+        }
+        return ordinal >= 0 && ordinal < topNodes.length ? viewTop[topNodes[ordinal]] : dataEnd;
+      },
+    };
+  }
+
   function createView(d: GroupData): RowView {
     return {
       rowCount: dataEnd + (showTotal ? 1 : 0),
       groups: d,
+      // Quick slice
+      topRows: topRows(d),
       kindAt(i) {
         if (showTotal && i === dataEnd) return ROW_TOTAL;
         if (d.depth === 0 || d.tree) return ROW_DATA;

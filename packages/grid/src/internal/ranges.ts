@@ -1480,12 +1480,14 @@ export function rangesLayer(): GridLayer & RangesApi {
   function planExport(input: unknown, what: string): ExportPlan {
     const h = host as GridHost;
     const raw = plainObject(input, what);
-    const scope = pick(raw, 'scope', ['view', 'range'] as const, 'view', what);
+    const scope = pick(raw, 'scope', ['view', 'range', 'page'] as const, 'view', what);
     const groupRows = flag(raw, 'groupRows', false, what);
     // The whole view without group rows is every filtered data row in the grid's order, also the
     // rows of collapsed groups: what a file holds does not depend on which groups are open.
     // With group rows, and for ranges, it is the rows as displayed.
     const view = scope === 'view' && !groupRows ? h.dataView : h.view;
+    // Quick slice: the rows of the page on display (every displayed row without pagination).
+    const page = scope === 'page' ? h.metrics.page : undefined;
     let blocks: Block[];
     if (scope === 'range') {
       blocks = selectionBlocks();
@@ -1511,7 +1513,12 @@ export function rangesLayer(): GridLayer & RangesApi {
       if (cols.length > 0 && flag(raw, 'rowNumbers', false, what)) {
         cols = [rowNumberColumn(h.msg('rowNumberHeader')), ...cols];
       }
-      blocks = cols.length > 0 ? [{ top: 0, bottom: view.rowCount - 1, cols }] : [];
+      blocks =
+        cols.length === 0
+          ? []
+          : page
+            ? [{ top: page.first, bottom: page.last, cols }]
+            : [{ top: 0, bottom: view.rowCount - 1, cols }];
     }
     const signal = raw.signal;
     let name: string | null = null;

@@ -20,6 +20,10 @@ export interface Chrome {
   readonly side: HTMLElement;
   /** Zero-sized cell that owns the chrome's dialogs (they are shown in the top layer). */
   readonly dialogs: HTMLElement;
+  /** Quick slice: cell under the rows, for the pager. */
+  readonly foot: HTMLElement;
+  /** Quick slice: show or hide the foot; `height` is a CSS length. */
+  setFoot(height: string | null): void;
   /** Show or hide the bar; `height` is a CSS length. */
   setBar(height: string | null): void;
   /** Show or hide the side bar; `width` is a CSS length. */
@@ -39,13 +43,15 @@ export function chromeOf(host: GridHost): Chrome {
   const bar = h('div', 'chrome-bar', { role: 'gridcell' });
   const side = h('div', 'chrome-side', { role: 'gridcell' });
   const dialogs = h('div', 'chrome-dialogs', { role: 'gridcell' });
-  bar.hidden = side.hidden = dialogs.hidden = row.hidden = true;
-  row.append(bar, side, dialogs);
+  // Quick slice: the foot, under the rows and beside the side bar.
+  const foot = h('div', 'chrome-foot', { role: 'gridcell' });
+  bar.hidden = side.hidden = dialogs.hidden = foot.hidden = row.hidden = true;
+  row.append(bar, side, dialogs, foot);
   const root = base.parentNode as ParentNode & Node;
   // In front of everything the element's template renders, so a re-render never touches it.
   root.insertBefore(row, root.firstChild);
   const sync = () => {
-    row.hidden = bar.hidden && side.hidden && dialogs.hidden;
+    row.hidden = bar.hidden && side.hidden && dialogs.hidden && foot.hidden;
   };
   const setVar = (name: string, value: string | null) => {
     for (const el of [row, base]) {
@@ -71,6 +77,12 @@ export function chromeOf(host: GridHost): Chrome {
     },
     setDialogs(open) {
       dialogs.hidden = !open;
+      sync();
+    },
+    foot,
+    setFoot(height) {
+      foot.hidden = height === null;
+      setVar('--_foot', height);
       sync();
     },
   };

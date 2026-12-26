@@ -576,6 +576,12 @@ export class Renderer {
         count - 1,
         state.metrics.indexAt(state.virtualTop + state.bodyHeight) + ROW_OVERSCAN,
       );
+      // Quick slice: with pagination no row outside the page is rendered.
+      const page = state.metrics.page;
+      if (page) {
+        first = Math.max(first, page.first);
+        last = Math.min(last, page.last);
+      }
     }
     const active = state.activeRow;
     // A row shown in a band (the total) is rendered wherever the window is.
