@@ -177,6 +177,104 @@ describe('ae-grid sorting', () => {
   });
 });
 
+describe('ae-grid text columns in the Worker', () => {
+  const n = 60_000;
+  const words = ['alpha', 'Bravo', 'charlie', 'Delta', 'écho', 'item'];
+  const url: Array<string | null> = [];
+  const tag: Array<string | null> = [];
+  for (let i = 0; i < n; i++) {
+    const h = Math.imul(i + 1, 2654435761) >>> 0;
+    // Unique, URL-like, with digit runs of different lengths and mixed case.
+    url.push(
+      h % 97 === 0
+        ? null
+        : `https://www.${words[h % 6]}.example.com/Item-${h % 5000}/${i.toString(36)}?ref=${h % 13}`,
+    );
+    // Few distinct values, some of which only differ by case.
+    tag.push(h % 53 === 0 ? null : `${words[h % 6]}${h % 4 === 0 ? '' : ` ${h % 12}`}`);
+  }
+  const columns = [
+    { id: 'url' },
+    { id: 'urlBinary', field: 'url', collation: 'binary' as const },
+    { id: 'urlLocale', field: 'url', collation: 'locale' as const },
+    { id: 'tag' },
+  ];
+  const make = () => mount({ columns, data: { columns: { url, tag }, rowCount: n } });
+
+  /** Reference order: empties last, then the comparison, then source order. */
+  function order(values: Array<string | null>, compare: (a: string, b: string) => number) {
+    return Array.from({ length: n }, (_, i) => i).sort((a, b) => {
+      const x = values[a];
+      const y = values[b];
+      if (x === null || y === null) return x === y ? a - b : x === null ? 1 : -1;
+      return compare(x, y) || a - b;
+    });
+  }
+
+  it('sorts unique and repeated strings by each collation exactly like a reference sort', async () => {
+    const grid = await make();
+    const binary = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const cases: Array<[string, Array<string | null>, (a: string, b: string) => number]> = [
+      ['url', url, new Intl.Collator(undefined, { numeric: true }).compare],
+      ['urlBinary', url, binary],
+      ['urlLocale', url, new Intl.Collator(undefined).compare],
+      ['tag', tag, new Intl.Collator(undefined, { numeric: true }).compare],
+    ];
+    for (const [column, values, compare] of cases) {
+      grid.sort = [{ column, direction: 'asc' }];
+      await grid.whenIdle();
+      expect(grid.getRowIds(), column).to.deep.equal(order(values, compare));
+    }
+    grid.sort = [{ column: 'url', direction: 'desc' }];
+    await grid.whenIdle();
+    const descending = order(url, (a, b) => -cases[0][2](a, b));
+    expect(grid.getRowIds(0, 300)).to.deep.equal(descending.slice(0, 300));
+  });
+
+  it('filters unique and repeated strings like a reference filter', async () => {
+    const grid = await make();
+    const check = async (
+      filters: AeGridFilters,
+      values: Array<string | null>,
+      keep: (value: string | null) => boolean,
+    ) => {
+      grid.filters = filters;
+      await grid.whenIdle();
+      const expected: number[] = [];
+      for (let i = 0; i < n; i++) if (keep(values[i])) expected.push(i);
+      expect(grid.getRowIds(), JSON.stringify(filters)).to.deep.equal(expected);
+    };
+    const lower = (value: string | null) => (value ?? '').toLowerCase();
+    await check({ url: { kind: 'text', op: 'contains', value: 'ITEM-12' } }, url, (v) =>
+      lower(v).includes('item-12'),
+    );
+    await check(
+      { url: { kind: 'text', op: 'contains', value: 'ITEM-12', caseSensitive: true } },
+      url,
+      () => false,
+    );
+    await check({ url: { kind: 'text', op: 'endsWith', value: 'ref=7' } }, url, (v) =>
+      lower(v).endsWith('ref=7'),
+    );
+    await check({ url: { kind: 'text', op: 'notContains', value: 'bravo' } }, url, (v) =>
+      v === null ? true : !lower(v).includes('bravo'),
+    );
+    await check({ url: { kind: 'text', op: 'blank' } }, url, (v) => v === null);
+    await check({ tag: { kind: 'text', op: 'equals', value: 'BRAVO 3' } }, tag, (v) =>
+      v === null ? false : lower(v) === 'bravo 3',
+    );
+    await check(
+      { tag: { kind: 'text', op: 'startsWith', value: 'Bravo', caseSensitive: true } },
+      tag,
+      (v) => (v ?? '').startsWith('Bravo'),
+    );
+    await check({ tag: { kind: 'text', op: 'notEquals', value: 'item' } }, tag, (v) =>
+      v === null ? true : lower(v) !== 'item',
+    );
+    await check({ tag: { kind: 'text', op: 'notBlank' } }, tag, (v) => v !== null);
+  });
+});
+
 describe('ae-grid without a usable Worker', () => {
   const n = 60_000;
   const value = new Float64Array(n);
@@ -330,6 +428,100 @@ describe('ae-grid filtering', () => {
     );
     expect(await filtered({}, 'p59')).to.deep.equal(ids((row) => row.id.startsWith('p59')));
   });
+
+  for (const n of [700, 60_000]) {
+    it(`matches the same rows as a plain reference for the quick filter (${n} rows)`, async () => {
+      const words = ['Alpha', 'bravo', 'False alarm', 'truck', 'zulu', 'Tz', '2021', 'e'];
+      const rowsData = Array.from({ length: n }, (_, i) => {
+        const h = Math.imul(i + 1, 2654435761) >>> 0;
+        return {
+          id: i,
+          word: h % 19 === 0 ? null : words[h % words.length],
+          unique: `u${i.toString(36)}-${h % 977}`,
+          count: h % 23 === 0 ? null : h % 40,
+          price: (h % 100_000) / 8,
+          tiny: h % 31 === 0 ? 1e21 : h % 37 === 0 ? -Infinity : (h % 7) / 1000,
+          day:
+            h % 29 === 0
+              ? null
+              : `2021-${String((h % 12) + 1).padStart(2, '0')}-${String((h % 28) + 1).padStart(2, '0')}`,
+          stamp: new Date(1_600_000_000_000 + (h % 90_000_000) * 1000).toISOString(),
+          flag: h % 17 === 0 ? null : h % 2 === 0,
+        };
+      });
+      const columns = [
+        { id: 'id', type: 'number' as const },
+        { id: 'word' },
+        { id: 'unique' },
+        { id: 'count', type: 'number' as const },
+        { id: 'price', type: 'number' as const },
+        { id: 'tiny', type: 'number' as const },
+        { id: 'day', type: 'date' as const },
+        { id: 'stamp', type: 'date' as const },
+        { id: 'flag', type: 'boolean' as const },
+      ];
+      // The text each column contributes, as documented: the raw value, not the formatted one.
+      const cellTexts = rowsData.map((row) =>
+        [
+          String(row.id),
+          row.word,
+          row.unique,
+          row.count === null ? null : String(row.count),
+          String(row.price),
+          String(row.tiny),
+          row.day === null ? null : new Date(row.day).toISOString(),
+          row.stamp,
+          row.flag === null ? null : String(row.flag),
+        ]
+          .filter((value): value is string => value !== null)
+          .map((value) => value.toLowerCase()),
+      );
+      const reference = (query: string) => {
+        const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const out: number[] = [];
+        for (let i = 0; i < n; i++) {
+          if (tokens.every((token) => cellTexts[i].some((value) => value.includes(token)))) {
+            out.push(i);
+          }
+        }
+        return out;
+      };
+      const grid = await mount({ columns, data: rowsData, rowId: 'id' });
+      const queries = [
+        'bravo',
+        'ALPHA',
+        'ru',
+        'als',
+        'tru',
+        'e',
+        'tz',
+        't',
+        '2021',
+        '2021-03',
+        '03-1',
+        ':46',
+        '.000z',
+        '12.5',
+        '0.006',
+        'e+21',
+        'infinity',
+        '-inf',
+        '77',
+        'u1 9',
+        'bravo 2021-0 true',
+        'alpha false 3',
+        'zulu nothing',
+        'u2f',
+      ];
+      for (const query of queries) {
+        grid.quickFilter = query;
+        await grid.whenIdle();
+        expect(grid.getRowIds(), `"${query}"`).to.deep.equal(reference(query));
+      }
+      expect(reference('ru').length).to.be.greaterThan(0);
+      expect(reference('2021-03').length).to.be.greaterThan(0);
+    });
+  }
 
   it('reports filter changes and shows the empty state when nothing matches', async () => {
     const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
