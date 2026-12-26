@@ -177,7 +177,10 @@ export const gridStyles = css`
   .sort-indicator {
     flex: none;
     font-size: 0.75em;
-    color: var(--ae-grid-sort-indicator-color, var(--_accent));
+    /* The order number of a multi-column sort is text: the accent alone is too faint for it on
+       the header background (under 4.5:1 with the dark tokens), so it is drawn towards the text
+       color, which keeps its hue and reads in the light and in the dark theme. */
+    color: var(--ae-grid-sort-indicator-color, color-mix(in srgb, var(--_accent) 55%, var(--_fg)));
   }
 
   .sort-indicator:empty {

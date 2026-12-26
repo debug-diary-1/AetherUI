@@ -29,6 +29,7 @@ import {
   viewport,
 } from './helpers';
 import type { Person } from './helpers';
+import { pause, wheel } from './input';
 
 const data = people(300);
 
@@ -5776,4 +5777,344 @@ describe('ae-grid integration: the evaluation fixes with the second-wave layers'
       console.warn = original;
     }
   });
+});
+
+describe('ae-grid integration: column groups, row features and touch with bands, details and remote rows', () => {
+  const box = (el: Element | null | undefined) => (el as Element).getBoundingClientRect();
+
+  it('lays out pinned rows, the total row, an open detail and the status bar right to left', async () => {
+    const grid = await mount(
+      {
+        columns: saleColumns.map((column) => ({
+          ...column,
+          width: 160,
+          pin: column.id === 'id' ? ('left' as const) : undefined,
+        })),
+        data: sales(200),
+        rowId: 'id',
+        grandTotal: true,
+        statusBar: true,
+        pinnedRows: { top: [7], bottom: [9] },
+        detail: { template: 'keyValue', fields: ['region', 'product'], height: 90 },
+        columnGroups: [{ id: 'numbers', header: 'Numbers', children: ['amount', 'qty'] }],
+      },
+      { width: 700, height: 460 },
+    );
+    grid.dir = 'rtl';
+    grid.setDetailExpanded(1, true);
+    await grid.whenIdle();
+    await wait(30);
+    await grid.whenIdle();
+    const view = box(viewport(grid));
+    const aligned = (what: string) => {
+      for (const id of ['id', 'region', 'product']) {
+        const head = box(grid.getCellElement(-1, id));
+        const cellsOf: Array<[string, Element | null]> = [
+          ['a row', grid.getCellElement(0, id)],
+          ['the pinned top row', grid.getPinnedCellElement('top', 0, id)],
+          ['the pinned bottom row', grid.getPinnedCellElement('bottom', 0, id)],
+        ];
+        for (const [name, el] of cellsOf) {
+          expect(el !== null, `${what}: ${name} has a cell for ${id}`).to.equal(true);
+          expect(Math.abs(box(el).right - head.right), `${what}: ${name}, ${id}`).to.be.at.most(1);
+          expect(Math.abs(box(el).width - head.width), `${what}: ${name}, ${id}`).to.be.at.most(1);
+        }
+      }
+      // The total row is one cell over all columns; its aggregate stands under its column.
+      const value = root(grid).querySelector(
+        '[data-band="total"] [part="group-value"][data-column-id="amount"]',
+      );
+      const amount = box(grid.getCellElement(-1, 'amount'));
+      expect(value !== null, `${what}: the total of amount`).to.equal(true);
+      expect(box(value).right, `${what}: the total of amount`).to.be.at.most(amount.right + 1);
+      expect(box(value).left, `${what}: the total of amount`).to.be.at.least(amount.left - 1);
+    };
+    // The pinned column is at the right edge, the first unpinned column to its left.
+    expect(Math.abs(box(grid.getCellElement(-1, 'id')).right - view.right)).to.be.at.most(40 + 1);
+    expect(box(grid.getCellElement(-1, 'region')).right).to.be.below(
+      box(grid.getCellElement(-1, 'id')).left + 1,
+    );
+    aligned('at rest');
+    // The detail fills the viewport's width and stays in it.
+    const region = (grid.getDetailElement(1) as HTMLElement).closest('[part="detail"]');
+    expect(box(region).right).to.be.at.most(view.right + 1);
+    expect(box(region).left).to.be.at.least(view.left - 1);
+    expect(box(region).width).to.be.greaterThan(view.width - 80);
+    // The bands and the status bar are inside the grid, the total row below the pinned bottom row.
+    const total = box(grid.getCellElement(grid.rowCount - 1, 'region'));
+    expect(total.top).to.be.at.least(
+      box(grid.getPinnedCellElement('bottom', 0, 'region')).bottom - 1,
+    );
+    const bar = box(root(grid).querySelector('[part="status-bar"]'));
+    expect(bar.top).to.be.at.least(total.bottom - 1);
+    expect(bar.bottom).to.be.at.most(box(grid).bottom + 1);
+    // Scrolled sideways (towards the left in this direction) everything still lines up, and the
+    // pinned column has not moved.
+    const pinned = box(grid.getCellElement(-1, 'id')).right;
+    viewport(grid).scrollLeft = -300;
+    await grid.whenIdle();
+    await wait(30);
+    expect(Math.abs(box(grid.getCellElement(-1, 'id')).right - pinned)).to.be.at.most(1);
+    aligned('scrolled');
+    const group = root(grid).querySelector('[part="header-group-cell"]') as HTMLElement;
+    expect(Math.abs(box(group).right - box(grid.getCellElement(-1, 'amount')).right)).to.be.at.most(
+      1,
+    );
+    await expect(grid).to.be.accessible();
+  });
+
+  it('places the touch handles of a range below open details and on the total row', async () => {
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data: sales(8),
+        rowId: 'id',
+        grandTotal: true,
+        detail: { template: 'keyValue', fields: ['region', 'product'], height: 110 },
+      },
+      { width: 900, height: 620 },
+    );
+    grid.setDetailExpanded(1, true);
+    await grid.whenIdle();
+    const press = async (rowIndex: number, columnId: string) => {
+      const target = grid.getCellElement(rowIndex, columnId) as HTMLElement;
+      pointer('pointerdown', target, ...center(target), { pointerType: 'touch', isPrimary: true });
+      await wait(600);
+      pointer('pointerup', window, ...center(target), { pointerType: 'touch', isPrimary: true });
+      await grid.whenIdle();
+    };
+    await press(3, 'product');
+    const handles = () => [...root(grid).querySelectorAll<HTMLElement>('.range-handle')];
+    const near = (handle: Element, x: number, y: number, what: string) => {
+      const rect = box(handle);
+      const [cx, cy] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      expect(Math.abs(cx - x), `${what}: x`).to.be.at.most(rect.width);
+      expect(Math.abs(cy - y), `${what}: y`).to.be.at.most(rect.height);
+    };
+    expect(handles().length).to.equal(2);
+    // Row 3 is below a row that is 110 pixels taller: the handles are on its cell all the same.
+    const cellBox = box(grid.getCellElement(3, 'product'));
+    near(handles()[0], cellBox.left, cellBox.top, 'start handle');
+    near(handles()[1], cellBox.right, cellBox.bottom, 'end handle');
+    // A range that ends on the total row, which is shown in the band below the rows.
+    const last = grid.rowCount - 1;
+    grid.ranges = [{ startRow: 5, endRow: last, startColumn: 'region', endColumn: 'product' }];
+    await grid.whenIdle();
+    expect(handles().length).to.equal(2);
+    const from = box(grid.getCellElement(5, 'region'));
+    near(handles()[0], from.left, from.top, 'start handle of the range into the total');
+    // The end is on the total row, in its band: the handle is on the body's lower edge, where
+    // the rectangle passes into the band, and a finger can reach it there.
+    const band = box(root(grid).querySelector('[data-band="total"]'));
+    const edge = box(grid.getCellElement(-1, 'product'));
+    near(handles()[1], edge.right, band.top, 'end handle of the range into the total');
+    const end = box(handles()[1]);
+    const hit = root(grid).elementFromPoint(end.left + end.width / 2, end.top + end.height / 4);
+    expect(hit === handles()[1], 'the handle can be pressed').to.equal(true);
+  });
+
+  it('scrolls by exactly the wheel delta at ten million remote rows with an open detail', async function () {
+    this.timeout(60000);
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        rowId: 'id',
+        detail: { template: 'keyValue', fields: ['region', 'product'], height: 100 },
+      },
+      { width: 800, height: 400 },
+    );
+    const server = serve(grid, 10_000_000);
+    grid.remote = { rowCount: 10_000_000, blockSize: 100, debounce: 0 };
+    await server.settle();
+    grid.scrollToRow(6_000_000);
+    await server.settle();
+    grid.setDetailExpanded(6_000_002, true);
+    await server.settle();
+    await wait(500);
+    const el = viewport(grid);
+    const [x, y] = center(el);
+    const topOf = (index: number) => box(grid.getCellElement(index, 'id')).top;
+    for (const delta of [120, 64, -120, 240]) {
+      await server.settle();
+      // A row that is rendered before and after the step.
+      const indices = [...root(grid).querySelectorAll('[part="body"] [role="row"]')]
+        .map((row) => Number(row.getAttribute('aria-rowindex')) - 2)
+        .sort((a, b) => a - b);
+      const index = indices[Math.floor(indices.length / 2)];
+      const before = topOf(index);
+      await wheel(x, y, delta);
+      await pause(150);
+      await grid.whenIdle();
+      expect(Math.round(topOf(index) - before), `a step of ${delta}`).to.equal(-delta);
+    }
+  });
+
+  it('refuses to move rows of a pivot and server-side rows, and says why', async () => {
+    const pivoted = await mount({
+      columns: saleColumns,
+      data: sales(100),
+      rowDrag: true,
+      editMode: 'apply',
+      pivot: { rows: ['region'], values: [{ column: 'amount', aggregate: 'sum' }] },
+    });
+    await pivoted.whenIdle();
+    const moves = collect(pivoted, 'ae-grid-row-move');
+    pivoted.focusCell(1, 'pivot:rows');
+    press(pivoted, 'ArrowDown', { altKey: true });
+    await pivoted.whenIdle();
+    expect(live()).to.equal('The rows of a pivot cannot be moved');
+    expect(moves.length).to.equal(0);
+    expect(pivoted.activeCell?.rowIndex).to.equal(1);
+    for (const handle of root(pivoted).querySelectorAll('[part="row-drag-handle"]')) {
+      expect(handle.getAttribute('aria-disabled')).to.equal('true');
+    }
+
+    const remote = await mount({ columns: saleColumns, rowId: 'id', rowDrag: true });
+    const server = serve(remote, 500);
+    remote.remote = { rowCount: 500 };
+    await server.settle();
+    const remoteMoves = collect(remote, 'ae-grid-row-move');
+    remote.focusCell(2, 'region');
+    press(remote, 'ArrowDown', { altKey: true });
+    await remote.whenIdle();
+    expect(live()).to.equal('Rows cannot be moved while the server decides their order');
+    expect(remoteMoves.length).to.equal(0);
+    const handle = root(remote).querySelector('[part="row-drag-handle"]') as HTMLElement;
+    expect(handle.getAttribute('aria-disabled')).to.equal('true');
+    pointer('pointerdown', handle, ...center(handle));
+    pointer('pointermove', window, center(handle)[0], center(handle)[1] + 80);
+    pointer('pointerup', window, center(handle)[0], center(handle)[1] + 80);
+    await remote.whenIdle();
+    expect(remoteMoves.length).to.equal(0);
+    expect(remote.getRow(2)?.rowId).to.equal(2);
+  });
+
+  it('shows tooltips and tones on the cells of the scrolling rows only', async () => {
+    const long = 'a text that is much too long for a column this narrow to show';
+    const grid = await mount(
+      {
+        columns: [
+          { id: 'id', type: 'number', width: 60 },
+          {
+            id: 'note',
+            width: 90,
+            tooltip: true,
+            conditional: [{ when: { op: 'contains', value: 'long' }, tone: 'info' }],
+          },
+          {
+            id: 'n',
+            type: 'number',
+            aggregate: 'sum',
+            conditional: [{ when: { op: 'gte', value: 0 }, tone: 'positive' }],
+          },
+        ],
+        data: Array.from({ length: 30 }, (_, i) => ({ id: i, note: long, n: i })),
+        rowId: 'id',
+        grandTotal: true,
+        pinnedRows: { top: [4] },
+      },
+      { width: 500, height: 360 },
+    );
+    await grid.whenIdle();
+    const over = async (el: Element) => {
+      el.dispatchEvent(
+        new PointerEvent('pointerover', { bubbles: true, composed: true, pointerType: 'mouse' }),
+      );
+      await wait(700);
+    };
+    await over(grid.getCellElement(2, 'note') as HTMLElement);
+    expect(root(grid).querySelectorAll('[role="tooltip"]').length).to.equal(1);
+    expect(grid.getCellElement(2, 'note')?.getAttribute('data-tone')).to.equal('info');
+    (grid.getCellElement(2, 'note') as HTMLElement).dispatchEvent(
+      new PointerEvent('pointerout', { bubbles: true, composed: true, pointerType: 'mouse' }),
+    );
+    await wait(50);
+    expect(root(grid).querySelectorAll('[role="tooltip"]').length).to.equal(0);
+    // A pinned row and the total row are outside the scrolling rows: no tooltip, no tone, and no
+    // reference to a tooltip that does not exist.
+    const pinned = grid.getPinnedCellElement('top', 0, 'note') as HTMLElement;
+    await over(pinned);
+    expect(root(grid).querySelectorAll('[role="tooltip"]').length).to.equal(0);
+    expect(pinned.hasAttribute('aria-describedby')).to.equal(false);
+    expect(pinned.hasAttribute('data-tone')).to.equal(false);
+    const total = grid.getCellElement(grid.rowCount - 1, 'n') as HTMLElement;
+    await over(total);
+    expect(root(grid).querySelectorAll('[role="tooltip"]').length).to.equal(0);
+    expect(total.hasAttribute('data-tone')).to.equal(false);
+    await expect(grid).to.be.accessible();
+  });
+});
+
+describe('ae-grid integration: the order number of a multi-column sort is readable', () => {
+  const TOKENS = {
+    light: {
+      '--ae-color-primary': '#3b82f6',
+      '--ae-text-primary': '#111827',
+      '--ae-bg-primary': '#ffffff',
+      '--ae-bg-secondary': '#f9fafb',
+    },
+    dark: {
+      '--ae-color-primary': '#3b82f6',
+      '--ae-text-primary': '#f9fafb',
+      '--ae-bg-primary': '#111827',
+      '--ae-bg-secondary': '#1f2937',
+    },
+  };
+  /** A computed color as [r, g, b] in 0..1, from `rgb()` or `color(srgb …)`. */
+  const channels = (color: string): number[] => {
+    const numbers = (color.match(/-?\d*\.?\d+(e-?\d+)?/g) ?? []).map(Number);
+    return color.startsWith('color(')
+      ? numbers.slice(0, 3)
+      : numbers.slice(0, 3).map((n) => n / 255);
+  };
+  const luminance = (color: string): number => {
+    const [r, g, b] = channels(color).map((c) =>
+      c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string): number => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  /** The first background that is not transparent, from an element up to the grid. */
+  const backgroundOf = (el: Element): string => {
+    for (
+      let node: Element | null = el;
+      node;
+      node = node.parentElement ?? (node.getRootNode() as ShadowRoot).host
+    ) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+    }
+    return 'rgb(255, 255, 255)';
+  };
+
+  for (const scheme of ['light', 'dark'] as const) {
+    it(`has a contrast of at least 4.5:1 on the header with the ${scheme} tokens`, async () => {
+      const grid = await mount({
+        columns: peopleColumns,
+        data: people(30),
+        sort: [
+          { column: 'city', direction: 'asc' },
+          { column: 'amount', direction: 'desc' },
+        ],
+      });
+      grid.style.colorScheme = scheme;
+      for (const [name, value] of Object.entries(TOKENS[scheme]))
+        grid.style.setProperty(name, value);
+      await grid.whenIdle();
+      const marks = [...root(grid).querySelectorAll<HTMLElement>('[part="sort-indicator"]')].filter(
+        (el) => el.textContent !== '',
+      );
+      expect(marks.map((el) => el.textContent).sort()).to.deep.equal(['▲1', '▼2']);
+      for (const mark of marks) {
+        const ratio = contrast(getComputedStyle(mark).color, backgroundOf(mark));
+        expect(ratio, `${scheme}: ${mark.textContent} at ${ratio.toFixed(2)}:1`).to.be.at.least(
+          4.5,
+        );
+      }
+      await expect(grid).to.be.accessible();
+    });
+  }
 });

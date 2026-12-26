@@ -316,8 +316,18 @@ export function touchLayer(): GridLayer {
     const endCol = h.layout.byId.get(last.endColumn);
     const x0 = startCol ? columnEdge(startCol, false) : null;
     const x1 = endCol ? columnEdge(endCol, true) : null;
-    const y0 = metrics.top(last.startRow) - h.scrollOffset;
-    const y1 = metrics.top(last.endRow) + metrics.height(last.endRow) - h.scrollOffset;
+    // The total row is shown in a band below the scrolling rows, where a handle inside the body
+    // could not be reached: a corner on that row has its handle on the body's lower edge, which
+    // is where the rectangle passes into the band.
+    const hosted = h.bandRow;
+    const edge =
+      Math.min(h.virtualTop + h.bodyHeight, hosted >= 0 ? metrics.top(hosted) : Infinity) -
+      h.scrollOffset;
+    const y0 = last.startRow === hosted ? edge : metrics.top(last.startRow) - h.scrollOffset;
+    const y1 =
+      last.endRow === hosted
+        ? edge
+        : metrics.top(last.endRow) + metrics.height(last.endRow) - h.scrollOffset;
     const visible = (y: number) =>
       y + h.scrollOffset >= h.virtualTop - 1 &&
       y + h.scrollOffset <= h.virtualTop + h.bodyHeight + 1;
