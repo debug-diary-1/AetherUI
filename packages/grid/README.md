@@ -148,6 +148,9 @@ await grid.whenIdle();
 | `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
 | `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
+| `advancedFilter` | – | `AeGridAdvancedFilter \| null` | `null` | A filter expression over columns: nested AND / OR / NOT groups of conditions. See [Advanced filter](#advanced-filter). |
+| `advancedFilterBar` | `advanced-filter-bar` | `boolean` | `false` | Shows a bar above the header with the advanced filter in words, a field for typing it and an Edit button. |
+| `rowFilter` | – | `{ ids, mode? } \| null` | `null` | Keeps or leaves out rows by id. See [Row filter](#row-filter-rows-by-id). Not part of `view`. |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -194,6 +197,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
 | `setColumnGroupCollapsed(groupId, collapsed)` | `boolean` | Collapses a collapsible column group to its `collapsedShows` columns, or expands it. `false` for an unknown or not collapsible group and when nothing changed. |
+| `openAdvancedFilter()` / `closeAdvancedFilter()` | `void` | Opens the advanced filter builder; closes it without applying what it shows. See [Advanced filter](#advanced-filter). |
 
 ## Columns
 
@@ -315,6 +319,77 @@ The filter model stays plain JSON: reading `grid.filters` or `grid.view` gives a
 **A filter the grid cannot understand matches no rows.** If the entry for a filterable column is not a well-formed filter (an unknown `kind` or `op`, a number operand such as `"ten"`, a date that cannot be parsed, a missing `valueTo`, a value that is not an object), the grid shows no rows and its empty state, warns once on the console, and reports the entry as `{ kind: 'invalid' }` in `grid.filters`, `grid.view` and the `ae-grid-filter` event. It never leaves the rows unfiltered, because unfiltered rows would look like the answer. Replace the entry with a valid filter, or remove it (`null`, or leave the key out), to get rows back. Entries for unknown or non-filterable columns are dropped with a warning, since there is nothing they could apply to.
 
 The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps rows where both words occur somewhere in the row. The text of a cell is its raw value, not its formatted one: a number as JavaScript prints it (`1234.5`), a date as ISO 8601 UTC (`2024-03-05T00:00:00.000Z`), a boolean as `true` or `false`.
+
+## Advanced filter
+
+`advancedFilter` is one boolean expression over columns, as data. A group combines its entries with `and` or `or`; an entry is a condition (a [column filter](#filtering) plus the id of the column it tests) or another group, which may also be `not`:
+
+```js
+grid.advancedFilter = {
+  op: 'and',
+  conditions: [
+    { column: 'country', kind: 'text', op: 'equals', value: 'Norway' },
+    {
+      op: 'or',
+      conditions: [
+        { column: 'total', kind: 'number', op: 'gt', value: 100 },
+        { column: 'status', kind: 'set', values: ['Open'] },
+      ],
+    },
+    { op: 'not', conditions: [{ column: 'placed', kind: 'date', op: 'before', value: '2024-01-01' }] },
+  ],
+};
+grid.advancedFilter = null; // remove it
+```
+
+- A row must pass the advanced filter **and** every column filter **and** the quick filter (and the [row filter](#row-filter-rows-by-id)). It is evaluated with the column filters, in the Worker from 50,000 rows, and stops at the first entry that decides a group.
+- Conditions mean exactly what they mean as column filters: text ignores case unless `caseSensitive`, number conditions compare integers beyond 2^53 exactly, a date without time is that whole UTC day. `kind` may be left out and is then the column's type (`set` for a boolean column).
+- `not` holds when not all of its entries hold. The outermost group is `and` or `or`; anything else is wrapped in an `and` group.
+- **Limits:** groups nest at most 5 levels and a filter has at most 200 entries (groups and conditions together). A filter beyond that is refused as a whole.
+- **Validation:** only own properties are read. A condition the grid cannot evaluate (unknown or non-filterable column, unknown `kind` or `op`, an operand that is not a number or a date) is kept as `{ column, kind: 'invalid' }` and matches no rows, with one console warning, for the same reason as a column filter: unfiltered rows would look like the answer. Empty groups are dropped; a filter with nothing left is `null`.
+- Reading `grid.advancedFilter` gives the validated filter as plain JSON (number operands beyond 2^53 as decimal strings). It is part of [`view`](#view-state) (key `advancedFilter`, left out while there is none) and of the `ae-grid-filter` event.
+
+### Builder
+
+`grid.openAdvancedFilter()` opens a dialog that edits the filter: per condition a column, an operator and a value; per group how its entries are combined (all, any, not all), with buttons to add a condition, add a group and remove either. Apply replaces the filter, Clear removes it, Cancel and Escape leave it as it was. All controls are native form controls in nested lists, reached with Tab and operated with their own keys; focus returns to where it was when the dialog closes, and leaving the dialog with Tab closes it. A condition the controls cannot show (a list of values, a case-sensitive text condition) appears as read-only text and is kept when you apply.
+
+### Bar and typed expressions
+
+`advancedFilterBar` adds a bar above the header: a text field, the filter in words (`Country equals "Norway" AND (Total > 100 OR Status is blank)`), an Edit button that opens the builder and a Clear button. The grid body gives up the height of the bar (2.5rem).
+
+The field shows the filter as an expression and applies what you type with Enter; Escape puts the filter in effect back. The grammar is fixed and parsed by a small recursive-descent parser (never evaluated as code):
+
+```text
+expression := term { OR term }
+term       := factor { AND factor }
+factor     := NOT factor | ( expression ) | condition
+condition  := column operator [ value ]
+column     := [Header or id] | "Header or id" | a bare word such as total
+operator   := = | != | <> | < | <= | > | >= | contains | startsWith | endsWith | blank
+value      := number | "text" | 'text' | true | false | a bare word
+```
+
+```text
+[Country] = "Norway" AND ([Total] > 100 OR NOT [Status] blank)
+```
+
+A column is named by its id or its header (ignoring case when nothing matches exactly). Keywords ignore case. Text columns take `=`, `!=`, `contains`, `startsWith`, `endsWith`; number columns the comparisons; date columns `=`, `!=`, `<` (before), `>` (after) with a date in quotes; boolean columns `= true` or `= false`; every column `blank`. A quote inside a text is doubled (`"say ""hi"""`). An expression is at most 4,000 characters. A mistake changes nothing: the field is marked invalid and the bar says what was expected and where (`Unknown column "Nope" (at character 21)`), which is also announced. A filter the grammar cannot say (lists of values, case-sensitive text, date ranges) leaves the field empty and is still shown in words.
+
+### Row filter: rows by id
+
+`rowFilter` names the rows to keep, or to leave out, by their `rowId` values:
+
+```js
+grid.rowFilter = { ids: ['a17', 'b02', 'c44'] };                 // keep these rows
+grid.rowFilter = { ids: new Uint32Array(picked), mode: 'exclude' }; // leave these out
+grid.rowFilter = null;
+```
+
+This is the data-described replacement for a callback filter (`isExternalFilterPresent` / `doesExternalFilterPass` in other grids). The grid never calls page code per row; the page decides which rows it wants — a selection on a map, the result of a search service, rows with unsaved changes — and names them. Whenever the answer changes, assign a new object.
+
+- `ids` is an array or a typed array of at most 1,000,000 ids (more are cut with a warning). Without `rowId` the ids are row indices. Ids are compared as text, unless the id column is a typed number array (then as numbers). Ids that match no row are ignored; an empty `ids` with `mode: 'include'` shows no rows.
+- It is combined with all other filters by AND and is evaluated once per list into one byte per row, in the Worker from 50,000 rows.
+- It is **not** part of `view` (a view should stay small and the list belongs to the page). `ae-grid-filter` reports it as `rowFilter: { mode, count }`, never the ids. The grid keeps a reference to the array you gave; do not change it in place.
 
 ## Column menu, filter UI and column chooser
 
@@ -630,6 +705,7 @@ grid.getRow(1);
   // expansion: { default: 'collapsed', toggled: [['Norway']] }  only when some group is open
   // grandTotal: true                                            only when the total row is on
   // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
+  // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
 }
 ```
 
@@ -1215,6 +1291,47 @@ grid.messages = {
 | `toneMuted` | `muted` |
 | **Touch** | |
 | `touchSelectionStarted` | `Selection started; drag to extend` |
+| **Advanced filter** | |
+| `advTitle` | `Advanced filter` |
+| `advBarLabel` | `Advanced filter` |
+| `advExpressionLabel` | `Advanced filter expression` |
+| `advExpressionHint` | `[Column] = value AND ([Other] > 1 OR NOT [Third] blank)` |
+| `advNone` | `No advanced filter` |
+| `advEdit` | `Edit…` |
+| `advApply` | `Apply` |
+| `advCancel` | `Cancel` |
+| `advAnd` | `AND` |
+| `advOr` | `OR` |
+| `advNot` | `NOT` |
+| `advMatchLabel` | `Match` |
+| `advMatchAll` | `All of (AND)` |
+| `advMatchAny` | `Any of (OR)` |
+| `advMatchNone` | `Not all of (NOT)` |
+| `advGroupLabel` | `Group, level {level}` |
+| `advConditionLabel` | `Condition {index}` |
+| `advColumn` | `Column` |
+| `advOperator` | `Operator` |
+| `advAddCondition` | `Add condition` |
+| `advAddGroup` | `Add group` |
+| `advRemoveCondition` | `Remove condition` |
+| `advRemoveGroup` | `Remove group` |
+| `advOpIsTrue` | `Is true` |
+| `advOpIsFalse` | `Is false` |
+| `advIncomplete` | `Fill in or remove the marked conditions` |
+| `advParseError` | `{message} (at character {position})` |
+| `advErrColumn` | `Expected a column name, such as [Name]` |
+| `advErrUnknownColumn` | `Unknown column "{name}"` |
+| `advErrOperator` | `Expected =, !=, <, <=, >, >=, contains, startsWith, endsWith or blank` |
+| `advErrOperatorType` | `This operator cannot be used with the column "{name}"` |
+| `advErrValue` | `Expected a value` |
+| `advErrNumber` | `Expected a number` |
+| `advErrDate` | `Expected a date` |
+| `advErrBoolean` | `Expected true or false` |
+| `advErrParen` | `Expected a closing parenthesis` |
+| `advErrEnd` | `Expected AND, OR or the end of the expression` |
+| `advErrUnclosed` | `A quote or bracket is not closed` |
+| `advErrCharacter` | `Unexpected character` |
+| `advErrTooComplex` | `The expression is too long or nested too deep` |
 
 </details>
 
@@ -1322,6 +1439,8 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 
+Advanced filter: `ae-grid-filter` also fires when `advancedFilter` or `rowFilter` changes, and its detail then carries `advancedFilter` (the validated filter) and `rowFilter` (`{ mode, count }`) while they are set; both keys are left out while there is none. The builder and the bar report `source: 'user'`.
+
 ## Rendered DOM
 
 Rows and cells live in the element's open shadow root.
@@ -1387,6 +1506,8 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
+Advanced filter: `chrome` (the row that holds the bar and the side bar), `advanced-filter-bar`, `advanced-filter-input`, `advanced-filter-summary`, `advanced-filter-popup` (the builder dialog, also `popup`), `advanced-filter-builder`.
+
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
@@ -1436,6 +1557,8 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
 | `--ae-grid-range-handle-color` | Knob of the range handles on touch screens (default: the range border color) |
 | `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
+| `--ae-grid-chrome-bg`, `--ae-grid-chrome-fg` | Advanced filter bar and side bar (default: the header colors) |
+| `--ae-grid-expression-font-family` | Typed expression in the advanced filter bar (default: `ui-monospace, monospace`) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
