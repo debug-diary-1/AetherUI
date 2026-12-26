@@ -316,6 +316,9 @@ export function pipelineCore(): PipelineCore {
     // (`groupCodes`; `codes` above are the dictionary's).
     urank?: Float64Array;
     urankLocale?: string;
+    /** Codes of the distinct strings in the order of a collation (`dictOrder`). */
+    order?: Uint32Array;
+    orderLocale?: string;
     usize?: number;
     groupCodes?: Float64Array;
     groupCodeSize?: number;
@@ -946,6 +949,37 @@ export function pipelineCore(): PipelineCore {
     return keys;
   }
 
+  /**
+   * The distinct strings of a text column in the order of a collation, as dictionary codes;
+   * strings the collation calls equal are in code-unit order. Kept per collation: the sort keys
+   * and the group keys of the column are both read off it, so sorting a column and then grouping
+   * by it (or the reverse) runs the collator once.
+   */
+  function dictOrder(
+    col: StoredColumn,
+    rowCount: number,
+    locale: string | undefined,
+    collation: string,
+  ): Uint32Array {
+    const key = collation + '|' + (locale || '');
+    if (col.order && col.orderLocale === key) return col.order;
+    dictOf(col, rowCount, true);
+    const dict = col.dict as string[];
+    const sorted = dict.slice(1);
+    // Code-unit order first, natively. For 'binary' that is the result; for the collations it
+    // is a cheap head start, since the collator then sorts mostly ordered input with far fewer
+    // comparisons, and the sort is stable, so equal strings stay in code-unit order.
+    sorted.sort();
+    if (collation !== 'binary') sorted.sort(textCompare(collation, locale));
+    const codeOf = new Map<string, number>();
+    for (let d = 1; d < dict.length; d++) codeOf.set(dict[d], d);
+    const order = new Uint32Array(sorted.length);
+    for (let j = 0; j < sorted.length; j++) order[j] = codeOf.get(sorted[j]) as number;
+    col.order = order;
+    col.orderLocale = key;
+    return order;
+  }
+
   /** Numeric sort keys for a column: the values themselves, or collation ranks for strings. */
   function sortKeys(
     col: StoredColumn,
@@ -959,24 +993,18 @@ export function pipelineCore(): PipelineCore {
     if (col.rank && col.rankLocale === rankKey) return col.rank;
     const compare = textCompare(collation, locale);
     // Rank the distinct strings, then give every row the rank of its string.
-    dictOf(col, rowCount, true);
+    const order = dictOrder(col, rowCount, locale, collation);
     const dict = col.dict as string[];
     const codes = col.codes as Uint32Array;
-    const sorted = dict.slice(1);
-    // Code-unit order first, natively. For 'binary' that is the result; for the collations it
-    // is a cheap head start, since the collator then sorts mostly ordered input with far fewer
-    // comparisons. The outcome is the same either way: ranks depend only on the collation.
-    sorted.sort();
-    if (collation !== 'binary') sorted.sort(compare);
-    const codeOf = new Map<string, number>();
-    for (let d = 1; d < dict.length; d++) codeOf.set(dict[d], d);
     const rankOf = new Float64Array(dict.length);
     rankOf[0] = NaN;
     // Strings the collation treats as equal share a rank, which keeps the sort stable for them.
     let rank = 0;
-    for (let j = 0; j < sorted.length; j++) {
-      if (j > 0 && (collation === 'binary' || compare(sorted[j - 1], sorted[j]) !== 0)) rank++;
-      rankOf[codeOf.get(sorted[j]) as number] = rank;
+    for (let j = 0; j < order.length; j++) {
+      if (j > 0 && (collation === 'binary' || compare(dict[order[j - 1]], dict[order[j]]) !== 0)) {
+        rank++;
+      }
+      rankOf[order[j]] = rank;
     }
     const keys = new Float64Array(rowCount);
     for (let i = 0; i < rowCount; i++) keys[i] = rankOf[codes[i]];
@@ -1269,31 +1297,19 @@ export function pipelineCore(): PipelineCore {
     if (col.kind !== 's') return col.data as ArrayLike<number>;
     const rankKey = collation + '|' + (locale || '');
     if (col.urank && col.urankLocale === rankKey) return col.urank;
-    const compare = textCompare(collation, locale);
-    const data = col.data as ArrayLike<string | null>;
-    const ranks = new Map<string, number>();
-    const distinct: string[] = [];
-    for (let i = 0; i < rowCount; i++) {
-      const s = data[i];
-      if (s === null || s === undefined || (!sql && s === '')) continue;
-      if (!ranks.has(s)) {
-        ranks.set(s, 0);
-        distinct.push(s);
-      }
-    }
-    distinct.sort(function (a, b) {
-      return compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
-    });
-    for (let j = 0; j < distinct.length; j++) ranks.set(distinct[j], j);
+    // The position of each distinct string in the collation's order, ties in code-unit order:
+    // the same order the sort keys are made from, so the collator has run already when the
+    // column was sorted before.
+    const order = dictOrder(col, rowCount, locale, collation);
+    const codes = col.codes as Uint32Array;
+    const rankOf = new Float64Array(order.length + 1);
+    rankOf[0] = NaN;
+    for (let j = 0; j < order.length; j++) rankOf[order[j]] = j;
     const keys = new Float64Array(rowCount);
-    for (let i = 0; i < rowCount; i++) {
-      const s = data[i];
-      keys[i] =
-        s === null || s === undefined || (!sql && s === '') ? NaN : (ranks.get(s) as number);
-    }
+    for (let i = 0; i < rowCount; i++) keys[i] = rankOf[codes[i]];
     col.urank = keys;
     col.urankLocale = rankKey;
-    col.usize = distinct.length;
+    col.usize = order.length;
     return keys;
   }
 

@@ -753,3 +753,99 @@ describe('ae-grid evaluation fixes: the first pivot of a grid', () => {
     expect(worst, `long tasks observed: ${tasks.map(Math.round).join(', ')}`).to.be.lessThan(100);
   });
 });
+
+describe('ae-grid evaluation fixes: group keys and sort keys of text come from one order', () => {
+  // Strings a collation calls equal ("01" and "1" with numeric ordering, "a" and "A" in some
+  // locales) are still different groups, in code-unit order among themselves.
+  const values = [
+    '1',
+    '01',
+    '001',
+    '10',
+    '9',
+    'a',
+    'A',
+    'ä',
+    'Ä',
+    'a1',
+    'a01',
+    'a10',
+    'a9',
+    'B',
+    'b',
+    'z',
+    'Z',
+    'é',
+    'e',
+    'E',
+    'résumé',
+    'resume',
+    'Resume',
+    ' lead',
+    'tail ',
+    '',
+    'ß',
+    'ss',
+    'x-1',
+    'x_1',
+  ];
+  const data = Array.from({ length: 4000 }, (_, i) => {
+    const h = Math.imul(i + 1, 2654435761) >>> 0;
+    return { id: i, label: h % 37 === 0 ? null : values[h % values.length], n: i % 7 };
+  });
+  const columnsFor = (collation: 'natural' | 'locale' | 'binary'): AeGridColumn[] => [
+    { id: 'id', type: 'number' },
+    { id: 'label', header: 'Label', collation },
+    { id: 'n', type: 'number' },
+  ];
+  const labels = (grid: AeGrid) =>
+    [...root(grid).querySelectorAll<HTMLElement>('.group-row')]
+      .sort(
+        (a, b) => Number(a.getAttribute('aria-rowindex')) - Number(b.getAttribute('aria-rowindex')),
+      )
+      .map((rowEl) => (rowEl.querySelector('.group-label') as HTMLElement).textContent);
+  const reference = (collation: 'natural' | 'locale' | 'binary') => {
+    const unit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const collator = new Intl.Collator(undefined, { numeric: collation !== 'locale' });
+    const compare =
+      collation === 'binary'
+        ? unit
+        : (a: string, b: string) => collator.compare(a, b) || unit(a, b);
+    // The empty string and null are one group of empty values, shown last.
+    const distinct = [...new Set(data.map((row) => row.label).filter((v): v is string => !!v))];
+    return distinct.sort(compare);
+  };
+
+  for (const collation of ['natural', 'locale', 'binary'] as const) {
+    it(`groups in the order of the ${collation} collation, before and after a sort of the column`, async () => {
+      const grid = await mount(
+        { columns: columnsFor(collation), data, rowId: 'id', group: [{ column: 'label' }] },
+        { width: 600, height: 1400 },
+      );
+      await grid.whenIdle();
+      const want = reference(collation);
+      const shown = labels(grid);
+      expect(shown.length).to.equal(want.length + 1);
+      expect(shown.slice(0, want.length)).to.deep.equal(want.map((value) => `Label: ${value}`));
+      // Sorting the column uses the same order and leaves the groups as they are.
+      grid.sort = [{ column: 'label', direction: 'asc' }];
+      await grid.whenIdle();
+      expect(labels(grid)).to.deep.equal(shown);
+      // The other way round on fresh data: sort first, then group; and after an edit.
+      grid.group = [];
+      grid.data = data.map((row) => ({ ...row }));
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(data.length);
+      grid.group = [{ column: 'label' }];
+      await grid.whenIdle();
+      expect(labels(grid)).to.deep.equal(shown);
+      grid.sort = [{ column: 'label', direction: 'desc' }];
+      await grid.whenIdle();
+      const reversed = labels(grid);
+      expect(reversed.slice(-want.length - 1, -1).length).to.equal(want.length);
+      expect([...reversed].filter((text) => text !== shown[shown.length - 1])).to.deep.equal(
+        want.map((value) => `Label: ${value}`).reverse(),
+      );
+    });
+  }
+});

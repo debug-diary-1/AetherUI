@@ -1940,13 +1940,26 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on. The Worker is created from an inline Blob; if that is not possible (for example a Content Security Policy without `worker-src blob:`) or the Worker fails, the grid warns once and does the work on the main thread.
 - The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them. Both the reading of the rows (also the look at a number column that decides whether it holds integers beyond 2^53) and the hand-over are done in slices of a few milliseconds, at most about 8 ms in a row, with a pause for input and painting in between, so a million values do not block the page. The aim is that no task of the grid around a Worker operation reaches 50 ms; rendering the result is one paint of the visible rows.
 - While the Worker is busy the grid has `aria-busy="true"`, and after 150 ms a [busy indicator](#busy-indicator) shows.
-- Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again is immediate.
+- Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again does not rank anything again (see the table below).
 - Text filters and the quick filter decide once per distinct value for columns with repeated values. The quick filter does not look at columns whose text cannot contain a word (a letter in a number, say), searches the numbers and dates of a column as one text, and stops at the first column that contains the word.
 - Number columns containing integers beyond 2^53 are read in slices and ranked exactly in the Worker (from 50,000 rows), so sorting or grouping a million unique ids does not block the page; an exact number filter on such a column is evaluated on the main thread, in slices when it runs for the Worker.
 - Grouping and aggregation run in the same place as sorting (the Worker from 50,000 rows). The result comes back as typed arrays describing the group tree, so hundreds of thousands of groups cost a few megabytes, not objects. Expanding or collapsing costs one step per visible group and no work per data row; the DOM stays at the visible rows.
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
+
+What the first sort or the first grouping of a column costs depends on the column, not only on the number of rows: text is ordered by a collator, which runs once per **distinct** string and takes longer for longer strings. Measured at 1,000,000 rows (row objects, Chromium, a shared 4-core machine; the time from the assignment until the rows are shown, in the Worker, with no main-thread task of 50 ms):
+
+| Column | First sort | Sort again or reversed | First grouping |
+| --- | --- | --- | --- |
+| Short text, 16 distinct values | 0.25 s | 0.05 s | 0.3 s (16 groups) |
+| Long text (about 50 characters), 20,000 distinct values | 0.5 s | 0.1 s | 0.7 s (20,000 groups) |
+| Long text (about 65 characters), every value different | 4.2 s | 0.1 s | 3.5 s (1,000,000 groups) |
+| Unique text ids (`ORD-0123456789-17`) | 2.8 s | 0.1 s | 2.0 s (1,000,000 groups) |
+| Unique numbers | 0.2 s | 0.07 s | 0.2 s (1,000,000 groups) |
+| Unique integers beyond 2^53 (BigInt) | 0.6 s | 0.06 s | 0.6 s (1,000,000 groups) |
+
+These are one machine's numbers, to show the proportions: expect a first sort of a text column with a million different long strings to take seconds, and the same column with a few thousand different strings a fraction of a second. `collation: 'binary'` skips the collator and takes about half the time for text that is all different. The order found for a column is kept per collation, so sorting it again, reversing it, or grouping by a column that was sorted before (and the reverse) does not run the collator again.
 
 ### Busy indicator
 
