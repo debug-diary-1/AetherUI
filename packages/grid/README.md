@@ -266,7 +266,9 @@ grid.columns = [
 **`grid.sizeColumnsToFit()`.** Fits the visible unpinned columns to the viewport once, and keeps them fitted: each column keeps its share of their combined width, within its limits; pinned columns keep their widths.
 
 - The fitted widths are ordinary widths: `ae-grid-column-resize` fires for each column that changed (`source: 'api'`) and they are in `view.columnWidths`, so a saved view restores them as they were.
-- While the fit is in force the grid repeats it when its size changes (same proportions, taken from the widths at the time of the call, so repeated resizing does not drift; `ae-grid-view-change` reports the new widths). It ends when a width is set some other way: dragging, `setColumnWidth()`, `autoSizeColumns()`, assigning `view` or `columns`. Call it again to fit again. The fit itself is not part of the view.
+- The room to fit is the viewport without a vertical scrollbar and without the pinned columns, which include the grid's own columns (row drag handle, row number, checkbox, detail toggle). The total row, pinned rows and the status bar take no width.
+- While the fit is in force the grid repeats it when that room changes: its size changes, one of its own columns appears, goes or gets wider (the row numbers of more rows), a column is pinned, unpinned, hidden, shown or moved (same proportions, taken from the widths at the time of the call, so repeated resizing does not drift; `ae-grid-view-change` reports the new widths).
+- Called before the grid has rendered, has columns or has a width, the fit is done as soon as it has all three. It ends when a width is set some other way: dragging, `setColumnWidth()`, `autoSizeColumns()`, assigning `view` or `columns`. Call it again to fit again. The fit itself is not part of the view.
 - It sets a width on every unpinned column, so flex columns among them stop flexing. Use `flex` for a layout that is declared with the columns, and `sizeColumnsToFit()` for a one-off "fit to width" command.
 
 ### Columns from the data

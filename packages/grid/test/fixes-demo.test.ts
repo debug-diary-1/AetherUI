@@ -509,3 +509,200 @@ describe('ae-grid fixes: the width of the scrolling area', () => {
     expect(viewport(grid).scrollWidth).to.equal(viewport(grid).clientWidth);
   });
 });
+
+describe('ae-grid fixes: fitting the columns to the viewport', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const fitColumns = (extra: (id: string, i: number) => Partial<AeGridColumn> = () => ({})) =>
+    ids.map((id, i): AeGridColumn => ({
+      id,
+      type: i > 2 ? 'number' : 'text',
+      width: 166,
+      aggregate: i > 2 ? 'sum' : undefined,
+      ...extra(id, i),
+    }));
+  const fitData = Array.from({ length: 200 }, (_, r) =>
+    Object.fromEntries(ids.map((id, i) => [id, i > 2 ? r * (i + 1) : `${id}${r % 7}`])),
+  );
+  const headers = (grid: AeGrid) => [
+    ...root(grid).querySelectorAll<HTMLElement>(
+      '[part="header"] > .header-row [role="columnheader"]',
+    ),
+  ];
+  const settle = async (grid: AeGrid) => {
+    await grid.whenIdle();
+    await wait(60);
+    await grid.whenIdle();
+  };
+  /** The columns fill the viewport exactly and nothing makes the grid scroll sideways. */
+  function expectFit(grid: AeGrid, what: string): void {
+    const view = viewport(grid);
+    const total = headers(grid).reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+    expect(Math.round(total), `${what}: the columns are as wide as the viewport`).to.equal(
+      view.clientWidth,
+    );
+    expect(view.scrollWidth, `${what}: nothing to scroll sideways`).to.equal(view.clientWidth);
+    for (const el of root(grid).querySelectorAll<HTMLElement>('[role="row"]')) {
+      expect(el.scrollWidth, `${what}: a row is wider than the viewport`).to.be.at.most(
+        view.clientWidth,
+      );
+    }
+  }
+  const variants: Array<[string, Record<string, unknown>, ((grid: AeGrid) => void)?]> = [
+    ['a total row', { grandTotal: true }],
+    ['row numbers', { rowNumbers: true }],
+    ['a checkbox column', { selectionMode: 'multiple', checkboxSelection: true }],
+    ['a detail column', { detail: { template: 'keyValue', fields: ['a', 'b'] } }],
+    ['a drag column', { rowDrag: true }],
+    [
+      "all of the grid's own columns and a total row",
+      {
+        grandTotal: true,
+        rowNumbers: true,
+        rowDrag: true,
+        selectionMode: 'multiple',
+        checkboxSelection: true,
+        detail: { template: 'keyValue', fields: ['a', 'b'] },
+        statusBar: true,
+      },
+    ],
+    [
+      'columns pinned left and right',
+      {
+        grandTotal: true,
+        columns: fitColumns((id) =>
+          id === 'a' ? { pin: 'left' } : id === 'h' ? { pin: 'right' } : {},
+        ),
+      },
+    ],
+    [
+      'column groups',
+      {
+        grandTotal: true,
+        columnGroups: [
+          { id: 'one', header: 'One', children: ['a', 'b', 'c'] },
+          { id: 'two', header: 'Two', children: ['d', 'e'], collapsible: true },
+        ],
+      },
+    ],
+    [
+      'a right-to-left grid',
+      {
+        grandTotal: true,
+        rowNumbers: true,
+        columns: fitColumns((id) => (id === 'a' ? { pin: 'left' } : {})),
+      },
+      (grid) => {
+        grid.dir = 'rtl';
+      },
+    ],
+  ];
+
+  for (const [name, props, prepare] of variants) {
+    it(`sizeColumnsToFit() leaves nothing to scroll sideways with ${name}`, async () => {
+      const grid = await mount(
+        { columns: fitColumns(), data: fitData, ...props },
+        { width: 1238, height: 420 },
+      );
+      prepare?.(grid);
+      await settle(grid);
+      expect(viewport(grid).scrollWidth).to.be.greaterThan(viewport(grid).clientWidth);
+      grid.sizeColumnsToFit();
+      await settle(grid);
+      expectFit(grid, name);
+      // The fit follows the size of the grid.
+      grid.style.width = '1000px';
+      await settle(grid);
+      expectFit(grid, `${name}, narrower`);
+    });
+
+    it(`flex columns leave nothing to scroll sideways with ${name}`, async () => {
+      const base = (props.columns as AeGridColumn[] | undefined) ?? fitColumns();
+      const grid = await mount(
+        {
+          data: fitData,
+          ...props,
+          columns: base.map((column) => ({ ...column, width: undefined, minWidth: 60, flex: 1 })),
+        },
+        { width: 1238, height: 420 },
+      );
+      prepare?.(grid);
+      await settle(grid);
+      expectFit(grid, name);
+    });
+  }
+
+  it("keeps fitting when the grid's own columns, pins or hidden columns change the room", async () => {
+    const grid = await mount(
+      { columns: fitColumns(), data: fitData, grandTotal: true },
+      { width: 1238, height: 420 },
+    );
+    await settle(grid);
+    grid.sizeColumnsToFit();
+    await settle(grid);
+    expectFit(grid, 'fitted');
+    const steps: Array<[string, () => void]> = [
+      ['row numbers', () => (grid.rowNumbers = true)],
+      [
+        'a checkbox column',
+        () => Object.assign(grid, { selectionMode: 'multiple', checkboxSelection: true }),
+      ],
+      ['a detail column', () => (grid.detail = { template: 'keyValue', fields: ['a'] })],
+      ['a drag column', () => (grid.rowDrag = true)],
+      ['a pinned column', () => grid.setColumnPin('c', 'right')],
+      ['a hidden column', () => grid.setColumnVisible('d', false)],
+      ['the column shown again', () => grid.setColumnVisible('d', true)],
+      ['without row numbers', () => (grid.rowNumbers = false)],
+    ];
+    for (const [what, change] of steps) {
+      change();
+      await settle(grid);
+      expectFit(grid, `after ${what}`);
+    }
+    // A width set by hand ends the fit.
+    grid.setColumnWidth('e', 300);
+    await settle(grid);
+    grid.rowDrag = false;
+    await settle(grid);
+    expect(
+      Math.round(headers(grid).find((el) => el.dataset.columnId === 'e')!.offsetWidth),
+    ).to.equal(300);
+  });
+
+  it('remembers a fit asked for before the grid has rendered or has columns', async () => {
+    const grid = document.createElement('ae-grid') as AeGrid;
+    grid.style.cssText = 'display:block;width:1238px;height:420px';
+    document.body.append(grid);
+    try {
+      Object.assign(grid, { columns: fitColumns(), data: fitData, grandTotal: true });
+      // In the same task: nothing is rendered yet.
+      grid.sizeColumnsToFit();
+      await settle(grid);
+      expectFit(grid, 'asked before the first render');
+
+      // New columns end a fit; asking again in the same task fits the new ones.
+      grid.columns = fitColumns()
+        .slice(0, 6)
+        .map((column) => ({ ...column, width: 300 }));
+      grid.sizeColumnsToFit();
+      await settle(grid);
+      expectFit(grid, 'asked with new columns in the same task');
+    } finally {
+      grid.remove();
+    }
+
+    // Asked before there are columns at all.
+    const late = document.createElement('ae-grid') as AeGrid;
+    late.style.cssText = 'display:block;width:1238px;height:420px';
+    late.autoColumns = false;
+    document.body.append(late);
+    try {
+      late.sizeColumnsToFit();
+      await settle(late);
+      Object.assign(late, { columns: fitColumns(), data: fitData });
+      await settle(late);
+      expectFit(late, 'asked before the columns');
+    } finally {
+      late.remove();
+    }
+  });
+});

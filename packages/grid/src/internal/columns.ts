@@ -357,6 +357,8 @@ export class ColumnModel {
   private flexing = false;
   /** `fit()` is in force: the weight of each fitted column, kept so repeated fits do not drift. */
   private fitWeights: Map<string, number> | null = null;
+  /** The layout version the fit in force was last applied to. */
+  private fitVersion = -1;
 
   /** Replace the definitions. State for ids that still exist is kept. */
   setDefs(input: unknown): void {
@@ -595,11 +597,22 @@ export class ColumnModel {
     return this.applyFit();
   }
 
+  /**
+   * Repeat a fit that is in force when the layout changed since it was applied: one of the
+   * grid's own columns appeared, went or changed its width, a column was pinned, hidden or
+   * shown. Costs one comparison when nothing changed. Returns whether widths changed.
+   */
+  refit(): boolean {
+    if (!this.fitWeights || this.version === this.fitVersion) return false;
+    return this.applyFit().length > 0;
+  }
+
   private applyFit(): Array<{ id: string; width: number }> {
     const weights = this.fitWeights;
     const layout = this.layout;
     const cols = layout.center.filter((laid) => !laid.col.special);
     const room = this.available - layout.leftWidth - layout.rightWidth;
+    this.fitVersion = this.version;
     if (!weights || cols.length === 0 || !(this.available > 0)) return [];
     const sizes = distribute(
       room,
@@ -616,6 +629,7 @@ export class ColumnModel {
       if (sizes[i] !== laid.width) changed.push({ id: laid.col.id, width: sizes[i] });
     });
     this.invalidate();
+    this.fitVersion = this.version;
     return changed;
   }
 
@@ -730,12 +744,16 @@ export class ColumnModel {
    * Replace the adjustable state. Missing parts return to what the definitions say; unknown ids,
    * wrong types and out-of-range sizes are dropped or clamped.
    */
-  setState(state: {
-    columnOrder?: unknown;
-    columnWidths?: unknown;
-    pinned?: unknown;
-    hidden?: unknown;
-  }): void {
+  setState(
+    state: {
+      columnOrder?: unknown;
+      columnWidths?: unknown;
+      pinned?: unknown;
+      hidden?: unknown;
+    },
+    /** The widths are the current ones (a column was moved, hidden or pinned): a fit stays. */
+    keepFit = false,
+  ): void {
     const unknown = new Set<string>();
     const known = (id: string) => {
       if (this.defsById.has(id)) return true;
@@ -745,7 +763,7 @@ export class ColumnModel {
 
     const order = stringList(state.columnOrder, 'view.columnOrder');
     this.order = order ? order.filter(known) : null;
-    this.fitWeights = null;
+    if (!keepFit) this.fitWeights = null;
 
     this.widths.clear();
     const widths = state.columnWidths;

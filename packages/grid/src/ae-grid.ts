@@ -1723,7 +1723,9 @@ export class AeGrid extends LitElement {
   }
 
   private _setColumnState(state: Partial<ColumnState>, source: AeGridChangeSource): void {
-    this._columns.setState({ ...this._columns.getState(), ...state });
+    // Order, pins and visibility change here, never widths: a fit in force stays in force
+    // (and is repeated for the columns that are shown now).
+    this._columns.setState({ ...this._columns.getState(), ...state }, !('columnWidths' in state));
     this._viewFlag = { reason: 'column-state', source };
     this.requestUpdate();
   }
@@ -1765,11 +1767,33 @@ export class AeGrid extends LitElement {
    * rendered grid.
    */
   sizeColumnsToFit(): void {
-    if (!this._renderer) return;
-    this._measure();
+    if (this._renderer) this._measure();
+    if (!this._canFit()) {
+      // Nothing to fit yet (no render, no columns, no width): the request is kept for the
+      // first paint that has all three.
+      this._fitPending = true;
+      this.requestUpdate();
+      return;
+    }
+    this._fitPending = false;
     const changed = this._columns.fit();
     if (changed.length === 0) return;
     this._paint();
+    this._reportFit(changed);
+  }
+
+  /** A `sizeColumnsToFit()` that could not be done when it was asked for. */
+  private _fitPending = false;
+
+  private _canFit(): boolean {
+    return (
+      this._renderer !== null &&
+      this._viewportWidth > 0 &&
+      this._columns.layout.center.some((laid) => !laid.col.special)
+    );
+  }
+
+  private _reportFit(changed: Array<{ id: string; width: number }>): void {
     for (const { id, width } of changed) {
       this._emit<AeGridColumnResizeEventDetail>('ae-grid-column-resize', {
         columnId: id,
@@ -1779,6 +1803,23 @@ export class AeGrid extends LitElement {
     }
     this._viewFlag = { reason: 'column-resize', source: 'api' };
     this.requestUpdate();
+  }
+
+  /**
+   * Before a paint: do a fit that was asked for early, and repeat a fit in force when the room
+   * for the fitted columns changed (the grid's own columns, pins, hidden columns).
+   */
+  private _syncFit(): void {
+    if (this._fitPending) {
+      if (!this._canFit()) return;
+      this._fitPending = false;
+      const changed = this._columns.fit();
+      // After the paint that is under way: a listener may call back into the grid.
+      if (changed.length > 0) queueMicrotask(() => this._reportFit(changed));
+    } else if (this._columns.refit()) {
+      this._viewFlag = { reason: 'column-resize', source: 'api' };
+      this.requestUpdate();
+    }
   }
 
   /** Return column order, widths, pins and visibility to what the column definitions say. */
@@ -2960,6 +3001,7 @@ export class AeGrid extends LitElement {
   private _syncGeometry(): void {
     // Row features slice: the row number column is as wide as the largest number needs.
     if (this._rowNumbers) this._syncRowColumns();
+    this._syncFit();
     const layout = this._columns.layout;
     const count = this._view.rowCount;
     // Server-side rows slice: while the number of rows is unknown, `aria-rowcount` is -1.
