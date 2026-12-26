@@ -11359,7 +11359,7 @@
   },
   {
     "id": "reject-grid-formula-case-work",
-    "prompt": "Show a long note in Cyrillic in capitals in fifteen columns, for five thousand rows.",
+    "prompt": "Show the length of a long Cyrillic note in capitals in fifteen columns, for five thousand rows.",
     "document": {
       "version": "1",
       "root": {
@@ -11372,78 +11372,63 @@
             },
             {
               "id": "a",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "b",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "c",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "d",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "e",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "f",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "g",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "h",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "i",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "j",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "k",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "l",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "m",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "n",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             },
             {
               "id": "o",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LEN(UPPER([note]))"
             }
           ],
           "data": {
@@ -11452,7 +11437,7 @@
               "value": {
                 "note": {
                   "$text": {
-                    "count": 1000,
+                    "count": 1700,
                     "value": "ж"
                   }
                 }
@@ -11465,7 +11450,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["limit-exceeded"],
-      "issuePaths": ["$.root.props.columns[14].formula"],
+      "issuePaths": ["$.root.props.columns[15].formula"],
       "issueCount": 1
     }
   },
