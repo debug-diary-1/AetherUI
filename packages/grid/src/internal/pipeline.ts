@@ -36,8 +36,17 @@ const KEY_TYPES = ['text', 'number', 'date', 'boolean'] as const;
 const DAY = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Aggregates slice: the delimiter of the path a tree's key column reads (see `buildTree`). */
+const pathDelimiters = new WeakMap<Col, string>();
+const PATH_KEY = 'path';
+
 function keyId(col: Col): string {
-  return `${col.type}|${col.field}`;
+  // Aggregates slice: the path of a tree row is its own key column, apart from the text keys a
+  // visible column on the same field has, and apart per delimiter.
+  const delimiter = pathDelimiters.get(col);
+  return delimiter === undefined
+    ? `${col.type}|${col.field}`
+    : `${PATH_KEY}${JSON.stringify(delimiter)}|${col.field}`;
 }
 
 function exactKeyId(col: Col): string {
@@ -65,8 +74,6 @@ export function toBooleanKey(value: unknown): number {
   return NaN;
 }
 
-/** Aggregates slice: the delimiter of the path a tree's key column reads (see `buildTree`). */
-const pathDelimiters = new WeakMap<Col, string>();
 const PATH_SEPARATOR = '\u001f';
 const MAX_PATH_SEGMENTS = 64;
 const MAX_PATH_SEGMENT_LENGTH = 500;
@@ -349,6 +356,12 @@ export class Pipeline {
     // read from the rows on the main thread: all three are rebuilt on demand.
     const derived = [exactKeyId(col), bigKeyId(col)];
     for (const [id, mask] of this.masks) if (mask.field === col.field) derived.push(id);
+    // Aggregates slice: so are the paths of a tree read from this field.
+    for (const id of this.lastNeeded) {
+      if (id.startsWith(PATH_KEY) && id.endsWith(`|${col.field}`) && !derived.includes(id)) {
+        derived.push(id);
+      }
+    }
     for (const id of derived) {
       if (this.lastNeeded.has(id)) affects = true;
       this.dropKey(id);

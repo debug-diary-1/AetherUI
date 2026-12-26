@@ -231,6 +231,8 @@ export function groupingLayer(): GroupingLayer {
   let defaultExpanded = false;
   /** Groups whose state is the opposite of the default, by path token, oldest first. */
   const toggled = new Map<string, AeGridGroupKey[]>();
+  /** Pivot slice: the expansion of the rows that are not on display (the groups while pivoting). */
+  let aside: { toggled: Array<[string, AeGridGroupKey[]]>; defaultExpanded: boolean } | null = null;
   let resolvedFor: unknown;
   let resolvedDefs: readonly Col[] | null = null;
   let resolved: ResolvedGroup = { items: [], cols: [] };
@@ -834,6 +836,8 @@ export function groupingLayer(): GroupingLayer {
             // columns that have one. Like the tree cell, checked on every paint.
             if (state !== 'leaf' && d.aggs.length > 0 && !d.paths) {
               for (let a = 0; a < d.query.aggregates.length; a++) {
+                // The column that shows the hierarchy keeps the row's own text: it names the row.
+                if (d.query.aggregates[a].col.id === treeColumn) continue;
                 const rolled = h.cellElement(i, d.query.aggregates[a].col.id);
                 // A cell that is being edited holds its editor, not text.
                 if (!rolled || rolled.firstElementChild) continue;
@@ -1308,10 +1312,18 @@ export function groupingLayer(): GroupingLayer {
     setPivoting(on, forget) {
       if (on === pivoting) return;
       pivoting = on;
-      // The rows are named differently in a pivot: what was remembered no longer applies.
+      // The rows are named differently in a pivot: what was remembered for one kind of rows does
+      // not apply to the other. It is set aside and comes back when the grid returns to them, so
+      // leaving pivot mode shows the groups (or the tree) as they were.
+      const mine = aside;
+      aside = forget ? { toggled: [...toggled], defaultExpanded } : null;
       if (forget) {
         toggled.clear();
         defaultExpanded = false;
+        if (mine) {
+          for (const [key, path] of mine.toggled) toggled.set(key, path);
+          defaultExpanded = mine.defaultExpanded;
+        }
       }
     },
 
