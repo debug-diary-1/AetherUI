@@ -19,7 +19,13 @@ interface Props {
     | 'tools'
     | 'editors'
     | 'calculated'
-    | 'panels';
+    | 'panels'
+    | 'pages'
+    | 'charts'
+    | 'trends'
+    | 'merged'
+    | 'server'
+    | 'components';
   label: string;
   height?: number;
 }
@@ -76,7 +82,47 @@ const { demo, label, height = 360 } = Astro.props;
         <button type="button" data-action="collapse-all">
           Collapse all
         </button>
+        {demo === 'grouping' && (
+          <button type="button" data-action="top-groups" aria-pressed="false">
+            The 3 largest countries
+          </button>
+        )}
       </>
+    )}
+    {demo === 'pages' && (
+      <>
+        <button type="button" data-action="page-5">
+          Go to page 5
+        </button>
+        <button type="button" data-action="export-page">
+          Export this page as CSV
+        </button>
+      </>
+    )}
+    {demo === 'charts' && (
+      <>
+        <button type="button" data-action="two-regions" aria-pressed="false">
+          North and South only
+        </button>
+        <button type="button" data-action="chart-svg">
+          Save the chart as SVG
+        </button>
+      </>
+    )}
+    {demo === 'merged' && (
+      <button type="button" data-action="export-pdf">
+        Save as PDF
+      </button>
+    )}
+    {demo === 'server' && (
+      <button type="button" data-action="reload">
+        Read everything again
+      </button>
+    )}
+    {demo === 'components' && (
+      <button type="button" data-action="allow-editor" aria-pressed="true">
+        allowCustomEditors
+      </button>
     )}
     {demo === 'pivot' && (
       <>
@@ -176,16 +222,21 @@ const { demo, label, height = 360 } = Astro.props;
 </div>
 
 <script>
+  import { AeGrid } from '@aetherui-kit/grid';
   import '@aetherui-kit/grid/define';
-  import type { AeGrid } from '@aetherui-kit/grid';
   import {
     accountColumns,
+    allCountries,
+    answerGroupRequest,
     answerRowsRequest,
     columnarColumns,
     createAccounts,
     createColumnarOrders,
     createLines,
     createOrders,
+    createPriceRows,
+    createPriorityOrders,
+    createSales,
     createTasks,
     createToolNotes,
     detailAsFields,
@@ -197,15 +248,30 @@ const { demo, label, height = 360 } = Astro.props;
     groupingColumns,
     lineColumns,
     orderColumns,
+    pageColumns,
     pivotSetting,
+    priceColumns,
+    priceNotes,
+    priorityColumns,
+    priorityEditor,
     projectColumns,
     projectTasks,
     remoteColumns,
+    salesChart,
+    salesColumns,
+    serverGroupColumns,
     summaryRow,
     taskColumns,
     toolColumns,
     toolMenu,
+    topCountries,
+    trendColumns,
+    trendRows,
   } from '../scripts/grid-example-data';
+
+  // Code of this page for one cell editor. A column only names it; it runs on a grid
+  // whose allowCustomEditors is true.
+  AeGrid.registerCellEditor('priority', priorityEditor);
 
   const integer = new Intl.NumberFormat('en-US');
 
@@ -297,6 +363,11 @@ const { demo, label, height = 360 } = Astro.props;
         );
         on('expand-all', () => grid.expandAll());
         on('collapse-all', () => grid.collapseAll());
+        on('top-groups', (button) => {
+          const top = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(top));
+          grid.group = top ? topCountries : allCountries;
+        });
         break;
       }
       case 'tree': {
@@ -499,6 +570,122 @@ const { demo, label, height = 360 } = Astro.props;
         });
         break;
       }
+      case 'pages': {
+        grid.rowId = 'id';
+        grid.columns = pageColumns;
+        grid.data = createOrders(600, 20);
+        grid.pagination = { pageSize: 25, pageSizes: [25, 50, 100] };
+        say('Alt+PageDown and Alt+PageUp turn the page from any cell.');
+        grid.addEventListener('ae-grid-page-change', (event) => {
+          const { page, pageCount, from, to, rowCount } = (event as CustomEvent).detail;
+          say(`Page ${page} of ${pageCount}: rows ${from} to ${to} of ${integer.format(rowCount)}`);
+        });
+        grid.addEventListener('ae-grid-export', (event) => {
+          const { format, rowCount } = (event as CustomEvent).detail;
+          say(`Exported ${format.toUpperCase()}: the ${rowCount} rows of this page`);
+        });
+        on('page-5', () => grid.goToPage(5));
+        on(
+          'export-page',
+          () => void grid.exportCsv({ scope: 'page', downloadFileName: 'orders-page.csv' }),
+        );
+        break;
+      }
+      case 'charts': {
+        grid.rowId = 'id';
+        grid.columns = salesColumns;
+        grid.data = createSales();
+        grid.charting = true;
+        grid.charts = salesChart;
+        grid.addEventListener('ae-grid-chart-render', (event) => {
+          const { type, categories, series, rowCount } = (event as CustomEvent).detail;
+          say(`Drawn: ${type}, ${categories} categories, ${series} series, from ${rowCount} rows`);
+        });
+        on('two-regions', (button) => {
+          const two = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(two));
+          grid.filters = two ? { region: { kind: 'set', values: ['North', 'South'] } } : {};
+        });
+        on(
+          'chart-svg',
+          () => void grid.exportChart('sales', { format: 'svg', downloadFileName: 'sales' }),
+        );
+        break;
+      }
+      case 'trends': {
+        grid.rowId = 'id';
+        grid.rowHeight = 40;
+        grid.columns = trendColumns;
+        grid.data = trendRows;
+        say('Move the pointer along a sparkline, or press Alt+ArrowRight on its cell.');
+        break;
+      }
+      case 'merged': {
+        grid.rowId = 'id';
+        grid.columns = priceColumns;
+        grid.data = createPriceRows();
+        grid.notes = priceNotes;
+        say('Region and Country merge downwards; the heading rows span three columns.');
+        grid.addEventListener('ae-grid-export', (event) => {
+          const { format, rowCount, pageCount } = (event as CustomEvent).detail;
+          say(
+            `Exported ${format.toUpperCase()}: ${rowCount} rows on ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
+          );
+        });
+        on(
+          'export-pdf',
+          () =>
+            void grid.exportPdf({
+              title: 'Price list',
+              notes: true,
+              downloadFileName: 'prices.pdf',
+            }),
+        );
+        break;
+      }
+      case 'server': {
+        // The "server": an array that only this handler reads. It groups and sums,
+        // and answers after a delay.
+        const serverRows = createOrders(2000, 21);
+        grid.rowId = 'id';
+        grid.columns = serverGroupColumns;
+        grid.grandTotal = true;
+        grid.remote = { group: true };
+        grid.group = allCountries;
+        grid.addEventListener('ae-grid-rows-request', (event) => {
+          const request = (event as CustomEvent).detail;
+          const level =
+            request.groupKeys.length > 0 ? request.groupKeys.join(' / ') : 'the top level';
+          window.setTimeout(() => {
+            grid.provideRows(request.requestId, answerGroupRequest(serverRows, request));
+            say(`Last answer: ${level}, from row ${request.startRow + 1}`);
+          }, 150);
+        });
+        on('reload', () => grid.refreshRows());
+        break;
+      }
+      case 'components': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.allowCustomEditors = true;
+        grid.columns = priorityColumns;
+        grid.data = createPriorityOrders();
+        say('Press Enter on a Priority cell, or double-click it.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { rowId, oldValue, newValue } = (event as CustomEvent).detail;
+          say(`Order ${rowId}: priority ${oldValue} → ${newValue}`);
+        });
+        on('allow-editor', (button) => {
+          grid.allowCustomEditors = !grid.allowCustomEditors;
+          button.setAttribute('aria-pressed', String(grid.allowCustomEditors));
+          say(
+            grid.allowCustomEditors
+              ? 'On: the registered editor is used.'
+              : 'Off: the same column is edited with the text field of its type.',
+          );
+        });
+        break;
+      }
       case 'panels': {
         grid.rowId = 'id';
         grid.columns = orderColumns;
@@ -617,6 +804,5 @@ const { demo, label, height = 360 } = Astro.props;
     --ae-grid-tooltip-fg: var(--sl-color-bg);
     --ae-grid-skeleton-color: color-mix(in srgb, var(--sl-color-text) 14%, var(--sl-color-bg));
     --ae-grid-side-bar-width: 15rem;
-    --ae-grid-formula-error-color: var(--sl-color-red-high);
   }
 </style>
