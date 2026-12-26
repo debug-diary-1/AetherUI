@@ -88,15 +88,18 @@ function record(grid: AeGrid): { texts: string[]; stop(): void } {
   return { texts, stop: () => observer.disconnect() };
 }
 
-const people = Array.from({ length: 6000 }, (_, i) => ({
+// More cells than the grid counts in one go (50,000), so the count runs in slices.
+const people = Array.from({ length: 13000 }, (_, i) => ({
   id: i,
   name: `Person ${i} ${i % 3 === 0 ? 'Ada' : 'Bo'}`,
   city: ['Oslo', 'Lima', 'Pune', 'Adana'][i % 4],
+  zone: 'north',
 }));
 const peopleColumns = [
   { id: 'id', type: 'number' as const, width: 80 },
   { id: 'name', width: 180 },
   { id: 'city', width: 120 },
+  { id: 'zone', width: 80 },
 ];
 /** Cells of `people` that contain "ada", whatever the case. */
 const ADA = people.filter((p) => /ada/i.test(p.name)).length + people.length / 4;
@@ -157,6 +160,28 @@ describe('fixes: find over many rows', () => {
       const placed = shown.texts.slice(0, -1).filter((text) => text.startsWith('1 of '));
       expect(placed.length).to.be.greaterThan(3);
       expect(placed.every((text) => /^1 of [\d,]+\+$/.test(text))).to.equal(true);
+    });
+
+    it('is never an interim one in a small grid, however late the clock is', async () => {
+      const few = people.slice(0, 600);
+      const grid = await mount({ columns: peopleColumns, data: few, rowId: 'id' });
+      grid.openFind();
+      await grid.updateComplete;
+      const events = collect(grid);
+      const restore = fastClock();
+      try {
+        grid.find = { query: 'ada' };
+        const expected = few.filter((p) => /ada/i.test(p.name)).length + few.length / 4;
+        expect(countEl(grid).textContent).to.equal(`${expected.toLocaleString()} matches`);
+        expect(events.at(-1)).to.deep.include({
+          query: 'ada',
+          matchCount: expected,
+          searching: false,
+        });
+        expect(events.some((event) => event.searching)).to.equal(false);
+      } finally {
+        restore();
+      }
     });
 
     it('is given up for a new query, for no query and when the bar is closed with Escape', async function () {
