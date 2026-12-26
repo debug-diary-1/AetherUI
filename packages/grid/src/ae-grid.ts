@@ -812,6 +812,11 @@ export class AeGrid extends LitElement {
     // One header above the columns: while a pivot is on display, the header rows show the pivot
     // keys of its generated columns; the application's column groups return with its columns.
     this._colGroups.setGenerated(() => this._pivoting.headerGroups());
+    // Server slice: a detail the server delivers is asked for like rows are.
+    this._detail.bindRequester({
+      ask: (extra, handler) => this._remote.askRows(extra, handler),
+      cancel: (requestId) => this._remote.cancelAsk(requestId),
+    });
     // Server slice: a pivot the server computed is shown through the pivot layer's columns.
     this._remote.bindPivot((result) => {
       const ids = this._pivoting.setExternal(result, this._userColumns);
@@ -1453,8 +1458,19 @@ export class AeGrid extends LitElement {
       return;
     }
     this._remote.purge();
+    // The details a server delivered are as old as the rows.
+    this._detail.refresh();
     this._pipelineDirty = true;
     this.requestUpdate();
+  }
+
+  /**
+   * Server slice: with `detail.remote`, read the detail of a row again (or, without an id, every
+   * detail that was loaded). A detail on display is asked for at once, the others when they are
+   * shown next.
+   */
+  refreshDetail(rowId?: AeGridRowId): void {
+    this._detail.refresh(rowId);
   }
 
   /**
