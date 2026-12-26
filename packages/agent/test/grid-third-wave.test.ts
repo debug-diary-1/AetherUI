@@ -462,7 +462,7 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         ],
         data: list(rows, () => ({ t: 'x'.repeat(2000) })),
       });
-      cap('work', 151, costly, 'columns[10].formula');
+      cap('work', 757, costly, 'columns[10].formula');
       // The same formulas over short text cost a hundredth of that.
       expect(
         rejection(grid({ ...base, ...costly(5000), data: list(5000, () => ({ t: 'abc' })) })),
@@ -472,7 +472,7 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         ...costly(1),
         data: { columns: { t: list(rows, () => 'x'.repeat(2000)) } },
       });
-      cap('work, columnar', 151, columnar, 'columns[10].formula');
+      cap('work, columnar', 757, columnar, 'columns[10].formula');
       // Text written in the formula is read like text of the rows: one step, the 16 * 900 of
       // UPPER, the 900 LEN reads and the 8 it gives make 15,311R a column with their calls.
       const written = (rows: number) => ({
@@ -485,17 +485,17 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         ],
         data: list(rows, () => ({ t: 'abc' })),
       });
-      cap('work on text of the formula', 102, written, 'columns[64].formula');
+      cap('work on text of the formula', 510, written, 'columns[64].formula');
       // A number in a text column is as long as it is written: 18 characters here, not 8.
       // CONCAT of fifty: R + 50 * (R + 18R) and the 900R it gives, 1,851R a column; with
-      // numbers of 8 digits 851R. Twenty columns over 5,000 rows.
+      // numbers of 8 digits 851R. Sixty-four columns over 5,000 rows.
       const numbers = (value: number) =>
         rejection(
           grid({
             ...base,
             columns: [
               { id: 't' },
-              ...list(20, (index) => ({
+              ...list(64, (index) => ({
                 id: `c${index}`,
                 formula: `CONCAT(${list(50, () => '[t]').join(',')})`,
               })),
@@ -504,7 +504,7 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
           }),
         );
       expect(numbers(12345678)).to.equal('');
-      expect(numbers(0.1234567890123456)).to.equal(`limit-exceeded ${at('columns[11].formula')}`);
+      expect(numbers(0.1234567890123456)).to.equal(`limit-exceeded ${at('columns[55].formula')}`);
     });
 
     it('bounds what one row of a formula costs, as the grid does', () => {
@@ -553,7 +553,7 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         `limit-exceeded ${at('columns[2].formula')}`,
       ]);
       expect(result.ok ? '' : result.issues[0].message).to.match(
-        /at most 100,000,000 steps over all its rows .* for 5,000 rows the application may assign/,
+        /at most 500,000,000 steps over all its rows .* for 5,000 rows the application may assign/,
       );
       const later = (count: number, typed: boolean) =>
         rejection(
@@ -570,8 +570,9 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
       expect(later(64, false)).to.equal('');
       // A sum of [a], R being 5,000 rows. When [a] may hold text of 64 characters: the first
       // "+" is R + 65R + 65R, every further one R + 8R + 65R more, and the result holds 8R:
-      // 287R a column for four parts, 361R for five. Sixty-four columns of four fit; of five,
-      // the fifty-sixth goes over. When [a] holds numbers, five parts are 81R a column.
+      // 287R a column for four parts and 74R for each part more: 1,545R for 21 parts, 1,619R
+      // for 22. Sixty-four columns of 21 fit; of 22, the sixty-second goes over. When [a] holds
+      // numbers, 22 parts are 387R a column.
       const wide = (parts: number, typed: boolean) =>
         rejection(
           grid({
@@ -585,13 +586,13 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
             ],
           }),
         );
-      expect(wide(4, false)).to.equal('');
-      expect(wide(5, false)).to.equal(`limit-exceeded ${at('columns[56].formula')}`);
-      expect(wide(5, true)).to.equal('');
-      // Arithmetic on numbers has room: 16 values and their 15 operators in each of the 64
-      // columns over 5,000 rows fit (279R a column), 18 values do not (315R).
-      expect(wide(16, true)).to.equal('');
-      expect(wide(18, true)).to.equal(`limit-exceeded ${at('columns[64].formula')}`);
+      expect(wide(21, false)).to.equal('');
+      expect(wide(22, false)).to.equal(`limit-exceeded ${at('columns[62].formula')}`);
+      expect(wide(22, true)).to.equal('');
+      // Arithmetic on numbers has room: 87 values and their 86 operators in each of the 64
+      // columns over 5,000 rows fit (1,557R a column), 88 values do not (1,575R).
+      expect(wide(87, true)).to.equal('');
+      expect(wide(88, true)).to.equal(`limit-exceeded ${at('columns[64].formula')}`);
     });
 
     it('refuses what is not a formula, unknown names and circles', () => {

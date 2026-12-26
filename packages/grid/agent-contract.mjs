@@ -124,9 +124,9 @@ export const limits = {
    * What the calculated columns of a document may cost over all its rows, in steps of the
    * grid's own estimate (`src/internal/formula-cost.ts`, `DOCUMENT_FORMULA_STEPS`): a formula
    * that joins and re-reads long text costs a thousand times one that adds two numbers. The
-   * grid's bound for a grid is a hundred times this.
+   * grid's bound for a grid is twenty times this.
    */
-  maxFormulaWork: 100_000_000,
+  maxFormulaWork: 500_000_000,
   /** What one row of one calculated column may cost: the grid's bound (`GRID_FORMULA_ROW_STEPS`). */
   maxFormulaRowWork: 2_097_152,
   /** The text length the budget assumes for a column of a document that carries no rows. */

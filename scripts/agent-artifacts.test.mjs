@@ -661,7 +661,7 @@ test("third-wave limits for agent documents are the grid's, or lower where a doc
     key: 'formula',
     maxColumns: 64,
     maxDepth: 16,
-    maxWork: 100_000_000,
+    maxWork: 500_000_000,
     maxRowWork: 2_097_152,
     assumedRows: 5000,
     assumedTextLength: 64,
@@ -676,10 +676,20 @@ test("third-wave limits for agent documents are the grid's, or lower where a doc
   );
   assert.equal(limits.maxFormulaWork, constant(cost, 'DOCUMENT_FORMULA_STEPS'));
   assert.equal(limits.maxFormulaRowWork, constant(cost, 'GRID_FORMULA_ROW_STEPS'));
-  // The budget of a document is below every bound of the grid: each column counts its steps
-  // and the text it holds, so a document within its budget is within the grid's work and text.
-  assert.ok(limits.maxFormulaWork < constant(cost, 'GRID_FORMULA_STEPS'));
-  assert.ok(limits.maxFormulaWork < constant(cost, 'GRID_FORMULA_TEXT'));
+  // The budget of a document is far below what the grid computes. The text of a document has
+  // a bound of its own, which the validator holds: three times it is within the grid's, because
+  // the grid counts the text itself and that can be three times what the estimate takes it for
+  // (a letter that becomes three when its case changes, a number written with 24 characters).
+  assert.ok(limits.maxFormulaWork * 10 <= constant(cost, 'GRID_FORMULA_STEPS'));
+  assert.ok(constant(cost, 'DOCUMENT_FORMULA_TEXT') * 3 <= constant(cost, 'GRID_FORMULA_TEXT'));
+  assert.ok(constant(cost, 'SCALAR_LENGTH') * 3 >= String(-1.2345678901234567e-100).length);
+  assert.equal('ΐ'.toUpperCase().length, 3);
+  const columnRules = await readFile(
+    new URL('../packages/agent/src/column-rules.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(columnRules, /\btext: DOCUMENT_FORMULA_TEXT,/);
+  assert.doesNotMatch(columnRules, /GRID_FORMULA_TEXT/);
   // The validator sorts the functions into the kinds of the estimate as the grid does.
   const kinds = (text) =>
     ['SAME_LENGTH', 'CASES', 'PICKS', 'DATES'].map(

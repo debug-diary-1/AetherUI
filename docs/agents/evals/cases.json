@@ -11359,7 +11359,7 @@
   },
   {
     "id": "reject-grid-formula-case-work",
-    "prompt": "Show a long note in capitals in three columns, for five thousand rows.",
+    "prompt": "Show a long note in capitals in fifteen columns, for five thousand rows.",
     "document": {
       "version": "1",
       "root": {
@@ -11384,6 +11384,66 @@
               "id": "c",
               "type": "text",
               "formula": "UPPER([note])"
+            },
+            {
+              "id": "d",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "e",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "f",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "g",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "h",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "i",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "j",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "k",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "l",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "m",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "n",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "o",
+              "type": "text",
+              "formula": "UPPER([note])"
             }
           ],
           "data": {
@@ -11405,7 +11465,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["limit-exceeded"],
-      "issuePaths": ["$.root.props.columns[3].formula"],
+      "issuePaths": ["$.root.props.columns[15].formula"],
       "issueCount": 1
     }
   },

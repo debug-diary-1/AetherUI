@@ -12,7 +12,7 @@ import { checkFormula } from './formula-check.js';
 import {
   formulaBudget,
   formulaWork,
-  GRID_FORMULA_TEXT,
+  DOCUMENT_FORMULA_TEXT,
   SCALAR_LENGTH,
   scalarSize,
 } from './formula-cost.js';
@@ -356,7 +356,9 @@ export function checkColumnRules(
       for (const column of columns) if (shapes.has(column.id)) sizeOf(column.id);
       const verdicts = formulaBudget(costs, {
         steps: formulas.maxWork,
-        text: GRID_FORMULA_TEXT,
+        // A third of what the grid holds: it counts the text itself, which can be three times
+        // what the estimate takes it for.
+        text: DOCUMENT_FORMULA_TEXT,
         row: formulas.maxRowWork,
       });
       // One issue for the document: the first column the bounds stop at. The columns that read
@@ -377,7 +379,7 @@ export function checkColumnRules(
           for (const cost of costs) total += cost.steps;
           message = `The calculated columns of a document take at most ${number(formulas.maxWork)} steps over all its rows (${counting}); these take about ${number(total)}${forRows}. Use fewer rows, shorter text or simpler formulas.`;
         } else {
-          message = `The calculated columns of a document hold at most ${number(GRID_FORMULA_TEXT)} characters of text over all its rows${forRows}. Use fewer rows or shorter text.`;
+          message = `The calculated columns of a document hold at most ${number(DOCUMENT_FORMULA_TEXT)} characters of text over all its rows${forRows}. Use fewer rows or shorter text.`;
         }
         report(`${at}[${counted[stopped].index}].${formulas.key}`, 'limit-exceeded', message);
       }

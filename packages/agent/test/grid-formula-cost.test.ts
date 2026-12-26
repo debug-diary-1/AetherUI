@@ -326,7 +326,7 @@ describe('@aetherui-kit/agent with <ae-grid>: the cost of formulas', () => {
   it('accepts no formulas over many rows that the grid refuses to compute', async function () {
     this.timeout(240_000);
     // Many rows, one of them long; numbers and dates among the text; rows as objects or as
-    // columns of values. The budget of a document is a hundredth of what the grid computes,
+    // columns of values. The budget of a document is a twentieth of what the grid computes,
     // so here the validator refuses far more than the grid would: what it accepts, the grid
     // must compute.
     const random = randomOf(77);
@@ -355,7 +355,7 @@ describe('@aetherui-kit/agent with <ae-grid>: the cost of formulas', () => {
           { id: 't' },
           { id: 'n' },
           ...everyday.slice(0, below(random, everyday.length + 1)),
-          ...(random() < 0.8 ? calculated(random, 2 + below(random, 4)) : []),
+          ...(random() < 0.8 ? calculated(random, 4 + below(random, 6)) : []),
         ],
         data:
           random() < 0.5
@@ -383,30 +383,120 @@ describe('@aetherui-kit/agent with <ae-grid>: the cost of formulas', () => {
     expect(refused, 'refused').to.be.greaterThan(10);
   });
 
+  /** 5,000 notes, and `count` columns that put them in capitals. */
+  const shouting = (count: number, note: (row: number) => string): Props => ({
+    columns: [
+      { id: 'id' },
+      { id: 'note' },
+      ...list(count, (index) => ({ id: `shout${index}`, type: 'text', formula: 'UPPER([note])' })),
+    ],
+    data: list(5000, (row) => ({ id: `r${row}`, note: note(row) })),
+  });
+  const firstIssue = (props: Props): string => {
+    const result = validateAgentUi(documentOf(props));
+    return result.ok ? '' : `${result.issues[0].path}: ${result.issues[0].message}`;
+  };
+
+  it('accepts ordinary documents, which the grid computes, up to the budget of a document', async function () {
+    this.timeout(120_000);
+    // UPPER([note]) over 5,000 notes of 400 characters: a step for the column and one for the
+    // call, sixteen for a character read and one for a character of the result, in every row:
+    // 5,000 * (2 + 17 * 400) = 34,010,000 steps a column. Three such columns are an ordinary
+    // document; fourteen are 476,140,000 steps, and the fifteenth goes over 500,000,000.
+    // Over notes of 150 characters a column is 12,760,000 steps: 39 fit, the 40th does not.
+    const long = (row: number) =>
+      `${'A note of some length. '.repeat(18).slice(0, 394)}${100000 + row}`;
+    const short = (row: number) => long(row).slice(-150);
+    for (const [label, note, usual, most] of [
+      ['notes of 400 characters', long, 3, 14],
+      ['notes of 150 characters', short, 8, 39],
+    ] as const) {
+      for (const count of [usual, most]) {
+        const props = shouting(count, note);
+        expect(refusedByValidator(props), `validator: ${count} columns, ${label}`).to.equal(false);
+        expect(await refusedByGrid(props), `grid: ${count} columns, ${label}`).to.equal(false);
+      }
+      // One column more is refused by the validator, and it names that column. The grid's own
+      // bound is twenty times the budget of a document: given the same columns, it computes them.
+      const over = shouting(most + 1, note);
+      expect(firstIssue(over), label).to.match(
+        new RegExp(
+          `^\\$\\.root\\.props\\.columns\\[${most + 2}\\]\\.formula: The calculated columns of a document take at most 500,000,000 steps over all its rows `,
+        ),
+      );
+      expect(refusedByValidator(over), `validator: ${most + 1} columns, ${label}`).to.equal(true);
+      expect(await refusedByGrid(over), `grid: ${most + 1} columns, ${label}`).to.equal(false);
+    }
+    // A name in capitals in every one of the 64 calculated columns a document may have.
+    const names: Props = {
+      columns: [
+        { id: 'customer' },
+        ...list(64, (index) => ({ id: `c${index}`, type: 'text', formula: 'UPPER([customer])' })),
+      ],
+      data: list(5000, (row) => ({ customer: `Customer ${row} of Example Ltd` })),
+    };
+    expect(refusedByValidator(names)).to.equal(false);
+    expect(await refusedByGrid(names)).to.equal(false);
+  });
+
+  it('holds a third of the text the grid holds, because text can be three times its estimate', async function () {
+    this.timeout(120_000);
+    // The estimate takes text in capitals for as long as it was, and "ΐ" is three characters
+    // in capitals: 400 of them are 2,000,000 characters a column by the estimate over 5,000
+    // rows and 6,000,000 in the grid, which counts the text itself against 134,217,728. A
+    // column that only shows another one costs next to nothing, so the text is what stops
+    // these: 22 text columns are 44,000,000 characters by the estimate and 132,000,000 in the
+    // grid; the 23rd is refused by both.
+    const growing = (copies: number): Props => ({
+      columns: [
+        { id: 't' },
+        { id: 'shout', type: 'text', formula: 'UPPER([t])' },
+        ...list(copies, (index) => ({ id: `c${index}`, type: 'text', formula: '[shout]' })),
+      ],
+      data: list(5000, () => ({ t: 'ΐ'.repeat(400) })),
+    });
+    // A number counts 8 characters where a formula reads it and is written with up to 24:
+    // fifty of them joined are 400 characters by the estimate and 1,200 in the grid.
+    const written = (copies: number): Props => ({
+      columns: [
+        { id: 'n' },
+        { id: 'a', formula: '[n] * 1' },
+        { id: 'joined', type: 'text', formula: `CONCAT(${list(50, () => '[a]').join(',')})` },
+        ...list(copies, (index) => ({ id: `c${index}`, type: 'text', formula: '[joined]' })),
+      ],
+      data: list(5000, () => ({ n: -1.2345678901234567e-100 })),
+    });
+    for (const [label, build, first] of [
+      ['case', growing, 2],
+      ['numbers', written, 3],
+    ] as const) {
+      expect(refusedByValidator(build(21)), `validator: 22 text columns, ${label}`).to.equal(false);
+      expect(await refusedByGrid(build(21)), `grid: 22 text columns, ${label}`).to.equal(false);
+      expect(firstIssue(build(22)), label).to.match(
+        new RegExp(
+          `^\\$\\.root\\.props\\.columns\\[${first + 21}\\]\\.formula: The calculated columns of a document hold at most 44,739,242 characters of text `,
+        ),
+      );
+      expect(refusedByValidator(build(22)), `validator: 23 text columns, ${label}`).to.equal(true);
+      expect(await refusedByGrid(build(22)), `grid: 23 text columns, ${label}`).to.equal(true);
+    }
+  });
+
   it('adds up the text the rows hold instead of taking every row for the longest', async function () {
     this.timeout(60000);
-    // 5,000 rows of a short note, one of them 2,000 characters long. Three columns change its
-    // case: some 100,000 characters each, not 5,000 times the longest.
-    const shouting = (note: (row: number) => string): Props => ({
-      columns: [
-        { id: 'id' },
-        { id: 'note' },
-        ...list(3, (index) => ({ id: `shout${index}`, type: 'text', formula: 'UPPER([note])' })),
-      ],
-      data: list(5000, (row) => ({ id: `r${row}`, note: note(row) })),
-    });
-    const oneLong = shouting((row) => (row === 7 ? 'n'.repeat(2000) : 'a note of this size'));
+    // 5,000 rows of a short note, one of them 2,000 characters long. Fifteen columns change
+    // its case: some 100,000 characters each, not 5,000 times the longest.
+    const oneLong = shouting(15, (row) => (row === 7 ? 'n'.repeat(2000) : 'a note of this size'));
     expect(refusedByValidator(oneLong)).to.equal(false);
     expect(await refusedByGrid(oneLong)).to.equal(false);
     // The same columns over 5,000 notes of 400 characters are over the budget of a document:
     // the sum is what counts, and it is the grid's sum.
-    const allLong = shouting(() => 'n'.repeat(400));
+    const allLong = shouting(15, () => 'n'.repeat(400));
     expect(refusedByValidator(allLong)).to.equal(true);
-    const result = validateAgentUi(documentOf(allLong));
-    expect(result.ok ? '' : result.issues[0].path).to.equal('$.root.props.columns[4].formula');
+    expect(firstIssue(allLong)).to.match(/^\$\.root\.props\.columns\[16\]\.formula: /);
     // A cell that is empty counts as nothing and a number as it is written, never as less
     // than the grid counts for a column of numbers.
-    const sparse = shouting((row) => (row % 50 === 0 ? 'n'.repeat(2000) : ''));
+    const sparse = shouting(15, (row) => (row % 50 === 0 ? 'n'.repeat(2000) : ''));
     expect(refusedByValidator(sparse)).to.equal(false);
     expect(await refusedByGrid(sparse)).to.equal(false);
   });

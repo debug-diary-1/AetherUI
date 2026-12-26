@@ -99,7 +99,21 @@ test('formulas over the budget of work are refused under the published rule for 
   });
   const documents = {
     'all rows': grid({
-      columns: [{ id: 't' }, { id: 'a', type: 'text', formula: 'UPPER(UPPER([t]))' }],
+      columns: [
+        { id: 't' },
+        ...['a', 'b', 'c', 'd'].map((id) => ({ id, type: 'text', formula: 'UPPER(UPPER([t]))' })),
+      ],
+      data: Array.from({ length: 5000 }, () => ({ t: 'x'.repeat(1000) })),
+    }),
+    'the text they hold': grid({
+      columns: [
+        { id: 't' },
+        ...Array.from({ length: 9 }, (_, index) => ({
+          id: `c${index}`,
+          type: 'text',
+          formula: '[t]',
+        })),
+      ],
       data: Array.from({ length: 5000 }, () => ({ t: 'x'.repeat(1000) })),
     }),
     'one row': grid({

@@ -293,7 +293,7 @@ test('returns the grid contract with schemas, limits and a valid example documen
       key: 'formula',
       maxColumns: 64,
       maxDepth: 16,
-      maxWork: 100000000,
+      maxWork: 500000000,
       maxRowWork: 2097152,
       assumedRows: 5000,
       assumedTextLength: 64,

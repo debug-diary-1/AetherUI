@@ -443,4 +443,80 @@ describe('fixes: calculated columns and the page', () => {
       expect(shown(grid, 0, 'u')).to.equal('5');
     });
   });
+
+  describe('calculated columns of the size an agent document may have', () => {
+    // 5,000 rows are what a document may carry, and its validator accepts calculated columns
+    // of up to 500,000,000 steps by the estimate of `formula-cost.ts` (`DOCUMENT_FORMULA_STEPS`).
+    const ROWS = 5000;
+
+    it('computes capitals of long notes in a moment', async function () {
+      this.timeout(60000);
+      // Three columns of UPPER over notes of 400 characters: 102,030,000 steps by the estimate.
+      const note = (row: number) =>
+        `${'a note of some length. '.repeat(18).slice(0, 394)}${100000 + row}`;
+      const grid = await mount({}, { width: 1000, height: 400 });
+      const started = performance.now();
+      grid.columns = [
+        { id: 'note', width: 200 },
+        ...list(3, (i) => ({
+          id: `shout${i}`,
+          type: 'text',
+          formula: 'UPPER([note])',
+          width: 200,
+        })),
+        { id: 'length', formula: 'LEN([shout2])', width: 90 },
+      ] as never;
+      grid.data = list(ROWS, (row) => ({ note: note(row) })) as never;
+      await grid.whenIdle();
+      const idle = performance.now() - started;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[fixes formulas] three columns of capitals, 5,000 notes: idle after ${Math.round(idle)} ms`,
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      expect(shown(grid, 0, 'shout0')).to.match(/^A NOTE OF SOME LENGTH\. A NOTE/);
+      expect(shown(grid, 3, 'length')).to.equal('400');
+      grid.sort = [{ column: 'shout2', direction: 'desc' }];
+      await grid.whenIdle();
+      expect(shown(grid, 0, 'note')).to.match(/104999$/);
+    });
+
+    it('paints the rows first and computes a document of the slowest formulas between pauses', async function () {
+      this.timeout(120000);
+      // Arithmetic on columns without a type, whose numbers are read as text, is what a step is
+      // slowest for: 120 values and their operators in each of 46 columns are 494,730,000 steps
+      // by the estimate, and a second or more of work.
+      const formula = list(60, () => '[p] * [n]').join(' + ');
+      const grid = await mount({}, { width: 1000, height: 400 });
+      const busy = watch();
+      const started = performance.now();
+      grid.columns = [
+        { id: 'p', width: 90 },
+        { id: 'n', width: 90 },
+        ...list(46, (i) => ({ id: `c${i}`, formula, width: 110 })),
+      ] as never;
+      grid.data = list(ROWS, (row) => ({ p: row % 90, n: 1234.5 + row })) as never;
+      await grid.updateComplete;
+      await frame();
+      // The rows are there at once, and the cells in view long before the columns are complete.
+      expect(shown(grid, 4, 'p')).to.equal('4');
+      await filled(grid, 4, 'c0');
+      expect(grid.getAttribute('aria-busy')).to.equal('true');
+      expect(shown(grid, 4, 'c0')).to.equal(String(60 * 4 * 1238.5));
+      await grid.whenIdle();
+      const idle = performance.now() - started;
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[fixes formulas] a document of arithmetic at its budget: idle after ${Math.round(idle)} ms, longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      expect(blocked.task, 'longest task').to.be.lessThan(BLOCK_MS);
+      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(BLOCK_MS);
+      // The last of the columns is complete too: sorted by, not looked at.
+      grid.sort = [{ column: 'c45', direction: 'desc' }];
+      await grid.whenIdle();
+      expect(shown(grid, 0, 'p')).to.equal('89');
+    });
+  });
 });

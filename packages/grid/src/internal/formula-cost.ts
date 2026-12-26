@@ -79,8 +79,20 @@ export const GRID_FORMULA_TEXT = 134_217_728;
  * about two million characters for one row to go over.
  */
 export const GRID_FORMULA_ROW_STEPS = 2_097_152;
-/** The steps of work the calculated columns of an agent document may take over its rows. */
-export const DOCUMENT_FORMULA_STEPS = 100_000_000;
+/**
+ * The steps of work the calculated columns of an agent document may take over its rows: a
+ * twentieth of the grid's. Over 5,000 rows a step measured from 0.05 ns (case and joins of
+ * long Latin text) to 5 ns (arithmetic, dates, digits read as numbers), so this is a tenth of
+ * a second of work for ordinary text and about three seconds at most, done between pauses.
+ */
+export const DOCUMENT_FORMULA_STEPS = 500_000_000;
+/**
+ * The characters of text the calculated columns of an agent document may hold by the estimate:
+ * a third of `GRID_FORMULA_TEXT`, which the grid holds against the text itself. Text can be
+ * three times what the estimate takes it for: a letter can become three when its case changes,
+ * and a number counts 8 characters and is written with up to 24.
+ */
+export const DOCUMENT_FORMULA_TEXT = 44_739_242;
 
 /** The size of a number, date or yes/no column of `rows` rows. */
 export function scalarSize(rows: number): FormulaSize {
