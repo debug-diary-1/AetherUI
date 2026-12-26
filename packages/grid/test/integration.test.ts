@@ -873,6 +873,11 @@ describe('ae-grid integration: one view for every slice', () => {
     await late.whenIdle();
     expect(headerIds(late)).to.deep.equal(['city', 'id', 'amount', 'joined', 'active']);
     expect(late.ranges).to.deep.equal([]);
+    // A filter that cannot be understood is kept as invalid and matches nothing.
+    expect(late.filters).to.deep.equal({ name: { kind: 'invalid' } });
+    expect(late.rowCount).to.equal(0);
+    late.filters = {};
+    await late.whenIdle();
     expect(late.rowCount).to.equal(data.length);
 
     // A view may hide every column. Nothing can be selected, copied or opened then, nothing
@@ -890,6 +895,186 @@ describe('ae-grid integration: one view for every slice', () => {
     late.resetColumns();
     await late.whenIdle();
     expect(headerIds(late)).to.deep.equal(peopleColumns.map((column) => column.id));
+  });
+});
+
+describe("ae-grid integration: the filter UI under the grid's filter rules", () => {
+  const invalidKinds = (grid: AeGrid) =>
+    Object.values(grid.filters).filter((filter) => filter.kind === 'invalid').length;
+
+  it('never turns half-typed or empty input into a filter that hides every row', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filterRow: true });
+    await grid.whenIdle();
+    const events = collect(grid, 'ae-grid-filter');
+    grid.focusCell(-1, 'amount');
+    press(grid, 'F2');
+    const input = filterInput(grid, 'amount');
+    // Number syntax that is not complete yet: nothing is applied, the field is marked.
+    for (const typed of ['-', '>', '>=', '1e', '1..', '..5', 'ten', '1,5', ' ']) {
+      await typeAndEnter(grid, input, typed);
+      expect(grid.filters, JSON.stringify(typed)).to.deep.equal({});
+      expect(grid.rowCount, JSON.stringify(typed)).to.equal(data.length);
+      if (typed.trim()) expect(input.getAttribute('aria-invalid'), typed).to.equal('true');
+    }
+    expect(events.length).to.equal(0);
+    // A complete one applies; emptying the field removes it again.
+    await typeAndEnter(grid, input, '>= 20');
+    expect(grid.filters).to.deep.equal({ amount: { kind: 'number', op: 'gte', value: 20 } });
+    expect(input.hasAttribute('aria-invalid')).to.equal(false);
+    await typeAndEnter(grid, input, '');
+    expect(grid.filters).to.deep.equal({});
+    expect(grid.rowCount).to.equal(data.length);
+
+    // The panel: an empty value, and a range with one bound missing, apply nothing invalid.
+    press(grid, 'Escape');
+    grid.openColumnFilter('amount');
+    await grid.whenIdle();
+    const panel = popup(grid) as HTMLElement;
+    const op = panel.querySelectorAll('select')[1];
+    const [from, to] = [...panel.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    await typeAndEnter(grid, from, '');
+    expect(grid.filters).to.deep.equal({});
+    op.value = 'between';
+    op.dispatchEvent(new Event('change', { bubbles: true }));
+    await typeAndEnter(grid, from, '30');
+    expect(grid.filters).to.deep.equal({});
+    expect(grid.rowCount).to.equal(data.length);
+    await typeAndEnter(grid, to, '10');
+    expect(grid.filters).to.deep.equal({
+      amount: { kind: 'number', op: 'between', value: 10, valueTo: 30 },
+    });
+    await typeAndEnter(grid, to, '');
+    expect(invalidKinds(grid)).to.equal(0);
+    // Date fields too.
+    grid.openColumnFilter('joined');
+    await grid.whenIdle();
+    const date = (popup(grid) as HTMLElement).querySelector(
+      'input[type="date"]',
+    ) as HTMLInputElement;
+    await typeAndEnter(grid, date, '');
+    await typeAndEnter(grid, date, '2024-03-05');
+    expect(grid.filters.joined).to.deep.equal({ kind: 'date', op: 'equals', value: '2024-03-05' });
+    expect(invalidKinds(grid)).to.equal(0);
+  });
+
+  it('shows a filter the grid could not understand, and lets the user replace or clear it', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filterRow: true });
+    grid.filters = {
+      amount: { kind: 'number', op: 'equals', value: 'ten' },
+      name: { kind: 'text', op: 'explode', value: 'a' },
+      active: { kind: 'nonsense' },
+    } as unknown as AeGrid['filters'];
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({
+      amount: { kind: 'invalid' },
+      name: { kind: 'invalid' },
+      active: { kind: 'invalid' },
+    });
+    expect(grid.rowCount).to.equal(0);
+    // Each header says so, in the filter mark, the description and the filter row.
+    for (const id of ['amount', 'name', 'active']) {
+      const cellEl = header(grid, id);
+      expect(cellEl.hasAttribute('data-filtered'), id).to.equal(true);
+      const description = root(grid).getElementById(
+        cellEl.getAttribute('aria-describedby') as string,
+      );
+      expect(description?.textContent).to.equal('Filtered: not a valid filter, so no rows match');
+      const summary = cellEl.querySelector('[part="filter-summary"]') as HTMLElement;
+      expect(summary.textContent).to.equal('not a valid filter, so no rows match');
+    }
+    await expect(grid).to.be.accessible();
+
+    // The summary opens the panel, which starts empty; a real condition replaces the entry.
+    (header(grid, 'amount').querySelector('[part="filter-summary"]') as HTMLElement).click();
+    await grid.whenIdle();
+    const panel = popup(grid) as HTMLElement;
+    expect(panel.getAttribute('aria-label')).to.equal('Filter: Amount');
+    const from = panel.querySelector('input[type="number"]') as HTMLInputElement;
+    expect(from.value).to.equal('');
+    await typeAndEnter(grid, from, '20');
+    expect(grid.filters.amount).to.deep.equal({ kind: 'number', op: 'equals', value: 20 });
+    press(grid, 'Escape');
+    // The menu clears one, the panel's Clear button the other.
+    await choose(grid, 'name', 'Clear filter');
+    grid.openColumnFilter('active');
+    await grid.whenIdle();
+    [...(popup(grid) as HTMLElement).querySelectorAll('button')]
+      .find((el) => el.textContent === 'Clear')
+      ?.click();
+    await grid.whenIdle();
+    grid.closePopups();
+    expect(grid.filters).to.deep.equal({ amount: { kind: 'number', op: 'equals', value: 20 } });
+    expect(grid.getRowIds()).to.deep.equal(
+      data.filter((entry) => entry.amount === 20).map((entry) => entry.id),
+    );
+    // The filter row is an input again and shows the new filter.
+    expect(filterInput(grid, 'amount').value).to.equal('20');
+    expect(filterInput(grid, 'name').value).to.equal('');
+  });
+
+  it('filters integers beyond 2^53 exactly from the filter row and the filter panel', async () => {
+    const base = 9007199254740992n; // 2^53: the next integers cannot be told apart as doubles
+    const rowsOf = [0n, 1n, 2n, 3n, 4n, -1n].map((delta, index) => ({
+      id: `r${index}`,
+      big: String(base + delta),
+    }));
+    const grid = await mount({
+      columns: [
+        { id: 'id', header: 'ID' },
+        { id: 'big', header: 'Big', type: 'number' as const, width: 220 },
+      ],
+      data: rowsOf,
+      rowId: 'id',
+      filterRow: true,
+    });
+    await grid.whenIdle();
+    grid.focusCell(-1, 'big');
+    press(grid, 'F2');
+    const input = filterInput(grid, 'big');
+    await typeAndEnter(grid, input, '9007199254740993');
+    expect(grid.filters).to.deep.equal({
+      big: { kind: 'number', op: 'equals', value: '9007199254740993' },
+    });
+    expect(grid.getRowIds()).to.deep.equal(['r1']);
+    await typeAndEnter(grid, input, '> 9007199254740993');
+    expect(grid.getRowIds()).to.deep.equal(['r2', 'r3', 'r4']);
+    // A range typed high to low is ordered exactly.
+    await typeAndEnter(grid, input, '9007199254740995..9007199254740993');
+    expect(grid.filters.big).to.deep.equal({
+      kind: 'number',
+      op: 'between',
+      value: '9007199254740993',
+      valueTo: '9007199254740995',
+    });
+    expect(grid.getRowIds()).to.deep.equal(['r1', 'r2', 'r3']);
+    press(grid, 'Escape');
+
+    // The panel shows the digits it was given and keeps them when the condition changes.
+    grid.openColumnFilter('big');
+    await grid.whenIdle();
+    const panel = popup(grid) as HTMLElement;
+    const op = panel.querySelectorAll('select')[1];
+    const [from, to] = [...panel.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    expect([op.value, from.value, to.value]).to.deep.equal([
+      'between',
+      '9007199254740993',
+      '9007199254740995',
+    ]);
+    op.value = 'lte';
+    op.dispatchEvent(new Event('change', { bubbles: true }));
+    await grid.whenIdle();
+    expect(grid.filters.big).to.deep.equal({
+      kind: 'number',
+      op: 'lte',
+      value: '9007199254740993',
+    });
+    expect(grid.getRowIds()).to.deep.equal(['r0', 'r1', 'r5']);
+    await typeAndEnter(grid, from, '9007199254740991');
+    // A value a double holds exactly is stored as a number.
+    expect(grid.filters.big).to.deep.equal({ kind: 'number', op: 'lte', value: 9007199254740991 });
+    expect(grid.getRowIds()).to.deep.equal(['r5']);
+    grid.closePopups();
+    expect(filterInput(grid, 'big').value).to.equal('<= 9007199254740991');
   });
 });
 
@@ -944,6 +1129,99 @@ describe('ae-grid integration: accessibility with several slices active', () => 
     expect(marked.filter((el) => el.getAttribute('aria-selected') === 'true').length).to.equal(4);
     expect(root(grid).querySelectorAll('[role="columnheader"][aria-selected]').length).to.equal(0);
   });
+});
+
+describe('ae-grid integration: ranges under scaled scrolling', () => {
+  for (const count of [1_000_000, 10_000_000]) {
+    it(`draws ranges where their cells are and drag-scrolls row by row in ${count.toLocaleString('en')} rows`, async function () {
+      this.timeout(120000);
+      const grid = await mount(columnar(count, 3));
+      const scroller = viewport(grid);
+      const firstVisible = () =>
+        Number(
+          [...rows(grid)]
+            .filter(
+              (el) =>
+                el.getBoundingClientRect().top >=
+                (root(grid).querySelector('[part="header"]') as HTMLElement).getBoundingClientRect()
+                  .bottom -
+                  0.5,
+            )[0]
+            .getAttribute('aria-rowindex'),
+        ) - 2;
+      const expectOnCells = (startRow: number, endRow: number) => {
+        const shown = shownRanges(grid);
+        expect(shown.length).to.equal(1);
+        const rect = shown[0].getBoundingClientRect();
+        const a = (grid.getCellElement(startRow, 'c0') as HTMLElement).getBoundingClientRect();
+        const b = (grid.getCellElement(endRow, 'c1') as HTMLElement).getBoundingClientRect();
+        expect(rect.top).to.be.closeTo(a.top, 1.5);
+        expect(rect.left).to.be.closeTo(a.left, 1.5);
+        expect(rect.bottom).to.be.closeTo(b.bottom, 1.5);
+        expect(rect.right).to.be.closeTo(b.right, 1.5);
+      };
+
+      // A scroll position assigned from outside is a proportional position.
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      scroller.scrollTop = Math.round(max / 2);
+      scroller.dispatchEvent(new Event('scroll'));
+      await grid.whenIdle();
+      const middle = firstVisible();
+      expect(middle).to.be.greaterThan(count * 0.45);
+      expect(middle).to.be.lessThan(count * 0.55);
+      grid.ranges = [
+        { startRow: middle + 2, endRow: middle + 5, startColumn: 'c0', endColumn: 'c1' },
+      ];
+      await grid.whenIdle();
+      expectOnCells(middle + 2, middle + 5);
+      expect(scroller.scrollTop).to.equal(Math.round(max / 2));
+
+      // Dragging below the body scrolls by rows, not by a share of ten million of them.
+      const from = grid.getCellElement(middle + 3, 'c0') as HTMLElement;
+      const body = (
+        root(grid).querySelector('[part="viewport"]') as HTMLElement
+      ).getBoundingClientRect();
+      const x = center(from)[0];
+      pointer('pointerdown', from, ...center(from));
+      pointer('pointermove', window, x, center(from)[1] + 40);
+      pointer('pointermove', window, x, body.bottom + 30);
+      await wait(400);
+      pointer('pointermove', window, x, body.bottom + 30);
+      pointer('pointerup', window, x, body.bottom + 30);
+      await grid.whenIdle();
+      const dragged = grid.ranges[0];
+      expect(dragged.startRow).to.equal(middle + 3);
+      const visibleRows = Math.ceil(scroller.clientHeight / 32);
+      expect(dragged.endRow, 'the range reached past what was visible').to.be.greaterThan(
+        middle + visibleRows - 3,
+      );
+      expect(dragged.endRow - dragged.startRow, 'and went on row by row').to.be.lessThan(200);
+      const after = firstVisible();
+      expect(after).to.be.greaterThan(middle);
+      expect(after - middle).to.be.lessThan(200);
+      expect(grid.activeCell).to.deep.include({ rowIndex: middle + 3, columnId: 'c0' });
+
+      // The far end: the maximum shows the last row, and a range there sits on its cells.
+      scroller.scrollTop = scroller.scrollHeight;
+      scroller.dispatchEvent(new Event('scroll'));
+      await grid.whenIdle();
+      grid.ranges = [
+        { startRow: count - 4, endRow: count - 1, startColumn: 'c0', endColumn: 'c1' },
+      ];
+      await grid.whenIdle();
+      expectOnCells(count - 4, count - 1);
+      const last = (grid.getCellElement(count - 1, 'c0') as HTMLElement).getBoundingClientRect();
+      expect(last.bottom).to.be.closeTo(scroller.getBoundingClientRect().bottom, 20);
+      // Extending from the keyboard near the end moves exactly one row per key.
+      grid.focusCell(count - 20, 'c0');
+      for (let i = 0; i < 5; i++) press(grid, 'ArrowDown', { shiftKey: true });
+      await grid.whenIdle();
+      expect(grid.ranges).to.deep.equal([
+        { startRow: count - 20, endRow: count - 15, startColumn: 'c0', endColumn: 'c0' },
+      ]);
+      expect(rows(grid).length).to.be.lessThan(60);
+    });
+  }
 });
 
 describe('ae-grid integration: one million rows', () => {

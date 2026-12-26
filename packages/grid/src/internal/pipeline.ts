@@ -1,4 +1,4 @@
-import type { AeGridFilter } from '../types.js';
+import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type { Col, DistinctValues, PipelineQuery, RowSource, RowView } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
@@ -9,6 +9,9 @@ import { warn } from './warn.js';
 /** From this many rows on, filtering and sorting run in a Worker instead of on the main thread. */
 export const WORKER_ROW_THRESHOLD = 50_000;
 
+/** Longest stretch of main-thread work (ms) while a column is handed to the Worker. */
+const SLICE_MS = 16;
+
 const DAY = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -18,6 +21,10 @@ function keyId(col: Col): string {
 
 function exactKeyId(col: Col): string {
   return `exact|${col.field}`;
+}
+
+function maskKeyId(col: Col): string {
+  return `mask|${col.id}`;
 }
 
 function isBigArray(value: unknown): boolean {
@@ -71,7 +78,13 @@ function coreFilter(col: Col, filter: AeGridFilter, numericKeys: boolean): CoreF
         caseSensitive: filter.caseSensitive,
       };
     case 'number':
-      return { col: id, kind: 'number', op: filter.op, a: filter.value, b: filter.valueTo };
+      return {
+        col: id,
+        kind: 'number',
+        op: filter.op,
+        a: toNumber(filter.value),
+        b: toNumber(filter.valueTo),
+      };
     case 'date': {
       if (filter.op === 'blank' || filter.op === 'notBlank') {
         return { col: id, kind: 'number', op: filter.op };
@@ -114,7 +127,58 @@ function coreFilter(col: Col, filter: AeGridFilter, numericKeys: boolean): CoreF
       }
       return { col: id, kind: 'set', op: 'in', values, includeNull };
     }
+    default:
+      return null;
   }
+}
+
+/** A number filter operand as an exact value: a bigint for an integer beyond 2^53, else a number. */
+function exactOperand(value: unknown): number | bigint {
+  const big = toBigInt(value);
+  return big !== null ? big : toNumber(value);
+}
+
+/** Whether a number filter operand is an integer that a double cannot hold. */
+function isBigOperand(value: unknown): boolean {
+  return typeof value === 'string' || typeof value === 'bigint';
+}
+
+/** The words of a quick filter, exactly as the core splits them. */
+function quickTokens(text: string): string[] {
+  return text.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 16);
+}
+
+/** Whether a column's text could contain any of the words; mirrors the core's own shortcuts. */
+function quickRelevant(col: Col, tokens: string[]): boolean {
+  if (col.type === 'text') return true;
+  for (const token of tokens) {
+    if (col.type === 'boolean') {
+      if ('true'.includes(token) || 'false'.includes(token)) return true;
+    } else if (col.type === 'date') {
+      if (/^[0-9:.\-+tz]+$/.test(token)) return true;
+    } else if (/^[0-9.e+\-infty]+$/.test(token)) return true;
+  }
+  return false;
+}
+
+/** Let the browser handle input and paint before the next slice of work. */
+function pause(): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(0);
+  });
+}
+
+/** A key column being filled, a range of rows at a time. */
+interface KeyJob {
+  key: KeyColumn;
+  /** Rows still have to be filled in (false when the key was complete from the start). */
+  pending: boolean;
+  fill(from: number, to: number): void;
 }
 
 let sharedWorkerUrl: string | null = null;
@@ -132,6 +196,12 @@ export class Pipeline {
   /** Number columns holding integers beyond 2^53, which sort by exact rank instead of by double. */
   private bigFields = new Set<string>();
   private scanned = new Set<string>();
+  /** Exact number filters in effect, by mask key: the filter and a signature of its operands. */
+  private masks = new Map<string, { filter: AeGridNumberFilter; signature: string }>();
+  /** Bumped whenever everything handed to the Worker so far is void (new source, Worker gone). */
+  private epoch = 0;
+  /** Columns on their way to the Worker. */
+  private uploads = new Map<string, Promise<boolean>>();
   private worker: Worker | null = null;
   private workerCols = new Set<string>();
   private workerBroken = false;
@@ -150,6 +220,9 @@ export class Pipeline {
     this.keys.clear();
     this.bigFields.clear();
     this.scanned.clear();
+    this.masks.clear();
+    this.epoch++;
+    this.uploads.clear();
     this.local.reset();
     this.localCols.clear();
     this.workerCols.clear();
@@ -173,6 +246,8 @@ export class Pipeline {
   dispose(): void {
     this.cancel();
     this.dropDistinct();
+    this.epoch++;
+    this.uploads.clear();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
@@ -180,49 +255,150 @@ export class Pipeline {
     }
   }
 
-  /** Reduce a column to filter/sort keys. The caller's data is read, never changed. */
-  private keyColumn(col: Col): KeyColumn {
-    const id = keyId(col);
-    let key = this.keys.get(id);
-    if (key) return key;
+  /**
+   * Start reducing a column to filter/sort keys. The caller's data is read, never changed.
+   * Filling is separate from allocation so that large columns can be produced in slices.
+   */
+  private keyJob(col: Col): KeyJob {
     const source = this.source as RowSource;
     const n = source.rowCount;
     if (col.type === 'text') {
-      const data: Array<string | null> = Array.from({ length: n });
-      for (let i = 0; i < n; i++) data[i] = toStringKey(source.value(i, col));
-      key = { kind: 's', type: 'text', data };
-    } else {
-      const stored = source.column?.(col.field);
-      const typed =
-        col.type === 'number' &&
-        ArrayBuffer.isView(stored) &&
-        !(stored instanceof BigInt64Array) &&
-        !(stored instanceof BigUint64Array) &&
-        !(stored instanceof DataView);
-      if (typed) {
-        // Numbers in a typed array are already keys: no copy at all on the main thread.
-        key = { kind: 'n', type: 'number', data: stored as ArrayLike<number> };
-      } else {
-        const data = new Float64Array(n);
-        if (col.type === 'number') {
-          let big = isBigArray(stored);
-          for (let i = 0; i < n; i++) {
+      // Filled front to back, so the array never has holes.
+      const data: Array<string | null> = [];
+      return {
+        key: { kind: 's', type: 'text', data },
+        pending: n > 0,
+        fill: (from, to) => {
+          for (let i = from; i < to; i++) data[i] = toStringKey(source.value(i, col));
+        },
+      };
+    }
+    const stored = source.column?.(col.field);
+    const typed =
+      col.type === 'number' &&
+      ArrayBuffer.isView(stored) &&
+      !(stored instanceof BigInt64Array) &&
+      !(stored instanceof BigUint64Array) &&
+      !(stored instanceof DataView);
+    if (typed) {
+      // Numbers in a typed array are already keys: no copy at all on the main thread.
+      return {
+        key: { kind: 'n', type: 'number', data: stored as ArrayLike<number> },
+        pending: false,
+        fill: () => {},
+      };
+    }
+    const data = new Float64Array(n);
+    if (col.type === 'number') {
+      let big = isBigArray(stored);
+      if (big) this.bigFields.add(col.field);
+      return {
+        key: { kind: 'n', type: 'number', data },
+        pending: true,
+        fill: (from, to) => {
+          for (let i = from; i < to; i++) {
             const value = source.value(i, col);
             data[i] = toNumber(value);
             if (!big && (typeof value === 'bigint' || typeof value === 'string')) {
               big = toBigInt(value) !== null;
+              if (big) this.bigFields.add(col.field);
             }
           }
-          if (big) this.bigFields.add(col.field);
-        } else {
-          const convert = col.type === 'date' ? toEpoch : toBooleanKey;
-          for (let i = 0; i < n; i++) data[i] = convert(source.value(i, col));
-        }
-        key = { kind: 'n', type: col.type, data };
+        },
+      };
+    }
+    const convert = col.type === 'date' ? toEpoch : toBooleanKey;
+    return {
+      key: { kind: 'n', type: col.type, data },
+      pending: true,
+      fill: (from, to) => {
+        for (let i = from; i < to; i++) data[i] = convert(source.value(i, col));
+      },
+    };
+  }
+
+  /** The filter/sort keys of a column, computed in one go and kept. */
+  private keyColumn(col: Col): KeyColumn {
+    const id = keyId(col);
+    let key = this.keys.get(id);
+    if (key) return key;
+    const job = this.keyJob(col);
+    if (job.pending) job.fill(0, (this.source as RowSource).rowCount);
+    key = job.key;
+    this.keys.set(id, key);
+    if (col.type === 'number') this.scanned.add(id);
+    return key;
+  }
+
+  /** Whether a number column holds integers beyond 2^53. The first question looks at the column. */
+  private isBig(col: Col): boolean {
+    const id = keyId(col);
+    if (!this.scanned.has(id)) {
+      if (isBigArray((this.source as RowSource).column?.(col.field))) {
+        this.bigFields.add(col.field);
+        this.scanned.add(id);
+      } else {
+        this.keyColumn(col);
       }
     }
-    this.keys.set(id, key);
-    return key;
+    return this.bigFields.has(col.field);
+  }
+
+  /**
+   * A number filter that must compare exactly (the column holds integers beyond 2^53, or the
+   * operand is one): which rows pass is decided here, with bigint arithmetic, into a 0/1 column
+   * that the core then filters on.
+   */
+  private maskJob(id: string, col: Col): KeyJob {
+    const source = this.source as RowSource;
+    const filter = (this.masks.get(id) as { filter: AeGridNumberFilter }).filter;
+    const op = filter.op;
+    const a = exactOperand(filter.value);
+    const b = exactOperand(filter.valueTo);
+    const data = new Uint8Array(source.rowCount);
+    return {
+      key: { kind: 'n', type: 'number', data },
+      pending: true,
+      fill: (from, to) => {
+        for (let i = from; i < to; i++) {
+          const raw = source.value(i, col);
+          const big = toBigInt(raw);
+          // Comparing a bigint with a number by `<`, `>`, `==` is exact; `===` is never true.
+          const v = big !== null ? big : toNumber(raw);
+          let pass: boolean;
+          if (v !== v) {
+            pass = op === 'notEquals';
+          } else {
+            switch (op) {
+              case 'equals':
+                pass = v == a;
+                break;
+              case 'notEquals':
+                pass = v != a;
+                break;
+              case 'lt':
+                pass = v < a;
+                break;
+              case 'lte':
+                pass = v <= a;
+                break;
+              case 'gt':
+                pass = v > a;
+                break;
+              case 'gte':
+                pass = v >= a;
+                break;
+              case 'between':
+                pass = v >= a && v <= b;
+                break;
+              default:
+                pass = true;
+            }
+          }
+          data[i] = pass ? 1 : 0;
+        }
+      },
+    };
   }
 
   /**
@@ -235,7 +411,7 @@ export class Pipeline {
     if (key) return key;
     const source = this.source as RowSource;
     const n = source.rowCount;
-    const values: Array<number | bigint | null> = Array.from({ length: n });
+    const values: Array<number | bigint | null> = [];
     const ranks = new Map<number | bigint, number>();
     const distinct: Array<number | bigint> = [];
     for (let i = 0; i < n; i++) {
@@ -266,24 +442,83 @@ export class Pipeline {
     return key;
   }
 
-  private columnFor(id: string, col: Col): KeyColumn {
-    return id === exactKeyId(col) ? this.exactKeyColumn(col) : this.keyColumn(col);
+  /** Start producing the key column behind an id. */
+  private jobFor(id: string, col: Col): KeyJob {
+    const done = this.keys.get(id);
+    if (done) return { key: done, pending: false, fill: () => {} };
+    if (id === maskKeyId(col)) return this.maskJob(id, col);
+    if (id === exactKeyId(col)) {
+      return { key: this.exactKeyColumn(col), pending: false, fill: () => {} };
+    }
+    return this.keyJob(col);
   }
 
-  private build(query: PipelineQuery): { request: CoreRequest; needed: Map<string, Col> } {
+  private columnFor(id: string, col: Col): KeyColumn {
+    if (id === exactKeyId(col)) return this.exactKeyColumn(col);
+    if (id !== maskKeyId(col)) return this.keyColumn(col);
+    let key = this.keys.get(id);
+    if (!key) {
+      const job = this.maskJob(id, col);
+      job.fill(0, (this.source as RowSource).rowCount);
+      key = job.key;
+      this.keys.set(id, key);
+    }
+    return key;
+  }
+
+  /** Route a number filter that needs exact comparison through a mask column. */
+  private exactFilter(col: Col, filter: AeGridNumberFilter): CoreFilter {
+    const id = maskKeyId(col);
+    const signature = `${filter.op}|${String(filter.value)}|${String(filter.valueTo)}`;
+    if (this.masks.get(id)?.signature !== signature) {
+      // Other operands: whatever was computed or handed over for this column is void.
+      this.masks.set(id, { filter, signature });
+      this.keys.delete(id);
+      this.localCols.delete(id);
+      this.workerCols.delete(id);
+      this.uploads.delete(id);
+    }
+    return { col: id, kind: 'number', op: 'equals', a: 1 };
+  }
+
+  private build(query: PipelineQuery): {
+    request: CoreRequest;
+    needed: Map<string, Col>;
+    /** A filter cannot be evaluated, so no row passes. */
+    none: boolean;
+  } {
     const source = this.source as RowSource;
     const needed = new Map<string, Col>();
     const filters: CoreFilter[] = [];
+    let none = false;
     for (const spec of query.filters) {
-      const filter = coreFilter(spec.col, spec.filter, spec.col.type !== 'text');
-      if (!filter) continue;
+      const { col, filter: input } = spec;
+      let filter: CoreFilter | null;
+      if (
+        input.kind === 'number' &&
+        col.type === 'number' &&
+        input.op !== 'blank' &&
+        input.op !== 'notBlank' &&
+        (isBigOperand(input.value) || isBigOperand(input.valueTo) || this.isBig(col))
+      ) {
+        filter = this.exactFilter(col, input);
+      } else {
+        filter = coreFilter(col, input, col.type !== 'text');
+      }
+      if (!filter) {
+        none = true;
+        continue;
+      }
       filters.push(filter);
-      needed.set(filter.col, spec.col);
+      needed.set(filter.col, col);
     }
     const quick = query.quickFilter.trim();
     const quickCols: string[] = [];
     if (quick) {
+      const tokens = quickTokens(quick);
       for (const col of query.quickFilterCols) {
+        // Columns whose text cannot contain any of the words are not even handed over.
+        if (!quickRelevant(col, tokens)) continue;
         quickCols.push(keyId(col));
         needed.set(keyId(col), col);
       }
@@ -291,14 +526,8 @@ export class Pipeline {
     const sort = [];
     for (const item of query.sort) {
       let id = keyId(item.col);
-      if (item.col.type === 'number') {
-        // The first look at a number column finds out whether it needs exact (bigint) ordering.
-        if (!this.scanned.has(id)) {
-          this.keyColumn(item.col);
-          this.scanned.add(id);
-        }
-        if (this.bigFields.has(item.col.field)) id = exactKeyId(item.col);
-      }
+      // A number column holding integers beyond 2^53 sorts by exact rank instead of by double.
+      if (item.col.type === 'number' && this.isBig(item.col)) id = exactKeyId(item.col);
       sort.push({
         col: id,
         dir: item.direction === 'desc' ? (-1 as const) : (1 as const),
@@ -317,6 +546,7 @@ export class Pipeline {
         locale: query.locale,
       },
       needed,
+      none,
     };
   }
 
@@ -388,6 +618,8 @@ export class Pipeline {
     this.worker?.terminate();
     this.worker = null;
     this.workerCols.clear();
+    this.epoch++;
+    this.uploads.clear();
     const flight = this.inFlight;
     this.inFlight = null;
     const settle = this.settle;
@@ -428,22 +660,118 @@ export class Pipeline {
     if (!source) return Promise.resolve(null);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
     if (!worker) return Promise.resolve(this.distinctLocal(col, limit));
-    const key = keyId(col);
     const id = ++this.distinctSeq;
-    try {
-      if (!this.workerCols.has(key)) {
-        worker.postMessage({ t: 'col', id: key, col: this.keyColumn(col) });
-        this.workerCols.add(key);
-        if (!this.localCols.has(key)) this.keys.delete(key);
-      }
-      worker.postMessage({ t: 'distinct', id, col: key, n: source.rowCount, limit });
-    } catch (error) {
-      this.onWorkerFailure(String(error));
-      return Promise.resolve(this.distinctLocal(col, limit));
-    }
-    return new Promise((resolve) => {
+    const result = new Promise<DistinctValues | null>((resolve) => {
       this.distinctWaiting.set(id, { col, limit, resolve });
     });
+    void this.sendDistinct(worker, id, col, source.rowCount, limit);
+    return result;
+  }
+
+  /**
+   * Hand the column over like a filter or sort would (in slices, sharing a hand-over that is
+   * already under way), then ask the Worker to count. A request that was answered meanwhile
+   * (the source was replaced, or the Worker failed and the count was done here) is left alone.
+   */
+  private async sendDistinct(
+    worker: Worker,
+    id: number,
+    col: Col,
+    rowCount: number,
+    limit: number,
+  ): Promise<void> {
+    const key = keyId(col);
+    try {
+      const complete = await this.handOver(worker, key, col);
+      if (!this.distinctWaiting.has(id)) return;
+      if (!complete || this.worker !== worker) throw new Error('a column could not be handed over');
+      worker.postMessage({ t: 'distinct', id, col: key, n: rowCount, limit });
+    } catch (error) {
+      if (this.distinctWaiting.has(id)) this.onWorkerFailure(String(error));
+    }
+  }
+
+  /** Make sure a key column is in the Worker, joining a hand-over that has already started. */
+  private handOver(worker: Worker, key: string, col: Col): Promise<boolean> {
+    if (this.workerCols.has(key)) return Promise.resolve(true);
+    let upload = this.uploads.get(key);
+    if (!upload) {
+      const started: Promise<boolean> = this.upload(worker, key, col).finally(() => {
+        if (this.uploads.get(key) === started) this.uploads.delete(key);
+      });
+      upload = started;
+      this.uploads.set(key, started);
+    }
+    return upload;
+  }
+
+  /**
+   * Hand one key column to the Worker without ever blocking the main thread for long: rows are
+   * reduced to keys a slice at a time, and text, whose copy into the Worker is the expensive
+   * part, is posted slice by slice and assembled there. Resolves to false when the hand-over
+   * was abandoned (new source, Worker gone, other filter operands).
+   */
+  private async upload(worker: Worker, id: string, col: Col): Promise<boolean> {
+    const epoch = this.epoch;
+    const mask = this.masks.get(id);
+    const current = () =>
+      this.epoch === epoch && this.worker === worker && this.masks.get(id) === mask;
+    const job = this.jobFor(id, col);
+    const key = job.key;
+    const text = key.kind === 's';
+    const n = (this.source as RowSource).rowCount;
+    if (job.pending || text) {
+      let size = 4096;
+      let started = performance.now();
+      for (let at = 0; at < n;) {
+        const to = Math.min(n, at + size);
+        const before = performance.now();
+        if (job.pending) job.fill(at, to);
+        if (text) {
+          const rows = (key.data as Array<string | null>).slice(at, to);
+          worker.postMessage({ t: 'part', id, n, at, rows });
+        }
+        at = to;
+        const now = performance.now();
+        // Aim for a few slices per stretch, whatever the rows cost.
+        if (now - before < SLICE_MS / 4) size = Math.min(size * 2, 1 << 17);
+        else if (now - before > SLICE_MS / 2) size = Math.max(size >> 1, 256);
+        if (now - started >= SLICE_MS && at < n) {
+          await pause();
+          if (!current()) return false;
+          started = performance.now();
+        }
+      }
+      if (keyId(col) === id && col.type === 'number') this.scanned.add(id);
+    }
+    if (n === 0 && text) worker.postMessage({ t: 'part', id, n, at: 0, rows: [] });
+    // Structured clone copies the keys; the caller's buffers are never transferred away.
+    if (!text) worker.postMessage({ t: 'col', id, col: key });
+    this.workerCols.add(id);
+    // The keys now live in the worker; do not hold a second copy here.
+    if (!this.localCols.has(id)) this.keys.delete(id);
+    return true;
+  }
+
+  /** Hand over the columns a request needs, then start it in the Worker. */
+  private async send(
+    worker: Worker,
+    id: number,
+    request: CoreRequest,
+    needed: Map<string, Col>,
+  ): Promise<void> {
+    try {
+      for (const [key, col] of needed) {
+        if (this.workerCols.has(key)) continue;
+        const complete = await this.handOver(worker, key, col);
+        // A newer request took over; the column it shares with this one is already on its way.
+        if (this.seq !== id || this.worker !== worker) return;
+        if (!complete) throw new Error('a column could not be handed over');
+      }
+      worker.postMessage({ t: 'run', id, req: request });
+    } catch (error) {
+      if (this.inFlight?.id === id) this.onWorkerFailure(String(error));
+    }
   }
 
   /**
@@ -454,29 +782,18 @@ export class Pipeline {
     this.cancel();
     const source = this.source;
     if (!source) return new IndexView(null, 0);
-    const { request, needed } = this.build(query);
+    const { request, needed, none } = this.build(query);
+    if (none) return new IndexView(new Uint32Array(0), source.rowCount);
     const trivial = request.filters.length === 0 && !request.quick && request.sort.length === 0;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
     if (!worker) return this.runLocal(request, needed);
     const id = this.seq;
-    try {
-      for (const [key, col] of needed) {
-        if (this.workerCols.has(key)) continue;
-        // Structured clone copies the keys; the caller's buffers are never transferred away.
-        worker.postMessage({ t: 'col', id: key, col: this.columnFor(key, col) });
-        this.workerCols.add(key);
-        // The keys now live in the worker; do not hold a second copy here.
-        if (!this.localCols.has(key)) this.keys.delete(key);
-      }
-      worker.postMessage({ t: 'run', id, req: request });
-    } catch (error) {
-      this.onWorkerFailure(String(error));
-      return this.runLocal(request, needed);
-    }
     this.inFlight = { id, request, needed };
-    return new Promise<RowView | null>((resolve) => {
+    const result = new Promise<RowView | null>((resolve) => {
       this.settle = resolve;
     });
+    void this.send(worker, id, request, needed);
+    return result;
   }
 }

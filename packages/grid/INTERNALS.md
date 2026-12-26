@@ -61,15 +61,20 @@ Everything downstream reads rows only through `RowSource`: `rowCount`, `value(so
 
 1. `build()` turns the validated query into a serializable `CoreRequest` and lists the key columns it needs.
 2. A *key column* is a column reduced to what filtering and sorting need: `{ kind: 'n', data: number[] }` (numbers, epoch milliseconds, 0/1; `NaN` = empty) or `{ kind: 's', data: (string | null)[] }`. Typed-array number columns are used as they are. Keys are extracted once per column per source and cached.
-3. Below `WORKER_ROW_THRESHOLD` (50,000 rows) the request runs through a main-thread instance of `pipelineCore()`. Above it, key columns are posted to a Worker (structured clone, never transferring the caller's buffers) and the request runs there. The Worker is a Blob made from `pipelineCore.toString()`, so there is one implementation. If the Worker cannot be created or fails, the pending request finishes on the main thread and the Worker is not tried again.
+3. Below `WORKER_ROW_THRESHOLD` (50,000 rows) the request runs through a main-thread instance of `pipelineCore()`. Above it, key columns are handed to a Worker (structured clone, never transferring the caller's buffers) and the request runs there. The Worker is a Blob made from `pipelineCore.toString()`, so there is one implementation. If the Worker cannot be created or fails, the pending request finishes on the main thread and the Worker is not tried again.
+   - **Hand-over in slices** (`Pipeline.upload`). A column is produced by a `KeyJob` (`keyJob`, `maskJob`): allocation is separate from `fill(from, to)`. The synchronous path fills everything at once; the Worker path fills a range of rows, posts it (`{ t: 'part' }` for text, whose structured clone is the expensive part; the Worker's `appendColumn` assembles the column), and after `SLICE_MS` (16 ms) yields through a `MessageChannel` task so input and painting get their turn. The slice size adapts to what the rows cost. A column counts as present in the Worker (`workerCols`) only when complete; a second request needing a column on its way awaits the same upload (`uploads`); `epoch` (new source, Worker gone) and a changed mask abandon an upload at its next pause.
+   - **Exact number filters.** When the column holds integers beyond 2^53 (`isBig`) or an operand is one, `exactFilter` routes the filter through a mask: `maskJob` decides every row with bigint arithmetic into a 0/1 column keyed `mask|<column id>`, and the core filters on `mask == 1`. The mask is recomputed when the operands change. No core change is needed for exactness.
+   - **No rows.** A filter of kind `invalid`, or one `coreFilter` cannot translate, makes `run()` return an empty view at once: a filter that cannot be evaluated never leaves rows unfiltered.
 4. Stages inside `pipelineCore` share one contract: **take the current index (`Uint32Array` of source indices, `null` = all rows in source order) and return a new one; never touch rows.**
    - `filterStage`: builds one predicate per column filter plus the quick filter and keeps passing rows in ascending source order.
-   - `sortStage`: converts every sort key to a numeric key array (text becomes collation ranks, so the collator runs once per distinct string, cached per column and collation) and applies one stable LSD radix pass per key, least significant first. Empty keys are split off and appended at the requested end.
+   - **Dictionaries** (`dictOf`). A stored column can be dictionary-encoded once: `dict` (distinct values, index 0 = empty) and `codes` (one per row). Text filters and the quick filter then decide once per distinct value and look rows up by code. For filters the build gives up early on columns with mostly distinct values (`dense`); those are scanned row by row against a cached lower-cased copy (`lowerRows`). Sorting forces the dictionary.
+   - **Quick filter** (`quickPredicate`). Per word: dictionary columns become hit tables; number, date and boolean columns are consulted only if the word consists of characters their text can contain (the same test prunes them in `Pipeline.build`, so they are not even handed over); number and date columns without a dictionary are searched as text joined by line feeds in blocks (`blocksOf`, built once per column; one `indexOf` over a block replaces a conversion and a search per row, and a word cannot match across rows because it contains no white space), with date text written by `isoCodes` without creating a `Date`; above 4,000,000 rows that text is not kept and such columns are scanned row by row. Per row, tables are checked first, then row marks, and the scan stops at the first hit. Which rows match is unchanged from the plain definition (lower-cased raw text contains the word); `test/sort-filter.test.ts` checks that against a reference.
+   - `sortStage`: converts every sort key to a numeric key array and applies one stable LSD radix pass per key, least significant first. Empty keys are split off and appended at the requested end. Text becomes collation ranks (`sortKeys`): the distinct strings are sorted natively by code units, which is the result for `binary` and a head start for the collations, then by the collator; equal strings share a rank, so the outcome depends only on the collation, not on the pre-sort. Ranks are cached per column and collation.
 5. The result is wrapped in `IndexView`. No filter and no sort gives `IndexView(null, n)`, which costs no memory.
 
 `pipelineCore` must stay self-contained: no imports, no references to module scope, and only syntax that needs no helper functions after transpilation (no object spread, no `async`, no classes). The consumer smoke test runs it minified.
 
-Design choice: a Worker with a synchronous fallback, rather than time-slicing on the main thread. Rough numbers on a 4-core dev machine for 1M row objects: numeric sort ~150 ms, text sort with ~400k distinct strings ~2.8 s (longest main-thread stall ~200 ms, for extracting and cloning the strings), text filter ~70 ms.
+Design choice: a Worker with a synchronous fallback for the computation, and time-slicing only for handing columns to it. Rough numbers on a busy 4-core dev machine for 1M row objects with 14 columns (dev build; not a benchmark): sorting a column of 1M distinct URL-like strings with the default collation ~4.5 s (was ~6.7 s before the pre-sort and dictionary), `binary` ~2.3 s; longest main-thread task during a text sort under 100 ms (was 250-370 ms); quick filter for a word ~0.1 s once the columns are in the Worker (was 1.1-1.6 s), for a number or date fragment ~0.2 s (was ~2.3 s); the first quick filter, which hands the text columns over, ~1.2 s (was ~3 s), and the first one with digits, which hands over the number and date columns and joins their text, ~1 s.
 
 ### RowView (`contracts.ts`)
 
@@ -102,12 +107,13 @@ One scroll container (`.viewport`) holds a canvas with a sticky header and the b
 
 ### Scroll scaling (`viewport.ts`)
 
-`ScrollScale.virtualTop` is the truth: the exact top of the viewport in unscaled pixels. The DOM `scrollTop` is a projection. Below `MAX_BODY_HEIGHT` (8,000,000 px) they are equal. Above it:
+`ScrollScale.virtualTop` is the exact top of the viewport in unscaled pixels; rows are drawn from it. Below `MAX_BODY_HEIGHT` (8,000,000 px) it equals the DOM `scrollTop`. Above it, how a position came about decides which of the two is the truth:
 
-- a small scroll delta (at most one viewport: wheel, touch, native keys) moves `virtualTop` by the same number of pixels;
-- a larger jump (scrollbar drag) maps `scrollTop` proportionally onto the virtual range;
-- programmatic moves (`moveTo`) set `virtualTop` exactly, project it, and absorb the browser's rounding into `offset`;
-- when 1:1 scrolling hits a physical edge early, or scrolling has been idle for 160 ms, the projection is re-anchored.
+- **A position the grid did not create and no gesture explains** (`scrollTop` assignment, `scrollTo`, scrollbar drag, scrollbar buttons): `scrollTop` is the truth and `virtualTop` is its proportional image (`place()`): 0 is row 0, the DOM maximum (within 1 px) is the last row. The grid never writes `scrollTop` in answer to such a position, and a size change keeps it (`resize()` maps it again instead of re-projecting).
+- **A wheel or touch gesture** (a `wheel`/`touch*` event on the viewport within the last 400 ms, `GESTURE_WINDOW`; touch momentum extends it) that moved at most one viewport: `virtualTop` moves by the same number of pixels, so content scrolls 1:1 and `scrollTop` drifts from the proportional position. When such a gesture reaches a physical end before the virtual one, and 160 ms after it stopped, `scrollTop` is re-anchored to `project(virtualTop)`; the rows do not move.
+- **The grid's own moves** (`moveTo`: keyboard, `scrollToRow`, reveal) set `virtualTop` exactly, project it, and absorb the browser's rounding into `offset`.
+
+The scroll handler (`_onScroll`) runs on scroll events and once more in an animation-frame callback that every scroll event re-registers. Registered that late, the callback runs after the page's own frame callbacks, so a position a page assigns inside `requestAnimationFrame` is painted in the same frame (from the second frame of such a loop on; the first is only known through its scroll event).
 
 Rows are positioned at `metrics.top(i) - offset`. `RowMetrics` is the only place that knows row heights; `FixedRowMetrics` is the current implementation, and a variable-height model (prefix sums or a Fenwick tree) can replace it without touching the renderer.
 
@@ -285,9 +291,10 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 ## Known gaps
 
 - DOM order of rows and cells is not visual order (recycling). Screen readers in grid navigation mode use the indices; browse-mode reading order can differ.
-- Text sort of a very high-cardinality column still collates every distinct string once (in the Worker).
-- Posting a text column to the Worker clones its strings on the main thread (a stall of a few hundred milliseconds for 1M rows, once per column).
-- Number filters compare integers beyond 2^53 as doubles.
+- Text sort of a very high-cardinality column still collates every distinct string once (in the Worker); with a million distinct long strings that takes seconds.
+- The quick filter keeps the text of high-cardinality number and date columns in the Worker once a word made of digits or date characters was used (about 8-25 MB per column per million rows).
+- Exact number filters and exact big-integer sort keys are computed on the main thread (the filter mask in slices when it is for the Worker, the sort ranks in one go). Set filters and the quick filter still see integers beyond 2^53 as doubles.
+- Scaled scrolling: scrollbar buttons and track clicks are positions like any other and move proportionally, not by a page; only wheel and touch move 1:1.
 - Non-data rows (the full-width cell and `RowPainter`) and `transformView` have no caller yet, so they are exercised by no test. The first slice that uses them should add one.
 - Pointer presses on a non-data row are not hit-tested by the grid; the layer that owns the kind handles them in `pointerdown` (its `hit` is null there).
 - Only Chromium is tested in this repository's grid suite.

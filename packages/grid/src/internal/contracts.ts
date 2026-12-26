@@ -264,6 +264,13 @@ export interface GridHost {
   readonly viewportWidth: number;
   /** Visible height of the body (the viewport without the header). */
   readonly bodyHeight: number;
+  /**
+   * Scroll by exact amounts: `dy` in virtual (unscaled) pixels, `dx` in CSS pixels towards the
+   * inline end, and render. Under scroll scaling an assigned `scrollTop` is a proportional
+   * position, so a layer that scrolls by a distance (drag auto-scroll) uses this instead.
+   * Returns whether anything moved.
+   */
+  scrollBy(dx: number, dy: number): boolean;
   /** Text of an arbitrary value as the column would show it (the grid's formatter and locale). */
   format(value: unknown, col: Col): string;
   /** BCP 47 tag the grid formats with, or undefined for the runtime default. */

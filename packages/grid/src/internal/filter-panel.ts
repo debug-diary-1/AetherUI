@@ -66,8 +66,41 @@ export function dateInputValue(value: string | number | undefined): string {
   return at === at && Math.abs(at) <= 8.64e15 ? new Date(at).toISOString().slice(0, 10) : '';
 }
 
+const INTEGER_TEXT = /^[-+]?\d+$/;
+/** Longest number text passed on as a filter operand. */
+const MAX_OPERAND_TEXT = 48;
+
+/**
+ * A number filter operand from what was typed: a number, or the digits of an integer that a
+ * double cannot hold (the grid compares those exactly). Null while the text is not a number, so
+ * half-typed input is never handed to the grid as a filter.
+ */
+export function numberOperand(text: string): number | string | null {
+  const input = text.trim();
+  if (input === '' || input.length > MAX_OPERAND_TEXT) return null;
+  const value = Number(input);
+  if (value !== value) return null;
+  if (INTEGER_TEXT.test(input) && !Number.isSafeInteger(value)) return BigInt(input).toString();
+  return value;
+}
+
+/** Two `between` operands, the smaller first; integers are compared exactly. */
+export function orderOperands(
+  a: number | string,
+  b: number | string,
+): [number | string, number | string] {
+  const exact = (value: number | string) =>
+    typeof value === 'string' ? BigInt(value) : Number.isInteger(value) ? BigInt(value) : null;
+  const x = exact(a);
+  const y = exact(b);
+  const swap = x !== null && y !== null ? x > y : Number(a) > Number(b);
+  return swap ? [b, a] : [a, b];
+}
+
 /** A short description of a filter in words, for the header and the filter row. */
 export function describeFilter(filter: AeGridFilter): string {
+  // What the grid keeps for a filter it could not understand; it matches no rows.
+  if (filter.kind === 'invalid') return 'not a valid filter, so no rows match';
   if (filter.kind === 'set') {
     const count = filter.values.length;
     return count === 1 ? 'one value selected' : `${count} values selected`;
@@ -192,8 +225,12 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     resetCondition = () => {
       const filter = current && current.kind === kind ? current : undefined;
       op.value = filter ? filter.op : ops[0][0];
-      const show = (value: string | number | undefined) =>
-        value === undefined ? '' : kind === 'date' ? dateInputValue(value) : String(value);
+      const show = (value: string | number | bigint | undefined) =>
+        value === undefined
+          ? ''
+          : kind === 'date'
+            ? dateInputValue(value as string | number)
+            : String(value);
       from.value = show(filter?.value);
       to.value = show(filter && 'valueTo' in filter ? filter.valueTo : undefined);
       matchCase.checked = !!(filter && filter.kind === 'text' && filter.caseSensitive);
@@ -204,19 +241,22 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     const read = (): AeGridFilter | null | undefined => {
       const name = op.value;
       if (name === 'blank' || name === 'notBlank') return { kind, op: name } as AeGridFilter;
-      if (from.value === '') return null;
+      // An empty field removes the filter; text the browser cannot read as a number or a date
+      // (a lone minus sign, half a date) is still being typed and changes nothing yet.
+      if (from.value === '') return from.validity.badInput ? undefined : null;
       if (kind === 'text') {
         const filter: AeGridFilter = { kind, op: name as 'contains', value: from.value };
         if (matchCase.checked) filter.caseSensitive = true;
         return filter;
       }
       if (kind === 'number') {
-        const a = from.valueAsNumber;
-        if (a !== a) return undefined;
+        const a = numberOperand(from.value);
+        if (a === null) return undefined;
         if (name !== 'between') return { kind, op: name as 'equals', value: a };
-        const b = to.valueAsNumber;
-        if (b !== b) return undefined;
-        return { kind, op: 'between', value: Math.min(a, b), valueTo: Math.max(a, b) };
+        const b = numberOperand(to.value);
+        if (b === null) return undefined;
+        const [low, high] = orderOperands(a, b);
+        return { kind, op: 'between', value: low, valueTo: high };
       }
       if (name !== 'between') return { kind, op: name as 'equals', value: from.value };
       if (to.value === '') return undefined;

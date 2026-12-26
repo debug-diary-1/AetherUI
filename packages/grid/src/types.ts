@@ -124,8 +124,14 @@ export interface AeGridTextFilter {
 export interface AeGridNumberFilter {
   kind: 'number';
   op: 'equals' | 'notEquals' | 'lt' | 'lte' | 'gt' | 'gte' | 'between' | 'blank' | 'notBlank';
-  value?: number;
-  valueTo?: number;
+  /**
+   * The operand: a number, a numeric string (`"12.5"`, `"1234567890123456789"`) or a BigInt.
+   * Read back from the grid it is a number, or a decimal string for an integer beyond 2^53,
+   * so the filter model stays plain JSON.
+   */
+  value?: number | string | bigint;
+  /** Upper bound of `between`, in the same forms as `value`. */
+  valueTo?: number | string | bigint;
 }
 
 /** Date filter. Values are ISO 8601 strings or epoch milliseconds. `between` is inclusive. */
@@ -143,11 +149,21 @@ export interface AeGridSetFilter {
 }
 
 /** A column filter. */
+/**
+ * What the grid keeps in place of a filter it was given for a column but could not understand
+ * (unknown kind or operator, an operand that is not a number or date). It matches no rows, so
+ * a mistake shows as an empty grid instead of as unfiltered data.
+ */
+export interface AeGridInvalidFilter {
+  kind: 'invalid';
+}
+
 export type AeGridFilter =
   | AeGridTextFilter
   | AeGridNumberFilter
   | AeGridDateFilter
-  | AeGridSetFilter;
+  | AeGridSetFilter
+  | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */
 export type AeGridFilters = Record<string, AeGridFilter>;

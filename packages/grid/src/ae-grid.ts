@@ -75,6 +75,8 @@ const DEFAULT_HEADER_HEIGHT = 36;
 const MIN_ROW_HEIGHT = 16;
 const MAX_ROW_HEIGHT = 400;
 const REANCHOR_DELAY = 160;
+/** How long after a wheel or touch event scrolling counts as that gesture (ms). */
+const GESTURE_WINDOW = 400;
 const KEYBOARD_RESIZE_STEP = 16;
 const HEADER_ROW = -1;
 
@@ -341,6 +343,13 @@ export class AeGrid extends LitElement {
   private _contentVersion = 0;
   private _geometryKey = '';
   private _reanchorTimer = 0;
+  /** Until when (performance.now) scroll movements belong to a wheel or touch gesture. */
+  private _gestureUntil = 0;
+  /** The gesture is a touch, whose momentum keeps scrolling without further input events. */
+  private _momentum = false;
+  private _scrollFrame = 0;
+  private _seenTop = 0;
+  private _seenLeft = 0;
   private _lastRenderKey = '';
   private _pending: Promise<void> | null = null;
   private _headerCheck: 'true' | 'false' | 'mixed' = 'false';
@@ -1222,7 +1231,8 @@ export class AeGrid extends LitElement {
 
   private _applyScrollTop(physical: number): void {
     if (Math.abs(this._viewport.scrollTop - physical) >= 1) this._viewport.scrollTop = physical;
-    this._scale.settle(this._viewport.scrollTop);
+    this._seenTop = this._viewport.scrollTop;
+    this._scale.settle(this._seenTop);
   }
 
   private _revealRow(viewIndex: number): void {
@@ -1287,7 +1297,7 @@ export class AeGrid extends LitElement {
     const x = this._scrollX;
     this._revealActive();
     // Undo whatever the browser scrolled on its own, then show the true position.
-    this._applyScrollTop(this._scale.moveTo(this._scale.virtualTop));
+    this._applyScrollTop(this._scale.physicalTop);
     if (top !== this._scale.virtualTop || x !== this._scrollX) this._paint();
   };
 
@@ -1511,21 +1521,61 @@ export class AeGrid extends LitElement {
     });
   };
 
+  /** A wheel or touch event: the scroll movements that follow are a gesture, not an assignment. */
+  private _onScrollGesture = (event: Event): void => {
+    this._gestureUntil = performance.now() + GESTURE_WINDOW;
+    this._momentum = event.type !== 'wheel';
+  };
+
+  /**
+   * Render the scroll position the container has now. Runs on scroll events and, while scrolling
+   * goes on, once more in each frame after the page's own frame callbacks, so a position assigned
+   * in an animation frame is painted in that same frame.
+   */
   private _onScroll = (): void => {
-    const again = this._scale.scrolled(this._viewport.scrollTop);
-    if (again !== null) this._applyScrollTop(again);
-    this._scrollX = Math.abs(this._viewport.scrollLeft);
-    this._paint();
-    if (this._scale.scaled) {
-      clearTimeout(this._reanchorTimer);
-      this._reanchorTimer = window.setTimeout(() => {
-        const physical = this._scale.reanchor();
-        if (physical !== null) {
-          this._applyScrollTop(physical);
-          this._paint();
-        }
-      }, REANCHOR_DELAY);
+    const viewport = this._viewport;
+    const top = viewport.scrollTop;
+    const left = viewport.scrollLeft;
+    if (top === this._seenTop && left === this._seenLeft) return;
+    this._seenTop = top;
+    this._seenLeft = left;
+    const now = performance.now();
+    const precise = now < this._gestureUntil;
+    if (precise && this._momentum) this._gestureUntil = now + GESTURE_WINDOW;
+    const atEnd = top >= viewport.scrollHeight - viewport.clientHeight - 1;
+    const again = this._scale.scrolled(top, precise, atEnd);
+    if (again !== null) {
+      this._applyScrollTop(again);
     }
+    this._scrollX = Math.abs(left);
+    this._paint();
+    if (precise && this._scale.scaled) {
+      clearTimeout(this._reanchorTimer);
+      this._reanchorTimer = window.setTimeout(this._reanchor, REANCHOR_DELAY);
+    }
+  };
+
+  /** A gesture has stopped: make `scrollTop` the proportional position again. The rows stay put. */
+  private _reanchor = (): void => {
+    const wait = this._gestureUntil - performance.now();
+    if (wait > 0) {
+      // Still inside the gesture: more movement may follow, so look again when it is over.
+      this._reanchorTimer = window.setTimeout(this._reanchor, wait);
+      return;
+    }
+    // Null unless a gesture moved the content: a position assigned from outside is left alone.
+    const physical = this._scale.reanchor();
+    if (physical !== null) {
+      this._applyScrollTop(physical);
+      this._paint();
+    }
+  };
+
+  private _onScrollEvent = (): void => {
+    this._onScroll();
+    // Registered now, this callback runs after the frame callbacks the page registered earlier.
+    cancelAnimationFrame(this._scrollFrame);
+    this._scrollFrame = requestAnimationFrame(this._onScroll);
   };
 
   // ---------------------------------------------------------------- lifecycle and rendering
@@ -1542,6 +1592,7 @@ export class AeGrid extends LitElement {
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     clearTimeout(this._reanchorTimer);
+    cancelAnimationFrame(this._scrollFrame);
     if (this._pending) {
       // The worker is released with its result; compute again when reconnected.
       this._pending = null;
@@ -1569,7 +1620,10 @@ export class AeGrid extends LitElement {
     this._renderer.onHeaderCell = (cell, col) => {
       for (const layer of this._layers) layer.headerCell?.(cell, col);
     };
-    this._viewport.addEventListener('scroll', this._onScroll, { passive: true });
+    this._viewport.addEventListener('scroll', this._onScrollEvent, { passive: true });
+    for (const type of ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+      this._viewport.addEventListener(type, this._onScrollGesture, { passive: true });
+    }
     this._base.addEventListener('keydown', this._onKeyDown);
     this._base.addEventListener('pointerdown', this._onPointerDown);
     this._base.addEventListener('click', this._onClick);
@@ -1714,6 +1768,22 @@ export class AeGrid extends LitElement {
       },
       get locale() {
         return grid._formatter.resolvedLocale;
+      },
+      scrollBy: (dx, dy) => {
+        const viewport = grid._viewport;
+        const top = grid._scale.virtualTop;
+        const left = viewport.scrollLeft;
+        // An exact move, like `scrollToRow`: the scale projects it and remembers that the grid
+        // put the container there.
+        if (dy) grid._applyScrollTop(grid._scale.moveTo(top + dy));
+        if (dx) {
+          viewport.scrollLeft = left + (grid._rtl ? -dx : dx);
+          grid._seenLeft = viewport.scrollLeft;
+          grid._scrollX = Math.abs(grid._seenLeft);
+        }
+        if (grid._scale.virtualTop === top && viewport.scrollLeft === left) return false;
+        grid._paint();
+        return true;
       },
       format: (value, col) => grid._formatter.text(value, col),
       setCellSelected: (test) => {

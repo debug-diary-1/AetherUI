@@ -699,16 +699,9 @@ export function rangesLayer(): GridLayer & RangesApi {
     drag.frame = requestAnimationFrame(() => {
       if (!drag || !host) return;
       drag.frame = 0;
-      const scroller = grid().scrollElement;
-      if (!scroller) return;
-      const beforeTop = scroller.scrollTop;
-      const beforeLeft = scroller.scrollLeft;
-      // Less than one viewport per frame: larger jumps are mapped proportionally by scroll scaling.
-      if (dy) scroller.scrollTop = beforeTop + dy;
-      if (dx) scroller.scrollLeft = beforeLeft + (rtl() ? -dx : dx);
-      if (scroller.scrollTop === beforeTop && scroller.scrollLeft === beforeLeft) return;
-      // Render the new position now instead of at the next scroll event.
-      scroller.dispatchEvent(new Event('scroll'));
+      // By exact pixels, through the grid: a `scrollTop` assigned from here would be read as a
+      // proportional position under scroll scaling and jump thousands of rows per frame.
+      if (!host.scrollBy(dx, dy)) return;
       track();
     });
   }

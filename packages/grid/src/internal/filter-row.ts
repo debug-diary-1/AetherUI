@@ -6,7 +6,7 @@
  */
 import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type { Col } from './contracts.js';
-import { dateInputValue, describeFilter } from './filter-panel.js';
+import { dateInputValue, describeFilter, numberOperand, orderOperands } from './filter-panel.js';
 import { h } from './popup.js';
 
 const INPUT_DELAY = 250;
@@ -43,15 +43,16 @@ export function parseNumberFilter(text: string): AeGridNumberFilter | null {
   if (input.length > MAX_NUMBER_TEXT) return null;
   const range = RANGE.exec(input);
   if (range) {
-    const a = Number(range[1]);
-    const b = Number(range[2]);
-    if (a !== a || b !== b) return null;
-    return { kind: 'number', op: 'between', value: Math.min(a, b), valueTo: Math.max(a, b) };
+    const a = numberOperand(range[1]);
+    const b = numberOperand(range[2]);
+    if (a === null || b === null) return null;
+    const [low, high] = orderOperands(a, b);
+    return { kind: 'number', op: 'between', value: low, valueTo: high };
   }
   const match = COMPARISON.exec(input);
   if (!match) return null;
-  const value = Number(match[2]);
-  if (value !== value) return null;
+  const value = numberOperand(match[2]);
+  if (value === null) return null;
   return { kind: 'number', op: SIGNS[match[1] ?? ''], value };
 }
 
@@ -67,6 +68,8 @@ type Mode = 'text' | 'number' | 'date' | 'boolean' | 'summary' | 'none';
 
 function modeFor(col: Col, filter: AeGridFilter | undefined): Mode {
   if (!col.filterable) return 'none';
+  // A filter the grid could not understand is shown in words; the panel replaces or clears it.
+  if (filter && filter.kind === 'invalid') return 'summary';
   const unary =
     !!filter && filter.kind !== 'set' && (filter.op === 'blank' || filter.op === 'notBlank');
   switch (col.type) {

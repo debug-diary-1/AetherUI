@@ -68,6 +68,8 @@ export interface CoreDistinct {
 
 export interface PipelineCore {
   setColumn(id: string, column: KeyColumn): void;
+  /** Receive rows `at..` of a text column that arrives in parts; `at` 0 starts the column. */
+  appendColumn(id: string, rowCount: number, at: number, rows: ArrayLike<string | null>): void;
   reset(): void;
   run(request: CoreRequest): CoreResult;
   /** Count the distinct values of a key column and keep the `limit` most frequent. */
@@ -75,19 +77,102 @@ export interface PipelineCore {
 }
 
 export function pipelineCore(): PipelineCore {
-  type StoredColumn = KeyColumn & { rank?: Float64Array; rankLocale?: string };
+  type StoredColumn = KeyColumn & {
+    rank?: Float64Array;
+    rankLocale?: string;
+    /** Distinct values, with index 0 standing for "empty", and per row the index of its value. */
+    dict?: unknown[];
+    codes?: Uint32Array;
+    /** Too many distinct values for a dictionary to pay off when filtering. */
+    dense?: boolean;
+    /** Lower-cased text of each distinct value. */
+    lower?: Array<string | null>;
+    /** Lower-cased text of each row, for text columns without a dictionary. */
+    lowerRows?: Array<string | null>;
+    /** Text of all rows of a number or date column without a dictionary, for the quick filter. */
+    blocks?: TextBlocks;
+  };
+  /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
+  type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
   let store: Record<string, StoredColumn> = Object.create(null);
 
-  function strAt(col: KeyColumn, i: number): string | null {
-    const v = col.data[i] as unknown;
-    if (col.kind === 's') return v === null || v === undefined || v === '' ? null : (v as string);
-    const n = v as number;
+  /** Text of a numeric key, as the quick filter and text filters see it. */
+  function numText(col: KeyColumn, n: number): string | null {
     if (n !== n) return null;
     if (col.type === 'boolean') return n ? 'true' : 'false';
     if (col.type === 'date') {
       return Math.abs(n) <= 8.64e15 ? new Date(n).toISOString() : null;
     }
     return String(n);
+  }
+
+  function strAt(col: KeyColumn, i: number): string | null {
+    const v = col.data[i] as unknown;
+    if (col.kind === 's') return v === null || v === undefined || v === '' ? null : (v as string);
+    return numText(col, v as number);
+  }
+
+  /**
+   * Dictionary-encode a column once: its distinct values and one code per row. Filters then test
+   * each distinct value once instead of every row. Returns false, without a dictionary, when the
+   * column turns out to have too many distinct values for that to pay off (unless `force`).
+   */
+  function dictOf(col: StoredColumn, n: number, force: boolean): boolean {
+    if (col.codes) return true;
+    if (col.dense && !force) return false;
+    const data = col.data;
+    const text = col.kind === 's';
+    const seen = new Map<unknown, number>();
+    const dict: unknown[] = [null];
+    const codes = new Uint32Array(n);
+    let check = 16384;
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      if (text ? v === null || v === undefined || v === '' : v !== v) continue;
+      let code = seen.get(v);
+      if (code === undefined) {
+        code = dict.length;
+        dict.push(v);
+        seen.set(v, code);
+      }
+      codes[i] = code;
+      if (i === check) {
+        if (!force && dict.length > i / 2) {
+          col.dense = true;
+          return false;
+        }
+        check *= 4;
+      }
+    }
+    col.dict = dict;
+    col.codes = codes;
+    return true;
+  }
+
+  /** Lower-cased text per distinct value of a dictionary-encoded column. */
+  function lowerOf(col: StoredColumn): Array<string | null> {
+    if (col.lower) return col.lower;
+    const dict = col.dict as unknown[];
+    const out: Array<string | null> = [null];
+    for (let d = 1; d < dict.length; d++) {
+      const s = col.kind === 's' ? (dict[d] as string) : numText(col, dict[d] as number);
+      out.push(s === null ? null : s.toLowerCase());
+    }
+    col.lower = out;
+    return out;
+  }
+
+  /** Lower-cased text per row of a text column. */
+  function lowerRowsOf(col: StoredColumn, n: number): Array<string | null> {
+    if (col.lowerRows) return col.lowerRows;
+    const data = col.data as ArrayLike<string | null>;
+    const out: Array<string | null> = [];
+    for (let i = 0; i < n; i++) {
+      const s = data[i];
+      out.push(s === null || s === undefined || s === '' ? null : s.toLowerCase());
+    }
+    col.lowerRows = out;
+    return out;
   }
 
   function numAt(col: KeyColumn, i: number): number {
@@ -97,16 +182,15 @@ export function pipelineCore(): PipelineCore {
     return Number(v);
   }
 
-  function textPredicate(col: KeyColumn, f: CoreFilter): (i: number) => boolean {
+  function textPredicate(col: StoredColumn, f: CoreFilter, n: number): (i: number) => boolean {
     const op = f.op;
     const cs = !!f.caseSensitive;
     const needle = cs ? f.text || '' : (f.text || '').toLowerCase();
-    return function (i) {
-      let s = strAt(col, i);
+    // `s` is the cell text, already lower-cased unless the filter is case-sensitive.
+    function test(s: string | null): boolean {
       if (op === 'blank') return s === null;
       if (op === 'notBlank') return s !== null;
       if (s === null) return op === 'notContains' || op === 'notEquals';
-      if (!cs) s = s.toLowerCase();
       switch (op) {
         case 'contains':
           return s.indexOf(needle) !== -1;
@@ -123,6 +207,37 @@ export function pipelineCore(): PipelineCore {
         default:
           return true;
       }
+    }
+    if (dictOf(col, n, false)) {
+      // Decide once per distinct value, then look rows up by code.
+      const dict = col.dict as unknown[];
+      const codes = col.codes as Uint32Array;
+      const lower = cs ? null : lowerOf(col);
+      const hit = new Uint8Array(dict.length);
+      for (let d = 0; d < dict.length; d++) {
+        const s = lower
+          ? lower[d]
+          : d === 0
+            ? null
+            : col.kind === 's'
+              ? (dict[d] as string)
+              : numText(col, dict[d] as number);
+        hit[d] = test(s) ? 1 : 0;
+      }
+      return function (i) {
+        return hit[codes[i]] === 1;
+      };
+    }
+    if (!cs && col.kind === 's') {
+      const rowsLower = lowerRowsOf(col, n);
+      return function (i) {
+        return test(rowsLower[i]);
+      };
+    }
+    return function (i) {
+      let s = strAt(col, i);
+      if (s !== null && !cs) s = s.toLowerCase();
+      return test(s);
     };
   }
 
@@ -175,36 +290,261 @@ export function pipelineCore(): PipelineCore {
     };
   }
 
-  function quickPredicate(cols: KeyColumn[], text: string): ((i: number) => boolean) | null {
+  /**
+   * The quick filter: every word must occur (case-insensitively) in the text of some column.
+   * Per word, dictionary columns are answered by a table over their distinct values, columns
+   * whose text cannot contain the word at all (a letter in a number, say) are left out, number
+   * and date columns without a dictionary are searched as one long text, and only the remaining
+   * columns are scanned row by row, stopping at the first hit.
+   */
+  function quickPredicate(
+    cols: StoredColumn[],
+    text: string,
+    n: number,
+  ): ((i: number) => boolean) | null {
     const tokens = text.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 16);
     if (tokens.length === 0) return null;
-    // A number can only contain these characters, so most words skip number columns entirely.
-    const numeric: boolean[] = [];
-    for (let t = 0; t < tokens.length; t++) numeric.push(/^[0-9.e+\-infty]+$/.test(tokens[t]));
     const count = tokens.length;
-    const found: boolean[] = [];
-    return function (i) {
-      let missing = count;
-      for (let t = 0; t < count; t++) found[t] = false;
-      for (let c = 0; c < cols.length && missing > 0; c++) {
+    const tableCodes: Uint32Array[][] = [];
+    const tableHits: Uint8Array[][] = [];
+    const rowMarks: Uint8Array[][] = [];
+    const scans: Array<Array<(i: number) => boolean>> = [];
+    for (let t = 0; t < count; t++) {
+      const token = tokens[t];
+      // The characters a number or an ISO date can consist of, lower-cased.
+      const numeric = /^[0-9.e+\-infty]+$/.test(token);
+      const dateLike = /^[0-9:.\-+tz]+$/.test(token);
+      const codes: Uint32Array[] = [];
+      const hits: Uint8Array[] = [];
+      const marks: Uint8Array[] = [];
+      const scan: Array<(i: number) => boolean> = [];
+      for (let c = 0; c < cols.length; c++) {
         const col = cols[c];
-        const plainNumber = col.kind === 'n' && col.type === 'number';
-        if (plainNumber) {
-          let relevant = false;
-          for (let t = 0; t < count; t++) if (!found[t] && numeric[t]) relevant = true;
-          if (!relevant) continue;
+        if (col.kind === 'n') {
+          if (col.type === 'boolean') {
+            const yes = 'true'.indexOf(token) !== -1;
+            const no = 'false'.indexOf(token) !== -1;
+            if (yes || no) scan.push(booleanScan(col, yes, no));
+            continue;
+          }
+          if (col.type === 'date' ? !dateLike : !numeric) continue;
         }
-        const s = strAt(col, i);
-        if (s === null) continue;
-        const lower = s.toLowerCase();
-        for (let t = 0; t < count; t++) {
-          if (!found[t] && lower.indexOf(tokens[t]) !== -1) {
-            found[t] = true;
-            missing--;
+        if (dictOf(col, n, false)) {
+          const lower = lowerOf(col);
+          const hit = new Uint8Array(lower.length);
+          let any = false;
+          for (let d = 1; d < lower.length; d++) {
+            const s = lower[d];
+            if (s !== null && s.indexOf(token) !== -1) {
+              hit[d] = 1;
+              any = true;
+            }
+          }
+          if (any) {
+            codes.push(col.codes as Uint32Array);
+            hits.push(hit);
+          }
+        } else if (col.kind === 's') {
+          scan.push(textScan(lowerRowsOf(col, n), token));
+        } else {
+          const blocks = blocksOf(col, n);
+          if (blocks) {
+            const hit = blockHits(blocks, token, n);
+            if (hit) marks.push(hit);
+          } else {
+            scan.push(col.type === 'date' ? dateScan(col, token) : numberScan(col, token));
           }
         }
       }
-      return missing === 0;
+      tableCodes.push(codes);
+      tableHits.push(hits);
+      rowMarks.push(marks);
+      scans.push(scan);
+    }
+    return function (i) {
+      for (let t = 0; t < count; t++) {
+        let found = false;
+        const codes = tableCodes[t];
+        const hits = tableHits[t];
+        for (let k = 0; k < codes.length && !found; k++) found = hits[k][codes[k][i]] === 1;
+        const marks = rowMarks[t];
+        for (let k = 0; k < marks.length && !found; k++) found = marks[k][i] === 1;
+        const scan = scans[t];
+        for (let k = 0; k < scan.length && !found; k++) found = scan[k](i);
+        if (!found) return false;
+      }
+      return true;
+    };
+  }
+
+  /**
+   * The text of every row of a number or date column, joined by line feeds, built once. One
+   * search through such a block replaces a text conversion and a search per row; a word never
+   * contains white space, so it cannot match across two rows. Null for very large columns,
+   * which are scanned row by row instead of holding all their text.
+   */
+  function blocksOf(col: StoredColumn, n: number): TextBlocks | null {
+    if (col.blocks) return col.blocks;
+    if (n > 4000000) return null;
+    const data = col.data as ArrayLike<number>;
+    const date = col.type === 'date';
+    const iso = new Uint8Array(24);
+    const size = 32768;
+    const texts: string[] = [];
+    const ends: Uint32Array[] = [];
+    for (let start = 0; start < n; start += size) {
+      const stop = Math.min(n, start + size);
+      const parts: string[] = [];
+      const end = new Uint32Array(stop - start);
+      let length = 0;
+      for (let i = start; i < stop; i++) {
+        const v = data[i];
+        let s = '';
+        if (v === v) {
+          if (!date) {
+            s = v === Infinity ? 'infinity' : v === -Infinity ? '-infinity' : String(v);
+          } else if (isoCodes(v, iso)) {
+            s = String.fromCharCode.apply(null, iso as unknown as number[]);
+          } else {
+            s = (numText(col, v) || '').toLowerCase();
+          }
+        }
+        parts.push(s);
+        length += s.length;
+        end[i - start] = length;
+        // One more for the line feed that follows this row.
+        length++;
+      }
+      texts.push(parts.join('\n'));
+      ends.push(end);
+    }
+    col.blocks = { size: size, texts: texts, ends: ends };
+    return col.blocks;
+  }
+
+  /** Mark the rows whose text contains `token`; null when none does. */
+  function blockHits(blocks: TextBlocks, token: string, n: number): Uint8Array | null {
+    const hit = new Uint8Array(n);
+    let any = false;
+    for (let b = 0; b < blocks.texts.length; b++) {
+      const text = blocks.texts[b];
+      const end = blocks.ends[b];
+      const base = b * blocks.size;
+      let row = 0;
+      let at = text.indexOf(token);
+      while (at !== -1) {
+        // The row whose text contains position `at`.
+        while (end[row] <= at) row++;
+        hit[base + row] = 1;
+        any = true;
+        // Go on with the next row.
+        at = text.indexOf(token, end[row] + 1);
+      }
+    }
+    return any ? hit : null;
+  }
+
+  function booleanScan(col: KeyColumn, yes: boolean, no: boolean): (i: number) => boolean {
+    const data = col.data as ArrayLike<number>;
+    return function (i) {
+      const v = data[i];
+      return v !== v ? false : v ? yes : no;
+    };
+  }
+
+  function textScan(rowsLower: Array<string | null>, token: string): (i: number) => boolean {
+    return function (i) {
+      const s = rowsLower[i];
+      return s !== null && s.indexOf(token) !== -1;
+    };
+  }
+
+  function numberScan(col: KeyColumn, token: string): (i: number) => boolean {
+    const data = col.data as ArrayLike<number>;
+    return function (i) {
+      const v = data[i];
+      if (v !== v) return false;
+      // The text of a number is lower case already, except for the infinities.
+      const s = v === Infinity ? 'infinity' : v === -Infinity ? '-infinity' : String(v);
+      return s.indexOf(token) !== -1;
+    };
+  }
+
+  /**
+   * Write the lower-cased ISO text of epoch milliseconds (`2021-03-05t14:07:09.123z`) into `out`
+   * as 24 character codes, without creating a Date or a string. Returns false for dates outside
+   * the years 0000-9999 (and the first two months of year 0), whose text has another shape.
+   */
+  function isoCodes(value: number, out: Uint8Array): boolean {
+    const n = value < 0 ? Math.ceil(value) : Math.floor(value);
+    const days = Math.floor(n / 86400000);
+    // Days since 0000-03-01, which makes leap days the last day of a year.
+    const z = days + 719468;
+    if (!(z >= 0 && z < 3652365)) return false;
+    let rest = (n - days * 86400000) | 0;
+    const era = (z / 146097) | 0;
+    const doe = z - era * 146097;
+    const yoe = ((doe - ((doe / 1460) | 0) + ((doe / 36524) | 0) - ((doe / 146096) | 0)) / 365) | 0;
+    const doy = doe - (365 * yoe + ((yoe / 4) | 0) - ((yoe / 100) | 0));
+    const mp = ((5 * doy + 2) / 153) | 0;
+    const day = doy - (((153 * mp + 2) / 5) | 0) + 1;
+    const month = mp < 10 ? mp + 3 : mp - 9;
+    const year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+    if (year > 9999) return false;
+    const ms = rest % 1000;
+    rest = (rest / 1000) | 0;
+    const second = rest % 60;
+    rest = (rest / 60) | 0;
+    const minute = rest % 60;
+    const hour = (rest / 60) | 0;
+    out[0] = 48 + ((year / 1000) | 0);
+    out[1] = 48 + (((year / 100) | 0) % 10);
+    out[2] = 48 + (((year / 10) | 0) % 10);
+    out[3] = 48 + (year % 10);
+    out[4] = 45;
+    out[5] = 48 + ((month / 10) | 0);
+    out[6] = 48 + (month % 10);
+    out[7] = 45;
+    out[8] = 48 + ((day / 10) | 0);
+    out[9] = 48 + (day % 10);
+    out[10] = 116;
+    out[11] = 48 + ((hour / 10) | 0);
+    out[12] = 48 + (hour % 10);
+    out[13] = 58;
+    out[14] = 48 + ((minute / 10) | 0);
+    out[15] = 48 + (minute % 10);
+    out[16] = 58;
+    out[17] = 48 + ((second / 10) | 0);
+    out[18] = 48 + (second % 10);
+    out[19] = 46;
+    out[20] = 48 + ((ms / 100) | 0);
+    out[21] = 48 + (((ms / 10) | 0) % 10);
+    out[22] = 48 + (ms % 10);
+    out[23] = 122;
+    return true;
+  }
+
+  function dateScan(col: KeyColumn, token: string): (i: number) => boolean {
+    const data = col.data as ArrayLike<number>;
+    const length = token.length;
+    const needle: number[] = [];
+    for (let k = 0; k < length; k++) needle.push(token.charCodeAt(k));
+    const first = needle[0];
+    const text = new Uint8Array(24);
+    return function (i) {
+      const v = data[i];
+      if (v !== v) return false;
+      if (!isoCodes(v, text)) {
+        const s = numText(col, v);
+        return s !== null && s.toLowerCase().indexOf(token) !== -1;
+      }
+      for (let at = 0; at + length <= 24; at++) {
+        if (text[at] !== first) continue;
+        let k = 1;
+        while (k < length && text[at + k] === needle[k]) k++;
+        if (k === length) return true;
+      }
+      return false;
     };
   }
 
@@ -217,19 +557,19 @@ export function pipelineCore(): PipelineCore {
       if (!col) continue;
       predicates.push(
         f.kind === 'text'
-          ? textPredicate(col, f)
+          ? textPredicate(col, f, request.rowCount)
           : f.kind === 'set'
             ? setPredicate(col, f)
             : numberPredicate(col, f),
       );
     }
     if (request.quick) {
-      const cols: KeyColumn[] = [];
+      const cols: StoredColumn[] = [];
       for (let k = 0; k < request.quickCols.length; k++) {
         const col = store[request.quickCols[k]];
         if (col) cols.push(col);
       }
-      const quick = quickPredicate(cols, request.quick);
+      const quick = quickPredicate(cols, request.quick, request.rowCount);
       if (quick) predicates.push(quick);
     }
     if (predicates.length === 0) return null;
@@ -275,29 +615,28 @@ export function pipelineCore(): PipelineCore {
       }
       compare = collator.compare;
     }
-    const data = col.data as ArrayLike<string | null>;
-    const ranks = new Map<string, number>();
-    const distinct: string[] = [];
-    for (let i = 0; i < rowCount; i++) {
-      const s = data[i];
-      if (s === null || s === undefined || s === '') continue;
-      if (!ranks.has(s)) {
-        ranks.set(s, 0);
-        distinct.push(s);
-      }
-    }
-    distinct.sort(compare);
+    // Rank the distinct strings, then give every row the rank of its string.
+    dictOf(col, rowCount, true);
+    const dict = col.dict as string[];
+    const codes = col.codes as Uint32Array;
+    const sorted = dict.slice(1);
+    // Code-unit order first, natively. For 'binary' that is the result; for the collations it
+    // is a cheap head start, since the collator then sorts mostly ordered input with far fewer
+    // comparisons. The outcome is the same either way: ranks depend only on the collation.
+    sorted.sort();
+    if (collation !== 'binary') sorted.sort(compare);
+    const codeOf = new Map<string, number>();
+    for (let d = 1; d < dict.length; d++) codeOf.set(dict[d], d);
+    const rankOf = new Float64Array(dict.length);
+    rankOf[0] = NaN;
     // Strings the collation treats as equal share a rank, which keeps the sort stable for them.
     let rank = 0;
-    for (let j = 0; j < distinct.length; j++) {
-      if (j > 0 && compare(distinct[j - 1], distinct[j]) !== 0) rank++;
-      ranks.set(distinct[j], rank);
+    for (let j = 0; j < sorted.length; j++) {
+      if (j > 0 && (collation === 'binary' || compare(sorted[j - 1], sorted[j]) !== 0)) rank++;
+      rankOf[codeOf.get(sorted[j]) as number] = rank;
     }
     const keys = new Float64Array(rowCount);
-    for (let i = 0; i < rowCount; i++) {
-      const s = data[i];
-      keys[i] = s === null || s === undefined || s === '' ? NaN : (ranks.get(s) as number);
-    }
+    for (let i = 0; i < rowCount; i++) keys[i] = rankOf[codes[i]];
     col.rank = keys;
     col.rankLocale = rankKey;
     return keys;
@@ -498,6 +837,16 @@ export function pipelineCore(): PipelineCore {
     setColumn: function (id, column) {
       store[id] = column;
     },
+    appendColumn: function (id, rowCount, at, rows) {
+      let col = store[id];
+      if (!col || at === 0) {
+        col = { kind: 's', type: 'text', data: [] };
+        store[id] = col;
+      }
+      // Parts arrive in order, so the column grows to `rowCount` without ever having holes.
+      const data = col.data as Array<string | null>;
+      for (let j = 0; j < rows.length && at + j < rowCount; j++) data[at + j] = rows[j];
+    },
     reset: function () {
       store = Object.create(null);
     },
@@ -516,6 +865,7 @@ export function workerSource(): string {
     pipelineCore.toString() +
     ')();onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
+    'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows);' +
     'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="run"){try{var r=core.run(m.req);' +
     'postMessage({id:m.id,index:r.index},r.index?[r.index.buffer]:[])}' +
