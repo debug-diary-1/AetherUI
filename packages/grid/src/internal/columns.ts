@@ -61,6 +61,10 @@ function bool(value: unknown, fallback: boolean, what: string): boolean {
   return fallback;
 }
 
+/** Columns that were told that they ask for both kinds of span; the console lists this many. */
+const MAX_BOTH_WARNINGS = 16;
+const saidBoth = new Set<string>();
+
 function normalizeColumn(input: unknown, position: number): Col | null {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     warn(`columns[${position}] is not an object and was ignored`);
@@ -165,6 +169,24 @@ function normalizeColumn(input: unknown, position: number): Col | null {
       readOnlyField = raw.readOnlyField.slice(0, MAX_TEXT);
     } else warn(`column "${id}": readOnlyField must be a field name`);
   }
+  // --- cell spanning slice. A cell spans rows or columns, never both, and the columns win:
+  // a cell that is wide in a row is not merged with the rows around it. Said once per column.
+  const rowSpan = normalizeRowSpan(raw.rowSpan, id);
+  const colSpan = normalizeColSpan(raw.colSpan, id, type);
+  if (rowSpan && colSpan && !saidBoth.has(id)) {
+    if (saidBoth.size < MAX_BOTH_WARNINGS) {
+      saidBoth.add(id);
+      warn(
+        colSpan.field === null && colSpan.rules.length === 0
+          ? `column "${id}" has rowSpan and colSpan: every cell covers ${colSpan.count} columns, so rowSpan has no effect`
+          : `column "${id}" has rowSpan and colSpan: colSpan wins, a cell that covers several columns in a row is not merged with the rows around it`,
+      );
+    } else {
+      warn(
+        `more than ${MAX_BOTH_WARNINGS} columns have rowSpan and colSpan: colSpan wins in each of them; the others are not listed`,
+      );
+    }
+  }
   return {
     id,
     field,
@@ -198,8 +220,8 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     // --- quick slice
     filterMode: filterMode(raw.filterMode, id),
     // --- cell spanning slice
-    rowSpan: normalizeRowSpan(raw.rowSpan, id),
-    colSpan: normalizeColSpan(raw.colSpan, id, type),
+    rowSpan,
+    colSpan,
     // Components slice: references to registered components, as data.
     headerCell: normalizeRef(raw.headerCell, `column "${id}".headerCell`),
     filterPanel: normalizeRef(raw.filterPanel, `column "${id}".filterPanel`),

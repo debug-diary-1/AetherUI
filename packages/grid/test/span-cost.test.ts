@@ -464,7 +464,10 @@ describe('<ae-grid> cell spanning: within the budget nothing changes', () => {
       });
       await frame();
     });
-    expect(seen.filter((text) => text.includes('Span'))).to.deep.equal([]);
+    // No cut is reported (that the column asks for both kinds of span is another matter).
+    expect(
+      seen.filter((text) => text.includes('Span') && !text.includes('rowSpan and colSpan')),
+    ).to.deep.equal([]);
     expect(grid.getCellSpan(5, 'region')?.rowSpan).to.equal(8192);
     expect(grid.getCellSpan(8192, 'region')?.rowSpan).to.equal(1808);
     expect(grid.getCellSpan(8500, 'kind')).to.deep.equal({
