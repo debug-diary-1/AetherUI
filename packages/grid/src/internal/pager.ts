@@ -61,7 +61,13 @@ export function pagerBar(
   let shown: PagerState | null = null;
 
   const sizeLabel = h('label', 'pager-size-label', { for: `${id}-size` }, msg('pagerPageSize'));
-  const size = h('select', 'popup-input pager-size', { part: 'pager-size', id: `${id}-size` });
+  // Named by itself too: a narrow grid does not show the label, and a label that is not shown
+  // names nothing for some readers of the page.
+  const size = h('select', 'popup-input pager-size', {
+    part: 'pager-size',
+    id: `${id}-size`,
+    'aria-label': msg('pagerPageSize'),
+  });
   const sizeBox = h('span', 'pager-group pager-size-box');
   sizeBox.append(sizeLabel, size);
   size.addEventListener('change', () => {

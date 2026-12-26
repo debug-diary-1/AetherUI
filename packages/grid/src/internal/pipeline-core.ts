@@ -1622,23 +1622,185 @@ export function pipelineCore(): PipelineCore {
   const partials = new Float64Array(128);
   /** Number of non-empty values the last summation saw. */
   let seen = 0;
+  /**
+   * The last sum is beyond the range of a double although no value is infinite; `beyondMean`
+   * is then the exact mean of the values, which may well be in range.
+   */
+  let beyond = false;
+  let beyondMean = NaN;
+
+  // Sums near the largest double. Two partial sums of 2^1023 or more add up to Infinity, and
+  // from then on the partials hold Infinity and NaN, never cancel, and grow by one with every
+  // value: a sum of n such values took n * n steps. From the first value or partial sum of 2^1022
+  // or more, the summation therefore goes on in a form that cannot overflow: every double is a
+  // whole number of 2^-1074, so the values are added as integers, in one slot per exponent, and
+  // the slots are folded into one BigInt at the end. That is exact for any values and any number
+  // of them, and it is linear.
+  const WIDE = 4.49423283715579e307; // 2^1022
+  const wideFloat = new Float64Array(1);
+  const wideWords = new Uint32Array(wideFloat.buffer);
+  wideFloat[0] = 1;
+  /** Which of the two words holds sign and exponent (it depends on the byte order). */
+  const wideTop = wideWords[1] === 0x3ff00000 ? 1 : 0;
+  const wideLow = 1 - wideTop;
+  /** Per exponent: the sum of the upper 21 and of the lower 32 bits of the significands. */
+  let wideHi: Float64Array | null = null;
+  let wideLo: Float64Array | null = null;
+  let wideMark: Uint8Array | null = null;
+  /** The exponents that hold something, in the order they were first used. */
+  let wideUsed: Int32Array | null = null;
+  let wideCount = 0;
+  /** Values added since the slots were folded: a slot stays exact for 2^20 of them. */
+  let wideHeld = 0;
+  /** The folded slots, in units of 2^-1074. */
+  let wideTotal = BigInt(0);
+  const wideWord = BigInt(4294967296);
+
+  function wideAdd(x: number): void {
+    const hi = wideHi as Float64Array;
+    const lo = wideLo as Float64Array;
+    wideFloat[0] = x;
+    const word = wideWords[wideTop];
+    let e = (word >>> 20) & 0x7ff;
+    let top = word & 0xfffff;
+    // A subnormal has the exponent of the smallest normal number and no leading one.
+    if (e === 0) e = 1;
+    else top += 0x100000;
+    if ((wideMark as Uint8Array)[e] === 0) {
+      (wideMark as Uint8Array)[e] = 1;
+      (wideUsed as Int32Array)[wideCount++] = e;
+    }
+    if (word >>> 31 !== 0) {
+      hi[e] -= top;
+      lo[e] -= wideWords[wideLow];
+    } else {
+      hi[e] += top;
+      lo[e] += wideWords[wideLow];
+    }
+    if (++wideHeld === 1048576) wideFold();
+  }
+
+  function wideFold(): void {
+    const hi = wideHi as Float64Array;
+    const lo = wideLo as Float64Array;
+    const used = wideUsed as Int32Array;
+    const none = BigInt(0);
+    for (let i = 0; i < wideCount; i++) {
+      const e = used[i];
+      const part = BigInt(hi[e]) * wideWord + BigInt(lo[e]);
+      if (part !== none) wideTotal += part << BigInt(e - 1);
+      hi[e] = 0;
+      lo[e] = 0;
+      (wideMark as Uint8Array)[e] = 0;
+    }
+    wideCount = 0;
+    wideHeld = 0;
+  }
+
+  /** 2^k as a double, written bit by bit so that it is exact down to the smallest one. */
+  function widePower(k: number): number {
+    if (k > 1023) return Infinity;
+    if (k >= -1022) {
+      wideWords[wideTop] = (k + 1023) << 20;
+      wideWords[wideLow] = 0;
+    } else {
+      const bit = k + 1074;
+      wideWords[wideTop] = bit >= 32 ? 1 << (bit - 32) : 0;
+      wideWords[wideLow] = bit >= 32 ? 0 : (1 << bit) >>> 0;
+    }
+    return wideFloat[0];
+  }
+
+  /**
+   * `magnitude * 2^scale` (and a little more when `sticky`), rounded once to the nearest double,
+   * ties to even: Infinity from 2^1024 - 2^970 on, as IEEE 754 rounds.
+   */
+  function wideRound(magnitude: bigint, scale: number, sticky: boolean): number {
+    if (magnitude === BigInt(0)) return 0;
+    // 53 bits are kept, fewer where the result is subnormal.
+    let shift = magnitude.toString(2).length - 53;
+    if (shift < -1074 - scale) shift = -1074 - scale;
+    if (shift <= 0) return Number(magnitude) * widePower(scale);
+    const one = BigInt(1);
+    const by = BigInt(shift);
+    let top = magnitude >> by;
+    const rest = magnitude - (top << by);
+    const half = one << BigInt(shift - 1);
+    if (rest > half || (rest === half && (sticky || (top & one) === one))) top += one;
+    return Number(top) * widePower(scale + shift);
+  }
+
+  /**
+   * The summation of `exactSum`, continued without overflow: the `np` partial sums so far and
+   * the values of `rows[at..to)`.
+   */
+  function wideSum(
+    data: ArrayLike<number>,
+    rows: Uint32Array,
+    at: number,
+    to: number,
+    np: number,
+    infinite: number,
+    count: number,
+  ): number {
+    if (!wideHi) {
+      wideHi = new Float64Array(2048);
+      wideLo = new Float64Array(2048);
+      wideMark = new Uint8Array(2048);
+      wideUsed = new Int32Array(2048);
+    }
+    wideTotal = BigInt(0);
+    for (let j = 0; j < np; j++) wideAdd(partials[j]);
+    for (let i = at; i < to; i++) {
+      const x = data[rows[i]];
+      if (x !== x) continue;
+      count++;
+      if (x === Infinity || x === -Infinity) infinite += x;
+      else wideAdd(x);
+    }
+    wideFold();
+    const total = wideTotal;
+    wideTotal = BigInt(0);
+    seen = count;
+    // Infinity, -Infinity, or NaN when both occur.
+    if (infinite !== 0) return infinite;
+    const negative = total < BigInt(0);
+    const magnitude = negative ? -total : total;
+    const sum = wideRound(magnitude, -1074, false);
+    if (sum === Infinity) {
+      // The sum has no double; the mean of the same values has one.
+      const scaled = magnitude << BigInt(64);
+      const n = BigInt(count);
+      const quotient = scaled / n;
+      const mean = wideRound(quotient, -1138, quotient * n !== scaled);
+      beyond = true;
+      beyondMean = negative ? -mean : mean;
+    }
+    return negative ? -sum : sum;
+  }
 
   /**
    * The exact sum of the non-empty values of `rows[from..to)`, rounded once to a double
    * (Shewchuk's algorithm, as in Python's `math.fsum`). The result does not depend on row order.
+   * A sum beyond the range of a double is Infinity or -Infinity, as that rounding gives; partial
+   * sums beyond the range do not matter (`wideSum`).
    */
   function exactSum(data: ArrayLike<number>, rows: Uint32Array, from: number, to: number): number {
     let np = 0;
     let infinite = 0;
     let count = 0;
+    beyond = false;
     for (let i = from; i < to; i++) {
       let x = data[rows[i]];
       if (x !== x) continue;
-      count++;
       if (x === Infinity || x === -Infinity) {
+        count++;
         infinite += x;
         continue;
       }
+      // Below 2^1022 neither this addition nor the rounding at the end can overflow.
+      if (x >= WIDE || x <= -WIDE) return wideSum(data, rows, i, to, np, infinite, count);
+      count++;
       let k = 0;
       for (let j = 0; j < np; j++) {
         let y = partials[j];
@@ -1654,6 +1816,8 @@ export function pipelineCore(): PipelineCore {
       }
       partials[k] = x;
       np = k + 1;
+      // The largest partial sum is the last one.
+      if (x >= WIDE || x <= -WIDE) return wideSum(data, rows, i + 1, to, np, infinite, count);
     }
     seen = count;
     // Infinity, -Infinity, or NaN when both occur.
@@ -1674,15 +1838,6 @@ export function pipelineCore(): PipelineCore {
       const y = lo * 2;
       const x = hi + y;
       if (y === x - hi) hi = x;
-    }
-    if (hi !== hi || hi === Infinity || hi === -Infinity) {
-      // The exact sum is beyond the range of a double: report what plain addition gives.
-      let plain = 0;
-      for (let i = from; i < to; i++) {
-        const x = data[rows[i]];
-        if (x === x) plain += x;
-      }
-      return plain;
     }
     return hi;
   }
@@ -1780,7 +1935,9 @@ export function pipelineCore(): PipelineCore {
             }
           : function (from, to) {
               const sum = exactSum(numbers, rows, from, to);
-              return seen === 0 ? NaN : sum / seen;
+              if (seen === 0) return NaN;
+              // A sum that overflowed although every value is finite still has a mean.
+              return beyond ? beyondMean : sum / seen;
             };
     } else if (fn === 'count') {
       kernel = function (from, to) {

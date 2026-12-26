@@ -933,7 +933,9 @@ export function groupingLayer(): GroupingLayer {
     if (totalBand) {
       // An empty row group would be an ARIA error.
       totalBand.hidden = pin < 0;
-      h.setBand(TOTAL_BAND, pin < 0 ? 0 : h.metrics.height(pin), 0);
+      // With pages the total row is outside the page and has no height among its rows; the
+      // band needs the height the row has.
+      h.setBand(TOTAL_BAND, pin < 0 ? 0 : (h.metrics.whole ?? h.metrics).height(pin), 0);
     }
     h.setBandRow(TOTAL_BAND, pin);
     return pin;

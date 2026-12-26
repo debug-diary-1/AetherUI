@@ -339,7 +339,8 @@ describe('ae-grid row features', () => {
       pointer(handle(grid, 2), 'pointerdown', start.left + 5, start.top + 5);
       pointer(window, 'pointermove', start.left + 5, start.top + 30);
       pointer(window, 'pointermove', start.left + 5, bottom - 4);
-      for (let i = 0; i < 20 && viewport(grid).scrollTop < 300; i++) {
+      // The rows start to scroll once the pointer has stayed at the edge for a moment.
+      for (let i = 0; i < 60 && viewport(grid).scrollTop < 300; i++) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
         pointer(window, 'pointermove', start.left + 5, bottom - 4);
       }

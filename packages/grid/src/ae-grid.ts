@@ -2209,6 +2209,14 @@ export class AeGrid extends LitElement {
   private _pagingLayer: PaginationLayer | null = null;
   /** The page the scroll position was last set for; 0 without pagination. */
   private _pageShown = 0;
+  /**
+   * A page that fits the height (`pageSize: 'auto'`) is fitted again, inside the same paint,
+   * when sizing the rows changed the height it was fitted to: how deep that is, and the
+   * smallest size it gave.
+   */
+  private _fitPass = 0;
+  private _fitLeast = Infinity;
+  private _refits = 0;
 
   /** The pagination layer (internal/pagination.ts). */
   private get _paging(): PaginationLayer {
@@ -4236,7 +4244,16 @@ export class AeGrid extends LitElement {
       this._metricsTick++;
     }
     // Quick slice: with pagination only the rows of one page have a place.
-    const page = this._paging.window(this._view, this._bodyHeight, this._rowHeight);
+    // A page that fits the height: fitted to the height the rows have at this moment. In a
+    // third pass it may not grow again, so a scrollbar that comes and goes with the last row
+    // cannot keep the passes going.
+    const fitHeight = this._bodyHeight;
+    const page = this._paging.window(
+      this._view,
+      fitHeight,
+      this._rowHeight,
+      this._fitPass >= 2 ? this._fitLeast : undefined,
+    );
     const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}|${page ? `${page.first}:${page.last}` : ''}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
@@ -4302,6 +4319,19 @@ export class AeGrid extends LitElement {
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
     this._measure();
+    // Quick slice: so the height the page was fitted to may be another now (a horizontal
+    // scrollbar takes its height from the rows). The measure above has taken the new height in,
+    // and the resize observer will find nothing changed, so the page is fitted again here.
+    if (page && this._paging.fitted && this._bodyHeight !== fitHeight && this._fitPass < 2) {
+      const size = this._paging.info()?.pageSize ?? Infinity;
+      this._fitLeast = this._fitPass === 0 ? size : Math.min(this._fitLeast, size);
+      this._fitPass++;
+      try {
+        this._syncGeometry();
+      } finally {
+        this._fitPass--;
+      }
+    }
   }
 
   /** The interface layers work against (see GridHost in internal/contracts.ts). */
@@ -4574,6 +4604,9 @@ export class AeGrid extends LitElement {
       },
       // Quick slice
       isRowSelected: (sourceIndex) => grid._isSelected(sourceIndex),
+      rowsMoved: (moved) => {
+        if (!grid._rowId) grid._detail.rowsMoved(moved);
+      },
       // Cell spanning, PDF and notes-in-exports slice
       get spans() {
         return grid._spans;
@@ -4661,6 +4694,8 @@ export class AeGrid extends LitElement {
     this._setSource();
     for (const index of selected) this._selection.set(moved(index), true);
     this._selection.anchor = anchor >= 0 ? moved(anchor) : anchor;
+    // Master/detail: where a row's id is its index, an open detail goes with its row.
+    if (!this._rowId) this._detail.rowsMoved(moved);
     this._selectionVersion++;
     if (active >= 0) {
       this._activeSource = moved(active);
@@ -4761,6 +4796,18 @@ export class AeGrid extends LitElement {
       });
     }
     for (const layer of this._layers) layer.afterPaint?.(window);
+    // Quick slice: a layer may have taken height from the rows in `afterPaint` (a status bar
+    // that appears). A page that fits the height is fitted to what is left before the paint is
+    // over, not when the resize observer gets its turn.
+    if (this._paging.fitted && this._refits < 2 && this._measure()) {
+      this._refits++;
+      try {
+        this._paint();
+      } finally {
+        this._refits--;
+      }
+      return;
+    }
     if (this._pipeline.calcBudget(null) > 0 && !this._calcRepaint) {
       this._calcRepaint = setTimeout(() => {
         this._calcRepaint = 0;
