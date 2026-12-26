@@ -1472,6 +1472,30 @@ const describeCut = (event) => {
   );
 };
 
+/**
+ * Replace `navigator.clipboard` for the length of a play and record what is written.
+ * Returns the function that puts the browser's own clipboard back.
+ */
+function replaceClipboard(written) {
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
+  const stand = {
+    async write(items) {
+      written.push(items);
+    },
+    async writeText(text) {
+      written.push(text);
+    },
+  };
+  Object.defineProperty(Navigator.prototype, 'clipboard', {
+    configurable: true,
+    get: () => stand,
+  });
+  return () => {
+    if (original) Object.defineProperty(Navigator.prototype, 'clipboard', original);
+    else delete Navigator.prototype.clipboard;
+  };
+}
+
 export const Cut = {
   parameters: {
     docs: {
@@ -1519,28 +1543,38 @@ export const Cut = {
     await grid.whenIdle();
     const before = [1, 2].map((index) => ({ ...grid.getRow(index).data }));
 
-    let detail;
-    grid.addEventListener('ae-grid-cut', (event) => (detail = event.detail), { once: true });
-    await userEvent.click(button(canvasElement, 'Cut the selection'));
-    await waitFor(() => expect(detail).toBeTruthy());
-    await grid.whenIdle();
+    // The play stands in for the system clipboard, so it does not depend on the clipboard
+    // permission of the browser it runs in (a test browser may refuse it, or never answer).
+    const written = [];
+    const restoreClipboard = replaceClipboard(written);
+    try {
+      let detail;
+      grid.addEventListener('ae-grid-cut', (event) => (detail = event.detail), { once: true });
+      await userEvent.click(button(canvasElement, 'Cut the selection'));
+      await waitFor(() => expect(detail).toBeTruthy());
+      await grid.whenIdle();
 
-    // Eight cells were copied; the order numbers and the required cities are never emptied.
-    await expect(detail.cellCount).toBe(8);
-    await expect(grid.getRow(1).data.id).toBe(before[0].id);
-    await expect(grid.getRow(1).data.city).toBe(before[0].city);
-    await expect(grid.getRow(2).data.city).toBe(before[1].city);
-    // The other four are emptied only if the copy reached the clipboard.
-    await expect(detail.cleared).toBe(detail.written ? 4 : 0);
-    await expect(Boolean(grid.getRow(1).data.customer)).toBe(!detail.written);
-    await expect(grid.getRow(2).data.quantity === before[1].quantity).toBe(!detail.written);
+      // Eight cells were copied; the order numbers and the required cities are never emptied.
+      await expect(detail.cellCount).toBe(8);
+      await expect(detail.written).toBe(true);
+      await expect(written).toHaveLength(1);
+      await expect(grid.getRow(1).data.id).toBe(before[0].id);
+      await expect(grid.getRow(1).data.city).toBe(before[0].city);
+      await expect(grid.getRow(2).data.city).toBe(before[1].city);
+      // The other four reached the clipboard and are emptied.
+      await expect(detail.cleared).toBe(4);
+      await expect(Boolean(grid.getRow(1).data.customer)).toBe(false);
+      await expect(grid.getRow(2).data.quantity === before[1].quantity).toBe(false);
 
-    // The cut is one undo step.
-    await userEvent.click(button(canvasElement, 'Undo'));
-    await grid.whenIdle();
-    await expect(grid.getRow(1).data).toEqual(before[0]);
-    await expect(grid.getRow(2).data).toEqual(before[1]);
-    await expect(statusOf(canvasElement)).toHaveTextContent('Undone');
+      // The cut is one undo step.
+      await userEvent.click(button(canvasElement, 'Undo'));
+      await grid.whenIdle();
+      await expect(grid.getRow(1).data).toEqual(before[0]);
+      await expect(grid.getRow(2).data).toEqual(before[1]);
+      await expect(statusOf(canvasElement)).toHaveTextContent('Undone');
+    } finally {
+      restoreClipboard();
+    }
   },
 };
 

@@ -261,6 +261,58 @@ describe('ae-grid fixes: cut', () => {
     expect(inField.clipboardData?.getData('text/plain')).to.equal('');
   });
 
+  it('cuts ranges set from code when no cell has had focus yet', async () => {
+    const { grid, data } = await mountCut();
+    const cuts: AeGridCutEventDetail[] = [];
+    grid.addEventListener('ae-grid-cut', (e) => cuts.push((e as CustomEvent).detail));
+    // No focusCell(): the grid has ranges, and its active cell is still a header.
+    grid.ranges = [{ startRow: 3, endRow: 4, startColumn: 'name', endColumn: 'code' }];
+    await grid.whenIdle();
+    expect(grid.activeCell?.rowIndex).to.equal(-1);
+
+    const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
+    let written = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        async writeText(text: string) {
+          written = text;
+        },
+      },
+    });
+    try {
+      const result = await grid.cut();
+      // What was copied is what is emptied: the copy does not need an active cell, so the
+      // clearing must not either.
+      expect(written).to.equal('name 3\t30\tC3\nname 4\t40\tC4');
+      expect(result).to.deep.include({
+        cellCount: 6,
+        written: true,
+        cleared: 4,
+        requested: 4,
+        readOnly: 2,
+        required: 0,
+      });
+      expect(data.slice(3, 5).map((row) => [row.name, row.qty, row.code])).to.deep.equal([
+        ['', null, 'C3'],
+        ['', null, 'C4'],
+      ]);
+      expect(cuts).to.have.length(1);
+      expect(cuts[0]).to.deep.include({ cleared: 4, readOnly: 2, source: 'api' });
+      expect(live()).to.contain('Cut 4 cells');
+      // One undo step, as with a focused cell.
+      expect(grid.undo()).to.equal(true);
+      await grid.whenIdle();
+      expect(data.slice(3, 5).map((row) => [row.name, row.qty])).to.deep.equal([
+        ['name 3', 30],
+        ['name 4', 40],
+      ]);
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+      if (original) Object.defineProperty(Navigator.prototype, 'clipboard', original);
+    }
+  });
+
   it('refuses a selection that is too large to clear, without copying half a cut', async function () {
     this.timeout(30_000);
     const n = 60_000;
