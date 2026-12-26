@@ -11502,5 +11502,2900 @@
       "issuePaths": ["$.root.props.view.pinnedRows.top[0]"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "grid-pages",
+    "prompt": "Show the orders 25 to a page, with a choice of page sizes.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": {
+            "pageSize": 25,
+            "pageSizes": [25, 50, 100]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-pages-saved-view",
+    "prompt": "Restore a saved view: sorted by amount, on the second page of two rows each, and report when the user turns the page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": {
+            "pageSize": 2
+          },
+          "view": {
+            "sort": [
+              {
+                "column": "amount",
+                "direction": "desc"
+              }
+            ],
+            "pagination": {
+              "page": 2
+            }
+          }
+        },
+        "actions": {
+          "ae-grid-view-change": "orders-view-changed"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-view-changed"]
+    }
+  },
+  {
+    "id": "grid-chart-by-region",
+    "prompt": "Chart amount and units by region as columns, with the numbers as a table, and let the user add charts.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charting": true,
+          "charts": [
+            {
+              "id": "by-region",
+              "type": "column",
+              "category": "region",
+              "series": ["amount", "units"],
+              "aggregate": "sum",
+              "order": "value",
+              "title": "Amount and units by region",
+              "table": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-chart-count-and-pivot",
+    "prompt": "Count the orders per status as a pie, and chart the totals of a pivot by region.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "sum"
+              }
+            ]
+          },
+          "charts": [
+            {
+              "id": "per-status",
+              "type": "pie",
+              "category": "status",
+              "series": ["id"],
+              "aggregate": "count"
+            },
+            {
+              "id": "totals",
+              "type": "bar",
+              "source": "pivot",
+              "series": ["pivot:total:amount:sum"]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-merged-cells",
+    "prompt": "Merge equal regions into one cell and let a blocked status cover the next column.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region",
+              "rowSpan": true
+            },
+            {
+              "id": "status",
+              "header": "Status",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "blocked"
+                    },
+                    "span": 2
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-combined-filter-top-groups",
+    "prompt": "Keep open and blocked orders above 500 and show the two regions with the largest amount.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "filterMode": "both"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "combined",
+              "condition": {
+                "kind": "number",
+                "op": "gt",
+                "value": 500
+              },
+              "set": {
+                "kind": "set",
+                "values": [1200, 560, 4100]
+              }
+            }
+          },
+          "group": [
+            {
+              "column": "region",
+              "orderBy": "aggregate",
+              "orderColumn": "amount",
+              "direction": "desc",
+              "limit": 2,
+              "limitScope": "level"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-sparkline-points-row-drop",
+    "prompt": "Show a trend per order with its lowest and highest point marked, and let rows be dropped on the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            },
+            {
+              "id": "trend",
+              "header": "Trend",
+              "cell": {
+                "kind": "sparkline",
+                "variant": "column",
+                "points": ["min", "max"],
+                "axis": true,
+                "tooltip": true
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3,
+              "trend": "3,5,-4,8"
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2,
+              "trend": "3,5,-4,8"
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7,
+              "trend": "3,5,-4,8"
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9,
+              "trend": "3,5,-4,8"
+            }
+          ],
+          "rowDrop": true,
+          "rowDrag": true,
+          "editMode": "apply",
+          "clipboardOptions": {
+            "notes": true,
+            "spans": true
+          },
+          "contextMenu": {
+            "items": ["copy", "exportPdf", "separator", "chartColumn"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-page-size-property",
+    "prompt": "Show 25 rows a page with the pageSize property.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pageSize": 25
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.pageSize"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-page",
+    "prompt": "Open the saved view on page 2 with view.page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": true,
+          "view": {
+            "page": 2
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.view.page"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-remote-pagination",
+    "prompt": "Ask the server for pages of 50 rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "remote": {
+            "pagination": {
+              "pageSize": 50
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.remote"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-page-next-to-view",
+    "prompt": "Start on page 3 and also apply a saved view.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": {
+            "pageSize": 1,
+            "page": 3
+          },
+          "view": {
+            "sort": [
+              {
+                "column": "amount",
+                "direction": "asc"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.view"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-page-size-over-limit",
+    "prompt": "Show two million rows a page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": {
+            "pageSize": 2000000
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.pagination.pageSize"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-custom-editor",
+    "prompt": "Edit the amount with the page's own slider editor.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "editable": true,
+              "editor": {
+                "kind": "custom",
+                "name": "slider",
+                "params": {
+                  "max": 5000
+                }
+              }
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property", "unknown-property"],
+      "issuePaths": [
+        "$.root.props.columns[3].editor.kind",
+        "$.root.props.columns[3].editor.name",
+        "$.root.props.columns[3].editor.params"
+      ],
+      "issueCount": 3
+    }
+  },
+  {
+    "id": "reject-grid-custom-filter",
+    "prompt": "Filter the amount with the page's slider panel, falling back to a number filter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "filters": {
+            "amount": {
+              "kind": "custom",
+              "name": "slider",
+              "model": {
+                "min": 500
+              },
+              "filter": {
+                "kind": "number",
+                "op": "gte",
+                "value": 500
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.filters.amount.kind"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-header-component",
+    "prompt": "Give the amount column the page's unit switch in its header.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "headerCell": {
+                "kind": "custom",
+                "name": "unit-switch"
+              }
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.columns[3].headerCell"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-allow-custom-switch",
+    "prompt": "Turn on custom editors for the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "allowCustomEditors": true
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.allowCustomEditors"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-status-items-overlays",
+    "prompt": "Add a clock to the status bar.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "statusBar": true,
+          "statusItems": [
+            {
+              "kind": "custom",
+              "name": "clock",
+              "align": "end"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.statusItems"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-side-bar-custom-panel",
+    "prompt": "Add the page's notes panel to the side bar.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "sideBar": {
+            "panels": [
+              "columns",
+              {
+                "kind": "custom",
+                "name": "notes",
+                "id": "notes",
+                "label": "Notes"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.sideBar.panels[1].kind"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-menu-item-content",
+    "prompt": "Give a menu item the page's colour swatch.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "contextMenu": {
+            "items": [
+              {
+                "id": "colour",
+                "label": "Colour",
+                "content": {
+                  "kind": "custom",
+                  "name": "swatch"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.contextMenu.items[0].content"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-detail-remote",
+    "prompt": "Load the detail of a row from the server.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "detail": {
+            "template": "keyValue",
+            "fields": ["status"],
+            "remote": true
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.detail.remote"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-register-component",
+    "prompt": "Register a filter component from the document.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "registerFilter": {
+            "name": "slider",
+            "mount": "el => el.append(document.createElement(\"script\"))"
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.registerFilter"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-chart-without-id",
+    "prompt": "Chart the amount by region.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].id"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-chart-text-series",
+    "prompt": "Chart the status by region.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "status",
+              "type": "column",
+              "category": "region",
+              "series": ["status"]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].series[0]"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-chart-too-many-values",
+    "prompt": "Chart three series over two thousand categories.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "wide",
+              "type": "line",
+              "category": "id",
+              "series": ["amount", "units", "id"],
+              "aggregate": "count",
+              "maxCategories": 2000
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.charts[0]"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-charts-too-many",
+    "prompt": "Put nine charts under the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "c0",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c1",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c2",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c3",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c4",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c5",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c6",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c7",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            },
+            {
+              "id": "c8",
+              "type": "column",
+              "category": "region",
+              "series": ["amount"]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.charts"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-chart-event-action",
+    "prompt": "Call the model every time a chart is drawn.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "a",
+              "category": "region",
+              "series": ["amount"]
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-chart-render": "chart-drawn"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": ["$.root.actions.ae-grid-chart-render"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-page-change-action",
+    "prompt": "Call the model on every page turn with the page-change event.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": true
+        },
+        "actions": {
+          "ae-grid-page-change": "page-turned"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": ["$.root.actions.ae-grid-page-change"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-row-drop-action",
+    "prompt": "Send dropped rows to the model.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "rowDrop": true
+        },
+        "actions": {
+          "ae-grid-row-drop": "rows-dropped"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": ["$.root.actions.ae-grid-row-drop"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-span-work",
+    "prompt": "Merge five columns over rows and give five more columns twenty column-span rules each; the application supplies the rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sheet",
+          "columns": [
+            {
+              "id": "m0",
+              "rowSpan": {
+                "blanks": true
+              }
+            },
+            {
+              "id": "m1",
+              "rowSpan": {
+                "blanks": true
+              }
+            },
+            {
+              "id": "m2",
+              "rowSpan": {
+                "blanks": true
+              }
+            },
+            {
+              "id": "m3",
+              "rowSpan": {
+                "blanks": true
+              }
+            },
+            {
+              "id": "m4",
+              "rowSpan": {
+                "blanks": true
+              }
+            },
+            {
+              "id": "s0",
+              "colSpan": {
+                "rules": {
+                  "$repeat": {
+                    "count": 20,
+                    "value": {
+                      "when": {
+                        "kind": "text",
+                        "op": "equals",
+                        "value": "blocked"
+                      },
+                      "span": 2
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "s1",
+              "colSpan": {
+                "rules": {
+                  "$repeat": {
+                    "count": 20,
+                    "value": {
+                      "when": {
+                        "kind": "text",
+                        "op": "equals",
+                        "value": "blocked"
+                      },
+                      "span": 2
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "s2",
+              "colSpan": {
+                "rules": {
+                  "$repeat": {
+                    "count": 20,
+                    "value": {
+                      "when": {
+                        "kind": "text",
+                        "op": "equals",
+                        "value": "blocked"
+                      },
+                      "span": 2
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "s3",
+              "colSpan": {
+                "rules": {
+                  "$repeat": {
+                    "count": 20,
+                    "value": {
+                      "when": {
+                        "kind": "text",
+                        "op": "equals",
+                        "value": "blocked"
+                      },
+                      "span": 2
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "s4",
+              "colSpan": {
+                "rules": {
+                  "$repeat": {
+                    "count": 20,
+                    "value": {
+                      "when": {
+                        "kind": "text",
+                        "op": "equals",
+                        "value": "blocked"
+                      },
+                      "span": 2
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].rowSpan"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-col-span-over-limit",
+    "prompt": "Let a cell cover five thousand columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status",
+              "colSpan": 5000
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[2].colSpan"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-pivot-limit",
+    "prompt": "Show the top three regions of a pivot.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region",
+                "limit": 3
+              }
+            ],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "sum"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.pivot.rows[0].limit"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-row-drop-with-images",
+    "prompt": "Show a logo per order and let rows be dropped on the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            },
+            {
+              "id": "logo",
+              "cell": {
+                "kind": "image"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "rowDrop": true
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"],
+      "issuePaths": ["$.root.props.columns[5].cell"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-combined-in-advanced-filter",
+    "prompt": "Use a condition and a value list in the advanced filter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "advancedFilter": {
+            "op": "and",
+            "conditions": [
+              {
+                "column": "amount",
+                "kind": "combined",
+                "condition": {
+                  "kind": "number",
+                  "op": "gt",
+                  "value": 1
+                },
+                "set": {
+                  "kind": "set",
+                  "values": [1]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.advancedFilter.conditions[0].kind"],
+      "issueCount": 1
+    }
   }
 ]
