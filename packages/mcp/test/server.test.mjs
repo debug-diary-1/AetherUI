@@ -336,7 +336,7 @@ test('returns the grid contract with schemas, limits and a valid example documen
     ]) {
       assert.ok(!offered.some((event) => event.name === name), name);
     }
-    assert.deepEqual([component.events.length, offered.length], [46, 31]);
+    assert.deepEqual([component.events.length, offered.length], [47, 31]);
     assert.match(component.agent.hostOnly.remote, /row requests/);
     assert.deepEqual(
       {

@@ -2155,6 +2155,15 @@ export const componentCatalog = [
                   },
                   "live": {
                     "type": "boolean"
+                  },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
+                    "type": "boolean"
                   }
                 }
               },
@@ -2298,6 +2307,15 @@ export const componentCatalog = [
                   "live": {
                     "type": "boolean"
                   },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
+                    "type": "boolean"
+                  },
                   "source": {
                     "const": "range"
                   }
@@ -2439,6 +2457,15 @@ export const componentCatalog = [
                     }
                   },
                   "live": {
+                    "type": "boolean"
+                  },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
                     "type": "boolean"
                   },
                   "source": {
@@ -8883,6 +8910,15 @@ export const componentCatalog = [
                       },
                       "live": {
                         "type": "boolean"
+                      },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -9026,6 +9062,15 @@ export const componentCatalog = [
                       "live": {
                         "type": "boolean"
                       },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "type": "boolean"
+                      },
                       "source": {
                         "const": "range"
                       }
@@ -9167,6 +9212,15 @@ export const componentCatalog = [
                         }
                       },
                       "live": {
+                        "type": "boolean"
+                      },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
                         "type": "boolean"
                       },
                       "source": {

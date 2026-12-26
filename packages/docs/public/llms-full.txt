@@ -484,7 +484,7 @@ Events:
 - `ae-grid-cell-edit` (CustomEvent<AeGridCellEditEventDetail>): A cell value is about to change (editor commit, Delete, undo, redo); cancelable
 - `ae-grid-cell-focus` (CustomEvent<AeGridCellFocusEventDetail>): The active cell changed
 - `ae-grid-chart-change` (CustomEvent<AeGridChartChangeEventDetail>): A chart was created, changed or removed, or `charts` was assigned
-- `ae-grid-chart-render` (CustomEvent<AeGridChartRenderEventDetail>): A chart was drawn with new values
+- `ae-grid-chart-render` (CustomEvent<AeGridChartRenderEventDetail>): A chart was drawn: once per drawing, with new values or with the same values drawn another way
 - `ae-grid-column-group-toggle` (CustomEvent<AeGridColumnGroupToggleEventDetail>): A column group was collapsed or expanded
 - `ae-grid-column-move` (CustomEvent<AeGridColumnMoveEventDetail>): A column moved in the column order
 - `ae-grid-column-pin` (CustomEvent<AeGridColumnPinEventDetail>): A column was pinned or unpinned
@@ -500,6 +500,7 @@ Events:
 - `ae-grid-expand` (CustomEvent<AeGridExpandEventDetail>): A group, or all groups, were expanded or collapsed
 - `ae-grid-export` (CustomEvent<AeGridExportEventDetail>): An export finished
 - `ae-grid-export-progress` (CustomEvent<AeGridExportProgressEventDetail>): Progress of a long export or copy
+- `ae-grid-export-start` (CustomEvent<AeGridExportStartEventDetail>): Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export
 - `ae-grid-fill` (CustomEvent<AeGridFillEventDetail>): Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
 - `ae-grid-filter` (CustomEvent<AeGridFilterEventDetail>): Filters or the quick filter changed and were applied
 - `ae-grid-filter-values-request` (CustomEvent<AeGridFilterValuesRequestEventDetail>): Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
@@ -553,17 +554,23 @@ CSS parts:
 - `cell-rating`: Stars of a `rating` cell
 - `cell-sparkline`: Chart of a `sparkline` cell
 - `chart`: One chart: header, plot, legend, notes and table
-- `chart-dialog`: A chart shown in a dialog over the grid
+- `chart-dialog`: A chart that floats over the grid: a dialog that is not modal (`aria-modal="false"`)
 - `chart-dock`: The region that holds the charts under (`data-placement="below"`) or beside (`"side"`) the rows
+- `chart-filter`: The line under a chart that says which of its categories the grid is filtered to (`filterByCategory`)
+- `chart-filter-clear`: The button of that line: removes the filter of the chart's category column
 - `chart-header`: Title and tools of a chart
 - `chart-legend`: The legend of a chart
 - `chart-legend-item`: One entry of the legend (a toggle for a series)
-- `chart-mark`: A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it
+- `chart-mark`: A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 250 values: the one value the pointer or the keyboard is on
 - `chart-note`: What a chart leaves out (cut lists, values that cannot be drawn)
 - `chart-plot`: The focusable plot area of a chart
+- `chart-selection`: The dashed outline around the categories of a chart that the grid is filtered to
+- `chart-series`: The path that draws a whole series in a chart of more than 250 values
 - `chart-settings`: The settings form of a chart
 - `chart-svg`: The drawing of a chart
 - `chart-table`: The table of a chart's values
+- `chart-table-page`: A button of that bar (previous rows, next rows)
+- `chart-table-pages`: The bar under a table of more rows than are shown at once: the range and two buttons
 - `chart-table-wrap`: The scrollable region around the table of a chart's values
 - `chart-title`: Title of a chart
 - `chart-tools`: The controls of a chart (type, stacking, settings, table, downloads, placement, remove)
@@ -756,6 +763,26 @@ Example agent document:
       "ariaLabel": "Sales by region, first quarter",
       "rowId": "order",
       "selectionMode": "single",
+      "pagination": {
+        "pageSize": 25,
+        "pageSizes": [
+          25,
+          50,
+          100
+        ]
+      },
+      "charts": [
+        {
+          "id": "amount-by-region",
+          "type": "bar",
+          "category": "region",
+          "series": [
+            "amount"
+          ],
+          "title": "Amount by region",
+          "order": "value"
+        }
+      ],
       "columns": [
         {
           "id": "order",

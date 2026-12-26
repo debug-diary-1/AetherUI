@@ -2975,6 +2975,15 @@
                     },
                     "live": {
                       "type": "boolean"
+                    },
+                    "axis": {
+                      "enum": [
+                        "category",
+                        "time"
+                      ]
+                    },
+                    "filterByCategory": {
+                      "type": "boolean"
                     }
                   }
                 },
@@ -3118,6 +3127,15 @@
                     "live": {
                       "type": "boolean"
                     },
+                    "axis": {
+                      "enum": [
+                        "category",
+                        "time"
+                      ]
+                    },
+                    "filterByCategory": {
+                      "type": "boolean"
+                    },
                     "source": {
                       "const": "range"
                     }
@@ -3259,6 +3277,15 @@
                       }
                     },
                     "live": {
+                      "type": "boolean"
+                    },
+                    "axis": {
+                      "enum": [
+                        "category",
+                        "time"
+                      ]
+                    },
+                    "filterByCategory": {
                       "type": "boolean"
                     },
                     "source": {
@@ -9783,6 +9810,15 @@
                         },
                         "live": {
                           "type": "boolean"
+                        },
+                        "axis": {
+                          "enum": [
+                            "category",
+                            "time"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "type": "boolean"
                         }
                       }
                     },
@@ -9924,6 +9960,15 @@
                           }
                         },
                         "live": {
+                          "type": "boolean"
+                        },
+                        "axis": {
+                          "enum": [
+                            "category",
+                            "time"
+                          ]
+                        },
+                        "filterByCategory": {
                           "type": "boolean"
                         },
                         "source": {
@@ -10069,6 +10114,15 @@
                         "live": {
                           "type": "boolean"
                         },
+                        "axis": {
+                          "enum": [
+                            "category",
+                            "time"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "type": "boolean"
+                        },
                         "source": {
                           "const": "pivot"
                         }
@@ -10119,7 +10173,7 @@
         {
           "name": "ae-grid-chart-render",
           "type": "CustomEvent<AeGridChartRenderEventDetail>",
-          "description": "A chart was drawn with new values",
+          "description": "A chart was drawn: once per drawing, with new values or with the same values drawn another way",
           "action": false
         },
         {
@@ -10198,6 +10252,12 @@
           "name": "ae-grid-export-progress",
           "type": "CustomEvent<AeGridExportProgressEventDetail>",
           "description": "Progress of a long export or copy",
+          "action": false
+        },
+        {
+          "name": "ae-grid-export-start",
+          "type": "CustomEvent<AeGridExportStartEventDetail>",
+          "description": "Cancelable: a CSV, XLSX or PDF file is about to be built (`rowCount`, `columnCount`, for a PDF `pageCount`, and whether a limit will cut it); `preventDefault()` stops the export",
           "action": false
         },
         {
@@ -10436,11 +10496,19 @@
         },
         {
           "name": "chart-dialog",
-          "description": "A chart shown in a dialog over the grid"
+          "description": "A chart that floats over the grid: a dialog that is not modal (`aria-modal=\"false\"`)"
         },
         {
           "name": "chart-dock",
           "description": "The region that holds the charts under (`data-placement=\"below\"`) or beside (`\"side\"`) the rows"
+        },
+        {
+          "name": "chart-filter",
+          "description": "The line under a chart that says which of its categories the grid is filtered to (`filterByCategory`)"
+        },
+        {
+          "name": "chart-filter-clear",
+          "description": "The button of that line: removes the filter of the chart's category column"
         },
         {
           "name": "chart-header",
@@ -10456,7 +10524,7 @@
         },
         {
           "name": "chart-mark",
-          "description": "A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it"
+          "description": "A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 250 values: the one value the pointer or the keyboard is on"
         },
         {
           "name": "chart-note",
@@ -10465,6 +10533,14 @@
         {
           "name": "chart-plot",
           "description": "The focusable plot area of a chart"
+        },
+        {
+          "name": "chart-selection",
+          "description": "The dashed outline around the categories of a chart that the grid is filtered to"
+        },
+        {
+          "name": "chart-series",
+          "description": "The path that draws a whole series in a chart of more than 250 values"
         },
         {
           "name": "chart-settings",
@@ -10477,6 +10553,14 @@
         {
           "name": "chart-table",
           "description": "The table of a chart's values"
+        },
+        {
+          "name": "chart-table-page",
+          "description": "A button of that bar (previous rows, next rows)"
+        },
+        {
+          "name": "chart-table-pages",
+          "description": "The bar under a table of more rows than are shown at once: the range and two buttons"
         },
         {
           "name": "chart-table-wrap",
@@ -11829,6 +11913,26 @@
               "ariaLabel": "Sales by region, first quarter",
               "rowId": "order",
               "selectionMode": "single",
+              "pagination": {
+                "pageSize": 25,
+                "pageSizes": [
+                  25,
+                  50,
+                  100
+                ]
+              },
+              "charts": [
+                {
+                  "id": "amount-by-region",
+                  "type": "bar",
+                  "category": "region",
+                  "series": [
+                    "amount"
+                  ],
+                  "title": "Amount by region",
+                  "order": "value"
+                }
+              ],
               "columns": [
                 {
                   "id": "order",

@@ -3310,6 +3310,15 @@
                   },
                   "live": {
                     "type": "boolean"
+                  },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
+                    "type": "boolean"
                   }
                 }
               },
@@ -3469,6 +3478,15 @@
                   "live": {
                     "type": "boolean"
                   },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
+                    "type": "boolean"
+                  },
                   "source": {
                     "const": "range"
                   }
@@ -3626,6 +3644,15 @@
                     }
                   },
                   "live": {
+                    "type": "boolean"
+                  },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
                     "type": "boolean"
                   },
                   "source": {
@@ -10276,6 +10303,15 @@
                       },
                       "live": {
                         "type": "boolean"
+                      },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -10435,6 +10471,15 @@
                       "live": {
                         "type": "boolean"
                       },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "type": "boolean"
+                      },
                       "source": {
                         "const": "range"
                       }
@@ -10592,6 +10637,15 @@
                         }
                       },
                       "live": {
+                        "type": "boolean"
+                      },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
                         "type": "boolean"
                       },
                       "source": {

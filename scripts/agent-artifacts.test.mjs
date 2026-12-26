@@ -577,7 +577,7 @@ test('the grid contract screens every new kind of input and keeps noisy events o
     assert.ok(offered.includes(name), name);
   }
   // An event added to the grid is a decision: an action, or listed under nonActionEvents.
-  assert.equal(grid.events.length, 46, 'decide whether the new grid event may be an action');
+  assert.equal(grid.events.length, 47, 'decide whether the new grid event may be an action');
   assert.equal(offered.length, 31);
 });
 

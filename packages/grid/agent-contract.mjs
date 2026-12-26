@@ -1296,6 +1296,9 @@ const chartKeys = {
   patterns: boolean,
   hiddenSeries: chartSeries,
   live: boolean,
+  // Dates on a time scale; and a click on a value that filters the grid to its category.
+  axis: { enum: ['category', 'time'] },
+  filterByCategory: boolean,
 };
 /** A chart of the rows draws the columns it names: without `series` it would draw nothing. */
 const rowsChart = (source) => ({
@@ -1913,6 +1916,9 @@ export default {
     // which the view already reports (`ae-grid-view-change` with reason "charts").
     'ae-grid-chart-change',
     'ae-grid-chart-render',
+    // Fires before an export reads its rows, to be canceled, which an action cannot do. The
+    // export that was made is `ae-grid-export` (offered), with its format and row count.
+    'ae-grid-export-start',
   ],
 
   /** Keys of the public JSON types a document may not write, with reasons: defined above. */
@@ -1928,6 +1934,17 @@ export default {
         ariaLabel: 'Sales by region, first quarter',
         rowId: 'order',
         selectionMode: 'single',
+        pagination: { pageSize: 25, pageSizes: [25, 50, 100] },
+        charts: [
+          {
+            id: 'amount-by-region',
+            type: 'bar',
+            category: 'region',
+            series: ['amount'],
+            title: 'Amount by region',
+            order: 'value',
+          },
+        ],
         columns: [
           { id: 'order', header: 'Order', type: 'number', width: 90 },
           { id: 'region', header: 'Region', width: 140 },

@@ -3312,6 +3312,15 @@ export const agentUiSchema = {
                   },
                   "live": {
                     "type": "boolean"
+                  },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
+                    "type": "boolean"
                   }
                 }
               },
@@ -3471,6 +3480,15 @@ export const agentUiSchema = {
                   "live": {
                     "type": "boolean"
                   },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
+                    "type": "boolean"
+                  },
                   "source": {
                     "const": "range"
                   }
@@ -3628,6 +3646,15 @@ export const agentUiSchema = {
                     }
                   },
                   "live": {
+                    "type": "boolean"
+                  },
+                  "axis": {
+                    "enum": [
+                      "category",
+                      "time"
+                    ]
+                  },
+                  "filterByCategory": {
                     "type": "boolean"
                   },
                   "source": {
@@ -10278,6 +10305,15 @@ export const agentUiSchema = {
                       },
                       "live": {
                         "type": "boolean"
+                      },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -10437,6 +10473,15 @@ export const agentUiSchema = {
                       "live": {
                         "type": "boolean"
                       },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "type": "boolean"
+                      },
                       "source": {
                         "const": "range"
                       }
@@ -10594,6 +10639,15 @@ export const agentUiSchema = {
                         }
                       },
                       "live": {
+                        "type": "boolean"
+                      },
+                      "axis": {
+                        "enum": [
+                          "category",
+                          "time"
+                        ]
+                      },
+                      "filterByCategory": {
                         "type": "boolean"
                       },
                       "source": {
