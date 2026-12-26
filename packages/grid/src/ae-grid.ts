@@ -403,7 +403,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart detail-error - Server slice: message in a detail whose content could not be loaded
  * @csspart detail-retry - Server slice: button in such a detail that asks again
  * @csspart chart-dock - The region that holds the charts under (`data-placement="below"`) or beside (`"side"`) the rows
- * @csspart chart-dialog - A chart shown in a dialog over the grid
+ * @csspart chart-dialog - A chart that floats over the grid: a dialog that is not modal (`aria-modal="false"`)
  * @csspart chart - One chart: header, plot, legend, notes and table
  * @csspart chart-header - Title and tools of a chart
  * @csspart chart-title - Title of a chart
@@ -411,13 +411,16 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart chart-settings - The settings form of a chart
  * @csspart chart-plot - The focusable plot area of a chart
  * @csspart chart-svg - The drawing of a chart
- * @csspart chart-mark - A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it
+ * @csspart chart-mark - A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 1,000 values: the one value the pointer or the keyboard is on
+ * @csspart chart-series - The path that draws a whole series in a chart of more than 1,000 values
  * @csspart chart-legend - The legend of a chart
  * @csspart chart-legend-item - One entry of the legend (a toggle for a series)
  * @csspart chart-tooltip - The tooltip of the point under the pointer or reached with the keyboard
  * @csspart chart-note - What a chart leaves out (cut lists, values that cannot be drawn)
  * @csspart chart-table-wrap - The scrollable region around the table of a chart's values
  * @csspart chart-table - The table of a chart's values
+ * @csspart chart-table-pages - The bar under a table of more rows than are shown at once: the range and two buttons
+ * @csspart chart-table-page - A button of that bar (previous rows, next rows)
  * @csspart sparkline-tooltip - The tooltip of a sparkline point
  * @csspart header-group-row - A header row above the column header row: column groups, or the keys of a pivot
  * @csspart header-group-cell - The header cell of a column group or of a pivot key, spanning its columns

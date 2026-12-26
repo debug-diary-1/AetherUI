@@ -204,14 +204,29 @@ describe('ae-grid charts: what a chart says is what it draws', () => {
       await grid.whenIdle();
       expect(seen.log).to.deep.equal(['change', 'render']);
       expect(seen.renders[0].type).to.equal('bar');
-      // Two changes in one turn are two drawings: each is reported, in order, after both changes.
+      // The changes of one turn are one drawing, reported once, after both changes.
       seen.log.length = 0;
       seen.renders.length = 0;
       grid.updateChart('c', { stack: 'stacked' });
       grid.updateChart('c', { type: 'area' });
+      expect(seen.log).to.deep.equal(['change', 'change']);
       await grid.whenIdle();
-      expect(seen.log).to.deep.equal(['change', 'change', 'render', 'render']);
-      expect(seen.renders.map((detail) => detail.type)).to.deep.equal(['bar', 'area']);
+      expect(seen.log).to.deep.equal(['change', 'change', 'render']);
+      expect(seen.renders.map((detail) => detail.type)).to.deep.equal(['area']);
+      // A turn later, a change is a drawing of its own.
+      grid.updateChart('c', { title: 'Named' });
+      await grid.whenIdle();
+      grid.updateChart('c', { type: 'line' });
+      await grid.whenIdle();
+      expect(seen.log).to.deep.equal([
+        'change',
+        'change',
+        'render',
+        'change',
+        'render',
+        'change',
+        'render',
+      ]);
     });
 
     it('fires when the chart tools and the legend draw the chart again', async () => {

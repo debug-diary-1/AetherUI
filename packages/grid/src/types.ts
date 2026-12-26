@@ -2404,7 +2404,11 @@ export interface AeGridChart {
   maxCategories?: number;
   /** Heading of the chart and its accessible name; at most 200 characters. */
   title?: string;
-  /** Where the chart is shown: under the rows (default), beside them, or in a dialog over the grid. */
+  /**
+   * Where the chart is shown: under the rows (default), beside them, or floating over the grid
+   * in a dialog that is not modal (it takes no focus when it is shown from data; F6 leads into
+   * it from a cell and back, Escape inside docks it).
+   */
   placement?: 'below' | 'side' | 'dialog';
   /** Show the legend. Default true (a chart with one series has none). */
   legend?: boolean;

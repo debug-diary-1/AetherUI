@@ -47,6 +47,8 @@ export interface ChartViews {
   data(id: string): Promise<AeGridChartData | null>;
   export(id: string, options: unknown): Promise<Blob | null>;
   focus(id: string): boolean;
+  /** Focus to the first floating chart (the last for -1); false when no chart floats. */
+  float(step: 1 | -1): boolean;
   settled(): Promise<void> | null;
 }
 
@@ -148,6 +150,12 @@ export function chartsLayer(): ChartsLayer {
 
     afterPaint() {
       views?.afterPaint();
+    },
+
+    keydown(event) {
+      // F6 on a cell leads into the charts that float over the grid (Shift+F6: the last first).
+      if (event.key !== 'F6' || event.altKey || event.ctrlKey || event.metaKey) return false;
+      return views !== null && views.float(event.shiftKey ? -1 : 1);
     },
 
     viewState() {

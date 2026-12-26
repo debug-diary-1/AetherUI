@@ -582,11 +582,17 @@ export const DEFAULT_MESSAGES = {
   chartRole: 'chart',
   chartHint:
     'Arrow keys move between points, Up and Down change the series, Home and End go to the first and last point, Escape leaves the points',
+  chartFloatHint:
+    'A floating panel beside the grid. F6 moves between the grid and floating charts. Escape docks the chart.',
   chartPlotLabel: '{title}. {type}, {categories} categories, {series} series',
   chartPointLabel: '{category}, {series}: {value}',
   chartSliceLabel: '{category}: {value}, {share}',
   chartX: 'x',
   chartTableLabel: 'Data of {title}',
+  chartTablePages: 'Rows of the table',
+  chartTablePrevious: 'Previous rows',
+  chartTableNext: 'Next rows',
+  chartTableRows: 'Rows {from} to {to} of {total}',
   chartCategoryColumn: 'Category',
   chartCategoryNone: '(one point per row)',
   chartAggNone: 'none (one point per row)',

@@ -295,7 +295,10 @@ describe('ae-grid charts: large and hostile input', () => {
         expect(data.series.length).to.equal(50);
         // 50 series: 100 categories, however many were asked for.
         expect(data.categories.length).to.equal(100);
-        expect(marks(grid, id).length).to.equal(5000);
+        // Five thousand values are drawn, as one path per series: no element per value.
+        expect(marks(grid, id).length).to.equal(0);
+        expect(svgOf(grid, id).querySelectorAll('path.chart-series').length).to.equal(50);
+        expect(svgOf(grid, id).querySelectorAll('*').length < 500).to.equal(true);
         expect(data.truncated).to.equal(true);
         expect(noteOf(grid, id)).to.equal('Showing 100 of 3000 categories');
         // Ten thousand names, most of them of no column: cut before anything is looked up.

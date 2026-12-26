@@ -19,7 +19,7 @@ import { announce } from './announce.js';
 import type { ChartModel, ChartSeries } from './chart-data.js';
 import { chartData, computeChart } from './chart-data.js';
 import type { DrawOptions, DrawPaint, Drawn, DrawnMark, LegendEntry } from './chart-draw.js';
-import { CHART_COLORS, drawChart } from './chart-draw.js';
+import { CHART_COLORS, drawChart, shapePath } from './chart-draw.js';
 import type { ChartSpec } from './chart-spec.js';
 import {
   CHART_AGGREGATES,
@@ -34,7 +34,7 @@ import {
 import { adoptChartStyles } from './chart-styles.js';
 import type { ChartViews, ChartsApi } from './charts.js';
 import { chromeOf } from './chrome.js';
-import type { GridHost } from './contracts.js';
+import type { Col, GridHost } from './contracts.js';
 import type { MessageKey } from './messages.js';
 import { h } from './popup.js';
 import { warn } from './warn.js';
@@ -120,6 +120,11 @@ function fileName(input: string, extension: string): string {
   return name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
 }
 
+/** Cells of the table of a chart that are in the document at once: more rows are more pages. */
+const MAX_CHART_TABLE_CELLS = 1200;
+const MAX_TABLE_PAGE_ROWS = 200;
+const MIN_TABLE_PAGE_ROWS = 10;
+
 /** What of a chart decides its numbers: a change of anything else only draws again. */
 function dataKey(spec: ChartSpec): string {
   return JSON.stringify([
@@ -160,6 +165,48 @@ interface Panel {
   dialog: HTMLElement | null;
 }
 
+let numbersFor: string | undefined;
+let numbersMade: Record<'compact' | 'whole' | 'rounded' | 'small' | 'share', Intl.NumberFormat>;
+/** The number formats of the grid's locale, made once for it. */
+function numbers(locale: string | undefined): typeof numbersMade {
+  if (numbersMade && numbersFor === locale) return numbersMade;
+  const make = (options: Intl.NumberFormatOptions) => {
+    try {
+      return new Intl.NumberFormat(locale, options);
+    } catch {
+      return new Intl.NumberFormat(undefined, options);
+    }
+  };
+  numbersFor = locale;
+  numbersMade = {
+    compact: make({ notation: 'compact', maximumFractionDigits: 2 }),
+    whole: make({ maximumFractionDigits: 0 }),
+    // A column without a format shows its cells as they are stored. An aggregate is not a
+    // stored value (an average, a sum with the noise of binary fractions): it is rounded as
+    // the status bar rounds its aggregates, to four places, or four digits below one.
+    rounded: make({ maximumFractionDigits: 4, useGrouping: false }),
+    small: make({ maximumSignificantDigits: 4, useGrouping: false }),
+    share: make({ style: 'percent', maximumFractionDigits: 1 }),
+  };
+  return numbersMade;
+}
+
+// One chart is drawn per task, whichever grid of the page it belongs to: charts whose numbers
+// arrive together, or whose room changes together, take turns, so that what one task builds is
+// what one chart holds.
+const turns: Array<() => void> = [];
+let turnTaken = false;
+const nextTurn = (): void => {
+  turnTaken = false;
+  const job = turns.shift();
+  if (job) takeTurn(job);
+};
+function takeTurn(job: () => void): void {
+  turnTaken = true;
+  setTimeout(nextTurn, 0);
+  job();
+}
+
 export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
   const root = host.element.shadowRoot as ShadowRoot;
   adoptChartStyles(root);
@@ -171,8 +218,23 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     typeof matchMedia === 'function' ? matchMedia('(forced-colors: active)') : null;
   let seen: unknown[] = [];
   let textKey = '';
+  let textVersion = -1;
 
   const msg: GridHost['msg'] = (key, params, plural) => host.msg(key, params, plural);
+
+  /** Whether an element is among the grid's rows: a cell, not a control of the grid or the page. */
+  const viewportHolds = (element: HTMLElement): boolean => host.body.contains(element);
+
+  /**
+   * Focus to the floating chart after `from` in the order of the list (before it for -1), or to
+   * the first (the last) without `from`. False when there is none in that direction.
+   */
+  function floatFrom(from: Panel | null, step: 1 | -1): boolean {
+    const floating = [...panels.values()].filter((panel) => panel.dialog !== null);
+    const at = from ? floating.indexOf(from) : step > 0 ? -1 : floating.length;
+    const next = floating[at + step];
+    return next ? next.focus() : false;
+  }
   const rtl = () => getComputedStyle(host.element).direction === 'rtl';
 
   let narrow = false;
@@ -263,8 +325,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     let running = false;
     let again = false;
     let wait: { promise: Promise<void>; resolve(): void } | null = null;
-    /** Render events that are due once the change that caused their drawing has been reported. */
-    let reports = 0;
+    /** A drawing that waits for its turn. */
+    let queued = false;
     let frame = 0;
     let active: [number, number] | null = null;
     let settingsOpen = false;
@@ -300,6 +362,19 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     svg.setAttribute('class', 'chart-svg');
     svg.setAttribute('part', 'chart-svg');
     svg.setAttribute('focusable', 'false');
+    /**
+     * Where the marks of a series are one path, this element is the mark the pointer or the
+     * keyboard is on: assistive technology is given one mark at a time, never thousands.
+     */
+    const standIn = document.createElementNS(NS, 'rect');
+    standIn.setAttribute('class', 'chart-mark chart-mark-at');
+    standIn.setAttribute('part', 'chart-mark');
+    standIn.setAttribute('role', 'img');
+    standIn.setAttribute('id', `${uid}-at`);
+    standIn.setAttribute('fill', 'none');
+    standIn.setAttribute('pointer-events', 'none');
+    /** Never in the document: what a drawing would need beside it is worked out on it. */
+    const scratch = document.createElementNS(NS, 'svg');
     const cursor = document.createElementNS(NS, 'rect');
     cursor.setAttribute('class', 'chart-cursor');
     cursor.setAttribute('aria-hidden', 'true');
@@ -313,6 +388,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     let legendStop = '';
     const note = h('div', 'chart-note', { part: 'chart-note', id: `${uid}-note` });
     const hint = h('span', 'chart-hint', { id: `${uid}-hint` });
+    /** What a floating panel is and how the keyboard leaves it: the description of its dialog. */
+    const floatHint = h('span', 'chart-hint', { id: `${uid}-float` });
     const tableWrap = h('div', 'chart-table-wrap', {
       part: 'chart-table-wrap',
       role: 'region',
@@ -389,6 +466,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     function retext(): void {
       tools.setAttribute('aria-label', msg('chartTools'));
       hint.textContent = msg('chartHint');
+      floatHint.textContent = msg('chartFloatHint');
       plot.setAttribute('aria-roledescription', msg('chartRole'));
       typeSelect.setAttribute('aria-label', msg('chartType'));
       stackSelect.setAttribute('aria-label', msg('chartStack'));
@@ -524,27 +602,27 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     // ---- numbers as text
 
-    function formats(current: ChartModel): Pick<DrawOptions, 'tick' | 'value' | 'x' | 'percent'> {
-      const locale = host.locale;
-      const make = (options: Intl.NumberFormatOptions) => {
-        try {
-          return new Intl.NumberFormat(locale, options);
-        } catch {
-          return new Intl.NumberFormat(undefined, options);
+    function formats(
+      current: ChartModel,
+    ): Pick<DrawOptions, 'tick' | 'value' | 'x' | 'percent'> & { count(value: number): string } {
+      const { compact, whole, rounded, small, share } = numbers(host.locale);
+      const plain = (series: ChartSeries, value: number): string => {
+        const col = series.col as Col;
+        if (col.format || Number.isInteger(value) || !Number.isFinite(value)) {
+          return host.format(value, col);
         }
+        return Math.abs(value) < 1 ? small.format(value) : rounded.format(value);
       };
-      const compact = make({ notation: 'compact', maximumFractionDigits: 2 });
-      const whole = make({ maximumFractionDigits: 0 });
-      const share = make({ style: 'percent', maximumFractionDigits: 1 });
       const counted = current.spec.source === 'range' && current.spec.aggregate === 'count';
       const xCol = current.categoryCol;
       return {
         tick: (value) => compact.format(value),
         value: (series: ChartSeries, value: number) =>
-          counted || !series.col ? whole.format(value) : host.format(value, series.col),
+          counted || !series.col ? whole.format(value) : plain(series, value),
         x: (value) =>
           xCol && xCol.type === 'date' ? host.format(value, xCol) : compact.format(value),
         percent: (value) => share.format(value),
+        count: (value: number) => whole.format(value),
       };
     }
 
@@ -566,27 +644,61 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     // ---- drawing
 
-    function queueDraw(): void {
+    /** A drawing that is due whatever the room is (the colours changed). */
+    let frameAlways = false;
+
+    /**
+     * Draw at the next frame: for the room the plot has then, unless `always`. A request made
+     * for a room that the chart was meanwhile drawn for is no drawing.
+     */
+    function queueDraw(always = false): void {
+      if (always) frameAlways = true;
       if (frame || destroyed) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        const must = frameAlways;
+        frameAlways = false;
+        if (!must) {
+          const box = plot.getBoundingClientRect();
+          if (Math.abs(box.width - width) < 1 && Math.abs(box.height - height) < 1) return;
+        }
         draw(false);
       });
     }
 
     /**
      * Draw the chart as its model and description are now, and say so: one
-     * `ae-grid-chart-render` per call, whatever made the drawing new (numbers, the description,
-     * the room, the colours). `later` puts the event behind the `ae-grid-chart-change` of the
-     * update that is being applied, which is emitted when this returns.
+     * `ae-grid-chart-render` per drawing, whatever made the drawing new (numbers, the
+     * description, the room, the colours). A chart waits for its turn where another was drawn in
+     * this task, and what asks for a drawing while one waits is drawn with it. `later` is for an
+     * update that is being applied: the drawing is made once the call that changes the chart has
+     * returned, so the changes of one turn are one drawing, reported after their
+     * `ae-grid-chart-change`.
      */
     function draw(later: boolean): void {
+      if (destroyed || !model || queued) return;
+      if (!later && !turnTaken) {
+        takeTurn(drawNow);
+        return;
+      }
+      queued = true;
+      hold();
+      const job = (): void => {
+        queued = false;
+        drawNow();
+        settle();
+      };
+      if (later) queueMicrotask(() => (turnTaken ? turns.push(job) : takeTurn(job)));
+      else turns.push(job);
+    }
+
+    function drawNow(): void {
       if (destroyed || !model) return;
       const current = model;
       paint(current);
-      // The legend, the notes and the table are laid out after the drawing and take their room
-      // from the plot: the drawing is made once more for the room that is left, before anyone
-      // is told about it.
+      // The legend and the notes are laid out after the drawing and take their room from the
+      // plot: the drawing is made once more for the room that is left, before anyone is told
+      // about it.
       const box = plot.getBoundingClientRect();
       if (
         box.width > 0 &&
@@ -595,7 +707,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       ) {
         paint(current);
       }
-      const detail: AeGridChartRenderEventDetail = {
+      host.emit('ae-grid-chart-render', {
         chartId: current.spec.id,
         type: current.spec.type,
         categories: current.categories.length,
@@ -604,25 +716,29 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         rowCount: current.rowCount,
         totalCategories: current.total,
         truncated: current.truncated,
-      };
-      if (!later) {
-        host.emit('ae-grid-chart-render', detail);
-        return;
-      }
-      reports++;
-      hold();
-      queueMicrotask(() => {
-        reports--;
-        if (!destroyed) host.emit('ae-grid-chart-render', detail);
-        settle();
-      });
+      } satisfies AeGridChartRenderEventDetail);
     }
 
     function paint(current: ChartModel): void {
+      titleEl.textContent = current.title;
+      standIn.remove();
+      // What takes room beside the drawing is laid out first: the table, the legend and the
+      // notes. The drawing is then made once, for the room that is left.
+      drawTable(current);
+      drawn = drawChart(scratch, current, { ...drawOptions(current), sketch: true });
+      scratch.textContent = '';
+      drawLegend(current, drawn);
+      const notes = [...current.notes, ...drawn.notes].join(' ');
+      note.textContent = notes;
+      note.hidden = notes === '';
+      if (notes !== lastNote) {
+        lastNote = notes;
+        if (notes !== '') announce(notes);
+      }
+      legendFlow();
       const box = plot.getBoundingClientRect();
       width = box.width > 0 ? box.width : 480;
       height = box.height > 0 ? box.height : 260;
-      titleEl.textContent = current.title;
       drawn = drawChart(svg, current, drawOptions(current));
       svg.appendChild(cursor);
       const shown = current.series.filter((series) => !series.hidden).length;
@@ -635,16 +751,12 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
           series: shown,
         }),
       );
-      drawLegend(current, drawn);
-      const notes = [...current.notes, ...drawn.notes].join(' ');
-      note.textContent = notes;
-      note.hidden = notes === '';
-      if (notes !== lastNote) {
-        lastNote = notes;
-        if (notes !== '') announce(notes);
+      // The entries of the legend are filled like the marks that are drawn now.
+      const entries = drawn.legend;
+      const items = legend.hidden ? [] : [...legend.children];
+      for (let at = 0; at < items.length && at < entries.length; at++) {
+        items[at].firstElementChild?.replaceWith(swatch(entries[at]));
       }
-      drawTable(current);
-      legendFlow();
       // The point the keyboard was on stays the point, when it still exists.
       if (active && !markAt(active[0], active[1])) active = null;
       showActive(false);
@@ -668,11 +780,27 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       const marks = source[row] ?? [];
       if (entry.key) like = marks.find((mark) => mark !== undefined)?.el ?? null;
       else like = marks[entry.slot]?.el ?? null;
+      // A series whose marks are one path: the path has its fill, a marker is drawn anew.
+      let whole = false;
+      if (!like && entry.key) {
+        for (const path of svg.querySelectorAll<SVGElement>('.chart-series')) {
+          if (path.getAttribute('data-series') === entry.key) like = path;
+        }
+        whole = like !== null;
+      }
       const shape =
         entry.shape >= 0 && like
-          ? (like.cloneNode(false) as SVGElement)
+          ? whole
+            ? document.createElementNS(NS, 'path')
+            : (like.cloneNode(false) as SVGElement)
           : document.createElementNS(NS, 'rect');
       if (entry.shape >= 0 && like) {
+        if (whole) {
+          shape.setAttribute('d', shapePath(entry.slot, 3.6));
+          const fill = like.getAttribute('fill');
+          if (fill) shape.setAttribute('fill', fill);
+          else shape.style.setProperty('fill', like.style.getPropertyValue('fill'));
+        }
         shape.setAttribute('transform', 'translate(6 6)');
       } else {
         shape.setAttribute('x', '1');
@@ -801,15 +929,48 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       items[next].focus();
     });
 
-    function drawTable(current: ChartModel): void {
+    /** What the table on display was built from; it is built again only for other numbers. */
+    let tableKey: unknown[] = [];
+    /** The page of a table of more rows than are shown at once. */
+    let tablePage = 0;
+
+    /**
+     * The values as a table. It holds a bounded number of cells: a table of more rows is read
+     * a page at a time, with its whole size told to assistive technology.
+     */
+    function drawTable(current: ChartModel, turn = false): void {
       tableWrap.hidden = !current.spec.table;
+      if (tableWrap.hidden) {
+        if (tableKey.length > 0) {
+          tableWrap.textContent = '';
+          tableKey = [];
+          tablePage = 0;
+        }
+        return;
+      }
+      const shown = current.series.filter((series) => !series.hidden);
+      const key: unknown[] = [current.categories, current.title, current.categoryLabel, ...shown];
+      const same = key.length === tableKey.length && key.every((part, at) => part === tableKey[at]);
+      if (same && !turn) return;
+      tableKey = key;
+      const count = current.categories.length;
+      const perPage = Math.max(
+        MIN_TABLE_PAGE_ROWS,
+        Math.min(MAX_TABLE_PAGE_ROWS, Math.floor(MAX_CHART_TABLE_CELLS / (shown.length + 1))),
+      );
+      const pages = Math.max(1, Math.ceil(count / perPage));
+      // Other numbers start at their first rows; the same numbers stay on their page.
+      tablePage = same ? Math.max(0, Math.min(tablePage, pages - 1)) : 0;
+      const from = tablePage * perPage;
+      const to = Math.min(count, from + perPage);
+      const focused = root.activeElement;
+      const held =
+        focused instanceof HTMLElement && tableWrap.contains(focused) ? focused.dataset.turn : '';
       tableWrap.textContent = '';
-      if (tableWrap.hidden) return;
       tableWrap.setAttribute('aria-label', msg('chartTableLabel', { title: current.title }));
       const format = formats(current);
       const table = h('table', 'chart-table', { part: 'chart-table' });
       table.appendChild(h('caption', '', {}, current.title));
-      const shown = current.series.filter((series) => !series.hidden);
       const head = h('tr', '', {});
       head.appendChild(
         h('th', '', { scope: 'col' }, current.categoryLabel || msg('chartCategoryColumn')),
@@ -818,8 +979,14 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       const thead = h('thead', '', {});
       thead.appendChild(head);
       const body = h('tbody', '', {});
-      for (let c = 0; c < current.categories.length; c++) {
+      if (pages > 1) {
+        // The rows that are not here are still rows of this table.
+        table.setAttribute('aria-rowcount', String(count + 1));
+        head.setAttribute('aria-rowindex', '1');
+      }
+      for (let c = from; c < to; c++) {
         const row = h('tr', '', {});
+        if (pages > 1) row.setAttribute('aria-rowindex', String(c + 2));
         row.appendChild(h('th', '', { scope: 'row' }, current.categories[c]));
         for (const series of shown) {
           const value = series.values[c];
@@ -831,6 +998,37 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       }
       table.append(thead, body);
       tableWrap.appendChild(table);
+      if (pages === 1) return;
+      const bar = h('div', 'chart-table-pages', { part: 'chart-table-pages', role: 'group' });
+      bar.setAttribute('aria-label', msg('chartTablePages'));
+      const go = (name: 'previous' | 'next', label: string, target: number): HTMLElement => {
+        const button = h('button', '', { type: 'button', part: 'chart-table-page' }, label);
+        button.dataset.turn = name;
+        // Not `disabled`: the keyboard stays on the button at the first and the last page.
+        const off = target < 0 || target >= pages;
+        if (off) button.setAttribute('aria-disabled', 'true');
+        button.addEventListener('click', () => {
+          if (off || !model) return;
+          tablePage = target;
+          drawTable(model, true);
+          tableWrap.scrollTop = 0;
+        });
+        return button;
+      };
+      const text = msg('chartTableRows', {
+        from: format.count(from + 1),
+        to: format.count(to),
+        total: format.count(count),
+      });
+      const status = h('span', 'chart-table-range', {}, text);
+      const previous = go('previous', msg('chartTablePrevious'), tablePage - 1);
+      const next = go('next', msg('chartTableNext'), tablePage + 1);
+      bar.append(previous, status, next);
+      tableWrap.appendChild(bar);
+      if (turn) {
+        announce(text);
+        (held === 'previous' ? previous : next).focus({ preventScroll: true });
+      }
     }
 
     // ---- the point under the pointer or the keyboard
@@ -843,7 +1041,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         tooltip.hidden = true;
         return;
       }
-      tooltip.textContent = mark.tip.join('\n');
+      tooltip.textContent = mark.tip().join('\n');
       tooltip.hidden = false;
       const w = tooltip.offsetWidth;
       const t = tooltip.offsetHeight;
@@ -858,19 +1056,37 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     function showActive(tip: boolean): void {
       const mark = active ? markAt(active[0], active[1]) : undefined;
       if (!mark) {
+        standIn.remove();
         cursor.setAttribute('visibility', 'hidden');
         plot.removeAttribute('aria-activedescendant');
         if (tip) showTip(undefined);
         return;
       }
-      const box = (mark.el as SVGGraphicsElement).getBBox();
-      const matrix = (mark.el as SVGGraphicsElement).transform.baseVal.consolidate()?.matrix;
+      let el = mark.el as SVGGraphicsElement | null;
+      if (!el) {
+        // One of many values in one path: the stand-in becomes this mark.
+        const [x, y, w, t] = mark.box;
+        standIn.setAttribute('x', String(x));
+        standIn.setAttribute('y', String(y));
+        standIn.setAttribute('width', String(Math.max(1, w)));
+        standIn.setAttribute('height', String(Math.max(1, t)));
+        standIn.setAttribute('aria-label', mark.name());
+        standIn.setAttribute('data-series', mark.series);
+        standIn.setAttribute('data-category', String(mark.column));
+        standIn.setAttribute('data-value', String(mark.value));
+        if (mark.xValue === undefined) standIn.removeAttribute('data-x');
+        else standIn.setAttribute('data-x', String(mark.xValue));
+        if (standIn.parentNode !== svg) svg.insertBefore(standIn, cursor);
+        el = standIn as unknown as SVGGraphicsElement;
+      } else standIn.remove();
+      const box = el.getBBox();
+      const matrix = el.transform.baseVal.consolidate()?.matrix;
       cursor.setAttribute('x', String(box.x + (matrix ? matrix.e : 0) - 3));
       cursor.setAttribute('y', String(box.y + (matrix ? matrix.f : 0) - 3));
       cursor.setAttribute('width', String(box.width + 6));
       cursor.setAttribute('height', String(box.height + 6));
       cursor.setAttribute('visibility', 'visible');
-      plot.setAttribute('aria-activedescendant', mark.el.id);
+      plot.setAttribute('aria-activedescendant', el.id);
       if (tip) showTip(mark);
     }
 
@@ -942,6 +1158,12 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (active) showActive(true);
     });
     plot.addEventListener('blur', () => showTip(undefined));
+    /** A point inside a mark that has no element of its own (with a margin for thin bars). */
+    const within = (mark: DrawnMark, x: number, y: number): boolean =>
+      x >= mark.box[0] - 2 &&
+      x <= mark.box[0] + mark.box[2] + 2 &&
+      y >= mark.box[1] - 2 &&
+      y <= mark.box[1] + mark.box[3] + 2;
     plot.addEventListener('pointermove', (event) => {
       if (!drawn) return;
       const box = plot.getBoundingClientRect();
@@ -953,7 +1175,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       for (const entries of drawn.marks) {
         for (const mark of entries) {
           if (!mark) continue;
-          if (mark.el === target) {
+          if (target ? mark.el === target : !mark.el && within(mark, x, y)) {
             best = mark;
             nearest = -1;
             break;
@@ -980,7 +1202,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
             if (Math.abs(box.width - width) >= 1 || Math.abs(box.height - height) >= 1) queueDraw();
           })
         : null;
-    const onForced = () => queueDraw();
+    const onForced = () => queueDraw(true);
     let listening = false;
     let forcedThen = false;
     function attachPanel(): void {
@@ -989,7 +1211,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       resize?.observe(plot);
       forcedQuery?.addEventListener('change', onForced);
       // The colour mode may have changed while nobody listened.
-      if (model && !!forcedQuery && forcedQuery.matches !== forcedThen) queueDraw();
+      if (model && !!forcedQuery && forcedQuery.matches !== forcedThen) queueDraw(true);
     }
     function releasePanel(): void {
       if (!listening) return;
@@ -1014,7 +1236,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     }
 
     function settle(): void {
-      if (running || timer || reports > 0) return;
+      if (running || timer || queued) return;
       const done = wait;
       wait = null;
       done?.resolve();
@@ -1153,23 +1375,68 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     let dialog: HTMLElement | null = null;
     let drag: { x: number; y: number; left: number; top: number } | null = null;
 
+    /**
+     * Where the focus was before it came into the floating panel: Escape gives it back.
+     * `'grid'` is the grid's active cell, whichever element shows it by then.
+     */
+    let cameFrom: HTMLElement | 'grid' | null = null;
+
+    /**
+     * A detached chart is a floating panel beside the work, not a step in it: a dialog that is
+     * not modal. It is shown from data without taking the focus and leaves the rest of the page
+     * in use; F6 leads into it from the cells and out again, and Escape inside it docks the chart
+     * and gives the focus back.
+     */
     function openDialog(): HTMLElement {
+      const about = floatHint;
+      about.textContent = msg('chartFloatHint');
       const box = h('div', 'chart-dialog', {
         part: 'chart-dialog',
         role: 'dialog',
+        'aria-modal': 'false',
         'aria-labelledby': titleEl.id,
+        'aria-describedby': about.id,
       });
+      box.appendChild(about);
       if (typeof box.showPopover === 'function') box.setAttribute('popover', 'manual');
       else (box as HTMLElement).classList.add('no-popover');
+      cameFrom = null;
+      box.addEventListener('focusin', (event) => {
+        const from = event.relatedTarget;
+        // Focus that moves inside the panel, or that the panel is given by a call, changes
+        // nothing about where it came from.
+        if (!(from instanceof HTMLElement) || box.contains(from)) return;
+        cameFrom = viewportHolds(from) ? 'grid' : from;
+      });
       box.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        // Escape puts the chart back beside the rows; the chart itself stays.
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'F6') {
+          // On to the next floating chart; from the last one back to the cells.
+          event.preventDefault();
+          event.stopPropagation();
+          if (!floatFrom(panel, event.shiftKey ? -1 : 1)) toGrid();
+          return;
+        }
+        if (event.key !== 'Escape' || event.shiftKey) return;
+        // Escape puts the chart back beside the rows; the chart itself stays. The focus returns
+        // to where it was before it came into the panel, or stays with the chart.
         event.preventDefault();
+        event.stopPropagation();
+        const back = cameFrom;
+        cameFrom = null;
         update({ placement: lastDock });
-        plot.focus({ preventScroll: true });
+        if (back === 'grid' && host.active) toGrid();
+        else if (back instanceof HTMLElement && back.isConnected) {
+          back.focus({ preventScroll: true });
+        } else plot.focus({ preventScroll: true });
       });
       header.addEventListener('pointerdown', onDragStart);
       return box;
+    }
+
+    /** Focus to the grid's active cell; without one the chart keeps it. */
+    function toGrid(): void {
+      if (host.active) host.setActive(host.active.row, host.active.col.col.id, true, false);
     }
 
     function placeDialog(box: HTMLElement): void {
@@ -1361,11 +1628,17 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (panels.size === 0) return;
       // The first paint after the grid was put back into a document.
       attach();
-      const key = `${host.locale ?? ''}|${host.msg('chartTools')}|${host.msg('chartEmpty')}|${host.msg('chartHint')}`;
-      if (key !== textKey) {
-        const first = textKey === '';
-        textKey = key;
-        if (!first) for (const panel of panels.values()) panel.retext();
+      // Other messages or another locale: every text of every chart is written again. Both
+      // count as content of the grid, so the texts are compared only when that changed.
+      if (host.contentVersion !== textVersion) {
+        textVersion = host.contentVersion;
+        const overrides = (host.element as HTMLElement & { messages?: unknown }).messages;
+        const key = `${host.locale ?? ''}|${JSON.stringify(overrides ?? null)}`;
+        if (key !== textKey) {
+          const first = textKey === '';
+          textKey = key;
+          if (!first) for (const panel of panels.values()) panel.retext();
+        }
       }
       const now = gridKey();
       let same = now.length === seen.length;
@@ -1419,6 +1692,10 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     focus(id) {
       const panel = panels.get(id);
       return panel ? panel.focus() : false;
+    },
+
+    float(step) {
+      return floatFrom(null, step);
     },
 
     settled() {

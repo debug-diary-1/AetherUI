@@ -375,9 +375,42 @@ export const chartCss = `
     background: var(--_chart-bg);
   }
 
+  /* A table of more rows than are shown at once: which rows these are, and the way to the others. */
+  .chart-table-pages {
+    position: sticky;
+    inset-block-end: 0;
+    inset-inline-start: 0;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.1875rem 0.375rem;
+    background: var(--_chart-bg);
+    border-block-start: 1px solid var(--_border);
+  }
+
+  .chart-table-pages button {
+    box-sizing: border-box;
+    min-height: 1.625rem;
+    margin: 0;
+    padding: 0.125rem 0.5rem;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+  }
+
+  .chart-table-pages button[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.55;
+  }
+
   @media (pointer: coarse) {
     .chart-tools button,
     .chart-tools select,
+    .chart-table-pages button,
     .chart-legend button {
       min-height: 2.25rem;
       padding-inline: 0.625rem;
