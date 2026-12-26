@@ -166,6 +166,10 @@ When the request has `group`, `groupStage` runs instead of `sortStage`:
 
 `pipeline.ts` translates `PipelineQuery.group` into `CoreRequest.group` (`buildGroup`), decides per aggregate which key column it needs (values or exact values), and wraps the result: `IndexView.groups` is a `GroupData` carrying the typed arrays, the `GroupQuery` they answer and the `RowSource` they index.
 
+### Empty values (`emptyValues`)
+
+The key columns are the same in both modes: `textKey()` in `pipeline.ts` keeps `''` as `''` (everything else empty becomes `null`), and the core has always tested text for `null`, `undefined` and `''`. `emptyValues: 'sql'` travels as `PipelineQuery.sqlEmpty` → `CoreRequest.sqlEmpty`; `run()` copies it into the core's `sql` flag and, when it flipped, drops what was derived from the keys (dictionaries, ranks, group codes) by replacing every stored column with a bare copy. With the flag set, `dictOf` (hence `sortKeys`), `groupKeys` (hence `distinctCodes`) and `aggregate`'s `filled` treat `''` as a value, and `sum` returns no value when it saw none (`seen === 0`, also in the BigInt path). Filters are deliberately untouched: `strAt`, `lowerRowsOf` and `textPredicate`'s `test` keep reading `''` as blank. The result carries the flag (`GroupData.sqlEmpty`) so that the grouping layer's `groupKey()` produces the key `''` under the same rule the core grouped by.
+
 ### Grouping layer (`grouping.ts`)
 
 - **State.** The raw `group` input (validated lazily against the columns, like `sort`), `grandTotal`, and the expansion state: a default plus a `Map` of key paths that differ from it (insertion-ordered, capped at `MAX_TOGGLED`). For the current result there is one byte per node (`open`).

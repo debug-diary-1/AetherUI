@@ -85,9 +85,17 @@ export function toStringKey(value: unknown): string | null {
   }
 }
 
+/**
+ * Empty values: the text key of a cell. '' stays '' (the core treats it as empty or as a value,
+ * as the request says), so switching `emptyValues` needs no new keys.
+ */
+function textKey(value: unknown): string | null {
+  return value === '' ? '' : toStringKey(value);
+}
+
 /** The key of one cell value, as `keyColumn` computes it for a whole column. */
 function keyValue(type: (typeof KEY_TYPES)[number], value: unknown): number | string | null {
-  if (type === 'text') return toStringKey(value);
+  if (type === 'text') return textKey(value);
   if (type === 'number') return toNumber(value);
   return type === 'date' ? toEpoch(value) : toBooleanKey(value);
 }
@@ -404,7 +412,7 @@ export class Pipeline {
         key: { kind: 's', type: 'text', data },
         pending: n > 0,
         fill: (from, to) => {
-          for (let i = from; i < to; i++) data[i] = toStringKey(source.value(i, col));
+          for (let i = from; i < to; i++) data[i] = textKey(source.value(i, col));
         },
       };
     }
@@ -696,6 +704,7 @@ export class Pipeline {
     result: { index?: Uint32Array | null; groups?: CoreGroups },
     rowCount: number,
     group: GroupQuery | undefined,
+    sqlEmpty?: boolean,
   ): RowView {
     const index = result.index ?? null;
     const view = new IndexView(index, rowCount);
@@ -706,6 +715,7 @@ export class Pipeline {
         source: this.source,
         index,
         rowCount: view.rowCount,
+        sqlEmpty: !!sqlEmpty,
       };
     }
     return view;
@@ -776,6 +786,8 @@ export class Pipeline {
       sort,
       locale: query.locale,
     };
+    // Empty values: '' is a value (see `PipelineQuery.sqlEmpty`).
+    if (query.sqlEmpty) request.sqlEmpty = true;
     // Grouping slice
     if (query.tree) request.tree = this.buildTree(query.tree.parentField, needed);
     else if (query.group) request.group = this.buildGroup(query.group, needed);
@@ -792,7 +804,7 @@ export class Pipeline {
       this.local.setColumn(id, this.columnFor(id, col));
       this.localCols.add(id);
     }
-    return this.wrap(this.local.run(request), request.rowCount, group);
+    return this.wrap(this.local.run(request), request.rowCount, group, request.sqlEmpty);
   }
 
   private ensureWorker(): Worker | null {
@@ -845,7 +857,7 @@ export class Pipeline {
     this.inFlight = null;
     const settle = this.settle;
     this.settle = null;
-    settle?.(this.wrap(message, flight.request.rowCount, flight.group));
+    settle?.(this.wrap(message, flight.request.rowCount, flight.group, flight.request.sqlEmpty));
   }
 
   /** The Worker is unusable (blocked by CSP, crashed, ...): finish the pending request here. */

@@ -223,12 +223,22 @@ export type AeGridFilter =
 /** Column filters keyed by column id. */
 export type AeGridFilters = Record<string, AeGridFilter>;
 
+/**
+ * What counts as "no value" for aggregates, group keys and sorting. `"blank"` (default): `null`,
+ * `undefined`, `''` and `NaN`. `"sql"`: as a SQL database sees a text column, only `null` and
+ * `undefined` are empty and `''` is a value; the `sum` of no values is `null` instead of 0.
+ */
+export type AeGridEmptyValues = 'blank' | 'sql';
+
 /** Identity of a row: the value of the `rowId` field, or the row's index in `data`. */
 export type AeGridRowId = string | number;
 
 // ---------------------------------------------------------------- grouping slice
 
-/** Aggregate functions. Empty cells (`null`, `undefined`, `''`, `NaN`) are skipped by all of them. */
+/**
+ * Aggregate functions. Empty cells (`null`, `undefined`, `''`, `NaN`) are skipped by all of them;
+ * with `emptyValues: 'sql'` an empty string in a text column is a value.
+ */
 export type AeGridAggregate =
   | 'sum'
   | 'avg'

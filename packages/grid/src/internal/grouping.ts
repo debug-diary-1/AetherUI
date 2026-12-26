@@ -95,7 +95,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** The JSON key of a group: the group column's value, reduced the way the pipeline compares it. */
-function groupKey(value: unknown, col: Col): AeGridGroupKey {
+function groupKey(value: unknown, col: Col, sqlEmpty = false): AeGridGroupKey {
   switch (col.type) {
     case 'number': {
       const big = toBigInt(value);
@@ -118,7 +118,8 @@ function groupKey(value: unknown, col: Col): AeGridGroupKey {
       return flag !== flag ? null : flag === 1;
     }
     default:
-      return toStringKey(value);
+      // Empty values (`emptyValues: 'sql'`): '' is a key of its own, apart from null.
+      return sqlEmpty && value === '' ? '' : toStringKey(value);
   }
 }
 
@@ -309,7 +310,7 @@ export function groupingLayer(): GroupingLayer {
     // A tree row is identified by its row id.
     if (d.tree) return d.source.rowId(rowAt(d, node));
     const col = levelCol(d, node);
-    return groupKey(d.source.value(rowAt(d, d.start[node]), col), col);
+    return groupKey(d.source.value(rowAt(d, d.start[node]), col), col, d.sqlEmpty);
   }
 
   function pathOf(d: GroupData, node: number): AeGridGroupKey[] {
@@ -548,7 +549,8 @@ export function groupingLayer(): GroupingLayer {
   function keyText(d: GroupData, node: number, formatter: ValueFormatter): string {
     const col = levelCol(d, node);
     const value = d.source.value(rowAt(d, d.start[node]), col);
-    return groupKey(value, col) === null ? '(empty)' : formatter.format(value, col);
+    const key = groupKey(value, col, d.sqlEmpty);
+    return key === null ? '(empty)' : key === '' ? '(empty text)' : formatter.format(value, col);
   }
 
   function groupInfo(d: GroupData, node: number, formatter: ValueFormatter): AeGridGroupInfo {

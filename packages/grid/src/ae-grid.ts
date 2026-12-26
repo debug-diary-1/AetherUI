@@ -59,6 +59,7 @@ import type {
   AeGridCsvExportOptions,
   AeGridData,
   AeGridEdit,
+  AeGridEmptyValues,
   AeGridFilterEventDetail,
   AeGridFilters,
   AeGridPasteEventDetail,
@@ -156,6 +157,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
+ * @property {'blank'|'sql'} emptyValues - What counts as no value in aggregates, group keys and sorting: `blank` (default) also `''`; `sql` only `null`/`undefined`, and the sum of no values is `null`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -332,6 +334,8 @@ export class AeGrid extends LitElement {
     // --- cell editing
     editMode: { type: String, attribute: 'edit-mode', noAccessor: true },
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
+    // --- fixes: empty values
+    emptyValues: { type: String, attribute: 'empty-values', reflect: true, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -661,6 +665,32 @@ export class AeGrid extends LitElement {
     this._readOnlyField = typeof value === 'string' ? value.slice(0, 200) : '';
     this._contentVersion++;
     this.requestUpdate('readOnlyField', old);
+  }
+
+  // --- fixes: empty values
+
+  private _emptyValues: AeGridEmptyValues = 'blank';
+
+  /**
+   * What counts as "no value" in aggregates, group keys and sorting. `blank` (default): `null`,
+   * `undefined`, `''` and `NaN`. `sql`: like a SQL database, only `null` and `undefined` are
+   * empty in a text column, so `''` is counted by `count` and `countDistinct`, can be the `min`,
+   * `max`, `first` or `last`, forms its own group and sorts as the smallest text; and the `sum`
+   * of no values is `null` instead of 0. Filters call `''` blank in both modes. It describes
+   * the data, so it is not part of `view`.
+   */
+  get emptyValues(): AeGridEmptyValues {
+    return this._emptyValues;
+  }
+
+  set emptyValues(value: AeGridEmptyValues) {
+    const old = this._emptyValues;
+    let next: AeGridEmptyValues = 'blank';
+    if (value === 'sql' || value === 'blank') next = value;
+    else if (value !== undefined && value !== null) warn('emptyValues must be "blank" or "sql"');
+    this._emptyValues = next;
+    if (next !== old) this._pipelineDirty = true;
+    this.requestUpdate('emptyValues', old);
   }
 
   /** Number of selected rows. */
@@ -1287,6 +1317,7 @@ export class AeGrid extends LitElement {
       quickFilterCols: this._quickFilter ? this._columns.all.filter((col) => col.filterable) : [],
       locale: this._formatter.resolvedLocale,
     };
+    if (this._emptyValues === 'sql') query.sqlEmpty = true;
     // Grouping slice: layers add their part of the query.
     for (const layer of this._layers) layer.extendQuery?.(query, this._columns);
     const result = this._pipeline.run(query);

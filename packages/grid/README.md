@@ -144,6 +144,7 @@ await grid.whenIdle();
 | `tree` | – | `{ parentField: string } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
+| `emptyValues` | `empty-values` | `'blank' \| 'sql'` | `'blank'` | What counts as "no value" in aggregates, group keys and sorting. See [Empty values](#empty-values-blank-or-sql). Not part of `view`. |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
@@ -430,12 +431,28 @@ Set `aggregate` on a column to show one value per group for it:
 | `first` / `last` | First / last non-empty value in display order (the grid's sort). `null` when there are none. | all |
 
 - **Empty cells are skipped by every function**: `null`, `undefined`, `''`, `NaN`, and in a number column anything that is not a number. They never count, never become 0 in an average, and never win `min`, `first` or `last`.
+- With [`emptyValues: 'sql'`](#empty-values-blank-or-sql) an empty string in a text column is a value, and `sum` of no values is `null`.
 - **Sums are exact.** `sum` is the mathematically exact sum of the stored doubles, rounded once (the method of Python's `math.fsum`), so it does not depend on row order or on the sort, and it is the same for a group, its parent and the grand total computed over the same rows: `0.1` ten times sums to `1`, and `1e16 + 1 − 1e16` to `1`. Plain left-to-right addition differs from this in the last digits when values are not exactly representable. `avg` is that sum divided by the count. A sum containing `Infinity` is `Infinity` (`null` when both infinities occur).
 - **Integers beyond 2^53.** In a number column that holds big integers (BigInt values, a `BigInt64Array`/`BigUint64Array`, or strings of 16 or more digits), `sum` is computed with BigInt and reported as a `bigint` while every value is an integer, and `min`, `max` and `countDistinct` compare exactly. `avg` of such a column is the exact sum converted to a double, divided by the count.
 - `min`, `max`, `first` and `last` report the cell's original value (for example your `Date` object or ISO string), and show it formatted like a cell.
 - `sum` and `avg` on a text or date column, and unknown function names, are ignored with a warning.
 
 Aggregates are shown through the column's `format`; `count` and `countDistinct` are shown as plain integers. On a group row and the total row each aggregate sits under its column and follows it when the column is moved, resized or hidden; aggregates of pinned columns stay pinned while the row scrolls sideways. The group's label takes the space before the first aggregate (at least 160 px), so an aggregate on the very first column is covered by it.
+
+### Empty values: blank or SQL
+
+By default (`emptyValues: 'blank'`) an empty string is "no value", like `null`. A SQL database sees it differently: `''` is a value and only `NULL` is skipped, so `COUNT(name)`, `COUNT(DISTINCT name)` and `MIN(name)` over a column with some empty strings give other results than the grid's default, and `SUM` over no values is `NULL`, not 0. Set `grid.emptyValues = 'sql'` (attribute `empty-values="sql"`) when the grid has to agree with such a source:
+
+| | `'blank'` (default) | `'sql'` |
+| --- | --- | --- |
+| Empty in a text column | `null`, `undefined`, `''` | `null`, `undefined` |
+| `count`, `countDistinct` | skip `''` | count `''` (as one distinct value) |
+| `min`, `max`, `first`, `last` | never `''` | `''` can be the result (`''` is the smallest text) |
+| `sum` of no values | `0` | `null` (the cell is empty) |
+| Grouping by the column | `''` and `null` share the group `(empty)`, key `null` | `''` has its own group, key `''`, shown as `(empty text)`; `null` stays `(empty)` |
+| Sorting | `''` is placed with the empty values (`nulls`) | `''` sorts as the smallest text |
+
+The same in both modes: number, date and boolean columns (where `''`, like anything that is not a value of the type, is empty; `NaN` is empty in number columns), `avg` of no values (`null`), `count` of no values (`0`), filters (`blank` / `notBlank`, the set filter's blank entry and the quick filter treat `''` as blank) and what Delete writes. The option describes the data, not how it is looked at, so it is a property of the grid and not a key of `view`; changing it recomputes the view. Any other value is ignored with a warning and means `'blank'`.
 
 ### Grand total
 

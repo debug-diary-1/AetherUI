@@ -154,6 +154,11 @@ export interface PipelineQuery {
   group?: GroupQuery;
   /** Grouping slice: tree data, the field holding each row's parent id. Takes precedence over `group`. */
   tree?: { parentField: string };
+  /**
+   * Empty values (`emptyValues: 'sql'`): only null and undefined are empty in text columns; ''
+   * is a value for aggregates, group keys and sorting, and the sum of no values is no value.
+   */
+  sqlEmpty?: boolean;
 }
 
 // ---------------------------------------------------------------- grouping slice
@@ -225,6 +230,8 @@ export interface GroupData {
   readonly pos: Uint32Array;
   /** One entry per `query.aggregates`. */
   readonly aggs: readonly AggregateValues[];
+  /** Empty values: the result was computed with '' as a value (`PipelineQuery.sqlEmpty`). */
+  readonly sqlEmpty?: boolean;
 }
 
 /** Read access to all column definitions (visible or not), for layers that validate against them. */

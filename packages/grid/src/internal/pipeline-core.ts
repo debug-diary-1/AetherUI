@@ -128,6 +128,11 @@ export interface CoreRequest {
   group?: CoreGroupRequest;
   /** Grouping slice: tree data. Takes precedence over `group`. */
   tree?: CoreTreeRequest;
+  /**
+   * Empty values: '' in a text column is a value for aggregates, group keys and sorting (only
+   * null is empty), and the sum of no values is no value. Filters still call '' blank.
+   */
+  sqlEmpty?: boolean;
 }
 
 export interface CoreResult {
@@ -198,6 +203,8 @@ export function pipelineCore(): PipelineCore {
   /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
   type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
   let store: Record<string, StoredColumn> = Object.create(null);
+  /** Empty values: whether '' counts as a value (`CoreRequest.sqlEmpty` of the current run). */
+  let sql = false;
 
   /** Text of a numeric key, as the quick filter and text filters see it. */
   function numText(col: KeyColumn, n: number): string | null {
@@ -231,7 +238,7 @@ export function pipelineCore(): PipelineCore {
     let check = 16384;
     for (let i = 0; i < n; i++) {
       const v = data[i];
-      if (text ? v === null || v === undefined || v === '' : v !== v) continue;
+      if (text ? v === null || v === undefined || (!sql && v === '') : v !== v) continue;
       let code = seen.get(v);
       if (code === undefined) {
         code = dict.length;
@@ -291,6 +298,8 @@ export function pipelineCore(): PipelineCore {
     const needle = cs ? f.text || '' : (f.text || '').toLowerCase();
     // `s` is the cell text, already lower-cased unless the filter is case-sensitive.
     function test(s: string | null): boolean {
+      // Empty text is blank for a filter in either mode of `sqlEmpty`.
+      if (s === '') s = null;
       if (op === 'blank') return s === null;
       if (op === 'notBlank') return s !== null;
       if (s === null) return op === 'notContains' || op === 'notEquals';
@@ -1047,7 +1056,7 @@ export function pipelineCore(): PipelineCore {
     const distinct: string[] = [];
     for (let i = 0; i < rowCount; i++) {
       const s = data[i];
-      if (s === null || s === undefined || s === '') continue;
+      if (s === null || s === undefined || (!sql && s === '')) continue;
       if (!ranks.has(s)) {
         ranks.set(s, 0);
         distinct.push(s);
@@ -1060,7 +1069,8 @@ export function pipelineCore(): PipelineCore {
     const keys = new Float64Array(rowCount);
     for (let i = 0; i < rowCount; i++) {
       const s = data[i];
-      keys[i] = s === null || s === undefined || s === '' ? NaN : (ranks.get(s) as number);
+      keys[i] =
+        s === null || s === undefined || (!sql && s === '') ? NaN : (ranks.get(s) as number);
     }
     col.urank = keys;
     col.urankLocale = rankKey;
@@ -1244,7 +1254,7 @@ export function pipelineCore(): PipelineCore {
       for (let g = 0; g <= G; g++) big.push(null);
       const one = function (from: number, to: number): bigint | number | null {
         const sum = bigSum(data, rows, from, to);
-        if (fn === 'sum') return sum;
+        if (fn === 'sum') return sql && seen === 0 ? null : sum;
         return seen === 0 ? null : Number(sum) / seen;
       };
       for (let g = 0; g < G; g++) {
@@ -1262,7 +1272,7 @@ export function pipelineCore(): PipelineCore {
     const data = col.data as ArrayLike<unknown>;
     const filled = function (row: number): boolean {
       const v = data[row];
-      return text ? v !== null && v !== undefined && v !== '' : v === v && v !== null;
+      return text ? v !== null && v !== undefined && (sql || v !== '') : v === v && v !== null;
     };
     let kernel: (from: number, to: number) => number;
     if (fn === 'sum' || fn === 'avg') {
@@ -1271,7 +1281,9 @@ export function pipelineCore(): PipelineCore {
       kernel =
         fn === 'sum'
           ? function (from, to) {
-              return exactSum(numbers, rows, from, to);
+              const sum = exactSum(numbers, rows, from, to);
+              // Empty values: SQL's SUM over no values is NULL, not 0.
+              return sql && seen === 0 ? NaN : sum;
             }
           : function (from, to) {
               const sum = exactSum(numbers, rows, from, to);
@@ -1742,6 +1754,15 @@ export function pipelineCore(): PipelineCore {
       store = Object.create(null);
     },
     run: function (request) {
+      if (sql !== !!request.sqlEmpty) {
+        // Empty values: what was derived from the keys under the other rule (dictionaries,
+        // ranks, group codes) is void; the keys themselves are the same.
+        sql = !!request.sqlEmpty;
+        for (const id in store) {
+          const col = store[id];
+          store[id] = { kind: col.kind, type: col.type, data: col.data };
+        }
+      }
       const index = filterStage(request);
       if (request.tree) return treeStage(request, index);
       if (request.group) return groupStage(request, index);
