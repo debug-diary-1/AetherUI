@@ -119,7 +119,7 @@ See the [component docs](https://debug-diary-1.github.io/AetherUI/docs/component
 | **`@aetherui-kit/agent`** | Render a validated JSON UI document to AetherUI components — for LLM-generated interfaces |
 | **`@aetherui-kit/mcp`** | MCP server exposing the component catalog and the same validation to agent hosts |
 
-`<ae-grid>` is documented in the [grid README](packages/grid/README.md) (the full reference, including what it does not do yet) and on its [docs page](https://debug-diary-1.github.io/AetherUI/docs/components/grid/). It has Storybook stories under *Components / Grid*, *Grid Features*, *Grid Tools*, *Grid More*, *Grid Server* and *Grid Components*, and a demo in the playground. For a small table that fits in the DOM, use `<ae-datatable>` from `@aetherui-kit/datatable`.
+`<ae-grid>` is documented in the [grid README](packages/grid/README.md) (the full reference, including what it does not do yet) and on its [docs page](https://debug-diary-1.github.io/AetherUI/docs/components/grid/). It has Storybook stories under *Components / Grid*, *Grid Features*, *Grid Tools*, *Grid More*, *Grid Charts*, *Grid Files*, *Grid Server* and *Grid Components*, and a demo in the playground. For a small table that fits in the DOM, use `<ae-datatable>` from `@aetherui-kit/datatable`.
 
 ## 🤖 Agent-generated UI
 
