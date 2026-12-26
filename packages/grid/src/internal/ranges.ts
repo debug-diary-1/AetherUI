@@ -20,6 +20,7 @@ import type {
   AeGridPasteEventDetail,
   AeGridPasteOptions,
   AeGridPasteRejection,
+  AeGridPdfExportOptions,
   AeGridRangeChangeEventDetail,
   AeGridResolvedRange,
   AeGridXlsxExportOptions,
@@ -45,6 +46,7 @@ import type {
 import { MAX_CLEAR_CELLS } from './contracts.js';
 import { CsvWriter } from './export-csv.js';
 import { withNotesColumn } from './export-extras.js';
+import { PDF_MAX_SIDE, PDF_MIN_SIDE, PDF_PAGE_SIZES, PdfWriter } from './pdf.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
@@ -103,6 +105,7 @@ export interface RangesApi {
   paste(text: unknown, options?: AeGridPasteOptions): AeGridPasteEventDetail | null;
   exportCsv(options?: AeGridCsvExportOptions): Promise<Blob>;
   exportXlsx(options?: AeGridXlsxExportOptions): Promise<Blob>;
+  exportPdf(options?: AeGridPdfExportOptions): Promise<Blob>;
 }
 
 function isEditable(target: EventTarget | undefined): boolean {
@@ -1215,7 +1218,10 @@ export function rangesLayer(): GridLayer & RangesApi {
       options.groupRows,
       options.groupHeaders === true,
       // Notes-in-exports and cell spanning slices.
-      { spans: options.html && options.spans !== false, notes: options.notes ? 'column' : undefined },
+      {
+        spans: options.html && options.spans !== false,
+        notes: options.notes ? 'column' : undefined,
+      },
     );
     // With notes the blocks have one more column.
     const columns = widest(shot.blocks);
@@ -1671,10 +1677,17 @@ export function rangesLayer(): GridLayer & RangesApi {
     // Notes-in-exports and cell spanning slices: a workbook has comments and merged cells, a PDF
     // merged boxes; CSV (and a PDF) can only add the notes as one more column.
     const notes = flag(raw, 'notes', false, what);
-    const shot = snapshot(blocks, view, values === 'raw', groupRows, flag(raw, 'groupHeaders', false, what), {
-      spans: format !== 'csv' && flag(raw, 'spans', true, what),
-      notes: !notes ? undefined : format === 'xlsx' ? 'comments' : 'column',
-    });
+    const shot = snapshot(
+      blocks,
+      view,
+      values === 'raw',
+      groupRows,
+      flag(raw, 'groupHeaders', false, what),
+      {
+        spans: format !== 'csv' && flag(raw, 'spans', true, what),
+        notes: !notes ? undefined : format === 'xlsx' ? 'comments' : 'column',
+      },
+    );
     blocks = shot.blocks as Block[];
     return {
       shot,
@@ -1693,11 +1706,12 @@ export function rangesLayer(): GridLayer & RangesApi {
   }
 
   function finishExport(
-    format: 'csv' | 'xlsx',
+    format: 'csv' | 'xlsx' | 'pdf',
     blob: Blob,
     plan: ExportPlan,
     rows: number,
     truncated: boolean,
+    extra?: Partial<AeGridExportEventDetail>,
   ): Blob {
     const h = host as GridHost;
     const detail: AeGridExportEventDetail = {
@@ -1706,9 +1720,10 @@ export function rangesLayer(): GridLayer & RangesApi {
       columnCount: plan.columns,
       size: blob.size,
       truncated,
+      ...extra,
     };
     h.emit('ae-grid-export', detail);
-    const label = format === 'csv' ? 'CSV' : 'XLSX';
+    const label = format.toUpperCase();
     announce(
       truncated
         ? h.msg('exportTruncated', { count: count(rows), format: label })
@@ -1775,6 +1790,115 @@ export function rangesLayer(): GridLayer & RangesApi {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
+  }
+
+  // ---------------------------------------------------------------- PDF export slice
+
+  /** A number option within its limits; the fallback (with a warning) when it is not a number. */
+  function measureOption(
+    raw: Record<string, unknown>,
+    key: string,
+    fallback: number,
+    min: number,
+    max: number,
+    what: string,
+  ): number {
+    const value = raw[key];
+    if (value === undefined) return fallback;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      warn(`${what}.${key} must be a number; using ${fallback}`);
+      return fallback;
+    }
+    return Math.min(max, Math.max(min, value));
+  }
+
+  async function exportPdf(input?: AeGridPdfExportOptions): Promise<Blob> {
+    if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
+    const h = host;
+    const what = 'exportPdf options';
+    const plan = planExport(input, what, 'pdf');
+    const raw = plan.options;
+    let width = PDF_PAGE_SIZES.a4[0];
+    let height = PDF_PAGE_SIZES.a4[1];
+    const size = raw.pageSize;
+    const named = typeof size === 'string' ? PDF_PAGE_SIZES[size.toLowerCase()] : undefined;
+    const landscape =
+      pick(raw, 'orientation', ['portrait', 'landscape'] as const, 'portrait', what) ===
+      'landscape';
+    if (named) {
+      [width, height] = landscape ? [named[1], named[0]] : named;
+    } else if (size !== null && typeof size === 'object' && !Array.isArray(size)) {
+      const custom = size as Record<string, unknown>;
+      width = measureOption(custom, 'width', width, PDF_MIN_SIDE, PDF_MAX_SIDE, `${what}.pageSize`);
+      height = measureOption(
+        custom,
+        'height',
+        height,
+        PDF_MIN_SIDE,
+        PDF_MAX_SIDE,
+        `${what}.pageSize`,
+      );
+    } else {
+      if (size !== undefined) {
+        warn(`${what}.pageSize must be a paper name or { width, height }; using "a4"`);
+      }
+      if (landscape) [width, height] = [height, width];
+    }
+    const direction = pick(raw, 'direction', ['auto', 'ltr', 'rtl'] as const, 'auto', what);
+    let title = '';
+    if (typeof raw.title === 'string') title = raw.title.slice(0, 200);
+    else if (raw.title !== undefined) warn(`${what}.title must be a string`);
+    const groupBreaks = flag(raw, 'groupPageBreaks', false, what);
+    const writer = new PdfWriter(plan.shot, {
+      width,
+      height,
+      margin: measureOption(raw, 'margin', 36, 0, Math.min(width, height) / 4, what),
+      fontSize: measureOption(raw, 'fontSize', 9, 4, 24, what),
+      title,
+      headers: plan.headers,
+      repeatHeaders: flag(raw, 'repeatHeaders', true, what),
+      pageNumbers: flag(raw, 'pageNumbers', true, what),
+      fit: pick(raw, 'fit', ['width', 'split'] as const, 'width', what),
+      wrap: flag(raw, 'wrap', false, what),
+      maxLines: Math.floor(measureOption(raw, 'maxLines', 4, 1, 20, what)),
+      rtl: direction === 'auto' ? rtl() : direction === 'rtl',
+      raw: plan.raw,
+      compress: flag(raw, 'compress', true, what),
+      language: h.locale,
+      pageLabel: (page, pages) => h.msg('pdfPage', { page: count(page), pages: count(pages) }),
+      breakBefore: groupBreaks
+        ? (viewIndex) => {
+            const info = grid().getRow(viewIndex);
+            return !!info && info.kind === 'group' && info.group.level === 0;
+          }
+        : undefined,
+    });
+    const slicer = new Slicer(plan.signal);
+    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
+    const maxRows = Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns)));
+    const walked = await walkChunked(
+      plan.shot,
+      writer,
+      slicer,
+      maxRows,
+      progressReporter('pdf', plan.rows),
+    );
+    const parts = await writer.finish();
+    const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
+    const replaced = writer.replaced;
+    const done = finishExport('pdf', blob, plan, walked.rows, walked.stopped, {
+      pageCount: writer.pageCount,
+      replacedCharacters: replaced,
+    });
+    if (replaced > 0) {
+      // Never silently: the reader of the file sees `?`, the person who exports is told how many
+      // (this takes the place of the plain "exported" announcement).
+      announce(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
+      warn(
+        `export to PDF: ${replaced} characters are not in the fonts of the file and were written as "?"`,
+      );
+    }
+    return done;
   }
 
   // ---------------------------------------------------------------- layer
@@ -1868,5 +1992,6 @@ export function rangesLayer(): GridLayer & RangesApi {
 
     exportCsv,
     exportXlsx,
+    exportPdf,
   };
 }

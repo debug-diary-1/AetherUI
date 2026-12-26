@@ -50,6 +50,7 @@ const BUILT_IN = [
   'export',
   'exportCsv',
   'exportXlsx',
+  'exportPdf', // PDF export slice
   'editCell',
   'clearCells',
   'fillDown',
@@ -130,7 +131,7 @@ const DEFAULT_ITEMS: readonly Item[] = [
 
 /** The items of the built-in submenus. */
 const SUBMENUS: Partial<Record<BuiltIn, readonly BuiltIn[]>> = {
-  export: ['exportCsv', 'exportXlsx'],
+  export: ['exportCsv', 'exportXlsx', 'exportPdf'],
   pin: ['pinLeft', 'pinRight', 'unpin'],
   sort: ['sortAscending', 'sortDescending', 'clearSort'],
 };
@@ -264,6 +265,7 @@ interface GridElement extends HTMLElement {
   remote: unknown;
   exportCsv(options?: Record<string, unknown>): Promise<Blob>;
   exportXlsx(options?: Record<string, unknown>): Promise<Blob>;
+  exportPdf(options?: Record<string, unknown>): Promise<Blob>;
   startEditing(rowIndex: number, columnId: string): boolean;
   stopEditing(cancel?: boolean): boolean;
   // Fill and batch editing: the menu offers them while they are in use.
@@ -478,6 +480,8 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         return { label: msg(exportsRange(t) ? 'contextExportCsvRange' : 'contextExportCsv') };
       case 'exportXlsx':
         return { label: msg(exportsRange(t) ? 'contextExportXlsxRange' : 'contextExportXlsx') };
+      case 'exportPdf':
+        return { label: msg(exportsRange(t) ? 'contextExportPdfRange' : 'contextExportPdf') };
       case 'editCell':
         if (!data) return null;
         return {
@@ -736,14 +740,19 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     );
   }
 
-  function exportWith(format: 'csv' | 'xlsx', t: Target): void {
+  function exportWith(format: 'csv' | 'xlsx' | 'pdf', t: Target): void {
     const h = host as GridHost;
     const g = grid();
     const options = {
       scope: exportsRange(t) ? 'range' : 'view',
       downloadFileName: h.msg('contextExportFileName'),
     };
-    const done = format === 'csv' ? g.exportCsv(options) : g.exportXlsx(options);
+    const done =
+      format === 'csv'
+        ? g.exportCsv(options)
+        : format === 'pdf'
+          ? g.exportPdf(options)
+          : g.exportXlsx(options);
     done.catch(() => announce(h.msg('contextExportFailed')));
   }
 
@@ -778,6 +787,9 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         break;
       case 'exportXlsx':
         exportWith('xlsx', t);
+        break;
+      case 'exportPdf':
+        exportWith('pdf', t);
         break;
       case 'editCell':
         g.startEditing(t.row, col.id);

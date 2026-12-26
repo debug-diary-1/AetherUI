@@ -1009,7 +1009,7 @@ export interface AeGridPasteOptions {
   delimiter?: 'auto' | '\t' | ',' | ';';
 }
 
-/** What `exportCsv()` and `exportXlsx()` write. Plain data apart from `signal`. */
+/** What `exportCsv()`, `exportXlsx()` and `exportPdf()` write. Plain data apart from `signal`. */
 export interface AeGridExportOptions {
   /**
    * `"view"` (default): every data row that passes the filters, in the grid's order, including the
@@ -1074,8 +1074,69 @@ export interface AeGridXlsxExportOptions extends AeGridExportOptions {
   spans?: boolean;
 }
 
+/**
+ * PDF export slice: what `exportPdf()` writes. Lengths are points (1/72 inch). Unlike the other
+ * exports, `values` defaults to `"formatted"`: a PDF is read, so it holds what the grid shows.
+ */
+export interface AeGridPdfExportOptions extends AeGridExportOptions {
+  /**
+   * Paper: `"a4"` (default), `"a3"`, `"a5"`, `"letter"`, `"legal"`, `"tabloid"`, or a size in
+   * points (each side between 144 and 14,400).
+   */
+  pageSize?:
+    | 'a3'
+    | 'a4'
+    | 'a5'
+    | 'letter'
+    | 'legal'
+    | 'tabloid'
+    | { width: number; height: number };
+  /** Default `"portrait"`. `"landscape"` turns the paper (a custom size is used as given). */
+  orientation?: 'portrait' | 'landscape';
+  /** Space around the table on every side. Default 36 (half an inch); at most a quarter of the shorter side. */
+  margin?: number;
+  /** Size of the text. Default 9; between 4 and 24. */
+  fontSize?: number;
+  /** A heading above the table on the first page; also the document's title. At most 200 characters. */
+  title?: string;
+  /** Write "Page 1 of 9" under every page (the `pdfPage` message). Default `true`. */
+  pageNumbers?: boolean;
+  /** Repeat the header rows at the top of every page. Default `true`. */
+  repeatHeaders?: boolean;
+  /**
+   * How the columns meet the page width. `"width"` (default): a table wider than the page is
+   * made smaller, text included, down to half its size; if it is still too wide, the columns that
+   * do not fit continue on following pages. `"split"`: the table keeps its size and the columns
+   * that do not fit continue on following pages. Column widths are those of the grid (1 CSS
+   * pixel = 0.75 points).
+   */
+  fit?: 'width' | 'split';
+  /** Break long text into lines instead of cutting it with an ellipsis. Default `false`. */
+  wrap?: boolean;
+  /** With `wrap`: lines a cell has at most. Default 4; between 1 and 20. */
+  maxLines?: number;
+  /**
+   * `"rtl"`: the first column stands on the right and `start` is the right side. Default
+   * `"auto"`: the direction of the grid.
+   */
+  direction?: 'auto' | 'ltr' | 'rtl';
+  /** With `groupRows`: start a new page before every outermost group. Default `false`. */
+  groupPageBreaks?: boolean;
+  /** Cell spanning slice: draw spanning cells as one box. Default `true`. */
+  spans?: boolean;
+  /** Deflate the pages when the browser has `CompressionStream`. Default `true`. */
+  compress?: boolean;
+}
+
 export interface AeGridExportEventDetail {
-  format: 'csv' | 'xlsx';
+  format: 'csv' | 'xlsx' | 'pdf';
+  /** PDF only: pages in the file. */
+  pageCount?: number;
+  /**
+   * PDF only: characters that the fonts of the file do not have and that were written as `?`
+   * (see the README for the characters a PDF can show).
+   */
+  replacedCharacters?: number;
   /** Data rows written (the header row is not counted). */
   rowCount: number;
   columnCount: number;
@@ -1086,7 +1147,7 @@ export interface AeGridExportEventDetail {
 }
 
 export interface AeGridExportProgressEventDetail {
-  operation: 'copy' | 'csv' | 'xlsx';
+  operation: 'copy' | 'csv' | 'xlsx' | 'pdf';
   rowsDone: number;
   rowCount: number;
 }
@@ -1330,6 +1391,7 @@ export type AeGridContextMenuBuiltIn =
   | 'export'
   | 'exportCsv'
   | 'exportXlsx'
+  | 'exportPdf'
   | 'editCell'
   | 'clearCells'
   | 'fillDown'

@@ -130,6 +130,7 @@ import type {
   AeGridView,
   AeGridViewChangeEventDetail,
   AeGridXlsxExportOptions,
+  AeGridPdfExportOptions,
   AeGridCellSpan,
 } from './types.js';
 
@@ -2472,6 +2473,17 @@ export class AeGrid extends LitElement {
    */
   async exportXlsx(options?: AeGridXlsxExportOptions): Promise<Blob> {
     return (await this._rangesReady()).exportXlsx(options);
+  }
+
+  /**
+   * PDF export slice: write the current view or the selected ranges as a PDF with real,
+   * searchable text: the header row on every page, page numbers, columns fitted to the paper.
+   * Runs in slices like the other exports; at most 50,000 pages. The file uses the standard
+   * Helvetica fonts, which hold the characters of Windows-1252 (Western European Latin); any
+   * other character is written as `?` and counted in `ae-grid-export` (`replacedCharacters`).
+   */
+  async exportPdf(options?: AeGridPdfExportOptions): Promise<Blob> {
+    return (await this._rangesReady()).exportPdf(options);
   }
 
   // --- cell editing

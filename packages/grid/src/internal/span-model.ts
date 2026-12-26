@@ -339,7 +339,10 @@ export class SpanResolver {
     const spec = col.colSpan as ColSpanSpec;
     const input = this.input;
     for (const rule of spec.rules) {
-      const value = input.value(sourceIndex, rule.field === null ? col : this.columnFor(rule.field));
+      const value = input.value(
+        sourceIndex,
+        rule.field === null ? col : this.columnFor(rule.field),
+      );
       if (rule.test(value)) return rule.span;
     }
     if (spec.field !== null) {

@@ -43,9 +43,7 @@ const shown = (el: Element | null) => !!el && getComputedStyle(el).display !== '
 
 /** The element at a position itself (not the cell that covers it). */
 function own(grid: AeGrid, rowIndex: number, columnId: string): HTMLElement | null {
-  return (
-    row(grid, rowIndex)?.querySelector<HTMLElement>(`[data-column-id="${columnId}"]`) ?? null
-  );
+  return row(grid, rowIndex)?.querySelector<HTMLElement>(`[data-column-id="${columnId}"]`) ?? null;
 }
 
 /** Rows a column's cell at `index` should cover, from the data: [first, last]. */
@@ -70,7 +68,8 @@ describe('<ae-grid> cell spanning: rows', () => {
     expect(shown(anchor)).to.equal(true);
     for (let r = 1; r < 8; r++) expect(shown(own(grid, r, 'region')), `row ${r}`).to.equal(false);
     // The cell is as tall as its rows that are in view.
-    const top = (anchor.getBoundingClientRect().top - viewport(grid).getBoundingClientRect().top) | 0;
+    const top =
+      (anchor.getBoundingClientRect().top - viewport(grid).getBoundingClientRect().top) | 0;
     expect(top).to.equal(36);
     expect(anchor.getBoundingClientRect().height).to.be.greaterThan(32 * 9);
     // Every position answers with the cell that covers it.

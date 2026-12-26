@@ -617,10 +617,7 @@ export class Renderer {
       const inWindow = viewIndex >= first && viewIndex <= last;
       if (
         viewIndex >= count ||
-        (!inWindow &&
-          viewIndex !== active &&
-          viewIndex !== pinned &&
-          !reaching.includes(viewIndex))
+        (!inWindow && viewIndex !== active && viewIndex !== pinned && !reaching.includes(viewIndex))
       ) {
         this.rows.delete(viewIndex);
         row.viewIndex = -2;

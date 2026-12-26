@@ -475,8 +475,7 @@ export function spansLayer(): GridLayer {
         if (cell.top !== active.row || cell.left !== active.col.index) {
           const root = h.overlay.getRootNode() as ShadowRoot;
           const focused = root.activeElement;
-          const had =
-            focused !== null && focused === h.renderedCell(active.row, active.col.col.id);
+          const had = focused !== null && focused === h.renderedCell(active.row, active.col.col.id);
           stepping = false;
           // That paints, and this hook runs again inside it.
           h.setActive(cell.top, h.layout.cols[cell.left].col.id, had, false);
