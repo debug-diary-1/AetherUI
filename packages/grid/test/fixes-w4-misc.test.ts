@@ -1424,6 +1424,33 @@ describe('ae-grid fourth-round fixes', () => {
       });
     }
 
+    it("keeps the start of a nested grid's export inside its detail", async () => {
+      const orders = (i: number) =>
+        Array.from({ length: 3 }, (_, k) => ({ no: `${i}-${k}`, amount: 10 * (k + 1) }));
+      const grid = await mount({
+        columns,
+        data: plain(6).map((record, i) => ({ ...record, orders: orders(i) })),
+        rowId: 'id',
+        detail: {
+          field: 'orders',
+          columns: [{ id: 'no' }, { id: 'amount', type: 'number' }],
+          rowId: 'no',
+        },
+      });
+      grid.setDetailExpanded(2, true);
+      await grid.whenIdle();
+      const nested = grid.getDetailElement(2) as AeGrid;
+      await nested.whenIdle();
+      const outer = exportsOf(grid);
+      const inner = exportsOf(nested);
+      // A page that refuses the outer grid's exports does not refuse the nested grid's.
+      grid.addEventListener('ae-grid-export-start', (event) => event.preventDefault());
+      const blob = await nested.exportCsv();
+      expect(await blob.text()).to.equal('no,amount\r\n1-0,10\r\n1-1,20\r\n1-2,30\r\n');
+      expect(inner.log).to.deep.equal(['start', 'export']);
+      expect(outer.log).to.deep.equal([]);
+    });
+
     it('stops an export from the menu on Escape in a cell', async () => {
       const { slow, data } = slowRows(8000);
       const grid = await mount({ columns, data, rowId: 'id', locale: 'en-US' });
@@ -1813,6 +1840,67 @@ describe('ae-grid fourth-round fixes', () => {
       },
       { id: 'label' },
     ];
+
+    it('counts a run of digits in numbers that are written with many decimals', async () => {
+      const values = [1e-19, 1.5e-7, 1 / 3, 2e-10 / 3, 123456.789, 12345678, 1e21, 0, 1e-30, 7e-24];
+      const kept = [0, 1, 2, 3, 6, 10, 16, 17, 18, 19, 20, 21, 30, 100];
+      const grid = await mount(
+        {
+          columns: [
+            ...kept.map((digits) => ({
+              id: `f${digits}`,
+              type: 'number' as const,
+              width: 60,
+              format: { kind: 'number' as const, maximumFractionDigits: digits },
+            })),
+            {
+              id: 'p',
+              type: 'number' as const,
+              width: 60,
+              format: { kind: 'percent' as const, maximumFractionDigits: 20 },
+            },
+            {
+              id: 'c',
+              type: 'number' as const,
+              width: 60,
+              format: { kind: 'currency' as const, currency: 'JPY', maximumFractionDigits: 19 },
+            },
+          ],
+          data: values.map((value, id) => ({
+            id,
+            p: value,
+            c: value,
+            ...Object.fromEntries(kept.map((digits) => [`f${digits}`, value])),
+          })),
+          rowId: 'id',
+          locale: 'en-US',
+        },
+        { width: 1100, height: 400 },
+      );
+      const texts = shown(grid);
+      expect(texts.length).to.equal(values.length * (kept.length + 2));
+      // 1e-19 with nineteen decimals or more is eighteen zeros and a one.
+      expect(await count(grid, '0'.repeat(18))).to.equal(reference(texts, '0'.repeat(18), false));
+      expect(reference(texts, '0'.repeat(18), false)).to.equal(3);
+      const wrong: string[] = [];
+      const queries = new Set<string>();
+      for (let length = 2; length <= 31; length++) {
+        queries.add('0'.repeat(length));
+        queries.add(`${'0'.repeat(length - 1)}1`);
+        queries.add('3'.repeat(length));
+        queries.add(`.${'0'.repeat(length)}`);
+      }
+      for (const run of texts.join(' ').match(/\d+/g) ?? []) {
+        queries.add(run);
+        queries.add(`${run}0`);
+      }
+      for (const query of queries) {
+        const got = await count(grid, query);
+        const want = reference(texts, query, false);
+        if (got !== want) wrong.push(`${query}: ${got}, not ${want}`);
+      }
+      expect(wrong.slice(0, 12)).to.deep.equal([]);
+    });
 
     for (const [locale, zone] of [
       ['en-US', 'America/New_York'],

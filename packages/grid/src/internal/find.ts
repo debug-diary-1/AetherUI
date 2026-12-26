@@ -190,7 +190,8 @@ const MEMO_TRIAL = 4096;
 /**
  * Numbers that between them show every character a formatted number can have, and the longest
  * runs of digits it can have: whole numbers of four to twenty-two digits (where a locale starts
- * to group, and what a format without grouping writes), and more decimals than a format keeps.
+ * to group, and what a format without grouping writes), and decimals down to the last one a
+ * format keeps (a small number is written with zeros in front: `1e-19` has nineteen decimals).
  */
 const NUMBER_SAMPLES = [
   0,
@@ -199,6 +200,15 @@ const NUMBER_SAMPLES = [
   12345.678,
   123456,
   0.12345678901234568,
+  // A run of ones that ends where the format cuts the decimals, wherever that is (a format
+  // keeps up to a hundred): the longest run of decimals the column can show.
+  1.111111111111111e-1,
+  1.111111111111111e-16,
+  1.111111111111111e-31,
+  1.111111111111111e-46,
+  1.111111111111111e-61,
+  1.111111111111111e-76,
+  1.111111111111111e-91,
   1234567890.125,
   -1234567890.125,
   9876543210,

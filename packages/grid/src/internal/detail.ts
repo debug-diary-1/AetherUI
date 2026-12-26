@@ -80,6 +80,7 @@ const CONTAINED = [
   'ae-grid-copy',
   'ae-grid-paste',
   'ae-grid-export',
+  'ae-grid-export-start',
   'ae-grid-export-progress',
   'ae-grid-group',
   'ae-grid-expand',
