@@ -519,6 +519,9 @@ export function workerSource(): string {
     'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="run"){try{var r=core.run(m.req);' +
     'postMessage({id:m.id,index:r.index},r.index?[r.index.buffer]:[])}' +
-    'catch(err){postMessage({id:m.id,error:String(err)})}}};'
+    'catch(err){postMessage({id:m.id,error:String(err)})}}' +
+    // Column menus slice: distinct values for the set filter, answered under their own ids.
+    'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit)})}' +
+    'catch(err){postMessage({d:m.id,error:String(err)})}}};'
   );
 }

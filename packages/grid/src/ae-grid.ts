@@ -150,7 +150,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart filter-input - Input or select of a floating filter
  * @csspart filter-summary - Button shown in place of a floating filter input for filters it cannot edit
  * @csspart popup - Any popup: column menu, filter panel, column chooser
- * @csspart menu - The column menu
+ * @csspart menu - The column menu popup
+ * @csspart filter-popup - The filter panel popup
+ * @csspart chooser-popup - The column chooser popup
  * @csspart menu-item - An item of the column menu
  * @csspart menu-separator - Separator between groups of menu items
  * @csspart filter-panel - Content of the filter popup
@@ -1563,7 +1565,8 @@ export class AeGrid extends LitElement {
         const extra = Number.isFinite(height) ? Math.min(MAX_ROW_HEIGHT, Math.max(0, height)) : 0;
         if (extra === grid._headerExtra) return;
         grid._headerExtra = extra;
-        grid.requestUpdate();
+        // Layers call this from afterPaint, inside an update; the next one starts right after it.
+        queueMicrotask(() => grid.requestUpdate());
       },
       distinct: (col, limit) => grid._pipeline.distinct(col, limit),
     };
