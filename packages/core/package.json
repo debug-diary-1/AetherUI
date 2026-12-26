@@ -190,7 +190,7 @@
     "typecheck:react": "tsc -p tsconfig.react.json"
   },
   "dependencies": {
-    "@floating-ui/dom": "^1.8.0",
+    "@floating-ui/dom": "^1.8.1",
     "lit": "catalog:"
   },
   "devDependencies": {
