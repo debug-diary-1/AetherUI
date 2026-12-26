@@ -1,0 +1,314 @@
+---
+/**
+ * A live <ae-grid> example for the Grid page.
+ *
+ * The markup holds the grid and its toolbar; the client script below registers
+ * the element from @aetherui-kit/grid and assigns columns and data as properties.
+ */
+interface Props {
+  demo: 'basic' | 'large' | 'grouping' | 'tree' | 'editing';
+  label: string;
+  height?: number;
+}
+
+const { demo, label, height = 360 } = Astro.props;
+---
+
+<div class="grid-example not-content" data-grid-demo={demo}>
+  <div class="grid-example-toolbar">
+    {demo === 'basic' && (
+      <>
+        <input
+          class="grid-example-input"
+          type="search"
+          aria-label="Quick filter"
+          placeholder="Quick filter, e.g. oslo shipped"
+          data-action="quick-filter"
+        />
+        <button type="button" data-action="filter-row" aria-pressed="false">
+          Filter row
+        </button>
+        <button type="button" data-action="choose-columns">
+          Choose columns…
+        </button>
+        <button type="button" data-action="export-csv">
+          Export CSV
+        </button>
+        <button type="button" data-action="export-xlsx">
+          Export XLSX
+        </button>
+        <button type="button" data-action="reset">
+          Reset view
+        </button>
+      </>
+    )}
+    {demo === 'large' && (
+      <>
+        <button type="button" data-action="sort-price">
+          Sort by price
+        </button>
+        <button type="button" data-action="last-row">
+          Go to last row
+        </button>
+        <button type="button" data-action="reset">
+          Reset view
+        </button>
+      </>
+    )}
+    {(demo === 'grouping' || demo === 'tree') && (
+      <>
+        <button type="button" data-action="expand-all">
+          Expand all
+        </button>
+        <button type="button" data-action="collapse-all">
+          Collapse all
+        </button>
+      </>
+    )}
+    {demo === 'editing' && (
+      <>
+        <button type="button" data-action="undo">
+          Undo
+        </button>
+        <button type="button" data-action="redo">
+          Redo
+        </button>
+      </>
+    )}
+  </div>
+  <ae-grid aria-label={label} locale="en-US" style={`height: ${height}px`}></ae-grid>
+  <p class="grid-example-status" data-status></p>
+</div>
+
+<script>
+  import '@aetherui-kit/grid/define';
+  import type { AeGrid } from '@aetherui-kit/grid';
+  import {
+    columnarColumns,
+    createColumnarOrders,
+    createOrders,
+    editingColumns,
+    groupingColumns,
+    orderColumns,
+    projectColumns,
+    projectTasks,
+  } from '../scripts/grid-example-data';
+
+  const integer = new Intl.NumberFormat('en-US');
+
+  function setUp(example: HTMLElement) {
+    // Each example is set up once, also when the page is revisited.
+    if (example.dataset.ready) return;
+    const grid = example.querySelector<AeGrid>('ae-grid');
+    const status = example.querySelector<HTMLElement>('[data-status]');
+    if (!grid || !status) return;
+    example.dataset.ready = 'true';
+
+    const say = (text: string) => {
+      if (status.textContent !== text) status.textContent = text;
+    };
+    const rows = () =>
+      grid.filteredRowCount === grid.totalRowCount
+        ? `${integer.format(grid.totalRowCount)} rows`
+        : `${integer.format(grid.filteredRowCount)} of ${integer.format(grid.totalRowCount)} rows`;
+    const on = (action: string, handler: (control: HTMLElement) => void) => {
+      const control = example.querySelector<HTMLElement>(`[data-action="${action}"]`);
+      control?.addEventListener(control instanceof HTMLInputElement ? 'input' : 'click', () =>
+        handler(control),
+      );
+    };
+
+    switch (example.dataset.gridDemo) {
+      case 'basic': {
+        grid.rowId = 'id';
+        grid.columns = orderColumns;
+        grid.data = createOrders(500, 11);
+        grid.addEventListener('ae-grid-render', () => say(rows()));
+        grid.addEventListener('ae-grid-export', (event) => {
+          const { format, rowCount, columnCount } = (event as CustomEvent).detail;
+          say(
+            `Exported ${format.toUpperCase()}: ${integer.format(rowCount)} rows × ${columnCount} columns`,
+          );
+        });
+        on('quick-filter', (input) => {
+          grid.quickFilter = (input as HTMLInputElement).value;
+        });
+        on('filter-row', (button) => {
+          grid.filterRow = !grid.filterRow;
+          button.setAttribute('aria-pressed', String(grid.filterRow));
+        });
+        on('choose-columns', () => grid.openColumnChooser());
+        on('export-csv', () => void grid.exportCsv({ downloadFileName: 'orders.csv' }));
+        on(
+          'export-xlsx',
+          () => void grid.exportXlsx({ sheetName: 'Orders', downloadFileName: 'orders.xlsx' }),
+        );
+        on('reset', () => {
+          grid.view = {};
+          const input = example.querySelector<HTMLInputElement>('[data-action="quick-filter"]');
+          if (input) input.value = '';
+        });
+        break;
+      }
+      case 'large': {
+        grid.columns = columnarColumns;
+        grid.data = createColumnarOrders(100_000);
+        grid.addEventListener('ae-grid-render', (event) => {
+          const { firstRow, lastRow } = (event as CustomEvent).detail;
+          say(
+            firstRow < 0
+              ? rows()
+              : `${rows()} · rows ${integer.format(firstRow + 1)} to ${integer.format(lastRow + 1)} are in the DOM`,
+          );
+        });
+        on('sort-price', () => {
+          grid.sort = [{ column: 'price', direction: 'desc' }];
+        });
+        on('last-row', () => grid.scrollToRow(grid.rowCount - 1));
+        on('reset', () => {
+          grid.view = {};
+          grid.scrollToRow(0);
+        });
+        break;
+      }
+      case 'grouping': {
+        grid.rowId = 'id';
+        grid.columns = groupingColumns;
+        grid.data = createOrders(400, 12);
+        grid.group = [{ column: 'country' }, { column: 'city' }];
+        grid.grandTotal = true;
+        grid.addEventListener('ae-grid-render', () =>
+          say(
+            `${integer.format(grid.rowCount)} rows on display for ${integer.format(grid.filteredRowCount)} orders`,
+          ),
+        );
+        on('expand-all', () => grid.expandAll());
+        on('collapse-all', () => grid.collapseAll());
+        break;
+      }
+      case 'tree': {
+        grid.rowId = 'id';
+        grid.columns = projectColumns;
+        grid.data = projectTasks.map((task) => ({ ...task }));
+        grid.tree = { parentField: 'parentId' };
+        grid.view = { expansion: { default: 'collapsed', toggled: [['web'], ['design']] } };
+        grid.addEventListener('ae-grid-render', () =>
+          say(`${grid.rowCount} of ${grid.totalRowCount} tasks on display`),
+        );
+        on('expand-all', () => grid.expandAll());
+        on('collapse-all', () => grid.collapseAll());
+        break;
+      }
+      case 'editing': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.columns = editingColumns;
+        grid.data = createOrders(60, 13);
+        say('Press Enter or F2 on a cell, or double-click it, to edit.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { rowId, columnId, oldValue, newValue, source } = (event as CustomEvent).detail;
+          say(
+            `Order ${rowId}, ${columnId}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)} (${source})`,
+          );
+        });
+        on('undo', () => grid.undo());
+        on('redo', () => grid.redo());
+        break;
+      }
+    }
+  }
+
+  function setUpAll() {
+    document.querySelectorAll<HTMLElement>('[data-grid-demo]').forEach(setUp);
+  }
+
+  setUpAll();
+  document.addEventListener('astro:page-load', setUpAll);
+</script>
+
+<style>
+  .grid-example {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px solid var(--sl-color-border);
+    border-radius: 0.5rem;
+    background: var(--sl-color-bg-offset);
+  }
+
+  .grid-example-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .grid-example-toolbar:empty {
+    display: none;
+  }
+
+  .grid-example button,
+  .grid-example-input {
+    font: inherit;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    padding: 0.25rem 0.75rem;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.375rem;
+  }
+
+  .grid-example button {
+    cursor: pointer;
+  }
+
+  .grid-example button:hover {
+    border-color: var(--sl-color-accent);
+  }
+
+  .grid-example button[aria-pressed='true'] {
+    color: var(--sl-color-text-accent);
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+
+  .grid-example button:focus-visible,
+  .grid-example-input:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 1px;
+  }
+
+  .grid-example-input {
+    width: 16rem;
+    max-width: 100%;
+  }
+
+  .grid-example-status {
+    margin: 0;
+    min-height: 1.25rem;
+    font-size: 0.8125rem;
+    color: var(--sl-color-text-light);
+  }
+
+  /* The grid follows the docs theme through its own custom properties. Secondary
+     text keeps the grid's default, which follows the page's color scheme. */
+  .grid-example :global(ae-grid) {
+    width: 100%;
+    --ae-grid-bg: var(--sl-color-bg);
+    --ae-grid-fg: var(--sl-color-text);
+    --ae-grid-border-color: var(--sl-color-gray-3);
+    --ae-grid-accent-color: var(--sl-color-accent);
+    --ae-grid-header-bg: var(--sl-color-gray-2);
+    --ae-grid-row-hover-bg: var(--sl-color-bg-offset);
+    --ae-grid-group-row-bg: var(--sl-color-bg-offset);
+    --ae-grid-total-row-bg: var(--sl-color-gray-2);
+    --ae-grid-popup-bg: var(--sl-color-bg);
+    --ae-grid-popup-fg: var(--sl-color-text);
+    --ae-grid-input-bg: var(--sl-color-bg);
+    --ae-grid-input-border-color: var(--sl-color-gray-5);
+    --ae-grid-checkbox-border-color: var(--sl-color-gray-5);
+  }
+</style>
