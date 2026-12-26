@@ -2133,4 +2133,103 @@ describe('ae-grid second and third wave together', () => {
       expect(last.partial).to.equal(true);
     });
   });
+
+  describe('top N and conditional rules with the third wave', () => {
+    it('decides top N after the advanced filter and the row filter, also on a calculated column', async () => {
+      const data = orders(90);
+      const grid = await mount(
+        { columns: columns(), data, rowId: 'id' },
+        { width: 1100, height: 400 },
+      );
+      const shownIds = () => {
+        const out: string[] = [];
+        for (let i = 0; i < grid.rowCount; i++) out.push(String(grid.getRow(i)?.rowId));
+        return out.sort();
+      };
+      const topOf = (rows: Order[], count: number) => {
+        const sorted = rows.map(total).sort((a, b) => b - a);
+        const cut = sorted[Math.min(count, sorted.length) - 1];
+        return rows
+          .filter((row) => total(row) >= cut)
+          .map((row) => row.id)
+          .sort();
+      };
+      // On a calculated column, over all rows (ties are kept).
+      grid.filters = { total: { kind: 'number', op: 'top', value: 5 } };
+      await grid.whenIdle();
+      expect(shownIds()).to.deep.equal(topOf(data, 5));
+      // The advanced filter and the row filter decide first which rows compete.
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [{ column: 'status', kind: 'text', op: 'equals', value: 'open' }],
+      } as never;
+      const left = data.filter((row, index) => index % 2 === 0).map((row) => row.id);
+      grid.rowFilter = { ids: left, mode: 'exclude' };
+      await grid.whenIdle();
+      const competing = data.filter((row) => row.status === 'open' && !left.includes(row.id));
+      expect(shownIds()).to.deep.equal(topOf(competing, 5));
+      expect(grid.rowCount).to.be.greaterThan(0);
+      // And the pivot is made of those rows.
+      grid.pivot = {
+        rows: [{ column: 'status' }],
+        values: [{ column: 'total', aggregate: 'count' }],
+      };
+      await grid.whenIdle();
+      expect(textAt(grid, 0, 'pivot:[]:total:count')).to.equal(String(topOf(competing, 5).length));
+      grid.pivot = null;
+      grid.rowFilter = null;
+      // "The N largest" is about all rows, so it is no condition of an expression.
+      const said = await warnings(async () => {
+        grid.advancedFilter = {
+          op: 'or',
+          conditions: [
+            { column: 'total', kind: 'number', op: 'top', value: 3 },
+            { column: 'status', kind: 'text', op: 'equals', value: 'open' },
+          ],
+        } as never;
+        await grid.whenIdle();
+      });
+      expect(said.some((text) => text.includes('"top"'))).to.equal(true);
+      expect(grid.advancedFilter).to.deep.equal({
+        op: 'or',
+        conditions: [
+          { column: 'total', kind: 'invalid' },
+          { column: 'status', kind: 'text', op: 'equals', value: 'open' },
+        ],
+      });
+    });
+
+    it('compares a conditional rule with a calculated column, and reads pending values', async () => {
+      const data = orders(30);
+      const defs = columns().map((column) =>
+        column.id === 'price'
+          ? {
+              ...column,
+              // A price above a tenth of the row's calculated total.
+              conditional: [{ when: { op: 'gt', value: 0.1 }, of: 'total', tone: 'warning' }],
+            }
+          : column,
+      );
+      const grid = await mount(
+        { columns: defs as never, data, ...EVERYTHING },
+        { width: 1100, height: 400 },
+      );
+      const toned = (rowIndex: number) =>
+        grid.getCellElement(rowIndex, 'price')?.hasAttribute('data-tone') ?? false;
+      for (let rowIndex = 0; rowIndex < 10; rowIndex++) {
+        const row = data[rowIndex];
+        expect(toned(rowIndex), `row ${rowIndex}`).to.equal(row.price > 0.1 * total(row));
+      }
+      // Row 0 has qty 1: price > total / 10. A pending price of 0 no longer is.
+      expect(toned(0)).to.equal(true);
+      grid.focusCell(0, 'price');
+      grid.paste('0');
+      await grid.whenIdle();
+      expect(textAt(grid, 0, 'price')).to.equal('0');
+      expect(toned(0)).to.equal(false);
+      grid.discardEdits();
+      await grid.whenIdle();
+      expect(toned(0)).to.equal(true);
+    });
+  });
 });
