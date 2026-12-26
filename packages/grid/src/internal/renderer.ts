@@ -229,6 +229,8 @@ export class Renderer {
 
   private leftWidth = 0;
   private rightWidth = 0;
+  /** Pinned rows slice: `aria-rowindex` of view row 0. */
+  private rowBase = 2;
 
   private releaseCell(row: RowRec, id: string, rec: CellRec): void {
     row.cells.delete(id);
@@ -362,7 +364,7 @@ export class Renderer {
     const kind = state.view.kindAt(viewIndex);
     const moved = row.viewIndex !== viewIndex;
     if (moved) {
-      row.el.setAttribute('aria-rowindex', String(viewIndex + 2));
+      row.el.setAttribute('aria-rowindex', String(viewIndex + this.rowBase));
       row.el.classList.toggle('alt', (viewIndex & 1) === 1);
     }
     if (kind !== ROW_DATA) {
@@ -473,6 +475,14 @@ export class Renderer {
     const layout = state.layout;
     this.leftWidth = layout.leftWidth;
     this.rightWidth = layout.rightWidth;
+    // Pinned rows slice: rows pinned above the body come first in the row numbering.
+    const rowBase = state.rowIndexBase ?? 2;
+    if (rowBase !== this.rowBase) {
+      this.rowBase = rowBase;
+      for (const [viewIndex, row] of this.rows) {
+        row.el.setAttribute('aria-rowindex', String(viewIndex + rowBase));
+      }
+    }
     const [c0, c1] = centerRange(
       layout,
       state.scrollX,

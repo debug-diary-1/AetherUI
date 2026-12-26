@@ -3,6 +3,7 @@ import { detailLayer } from './detail.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
+import { pinnedRowsLayer } from './pinned-rows.js';
 import { rangesLayer } from './ranges.js';
 import { remoteLayer } from './remote.js';
 
@@ -49,5 +50,6 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   detailLayer, // master/detail: toggle column, taller rows, nested grid or field list
   editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
+  pinnedRowsLayer, // pinned rows: bands above and below the scrolling rows
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
 ];

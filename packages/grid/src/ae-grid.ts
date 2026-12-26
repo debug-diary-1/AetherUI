@@ -26,6 +26,7 @@ import type {
 } from './internal/contracts.js';
 import { REGION_CENTER, ROW_GROUP, ROW_REMOTE_ERROR, ROW_TOTAL } from './internal/contracts.js';
 import type { DetailLayer } from './internal/detail.js';
+import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
@@ -68,6 +69,7 @@ import type {
   AeGridPasteOptions,
   AeGridRange,
   AeGridDetail,
+  AeGridPinnedRows,
   AeGridRemote,
   AeGridRowsResponse,
   AeGridFilterValuesResponse,
@@ -163,6 +165,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
+ * @property {AeGridPinnedRows} pinnedRows - Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
  * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
  * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
  *
@@ -238,6 +241,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
+ * @csspart pinned-top - The band of rows pinned above the scrolling rows
+ * @csspart pinned-bottom - The band of rows pinned below the scrolling rows
+ * @csspart pinned-row - A pinned row
+ * @csspart pinned-cell - A cell of a pinned row
  * @csspart detail-toggle - Button in the detail column that opens and closes a row's detail
  * @csspart detail - The detail of a row, under its cells
  * @csspart detail-grid - The nested grid of a detail
@@ -301,6 +308,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-editor-invalid-color - Editor outline and message color for an invalid value
  * @cssproperty --ae-grid-editor-message-bg - Background of the validation message
  * @cssproperty --ae-grid-editor-message-fg - Text color of the validation message
+ * @cssproperty --ae-grid-pinned-row-bg - Background of pinned rows
+ * @cssproperty --ae-grid-pinned-row-fg - Text color of pinned rows
+ * @cssproperty --ae-grid-pinned-row-font-weight - Font weight of pinned rows (default 600)
+ * @cssproperty --ae-grid-pinned-row-border-color - Line between pinned rows and the scrolling rows
  * @cssproperty --ae-grid-detail-bg - Background of a row's detail
  * @cssproperty --ae-grid-detail-padding - Padding around the content of a detail (default 0.5rem)
  * @cssproperty --ae-grid-detail-label-fg - Color of the labels in a `keyValue` detail
@@ -361,6 +372,8 @@ export class AeGrid extends LitElement {
     remote: { attribute: false, noAccessor: true },
     // master/detail slice
     detail: { attribute: false, noAccessor: true },
+    // pinned rows slice
+    pinnedRows: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -914,6 +927,105 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end master/detail slice
+
+  // ---------------------------------------------------------------- pinned rows slice
+
+  /** The pinned rows layer (internal/pinned-rows.ts) renders the rows; the bands are below. */
+  private _pinned = this._layers.find((layer) => layer.name === 'pinnedRows') as PinnedRowsLayer;
+
+  /**
+   * Rows that stay in view: `top` under the header, `bottom` at the lower edge. An entry is the
+   * id of a row of `data` (the row is shown in the band as well as in its place among the rows)
+   * or a row object of its own. Pinned rows take no part in sorting, filtering, selection, cell
+   * ranges, copying or exports. At most 50 rows each.
+   */
+  get pinnedRows(): AeGridPinnedRows {
+    return this._pinned.config;
+  }
+
+  set pinnedRows(value: AeGridPinnedRows | null) {
+    const old = this._pinned.config;
+    this._pinned.configure(value);
+    this.requestUpdate('pinnedRows', old);
+  }
+
+  /** The element of a cell of a pinned row: `index` counts the rows shown in that band. */
+  getPinnedCellElement(
+    edge: 'top' | 'bottom',
+    index: number,
+    columnId: string,
+  ): HTMLElement | null {
+    return this._pinned.cell(edge, index, columnId);
+  }
+
+  // Bands: row groups that stay in view above and below the scrolling rows (GridHost.band).
+  private _bands: Array<{
+    name: string;
+    edge: 'top' | 'bottom';
+    order: number;
+    el: HTMLElement;
+    height: number;
+    rows: number;
+  }> = [];
+  private _bandTop = 0;
+  private _bandBottom = 0;
+  private _bandTopRows = 0;
+  private _bandRows = 0;
+
+  private _band(edge: 'top' | 'bottom', name: string, order: number): HTMLElement {
+    const known = this._bands.find((band) => band.name === name);
+    if (known) return known.el;
+    const el = document.createElement('div');
+    el.className = 'band';
+    el.setAttribute('role', 'rowgroup');
+    el.setAttribute('data-band', name);
+    this._bands.push({ name, edge, order, el, height: 0, rows: 0 });
+    this._bands.sort((a, b) => a.order - b.order);
+    const holder = (this.renderRoot as ShadowRoot).querySelector(`.bands-${edge}`) as HTMLElement;
+    const after = this._bands.find((band) => band.edge === edge && band.order > order);
+    holder.insertBefore(el, after ? after.el : null);
+    return el;
+  }
+
+  private _setBand(name: string, height: number, rows: number): void {
+    const band = this._bands.find((entry) => entry.name === name);
+    if (!band) return;
+    const nextHeight = Number.isFinite(height) ? Math.max(0, height) : 0;
+    const nextRows = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : 0;
+    if (band.height === nextHeight && band.rows === nextRows) return;
+    band.height = nextHeight;
+    band.rows = nextRows;
+    this._bandTop = this._bandBottom = this._bandTopRows = this._bandRows = 0;
+    for (const entry of this._bands) {
+      if (entry.edge === 'top') {
+        this._bandTop += entry.height;
+        this._bandTopRows += entry.rows;
+      } else {
+        this._bandBottom += entry.height;
+      }
+      this._bandRows += entry.rows;
+    }
+    // Layers call this from afterPaint, inside an update; the next one starts right after it.
+    queueMicrotask(() => this.requestUpdate());
+  }
+
+  private _bandRowIndex(name: string): number {
+    let index = 2;
+    for (const band of this._bands) {
+      if (band.edge !== 'top') continue;
+      if (band.name === name) return index;
+      index += band.rows;
+    }
+    index += this._view.rowCount;
+    for (const band of this._bands) {
+      if (band.edge !== 'bottom') continue;
+      if (band.name === name) return index;
+      index += band.rows;
+    }
+    return index;
+  }
+
+  // ---------------------------------------------------------------- end pinned rows slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -1698,7 +1810,15 @@ export class AeGrid extends LitElement {
   }
 
   private get _bodyHeight(): number {
-    return Math.max(0, this._viewportHeight - this._headerHeight - this._headerExtra);
+    // Pinned rows slice: the bands above and below the scrolling rows take their share.
+    return Math.max(
+      0,
+      this._viewportHeight -
+        this._headerHeight -
+        this._headerExtra -
+        this._bandTop -
+        this._bandBottom,
+    );
   }
 
   private get _rtl(): boolean {
@@ -2172,7 +2292,7 @@ export class AeGrid extends LitElement {
       this._shapedMetrics = shaped;
       this._metricsTick++;
     }
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     const before = this._metrics;
@@ -2203,7 +2323,12 @@ export class AeGrid extends LitElement {
     this._base.style.setProperty('--_hh', `${this._headerHeight + this._headerExtra}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
-    this.setAttribute('aria-rowcount', openEnded ? '-1' : String(count + 1));
+    // Pinned rows slice: a band below the rows stays at the lower edge when the rows are few, and
+    // the overlays (no rows, loading) cover the scrolling area only.
+    this._body.style.minHeight = this._bandBottom > 0 ? `${this._bodyHeight}px` : '';
+    this._base.style.setProperty('--_bt', `${this._bandTop}px`);
+    this._base.style.setProperty('--_bb', `${this._bandBottom}px`);
+    this.setAttribute('aria-rowcount', openEnded ? '-1' : String(count + 1 + this._bandRows));
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
@@ -2344,6 +2469,15 @@ export class AeGrid extends LitElement {
       get rowIndexBase() {
         return grid._rowIndexBase;
       },
+      get contentVersion() {
+        return grid._contentVersion;
+      },
+      get rowHeight() {
+        return grid._rowHeight;
+      },
+      band: (edge, name, order) => grid._band(edge, name, order),
+      setBand: (name, height, rows) => grid._setBand(name, height, rows),
+      bandRowIndex: (name) => grid._bandRowIndex(name),
     };
   }
 
@@ -2354,7 +2488,7 @@ export class AeGrid extends LitElement {
 
   /** `aria-rowindex` of view row 0: the header is row 1. */
   private get _rowIndexBase(): number {
-    return 2;
+    return 2 + this._bandTopRows;
   }
 
   private _text = (sourceIndex: number, col: Col): string =>
@@ -2386,6 +2520,7 @@ export class AeGrid extends LitElement {
       activeRow: this._activeRow,
       activeColId: this._activeColId,
       contentVersion: this._contentVersion,
+      rowIndexBase: this._rowIndexBase,
       text: this._text,
       isSelected: this._isSelected,
       selectable: this._selectionMode !== 'none',
@@ -2436,7 +2571,9 @@ export class AeGrid extends LitElement {
         <div class="viewport" part="viewport">
           <div class="canvas">
             <div class="header" part="header" role="rowgroup"></div>
+            <div class="bands bands-top"></div>
             <div class="body" part="body" role="rowgroup"></div>
+            <div class="bands bands-bottom"></div>
           </div>
         </div>
         ${

@@ -751,7 +751,7 @@ export function groupingLayer(): GroupingLayer {
       for (const child of h.body.children) {
         if (child.getAttribute('role') !== 'row') continue;
         const row = child as HTMLElement;
-        const i = Number(row.getAttribute('aria-rowindex')) - 2;
+        const i = Number(row.getAttribute('aria-rowindex')) - h.rowIndexBase; // pinned rows slice
         let signature = 'data';
         let kind = ROW_DATA;
         if (showTotal && i === dataEnd) {
@@ -844,7 +844,8 @@ export function groupingLayer(): GroupingLayer {
     for (const target of event.composedPath()) {
       if (target === body) break;
       if (target instanceof HTMLElement && target.getAttribute('role') === 'row') {
-        return Number(target.getAttribute('aria-rowindex')) - 2;
+        // Pinned rows slice: rows pinned above the body come first in the row numbering.
+        return Number(target.getAttribute('aria-rowindex')) - (host?.rowIndexBase ?? 2);
       }
     }
     return -1;

@@ -281,6 +281,8 @@ export interface RenderState {
   readonly activeColId: string | null;
   /** Bumps when cell text may have changed (data, formats, view). */
   readonly contentVersion: number;
+  /** Pinned rows slice: `aria-rowindex` of view row 0; 2 when absent. */
+  readonly rowIndexBase?: number;
   text(sourceIndex: number, col: Col): string;
   isSelected(sourceIndex: number): boolean;
   readonly selectable: boolean;
@@ -460,6 +462,27 @@ export interface GridHost {
    * scrolling rows. The view index of a rendered row is its `aria-rowindex` minus this.
    */
   readonly rowIndexBase: number;
+  /** Changes whenever what cells show may have changed (data, edits, loaded rows, locale). */
+  readonly contentVersion: number;
+  /** Height of an ordinary row in CSS pixels (`rowHeight`). */
+  readonly rowHeight: number;
+  /**
+   * A band: a row group that stays in view above (`top`) or below (`bottom`) the scrolling rows,
+   * as wide as the columns and scrolling sideways with them. The bands of an edge stack in
+   * ascending `order` (top: downwards from the header; bottom: downwards to the grid's edge, so
+   * the highest order is the last thing in the grid). Asking again for a name returns the same
+   * element. The caller owns its content: rows with `role="row"`, whose cells must not have the
+   * class `cell` (that is how the grid knows its own).
+   */
+  band(edge: 'top' | 'bottom', name: string, order: number): HTMLElement;
+  /**
+   * Say how tall a band is and how many rows it holds. The grid takes the height off the
+   * scrolling area, counts the rows in `aria-rowcount`, and moves `rowIndexBase` by the rows of
+   * top bands. May be called from `afterPaint`; the grid paints again when something changed.
+   */
+  setBand(name: string, height: number, rows: number): void;
+  /** `aria-rowindex` of the first row of a band. */
+  bandRowIndex(name: string): number;
 }
 
 // ---- column menus slice

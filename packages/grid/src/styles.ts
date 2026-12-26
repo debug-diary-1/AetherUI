@@ -1021,6 +1021,81 @@ export const gridStyles = css`
     border-color: var(--_accent);
   }
 
+  /* ---- pinned rows slice: bands that stay in view above and below the scrolling rows ---- */
+
+  .bands {
+    position: sticky;
+    z-index: 2;
+    min-width: 100%;
+  }
+
+  .bands-top {
+    top: var(--_hh);
+  }
+
+  .bands-bottom {
+    bottom: 0;
+  }
+
+  .band {
+    min-width: 100%;
+  }
+
+  .pinned-band-top {
+    box-shadow: 0 1px 0 var(--ae-grid-pinned-row-border-color, var(--_border));
+  }
+
+  .pinned-band-bottom {
+    box-shadow: 0 -1px 0 var(--ae-grid-pinned-row-border-color, var(--_border));
+  }
+
+  .band-row {
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    min-width: 100%;
+    height: var(--_rh);
+    font-weight: var(--ae-grid-pinned-row-font-weight, 600);
+    color: var(--ae-grid-pinned-row-fg, var(--_fg));
+    background: var(
+      --ae-grid-pinned-row-bg,
+      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas))
+    );
+    border-bottom: 1px solid var(--ae-grid-row-border-color, var(--_border));
+  }
+
+  /* Not .cell: the grid tells its own cells by that class. The geometry is the same. */
+  .band-cell {
+    position: absolute;
+    top: 0;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: hidden;
+    line-height: calc(var(--_rh) - 1px);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-inline-end: 1px solid var(--ae-grid-cell-border-color, transparent);
+    outline: none;
+  }
+
+  .band-cell.pinned {
+    position: sticky;
+    flex: none;
+    z-index: 1;
+    background: inherit;
+  }
+
+  .band-cell:focus {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  /* "No rows" and "Loading" cover the scrolling rows, not the bands. */
+  .overlay {
+    inset: calc(var(--_hh) + var(--_bt, 0px)) 0 var(--_bb, 0px) 0;
+  }
+
   /* ---- master/detail slice: the toggle column and the detail under a row's cells ---- */
 
   /* The detail hangs out of the toggle cell, so that cell must not clip. */
