@@ -132,6 +132,9 @@ interface Entry {
 interface Live {
   region: HTMLElement;
   content: HTMLElement;
+  /** What the detail was built from: the row's data object, and the source that gave it. */
+  row: Record<string, unknown> | null;
+  source: RowSource;
 }
 
 interface Resolved {
@@ -163,6 +166,12 @@ export interface DetailLayer extends GridLayer {
   bindRequester(requester: DetailRequester): void;
   /** Read details of the server again: one row's, or all that are kept. */
   refresh(rowId?: unknown): void;
+  /**
+   * The grid moved rows inside the data (`moved`: source index before to source index after)
+   * and has its new source. Rows with ids of their own are found by them; where a row's id is
+   * its index, the open details go with their rows to the new indices.
+   */
+  rowsMoved(moved: (sourceIndex: number) => number): void;
 }
 
 function isId(value: unknown): value is AeGridRowId {
@@ -297,6 +306,8 @@ export function detailLayer(): DetailLayer {
   let requester: DetailRequester | null = null;
   /** The detail that gets the focus when it is built again (its state changed while it had it). */
   let focusNext: AeGridRowId | null = null;
+  /** Details that were closed because their rows left the data; told after the paint. */
+  const closed: AeGridRowId[] = [];
   const drawn = (id: AeGridRowId): boolean => live.has(id);
   const loader = new DetailLoader(
     () => requester,
@@ -346,17 +357,31 @@ export function detailLayer(): DetailLayer {
   /** Where the rows with an open detail are in the view, and how tall their details are. */
   function resolve(c: Config, view: RowView, source: RowSource): Resolved['byId'] {
     const wanted: Array<{ id: AeGridRowId; index: number }> = [];
+    let gone: AeGridRowId[] | null = null;
     for (const [id, entry] of expanded) {
       let index = entry.source === source ? entry.index : -1;
       // Server-side rows can come back in another order: the row at the index must still be it.
       if (index >= 0 && source.isLoaded(index) && source.rowId(index) !== id) index = -1;
       if (index < 0) {
         index = source.indexOfId(id);
-        if (index < 0) continue;
+        if (index < 0) {
+          // The row was in the data and is not any more: its detail is closed. A row that has
+          // not been seen yet (a view applied before the data) waits for its row, and so does
+          // a row of a server, which may only not be loaded.
+          if (entry.source !== null && source.loadedCount === undefined) (gone ??= []).push(id);
+          continue;
+        }
         entry.source = source;
         entry.index = index;
       }
       if (source.isLoaded(index)) wanted.push({ id, index });
+    }
+    if (gone) {
+      for (const id of gone) {
+        expanded.delete(id);
+        if (c.remote) loader.release(id);
+        closed.push(id);
+      }
     }
     const byId: Resolved['byId'] = new Map();
     const place = (id: AeGridRowId, index: number, at: number): void => {
@@ -637,7 +662,7 @@ export function detailLayer(): DetailLayer {
       event.stopPropagation();
     });
     region.addEventListener('focusin', () => entered(region));
-    return { region, content };
+    return { region, content, row: h.source.row(index), source: h.source };
   }
 
   /** Whether focus is inside a detail. */
@@ -759,6 +784,19 @@ export function detailLayer(): DetailLayer {
         destroy(master.id, entry);
         entry = undefined;
       }
+      if (entry && master && entry.source !== h.source) {
+        // New data. The detail stays when its row is the same object as before (an array of
+        // rows that was assigned again); it is built again from what the row holds now when
+        // the object is another one: new data under the same id, or, where a row's id is its
+        // index, another row at that index. Rows a source makes on demand are always new.
+        const now = h.source.row(master.index);
+        if (now === entry.row) entry.source = h.source;
+        else {
+          if (holdsFocus(h, entry.region)) refocus = master.id;
+          destroy(master.id, entry);
+          entry = undefined;
+        }
+      }
       // Whatever else is in the cell is the detail of the row this element drew before.
       for (let el = button.nextElementSibling; el;) {
         const next = el.nextElementSibling;
@@ -783,6 +821,19 @@ export function detailLayer(): DetailLayer {
     }
     for (const [id, entry] of live) if (!seen.has(id)) destroy(id, entry);
     if (refocus !== null) focusInto(refocus);
+    if (closed.length > 0) {
+      const ids = closed.splice(0);
+      h.viewChanged('detail', 'api');
+      for (const id of ids) {
+        const detail: AeGridDetailToggleEventDetail = {
+          rowId: id,
+          rowIndex: -1,
+          expanded: false,
+          source: 'api',
+        };
+        h.emit('ae-grid-detail-toggle', detail);
+      }
+    }
     // Server slice: a detail that had the focus when its content arrived keeps it.
     if (focusNext !== null) {
       const id = focusNext;
@@ -870,6 +921,28 @@ export function detailLayer(): DetailLayer {
 
     setExpanded(id, on, source) {
       return setExpanded(id, on, source);
+    },
+
+    rowsMoved(moved) {
+      const h = host;
+      if (!h || expanded.size === 0 || h.source.idField !== '') return;
+      const next = new Map<AeGridRowId, Entry>();
+      for (const [id, entry] of expanded) {
+        const to = typeof id === 'number' ? moved(id) : id;
+        if (to !== id) {
+          // The detail goes with its row; what is drawn for the old index is let go first, so
+          // that a nested grid's view is kept with the row.
+          const drawnNow = live.get(id);
+          if (drawnNow) destroy(id, drawnNow);
+          if (config && config.remote) loader.release(id);
+        }
+        entry.source = null;
+        entry.index = -1;
+        next.set(to, entry);
+      }
+      expanded.clear();
+      for (const [id, entry] of next) expanded.set(id, entry);
+      version++;
     },
 
     isExpanded(id) {

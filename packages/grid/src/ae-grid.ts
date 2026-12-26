@@ -4681,6 +4681,8 @@ export class AeGrid extends LitElement {
     this._setSource();
     for (const index of selected) this._selection.set(moved(index), true);
     this._selection.anchor = anchor >= 0 ? moved(anchor) : anchor;
+    // Master/detail: where a row's id is its index, an open detail goes with its row.
+    if (!this._rowId) this._detail.rowsMoved(moved);
     this._selectionVersion++;
     if (active >= 0) {
       this._activeSource = moved(active);
