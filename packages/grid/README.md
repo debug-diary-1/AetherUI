@@ -798,7 +798,14 @@ A number column whose values are whole numbers beyond 2^53 (BigInt values, strin
 
 Fractions are doubles as everywhere in JavaScript; exactness is about whole numbers.
 
-A `pattern` is checked on the main thread, so a pattern that could take too long to match is ignored with a warning: one with backreferences, with a repeated group that contains a repetition of variable length or an alternation (`(a+)+`, `(a|ab)*`), or with so many optional and repeated parts that they combine in more than about a million ways (four open-ended repetitions such as `\w+`, or more than twenty optional parts). The check is conservative and also refuses some harmless patterns; everyday ones such as `[A-Z]{2}-\d{4}` or `\S+@\S+\.\S+` pass. Text checked against a pattern is limited to 256 characters.
+A `pattern` is checked on the main thread, so the grid screens it first and ignores, with a console warning, a pattern that could take too long to match. The editor then validates without it. Refused are:
+
+- a pattern longer than 256 characters, or one that does not compile with the `u` flag. Unicode mode is required because the same text can mean something else without it (`\u{1,}` would be "u, once or more", a stray `{` would be literal). Identity escapes such as `\-` outside a character class are therefore errors: write `-`;
+- a quantified group (`(…)*`, `(…)+`, `(…){n}`, `(…){n,m}`; not `(…)?`) whose content has, at any depth, a repetition of variable length in any spelling (`*`, `+`, `?`, `{n,}`, `{n,m}`, lazy or not) or an alternation: `(a+)+`, `(\w{1,})+`, `([a-z]{0,10000000})+`, `(a|ab)*`, `(a?){20}`;
+- backreferences (`\1`, `\k<name>`), lookaheads and lookbehinds;
+- a pattern with so many optional and repeated parts that they combine in more than about a million ways (four open-ended repetitions such as `\w+`, or more than twenty optional parts).
+
+The screen is conservative and also refuses some harmless patterns. Everyday ones pass: `[A-Z]{2}-\d{4}`, `\S+@\S+\.\S+`, `\d{5}(-\d{4})?`, `\p{Lu}\p{Ll}+`, named groups, and a repeated group whose content has one fixed length, such as the thousands groups in `\d{1,3}(,\d{3})*`. As a backstop that does not depend on the screen, text checked against a pattern is limited to 256 characters (`maxLength` is cut to that while a pattern is set), and longer text is refused with `Must be at most 256 characters` before the pattern is tried, in the editor and for pasted cells alike.
 
 Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignored or clamped with one console warning each.
 

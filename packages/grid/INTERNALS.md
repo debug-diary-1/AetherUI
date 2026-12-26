@@ -381,7 +381,7 @@ What follows an unprevented event is `applyPaste()`: `detail.changes`, as the li
 
 ### Column data
 
-`ColumnModel` calls `normalizeEditor()` for editable columns, so a `Col` carries `editable`, `editor` (a validated `EditorSpec`, the default for the type when none was given) and `readOnlyField`. `normalizeEditor` caps options (1,000), lengths and `maxLength`, drops bad bounds, and compiles `pattern` only if `isSafePattern()` accepts it: no backreferences, no repeated group containing a variable-length repetition or an alternation, and a bounded product of the choices a backtracking matcher has (lengths of each repetition, alternatives of each group; at most 2^20). With the 256-character cap on pattern-checked text this bounds the regex work, which runs on the main thread at commit.
+`ColumnModel` calls `normalizeEditor()` for editable columns, so a `Col` carries `editable`, `editor` (a validated `EditorSpec`, the default for the type when none was given) and `readOnlyField`. `normalizeEditor` caps options (1,000), lengths and `maxLength`, drops bad bounds, and compiles `pattern` (with the `u` flag only, so a brace is always a quantifier and `\u{…}`/`\p{…}` always an escape; `quantifierAt` reads counts of any length and reports a malformed brace instead of skipping it) only if `isSafePattern()` accepts it: no backreferences or lookarounds, no quantified group containing a variable-length repetition (in any spelling) or an alternation, and a bounded product of the choices a backtracking matcher has (lengths of each repetition, alternatives of each group; at most 2^20). With the 256-character cap on pattern-checked text this bounds the regex work, which runs on the main thread at commit.
 
 ### Big integers
 

@@ -78,17 +78,23 @@ interface Quantifier {
   length: number;
 }
 
-function quantifierAt(source: string, at: number): Quantifier | null {
+/**
+ * The quantifier at a position: null when there is none, `false` when a brace starts something
+ * that is not a well-formed quantifier (which the screen refuses rather than interprets).
+ */
+function quantifierAt(source: string, at: number): Quantifier | null | false {
   const ch = source[at];
   let q: Quantifier | null = null;
   if (ch === '*') q = { min: 0, max: Infinity, length: 1 };
   else if (ch === '+') q = { min: 1, max: Infinity, length: 1 };
   else if (ch === '?') q = { min: 0, max: 1, length: 1 };
   else if (ch === '{') {
-    const match = /^\{(\d{1,6})(,(\d{0,6}))?\}/.exec(source.slice(at, at + 16));
-    if (!match) return null;
-    const min = Number(match[1]);
-    const max = match[2] === undefined ? min : match[3] === '' ? Infinity : Number(match[3]);
+    // Counts of any number of digits: a count too long to read as a number is no less a count.
+    const match = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(at, at + MAX_PATTERN + 8));
+    if (!match) return false;
+    const count = (digits: string) => (digits.length > 9 ? Infinity : Number(digits));
+    const min = count(match[1]);
+    const max = match[2] === undefined ? min : match[3] === '' ? Infinity : count(match[3]);
     q = { min, max, length: match[0].length };
   }
   // A trailing "?" makes the quantifier lazy; it repeats just the same.
@@ -97,20 +103,27 @@ function quantifierAt(source: string, at: number): Quantifier | null {
 }
 
 /**
- * Whether a pattern can be matched in bounded time. A backtracking matcher can try every
+ * Whether a pattern can be matched in bounded time. The pattern is read as the `u` flag reads it
+ * (`compilePattern` only accepts patterns that compile with it, so a brace is always a
+ * quantifier and `\u{…}`, `\p{…}` always an escape). A backtracking matcher can try every
  * combination of the lengths its optional and repeated parts may take, so the check multiplies
  * those choices and refuses a pattern whose product exceeds `MAX_PATTERN_WAYS`:
  *
  * - a part that may repeat counts once per length it can take (`a?` 2, `\d{1,3}` 3), an
  *   open-ended or wide one (`+`, `*`, `{2,}`, `{0,99}`) as 64;
  * - a group with alternatives counts once per alternative;
- * - a repeated group that contains a repetition of variable length or an alternation
- *   (`(a+)+`, `(a|ab)*`, `(a?){20}`) is refused outright, as are backreferences.
+ * - a quantified group (anything but `(…)?`) whose content, at any depth, has a repetition of
+ *   variable length in any spelling (`*`, `+`, `?`, `{n,}`, `{n,m}`, lazy or not) or an
+ *   alternation is refused outright: `(a+)+`, `(a{1,})+`, `(a|ab)*`, `(a?){20}`. A group whose
+ *   content has one fixed length may repeat: `(,\d{3})*`;
+ * - backreferences, lookaheads and lookbehinds are refused, and so is anything the screen does
+ *   not recognise.
  *
  * Three open-ended repetitions pass, four do not; twenty optional parts pass, twenty-one do not.
  * The check is conservative: it also refuses some harmless patterns.
  */
 export function isSafePattern(source: string): boolean {
+  if (source.length > MAX_PATTERN) return false;
   /** Per open group: does it contain something of variable length, and how many alternatives? */
   const groups: Array<{ variable: boolean; alternatives: number }> = [
     { variable: false, alternatives: 1 },
@@ -121,11 +134,14 @@ export function isSafePattern(source: string): boolean {
   const top = () => groups[groups.length - 1];
   const afterAtom = (groupVariable: boolean | null): boolean => {
     const q = quantifierAt(source, i);
+    if (q === false) return false;
     if (!q) {
       if (groupVariable) top().variable = true;
       return true;
     }
     i += q.length;
+    // A quantifier directly behind a quantifier is not something to interpret.
+    if (quantifierAt(source, i) !== null) return false;
     if (groupVariable && q.max > 1) return false;
     const lengths = q.max - q.min + 1;
     ways *= lengths > WIDE_REPETITION ? WIDE_REPETITION : lengths;
@@ -139,11 +155,14 @@ export function isSafePattern(source: string): boolean {
       if (next === undefined) return false;
       if ((next >= '1' && next <= '9') || next === 'k') return false;
       i += 2;
-      // \p{..} and \u{..}: skip the braced argument so it is not read as a quantifier.
+      // \p{..} and \u{..}: skip the braced argument, and only if it is one. Anything else in
+      // braces behind such an escape would be a quantifier outside unicode mode.
       if ((next === 'p' || next === 'P' || next === 'u') && source[i] === '{') {
-        const close = source.indexOf('}', i);
-        if (close < 0) return false;
-        i = close + 1;
+        const argument = (next === 'u' ? /^\{[0-9A-Fa-f]{1,6}\}/ : /^\{[A-Za-z0-9_=]{1,64}\}/).exec(
+          source.slice(i, i + 68),
+        );
+        if (!argument) return false;
+        i += argument[0].length;
       }
       if (!afterAtom(null)) return false;
     } else if (ch === '[') {
@@ -155,7 +174,8 @@ export function isSafePattern(source: string): boolean {
     } else if (ch === '(') {
       i++;
       if (source[i] === '?') {
-        const head = /^\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>)/.exec(source.slice(i, i + 64));
+        // Only groups: `(?:…)` and `(?<name>…)`. Lookaheads and lookbehinds are refused.
+        const head = /^\?(?::|<[A-Za-z_$][\w$]*>)/.exec(source.slice(i, i + 64));
         if (!head) return false;
         i += head[0].length;
       }
@@ -171,8 +191,9 @@ export function isSafePattern(source: string): boolean {
       top().variable = true;
       top().alternatives++;
       i++;
-    } else if (ch === '*' || ch === '+' || ch === '?') {
-      // A quantifier with nothing to repeat: the pattern does not compile anyway.
+    } else if (ch === '*' || ch === '+' || ch === '?' || ch === '{' || ch === '}' || ch === ']') {
+      // A quantifier with nothing to repeat, or a stray bracket: not a pattern the `u` flag
+      // accepts, and nothing to interpret here.
       return false;
     } else {
       i++;
@@ -191,18 +212,18 @@ function compilePattern(value: unknown, what: string): RegExp | null {
     warn(`${what}.pattern is longer than ${MAX_PATTERN} characters and was ignored`);
     return null;
   }
-  const whole = `^(?:${value})$`;
+  // Unicode mode only. Without the flag the same text can mean something else (`\u{1,}` is
+  // "u, once or more", `a{1,` is literal), and the screen below reads patterns one way.
   let compiled: RegExp | null = null;
-  for (const flags of ['u', '']) {
-    try {
-      compiled = new RegExp(whole, flags);
-      break;
-    } catch {
-      // Try without the unicode flag: hand-written patterns often contain identity escapes.
-    }
+  try {
+    compiled = new RegExp(`^(?:${value})$`, 'u');
+  } catch {
+    compiled = null;
   }
   if (!compiled) {
-    warn(`${what}.pattern ${describe(value)} is not a valid regular expression and was ignored`);
+    warn(
+      `${what}.pattern ${describe(value)} is not a valid regular expression (with the u flag) and was ignored`,
+    );
     return null;
   }
   if (!isSafePattern(value)) {
@@ -800,7 +821,12 @@ export function parseEdit(
       const text = String(raw);
       if (spec.required && text.trim() === '') return fail('A value is required');
       if (text.length > spec.maxLength) return fail(`Must be at most ${spec.maxLength} characters`);
-      if (spec.pattern && text !== '' && !spec.pattern.test(text)) {
+      // The length rule above already keeps long text from a pattern; this is the backstop.
+      if (
+        spec.pattern &&
+        text !== '' &&
+        (text.length > MAX_PATTERN_INPUT || !spec.pattern.test(text))
+      ) {
         return fail(spec.patternMessage || 'Does not match the required format');
       }
       value = text;
