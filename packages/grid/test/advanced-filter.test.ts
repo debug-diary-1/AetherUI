@@ -514,6 +514,9 @@ describe('ae-grid advanced filter', () => {
           { column: 'name', kind: 'text', op: 'notEquals', value: 'say "hi"' },
         ],
       });
+      // What was typed stays while the field has focus; leaving it shows the grid's own wording.
+      expect(expression(grid).value).to.equal(`"City" <> Oslo and [Name] != "say ""hi"""`);
+      expression(grid).blur();
       expect(expression(grid).value).to.equal('[City] != "Oslo" AND [Name] != "say ""hi"""');
       await typeExpression(grid, '   ');
       expect(grid.advancedFilter).to.equal(null);
