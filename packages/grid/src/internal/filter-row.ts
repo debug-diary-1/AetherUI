@@ -10,6 +10,8 @@ import { dateInputValue, describeFilter } from './filter-panel.js';
 import { h } from './popup.js';
 
 const INPUT_DELAY = 250;
+/** Longest text read as a number filter; also keeps the patterns below cheap. */
+const MAX_NUMBER_TEXT = 64;
 const NUMBER = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?';
 const COMPARISON = new RegExp(`^(>=|<=|!=|<>|>|<|=)?\\s*(${NUMBER})$`, 'i');
 const RANGE = new RegExp(`^(${NUMBER})\\s*\\.\\.\\s*(${NUMBER})$`, 'i');
@@ -38,6 +40,7 @@ const SIGN_OF: Record<string, string> = {
  */
 export function parseNumberFilter(text: string): AeGridNumberFilter | null {
   const input = text.trim();
+  if (input.length > MAX_NUMBER_TEXT) return null;
   const range = RANGE.exec(input);
   if (range) {
     const a = Number(range[1]);
@@ -103,6 +106,13 @@ export interface FilterCell {
   sync(filter: AeGridFilter | undefined): void;
   /** Move focus into the control. Returns false when the column has none. */
   focus(): boolean;
+  /**
+   * Whether the control had focus when it was last seen, and the text typed into it that is not
+   * applied yet. Used to carry on in a new control when the header cell is rebuilt.
+   */
+  interrupted(): { text: string | null } | null;
+  /** Take over from a control that was `interrupted()`. */
+  resume(state: { text: string | null }): void;
 }
 
 export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): FilterCell {
@@ -113,6 +123,8 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
   let filter: AeGridFilter | undefined;
   let shown = '';
   let timer = 0;
+  /** True while the control has focus; stays true when the cell is removed with focus in it. */
+  let hasFocus = false;
 
   const focused = () =>
     !!control && (el.getRootNode() as Document | ShadowRoot).activeElement === control;
@@ -189,6 +201,7 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
         type: next === 'date' ? 'date' : 'text',
       });
       if (next === 'number') {
+        input.maxLength = MAX_NUMBER_TEXT;
         input.inputMode = 'decimal';
         input.title = 'A number, or > 5, >= 5, < 5, <= 5, != 5, 1..5';
       }
@@ -226,6 +239,21 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
   for (const type of ['click', 'dblclick']) {
     el.addEventListener(type, (event) => event.stopPropagation());
   }
+  el.addEventListener('focusin', () => {
+    hasFocus = true;
+  });
+  el.addEventListener('focusout', (event) => {
+    if (event.relatedTarget !== null) {
+      hasFocus = false;
+      return;
+    }
+    // Focus going nowhere is either the user leaving the page's focusable content, or the header
+    // cell being taken out of the DOM in a repaint. In the second case `interrupted()` is asked
+    // within the same task, before this microtask runs.
+    queueMicrotask(() => {
+      if (!focused()) hasFocus = false;
+    });
+  });
   el.addEventListener('keydown', (event) => {
     event.stopPropagation();
     if (event.key === 'Escape') {
@@ -274,6 +302,23 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
       control.focus({ preventScroll: true });
       if (control instanceof HTMLInputElement && control.type === 'text') control.select();
       return true;
+    },
+    interrupted() {
+      if (!hasFocus || !control) return null;
+      const typed = (mode === 'text' || mode === 'number') && control.value !== shown;
+      // The control that takes over applies the text; this one is done.
+      clearTimeout(timer);
+      timer = 0;
+      return { text: typed ? control.value : null };
+    },
+    resume(state) {
+      if (!control) return;
+      if (state.text !== null && (mode === 'text' || mode === 'number')) {
+        control.value = state.text;
+        clearTimeout(timer);
+        timer = window.setTimeout(commit, INPUT_DELAY);
+      }
+      control.focus({ preventScroll: true });
     },
   };
 }

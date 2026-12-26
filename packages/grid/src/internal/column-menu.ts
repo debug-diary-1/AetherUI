@@ -60,6 +60,8 @@ interface HeaderParts {
   filter: FilterCell | null;
   /** JSON of the filter the header currently shows. */
   filterKey: string | null;
+  /** Focus and typing to carry on from the filter control of the cell this one replaced. */
+  resume: { text: string | null } | null;
 }
 
 interface OpenPopup {
@@ -152,7 +154,7 @@ export function columnMenuLayer(): GridLayer {
     anchor: () => DOMRect | null,
     panel: FilterPanel | null,
   ): OpenPopup => {
-    const parts = columnId === null ? undefined : headers.get(columnId);
+    const button = () => (columnId === null ? undefined : headers.get(columnId)?.button);
     const opened: OpenPopup = {
       kind,
       columnId,
@@ -169,13 +171,13 @@ export function columnMenuLayer(): GridLayer {
           panel?.flush();
           if (current === opened) current = null;
           closed = { kind, columnId, at: performance.now() };
-          if (kind === 'menu' && parts) parts.button.setAttribute('aria-expanded', 'false');
+          if (kind === 'menu') button()?.setAttribute('aria-expanded', 'false');
           if (restoreFocus) focusHeader(columnId);
         },
       }),
     };
     current = opened;
-    if (kind === 'menu' && parts) parts.button.setAttribute('aria-expanded', 'true');
+    if (kind === 'menu') button()?.setAttribute('aria-expanded', 'true');
     return opened;
   };
 
@@ -528,6 +530,10 @@ export function columnMenuLayer(): GridLayer {
       else parts.cell.removeAttribute('data-filtered');
       describe(id, filter, parts.cell);
       parts.filter?.sync(filter);
+      if (parts.resume) {
+        parts.filter?.resume(parts.resume);
+        parts.resume = null;
+      }
     }
     for (const [id, description] of descriptions) {
       if (headers.has(id)) continue;
@@ -802,7 +808,10 @@ export function columnMenuLayer(): GridLayer {
         closing = false;
       });
       cell.append(indicator, button);
-      headers.set(col.id, { cell, col, button, indicator, filter: null, filterKey: null });
+      // A header cell is rebuilt when the column definitions are assigned again. Someone typing
+      // in its filter control carries on in the new one.
+      const resume = headers.get(col.id)?.filter?.interrupted() ?? null;
+      headers.set(col.id, { cell, col, button, indicator, filter: null, filterKey: null, resume });
       dirty = true;
     },
 
@@ -896,12 +905,21 @@ export function columnMenuLayer(): GridLayer {
       if (current) {
         if (current.popup.el.isConnected) {
           current.popup.reposition();
-        } else if (current.kind === 'chooser') {
-          const cell = anyHeaderCell(null);
-          if (cell) current.popup.rehome(cell);
-          else closeCurrent(false);
         } else {
-          closeCurrent(false);
+          // The owning header cell was taken out of the DOM. When it was only rebuilt (the
+          // column definitions were assigned again), the popup moves to the new cell; the
+          // chooser, which belongs to no column, moves to any header cell.
+          const id = current.columnId;
+          let cell = id !== null && host.layout.byId.has(id) ? host.cellElement(-1, id) : null;
+          if (!cell && current.kind === 'chooser') cell = anyHeaderCell(null);
+          if (cell) {
+            current.popup.rehome(cell);
+            if (current.kind === 'menu' && id !== null) {
+              headers.get(id)?.button.setAttribute('aria-expanded', 'true');
+            }
+          } else {
+            closeCurrent(false);
+          }
         }
       }
       if (drag && drag.started) updateDrag();

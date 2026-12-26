@@ -134,9 +134,20 @@ export function openPopup(options: PopupOptions): Popup {
       close(true);
     }
   });
-  for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick']) {
+  for (const type of ['pointerdown', 'click', 'dblclick']) {
     el.addEventListener(type, (event) => event.stopPropagation());
   }
+  el.addEventListener('mousedown', (event) => {
+    event.stopPropagation();
+    // A press on text, padding or a separator would move focus to the nearest focusable
+    // ancestor, which is the header cell outside the popup, and so close it. Such a press
+    // leaves focus where it is; a label still toggles its checkbox on the click.
+    const control =
+      event.target instanceof Element
+        ? event.target.closest('input, select, textarea, button, [tabindex]')
+        : null;
+    if (!control || control === el || !el.contains(control)) event.preventDefault();
+  });
   el.addEventListener('contextmenu', (event) => {
     event.stopPropagation();
     // Text fields keep the browser's menu (paste, spelling); nothing else here has one.
