@@ -1,22 +1,63 @@
 import { LitElement, html, nothing } from 'lit';
-import type { PropertyValues } from 'lit';
 import { ColumnModel } from './internal/columns.js';
-import type { Col, RenderState, RowSource, RowView } from './internal/contracts.js';
+import type {
+  CellRef,
+  Col,
+  FilterSpec,
+  GridLayer,
+  LaidCol,
+  RenderState,
+  RowSource,
+  RowView,
+  SortSpec,
+} from './internal/contracts.js';
+import { REGION_CENTER } from './internal/contracts.js';
 import { CellFormatter } from './internal/format.js';
+import { Pipeline } from './internal/pipeline.js';
 import { Renderer } from './internal/renderer.js';
+import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
 import { IndexView } from './internal/row-view.js';
+import { SelectionModel } from './internal/selection.js';
+import {
+  normalizeFilters,
+  normalizeQuickFilter,
+  normalizeSort,
+  sameJson,
+} from './internal/view-state.js';
 import { FixedRowMetrics, ScrollScale } from './internal/viewport.js';
 import type { RowMetrics } from './internal/viewport.js';
 import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
-import type { AeGridColumn, AeGridData, AeGridRenderEventDetail } from './types.js';
+import type {
+  AeGridCellClickEventDetail,
+  AeGridCellFocusEventDetail,
+  AeGridCellPosition,
+  AeGridChangeSource,
+  AeGridColumn,
+  AeGridColumnResizeEventDetail,
+  AeGridData,
+  AeGridFilterEventDetail,
+  AeGridFilters,
+  AeGridRenderEventDetail,
+  AeGridRowId,
+  AeGridSelectEventDetail,
+  AeGridSortEventDetail,
+  AeGridSortItem,
+  AeGridView,
+  AeGridViewChangeEventDetail,
+} from './types.js';
 
 const DEFAULT_ROW_HEIGHT = 32;
 const DEFAULT_HEADER_HEIGHT = 36;
 const MIN_ROW_HEIGHT = 16;
 const MAX_ROW_HEIGHT = 400;
 const REANCHOR_DELAY = 160;
+const KEYBOARD_RESIZE_STEP = 16;
+const HEADER_ROW = -1;
+
+type SelectionMode = 'none' | 'single' | 'multiple';
+type ViewChangeReason = AeGridViewChangeEventDetail['reason'];
 
 function clampSize(value: unknown, fallback: number, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -30,9 +71,103 @@ function clampSize(value: unknown, fallback: number, what: string): number {
 
 /**
  * A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of
- * millions of rows and hundreds of columns scroll smoothly. Columns and view state are plain JSON.
+ * millions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard
+ * model keeps working. Columns, formats, filters, sort and the whole view are plain JSON.
+ *
+ * Keyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,
+ * Home/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header
+ * row; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a
+ * header resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in
+ * the DOM while scrolled out of view, so focus is never lost to the document.
  *
  * @element ae-grid
+ *
+ * @property {AeGridColumn[]} columns - Column definitions as JSON (also accepted as a JSON attribute)
+ * @property {AeGridData} data - Row objects, or `{ columns, rowCount }` with one array per field
+ * @property {string} rowId - Field that identifies a row; default is the row's index in `data`
+ * @property {number} rowHeight - Row height in CSS pixels, 16–400 (default 32)
+ * @property {number} headerHeight - Header height in CSS pixels, 16–400 (default 36)
+ * @property {string} locale - BCP 47 tag for formatting and text sorting
+ * @property {AeGridSortItem[]} sort - Sort keys in order of precedence
+ * @property {AeGridFilters} filters - Column filters keyed by column id
+ * @property {string} quickFilter - Words that every row must contain in some column
+ * @property {AeGridView} view - The complete serializable view; assign to restore
+ * @property {'none'|'single'|'multiple'} selectionMode - Row selection (default `none`)
+ * @property {boolean} checkboxSelection - Show a checkbox column; rows are then selected only through it
+ * @property {AeGridRowId[]} selectedRowIds - Ids of selected rows
+ * @property {boolean} loading - Show the loading state and set `aria-busy`
+ *
+ * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
+ * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
+ * @fires {CustomEvent<AeGridSelectEventDetail>} ae-grid-select - The row selection changed
+ * @fires {CustomEvent<AeGridCellFocusEventDetail>} ae-grid-cell-focus - The active cell changed
+ * @fires {CustomEvent<AeGridCellClickEventDetail>} ae-grid-cell-click - A body cell was clicked
+ * @fires {CustomEvent<AeGridColumnResizeEventDetail>} ae-grid-column-resize - A column was resized
+ * @fires {CustomEvent<AeGridViewChangeEventDetail>} ae-grid-view-change - Any part of `view` changed
+ * @fires {CustomEvent<AeGridRenderEventDetail>} ae-grid-render - The rendered window or its content changed
+ *
+ * @slot empty - Content shown when there are no rows (default: "No rows to show")
+ * @slot loading - Content shown while `loading` is set (default: "Loading…")
+ *
+ * @csspart base - Root wrapper
+ * @csspart viewport - The scroll container
+ * @csspart header - Sticky header row group
+ * @csspart header-row - The header row
+ * @csspart header-cell - A column header
+ * @csspart header-label - Text of a column header
+ * @csspart sort-indicator - Sort arrow and, for multi-sort, the key's position
+ * @csspart resize-handle - Drag handle at the inline end of a header
+ * @csspart body - Body row group
+ * @csspart row - A data row
+ * @csspart cell - A data cell
+ * @csspart checkbox - Row and select-all checkboxes
+ * @csspart empty - Empty-state overlay
+ * @csspart loading - Loading overlay
+ *
+ * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
+ * @cssproperty --ae-grid-bg - Background
+ * @cssproperty --ae-grid-fg - Text color
+ * @cssproperty --ae-grid-border-color - Outer and row border color
+ * @cssproperty --ae-grid-border-width - Outer border width
+ * @cssproperty --ae-grid-radius - Outer corner radius
+ * @cssproperty --ae-grid-font-family - Font family
+ * @cssproperty --ae-grid-font-size - Font size
+ * @cssproperty --ae-grid-accent-color - Focus ring, sort indicator, selection tint and checkboxes
+ * @cssproperty --ae-grid-header-bg - Header background
+ * @cssproperty --ae-grid-header-fg - Header text color
+ * @cssproperty --ae-grid-header-font-weight - Header font weight
+ * @cssproperty --ae-grid-header-border-color - Border under the header
+ * @cssproperty --ae-grid-row-bg - Row background
+ * @cssproperty --ae-grid-row-alt-bg - Background of every second row
+ * @cssproperty --ae-grid-row-hover-bg - Hovered row background
+ * @cssproperty --ae-grid-row-selected-bg - Selected row background
+ * @cssproperty --ae-grid-row-border-color - Border between rows
+ * @cssproperty --ae-grid-cell-padding-x - Inline padding of cells
+ * @cssproperty --ae-grid-cell-border-color - Border between columns (default transparent)
+ * @cssproperty --ae-grid-pinned-border-color - Border at the edge of pinned columns
+ * @cssproperty --ae-grid-focus-ring-color - Outline of the active cell
+ * @cssproperty --ae-grid-sort-indicator-color - Sort indicator color
+ * @cssproperty --ae-grid-resize-handle-color - Resize handle color
+ * @cssproperty --ae-grid-checkbox-border-color - Checkbox border
+ * @cssproperty --ae-grid-checkbox-fg - Checkbox mark color
+ * @cssproperty --ae-grid-overlay-fg - Text color of the empty and loading states
+ * @cssproperty --ae-grid-loading-bg - Backdrop of the loading state
+ *
+ * @example
+ * ```html
+ * <ae-grid id="grid" aria-label="Orders" style="height: 480px"></ae-grid>
+ * <script type="module">
+ *   import '@aetherui-kit/grid/define';
+ *   const grid = document.querySelector('#grid');
+ *   grid.columns = [
+ *     { id: 'id', header: 'Order', type: 'number', width: 90, pin: 'left' },
+ *     { id: 'customer', header: 'Customer' },
+ *     { id: 'total', header: 'Total', type: 'number', format: { kind: 'currency', currency: 'USD' } },
+ *   ];
+ *   grid.data = [{ id: 1, customer: 'Ada', total: 120.5 }];
+ *   grid.view = { sort: [{ column: 'total', direction: 'desc' }] };
+ * </script>
+ * ```
  */
 export class AeGrid extends LitElement {
   static styles = gridStyles;
@@ -44,6 +179,13 @@ export class AeGrid extends LitElement {
     rowHeight: { type: Number, attribute: 'row-height', noAccessor: true },
     headerHeight: { type: Number, attribute: 'header-height', noAccessor: true },
     locale: { type: String, noAccessor: true },
+    sort: { attribute: false, noAccessor: true },
+    filters: { attribute: false, noAccessor: true },
+    quickFilter: { type: String, attribute: 'quick-filter', noAccessor: true },
+    view: { attribute: false, noAccessor: true },
+    selectionMode: { type: String, attribute: 'selection-mode', noAccessor: true },
+    checkboxSelection: { type: Boolean, attribute: 'checkbox-selection', noAccessor: true },
+    selectedRowIds: { attribute: false, noAccessor: true },
     loading: { type: Boolean, reflect: true },
   };
 
@@ -55,18 +197,53 @@ export class AeGrid extends LitElement {
   private _rowHeight = DEFAULT_ROW_HEIGHT;
   private _headerHeight = DEFAULT_HEADER_HEIGHT;
   private _locale = '';
+  private _selectionMode: SelectionMode = 'none';
+  private _checkboxSelection = false;
 
+  // Models
   private _columns = new ColumnModel();
   private _formatter = new CellFormatter();
   private _source: RowSource = createRowSource([], '');
   private _view: RowView = new IndexView(null, 0);
+  private _pipeline = new Pipeline();
+  private _selection = new SelectionModel();
   private _metrics: RowMetrics = new FixedRowMetrics(0, DEFAULT_ROW_HEIGHT);
   private _scale = new ScrollScale();
+  private _layers: GridLayer[] = [];
+
+  // Requested (raw) and resolved (validated against the columns) sort and filters
+  private _sortInput: unknown = [];
+  private _filtersInput: unknown = {};
+  private _sort: AeGridSortItem[] = [];
+  private _filters: AeGridFilters = {};
+  private _quickFilter = '';
+  private _sortIndex = new Map<string, number>();
+  private _modelsDirty = false;
+  private _pipelineDirty = false;
+  private _pendingView: unknown = undefined;
+  private _pendingSelection: readonly unknown[] | null = null;
+
+  // Change reporting
+  private _sortBaseline = '[]';
+  private _filterBaseline = '[{},""]';
+  private _viewBaseline: string | null = null;
+  private _sortFlag: AeGridChangeSource | null = null;
+  private _filterFlag: AeGridChangeSource | null = null;
+  private _viewFlag: { reason: ViewChangeReason; source: AeGridChangeSource } | null = null;
+
+  // Active cell
+  private _activeRow = HEADER_ROW;
+  private _activeColId: string | null = null;
+  /** Source index of the active data row, so it can be followed through sort and filter. */
+  private _activeSource = -1;
+
+  // Rendering
   private _renderer: Renderer | null = null;
   private _viewport!: HTMLElement;
   private _canvas!: HTMLElement;
   private _body!: HTMLElement;
   private _base!: HTMLElement;
+  private _live!: HTMLElement;
   private _resizeObserver: ResizeObserver | null = null;
   private _viewportWidth = 0;
   private _viewportHeight = 0;
@@ -76,11 +253,18 @@ export class AeGrid extends LitElement {
   private _reanchorTimer = 0;
   private _lastRenderKey = '';
   private _pending: Promise<void> | null = null;
+  private _headerCheck: 'true' | 'false' | 'mixed' = 'false';
+  private _headerCheckKey = '';
+  private _selectionVersion = 0;
+  private _suppressClick = false;
+  private _followActive = false;
 
   constructor() {
     super();
     this.loading = false;
   }
+
+  // ---------------------------------------------------------------- properties
 
   /** Column definitions as JSON. Invalid entries are ignored with a console warning. */
   get columns(): AeGridColumn[] {
@@ -93,6 +277,14 @@ export class AeGrid extends LitElement {
     this._columns.setDefs(value);
     this._formatter.reset();
     this._contentVersion++;
+    this._modelsDirty = true;
+    this._pipelineDirty = true;
+    this._viewBaseline = null;
+    if (this._pendingView !== undefined && this._columns.all.length > 0) {
+      const view = this._pendingView;
+      this._pendingView = undefined;
+      this._applyViewInput(view);
+    }
     this.requestUpdate('columns', old);
   }
 
@@ -116,7 +308,7 @@ export class AeGrid extends LitElement {
   set rowId(value: string) {
     const old = this._rowId;
     this._rowId = typeof value === 'string' ? value : '';
-    this._setSource();
+    if (old !== this._rowId) this._setSource();
     this.requestUpdate('rowId', old);
   }
 
@@ -152,7 +344,123 @@ export class AeGrid extends LitElement {
     this._locale = typeof value === 'string' ? value : '';
     this._formatter.setLocale(this._locale);
     this._contentVersion++;
+    if (this._sort.length) this._pipelineDirty = true;
     this.requestUpdate('locale', old);
+  }
+
+  /** Sort keys in order of precedence. Assigning validates against the columns. */
+  get sort(): AeGridSortItem[] {
+    this._resolveModels();
+    return this._sort.map((item) => ({ ...item }));
+  }
+
+  set sort(value: AeGridSortItem[]) {
+    this._sortInput = value;
+    this._modelsDirty = true;
+    this._sortFlag = 'api';
+    this.requestUpdate();
+  }
+
+  /** Column filters keyed by column id. Assigning validates against the columns. */
+  get filters(): AeGridFilters {
+    this._resolveModels();
+    return JSON.parse(JSON.stringify(this._filters)) as AeGridFilters;
+  }
+
+  set filters(value: AeGridFilters) {
+    this._filtersInput = value;
+    this._modelsDirty = true;
+    this._filterFlag = 'api';
+    this.requestUpdate();
+  }
+
+  /** Words that every row must contain (case-insensitive) in at least one filterable column. */
+  get quickFilter(): string {
+    return this._quickFilter;
+  }
+
+  set quickFilter(value: string) {
+    const next = normalizeQuickFilter(value);
+    if (next === this._quickFilter) return;
+    this._quickFilter = next;
+    this._pipelineDirty = true;
+    this._filterFlag = 'api';
+    this.requestUpdate();
+  }
+
+  /** The complete view as JSON. Assigning a view restores it; parts left out return to their defaults. */
+  get view(): AeGridView {
+    return this.getView();
+  }
+
+  set view(value: AeGridView) {
+    if (this._columns.all.length === 0 && value !== null && value !== undefined) {
+      // Columns may be assigned after the view; apply it once they are known.
+      this._pendingView = value;
+      return;
+    }
+    this._applyViewInput(value);
+  }
+
+  /** `none` (default), `single` or `multiple`. */
+  get selectionMode(): SelectionMode {
+    return this._selectionMode;
+  }
+
+  set selectionMode(value: SelectionMode) {
+    const old = this._selectionMode;
+    let next: SelectionMode = 'none';
+    if (value === 'single' || value === 'multiple' || value === 'none') next = value;
+    else if (value !== undefined && value !== null) {
+      warn('selectionMode must be "none", "single" or "multiple"');
+    }
+    if (next === old) return;
+    this._selectionMode = next;
+    if (next === 'none') this._selection.clear();
+    else if (next === 'single' && this._selection.count > 1) {
+      const first = this._selection.indices()[0];
+      this._selection.clear();
+      this._selection.set(first, true);
+    }
+    this._selectionVersion++;
+    this._syncSelectColumn();
+    this._contentVersion++;
+    this.requestUpdate('selectionMode', old);
+  }
+
+  /** Adds a pinned checkbox column. Rows are then selected through the checkbox or Space, not by clicking a row. */
+  get checkboxSelection(): boolean {
+    return this._checkboxSelection;
+  }
+
+  set checkboxSelection(value: boolean) {
+    const old = this._checkboxSelection;
+    this._checkboxSelection = !!value;
+    this._syncSelectColumn();
+    this.requestUpdate('checkboxSelection', old);
+  }
+
+  /** Ids of the selected rows, in `data` order. Assigning replaces the selection. */
+  get selectedRowIds(): AeGridRowId[] {
+    return this._selection.ids(this._source);
+  }
+
+  set selectedRowIds(value: AeGridRowId[]) {
+    if (!Array.isArray(value)) {
+      if (value !== null && value !== undefined) warn('selectedRowIds must be an array');
+      value = [];
+    }
+    if (this._source.rowCount === 0 && value.length > 0) {
+      // Data may be assigned after the selection.
+      this._pendingSelection = value;
+      return;
+    }
+    this._setSelectedIds(value);
+  }
+
+  /** Number of selected rows. */
+  get selectedCount(): number {
+    return this._selection.count;
   }
 
   /** Number of rows in the current view (after filtering). */
@@ -165,10 +473,32 @@ export class AeGrid extends LitElement {
     return this._source.rowCount;
   }
 
-  private _setSource(): void {
-    this._source = createRowSource(this._dataInput, this._rowId);
-    this._view = new IndexView(null, this._source.rowCount);
-    this._contentVersion++;
+  /** The cell that has (or will receive) focus. `rowIndex` -1 is the header row. */
+  get activeCell(): AeGridCellPosition | null {
+    this._validateActive();
+    if (this._activeColId === null) return null;
+    return {
+      rowIndex: this._activeRow,
+      rowId: this._activeRow >= 0 ? this._rowIdAt(this._activeRow) : null,
+      columnId: this._activeColId,
+    };
+  }
+
+  // ---------------------------------------------------------------- public methods
+
+  /**
+   * The complete view as JSON. With `{ selection: true }` it also contains the selected row ids.
+   */
+  getView(options?: { selection?: boolean }): AeGridView {
+    this._resolveModels();
+    const view: AeGridView = {
+      sort: this._sort.map((item) => ({ ...item })),
+      filters: JSON.parse(JSON.stringify(this._filters)) as AeGridFilters,
+      quickFilter: this._quickFilter,
+      ...this._columns.getState(),
+    };
+    if (options && options.selection) view.selection = this.selectedRowIds;
+    return view;
   }
 
   /**
@@ -184,24 +514,704 @@ export class AeGrid extends LitElement {
 
   /** Scroll so that the row at `rowIndex` (index in the current view) is visible. */
   scrollToRow(rowIndex: number): void {
-    if (!this._renderer || !Number.isFinite(rowIndex)) return;
-    const count = this._view.rowCount;
-    if (count === 0) return;
-    const index = Math.min(count - 1, Math.max(0, Math.floor(rowIndex)));
+    if (!this._renderer || !Number.isFinite(rowIndex) || this._view.rowCount === 0) return;
     this._syncGeometry();
-    const top = this._metrics.top(index);
-    const bottom = top + this._metrics.height(index);
+    this._revealRow(Math.min(this._view.rowCount - 1, Math.max(0, Math.floor(rowIndex))));
+    this._paint();
+  }
+
+  /** Scroll so that the column is visible. */
+  scrollToColumn(columnId: string): void {
+    const laid = this._columns.layout.byId.get(columnId);
+    if (!this._renderer || !laid) return;
+    this._revealColumn(laid);
+    this._paint();
+  }
+
+  /**
+   * Make a cell the active cell, scroll it into view and move focus to it.
+   * `rowIndex` is an index in the current view; -1 addresses the header row.
+   */
+  focusCell(rowIndex: number, columnId: string): void {
+    const laid = this._columns.layout.byId.get(columnId);
+    if (!laid || !Number.isFinite(rowIndex)) return;
+    const count = this._view.rowCount;
+    const row =
+      rowIndex < 0 || count === 0 ? HEADER_ROW : Math.min(count - 1, Math.floor(rowIndex));
+    this._setActive(row, laid.col.id, true);
+  }
+
+  /** Move focus to the active cell. */
+  focus(options?: FocusOptions): void {
+    const el = this._renderer?.activeElement;
+    if (el) el.focus(options);
+    else super.focus(options);
+  }
+
+  /** Select every row of the current view (`selectionMode="multiple"`). */
+  selectAll(): void {
+    if (this._selectionMode !== 'multiple') return;
+    if (this._selection.setRange(this._view, 0, this._view.rowCount - 1, true)) {
+      this._selectionChanged(null, true, 'api');
+    }
+  }
+
+  /** Deselect every row. */
+  clearSelection(): void {
+    if (this._selection.clear()) this._selectionChanged(null, false, 'api');
+  }
+
+  /** Row ids of the current view from `start` (inclusive) to `end` (exclusive), in view order. */
+  getRowIds(start = 0, end = this._view.rowCount): AeGridRowId[] {
+    const out: AeGridRowId[] = [];
+    const last = Math.min(this._view.rowCount, Math.floor(end));
+    for (let i = Math.max(0, Math.floor(start)); i < last; i++) out.push(this._rowIdAt(i));
+    return out;
+  }
+
+  /** The row at an index of the current view: its id and its data (the original object for row data). */
+  getRow(rowIndex: number): { rowId: AeGridRowId; data: Record<string, unknown> | null } | null {
+    if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) return null;
+    const source = this._view.sourceAt(rowIndex);
+    if (source < 0) return null;
+    return { rowId: this._source.rowId(source), data: this._source.row(source) };
+  }
+
+  /** Set a column's width in CSS pixels (clamped to the column's limits). */
+  setColumnWidth(columnId: string, width: number): void {
+    this._resizeColumn(columnId, width, 'api');
+  }
+
+  // ---------------------------------------------------------------- models
+
+  private _rowIdAt(viewIndex: number): AeGridRowId {
+    const source = this._view.sourceAt(viewIndex);
+    return source >= 0 ? this._source.rowId(source) : viewIndex;
+  }
+
+  private _syncSelectColumn(): void {
+    this._columns.setSelectColumn(this._checkboxSelection && this._selectionMode !== 'none');
+  }
+
+  private _setSource(): void {
+    const previous = this._source;
+    const activeId = this._activeSource >= 0 ? previous.rowId(this._activeSource) : null;
+    const selectedIds =
+      this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
+    this._source = createRowSource(this._dataInput, this._rowId);
+    this._pipeline.setSource(this._source);
+    this._selection.resize(this._source.rowCount);
+    if (selectedIds) this._selection.setIds(this._source, selectedIds);
+    if (this._pendingSelection && this._source.rowCount > 0) {
+      this._selection.setIds(this._source, this._pendingSelection);
+      this._pendingSelection = null;
+    }
+    this._selectionVersion++;
+    if (activeId !== null) this._activeSource = this._source.indexOfId(activeId);
+    const plain =
+      !this._modelsDirty &&
+      this._sort.length === 0 &&
+      !this._quickFilter &&
+      Object.keys(this._filters).length === 0;
+    // With sorting or filtering active there is nothing valid to show until the pipeline has run.
+    this._view = plain
+      ? new IndexView(null, this._source.rowCount)
+      : new IndexView(new Uint32Array(0), 0);
+    this._contentVersion++;
+    this._pipelineDirty = true;
+  }
+
+  /** Validate the requested sort and filters against the current columns. */
+  private _resolveModels(): void {
+    if (!this._modelsDirty) return;
+    this._modelsDirty = false;
+    const sort = normalizeSort(this._sortInput, this._columns);
+    const filters = normalizeFilters(this._filtersInput, this._columns);
+    if (!sameJson(sort, this._sort)) {
+      this._sort = sort;
+      this._sortIndex = new Map(sort.map((item, index) => [item.column, index]));
+      this._pipelineDirty = true;
+      this._contentVersion++;
+    }
+    if (!sameJson(filters, this._filters)) {
+      this._filters = filters;
+      this._pipelineDirty = true;
+    }
+  }
+
+  private _applyViewInput(value: unknown): void {
+    let view: Record<string, unknown> = {};
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      view = value as Record<string, unknown>;
+    } else if (value !== null && value !== undefined) {
+      warn('view must be an object; the default view was applied');
+    }
+    this._columns.setState(view);
+    this._sortInput = view.sort;
+    this._filtersInput = view.filters;
+    this._modelsDirty = true;
+    const quick = normalizeQuickFilter(view.quickFilter);
+    if (quick !== this._quickFilter) {
+      this._quickFilter = quick;
+      this._pipelineDirty = true;
+    }
+    if (Array.isArray(view.selection)) this.selectedRowIds = view.selection as AeGridRowId[];
+    this._sortFlag = this._filterFlag = 'api';
+    this._viewFlag = { reason: 'view', source: 'api' };
+    this.requestUpdate();
+  }
+
+  private _setSort(sort: AeGridSortItem[], source: AeGridChangeSource): void {
+    this._sortInput = sort;
+    this._modelsDirty = true;
+    this._sortFlag = source;
+    this.requestUpdate();
+  }
+
+  /** Header activation: none -> ascending -> descending -> none. `multi` keeps the other keys. */
+  private _toggleSort(col: Col, multi: boolean): void {
+    if (!col.sortable) return;
+    this._resolveModels();
+    const current = this._sort.find((item) => item.column === col.id);
+    const next: AeGridSortItem | null = !current
+      ? { column: col.id, direction: 'asc' }
+      : current.direction === 'asc'
+        ? { ...current, direction: 'desc' }
+        : null;
+    let sort: AeGridSortItem[];
+    if (multi) {
+      sort = current
+        ? this._sort.flatMap((item) => (item === current ? (next ? [next] : []) : [item]))
+        : [...this._sort, next as AeGridSortItem];
+    } else {
+      sort = next ? [next] : [];
+    }
+    this._setSort(sort, 'user');
+  }
+
+  private _runPipeline(): void {
+    const sort: SortSpec[] = [];
+    for (const item of this._sort) {
+      const col = this._columns.get(item.column);
+      if (col) sort.push({ col, direction: item.direction, nulls: item.nulls ?? 'last' });
+    }
+    const filters: FilterSpec[] = [];
+    for (const id of Object.keys(this._filters)) {
+      const col = this._columns.get(id);
+      if (col) filters.push({ col, filter: this._filters[id] });
+    }
+    const result = this._pipeline.run({
+      sort,
+      filters,
+      quickFilter: this._quickFilter,
+      quickFilterCols: this._quickFilter ? this._columns.all.filter((col) => col.filterable) : [],
+      locale: this._formatter.resolvedLocale,
+    });
+    if (!(result instanceof Promise)) {
+      this._pending = null;
+      this._adoptView(result);
+      return;
+    }
+    this.setAttribute('aria-busy', 'true');
+    const pending: Promise<void> = result.then((view) => {
+      if (this._pending !== pending) return;
+      this._pending = null;
+      if (view) {
+        this._adoptView(view);
+        this.requestUpdate();
+      }
+    });
+    this._pending = pending;
+  }
+
+  /** A new view arrived from the pipeline: keep the active cell on its row. */
+  private _adoptView(view: RowView): void {
+    const previousRow = this._activeRow;
+    this._view = view;
+    this._contentVersion++;
+    if (previousRow >= 0) {
+      let row = this._activeSource >= 0 ? view.viewIndexOf(this._activeSource) : -1;
+      if (row < 0) {
+        // The row is gone (filtered out or removed): stay at the same position.
+        row = Math.min(previousRow, view.rowCount - 1);
+        this._activeSource = row >= 0 ? view.sourceAt(row) : -1;
+      }
+      this._activeRow = row;
+      this._followActive = row !== previousRow;
+    }
+  }
+
+  // ---------------------------------------------------------------- change reporting
+
+  private _emit<T>(name: string, detail: T): void {
+    this.dispatchEvent(new CustomEvent<T>(name, { detail, bubbles: true, composed: true }));
+  }
+
+  private _announce(message: string): void {
+    if (this._live) this._live.textContent = message;
+  }
+
+  /** Report effective changes of sort, filters and view once they are applied and rendered. */
+  private _flushChanges(): void {
+    if (this._pending) return;
+    let reason: ViewChangeReason | null = null;
+    let source: AeGridChangeSource = 'api';
+    const sortJson = JSON.stringify(this._sort);
+    if (sortJson !== this._sortBaseline) {
+      this._sortBaseline = sortJson;
+      reason = 'sort';
+      source = this._sortFlag ?? 'api';
+      this._emit<AeGridSortEventDetail>('ae-grid-sort', {
+        sort: this.sort,
+        rowCount: this._view.rowCount,
+        source,
+      });
+      this._announce(
+        this._sort.length
+          ? `Sorted by ${this._sort
+              .map(
+                (item) =>
+                  `${this._columns.get(item.column)?.header ?? item.column} ${
+                    item.direction === 'asc' ? 'ascending' : 'descending'
+                  }`,
+              )
+              .join(', then ')}`
+          : 'Sorting cleared',
+      );
+    }
+    const filterJson = JSON.stringify([this._filters, this._quickFilter]);
+    if (filterJson !== this._filterBaseline) {
+      this._filterBaseline = filterJson;
+      reason = 'filter';
+      source = this._filterFlag ?? 'api';
+      this._emit<AeGridFilterEventDetail>('ae-grid-filter', {
+        filters: this.filters,
+        quickFilter: this._quickFilter,
+        rowCount: this._view.rowCount,
+        totalRowCount: this._source.rowCount,
+        source,
+      });
+      this._announce(`${this._view.rowCount} of ${this._source.rowCount} rows shown`);
+    }
+    if (this._viewFlag) {
+      reason = this._viewFlag.reason;
+      source = this._viewFlag.source;
+    }
+    this._sortFlag = this._filterFlag = this._viewFlag = null;
+    if (reason === null && this._viewBaseline !== null) return;
+    const viewJson = JSON.stringify(this.getView());
+    const changed = this._viewBaseline !== null && viewJson !== this._viewBaseline;
+    this._viewBaseline = viewJson;
+    if (changed && reason !== null) {
+      this._emit<AeGridViewChangeEventDetail>('ae-grid-view-change', {
+        view: JSON.parse(viewJson) as AeGridView,
+        reason,
+        source,
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- selection
+
+  private _setSelectedIds(ids: readonly unknown[]): void {
+    const before = this._selection.count ? JSON.stringify(this._selection.indices()) : '[]';
+    const list = this._selectionMode === 'single' ? ids.slice(0, 1) : ids;
+    if (this._selectionMode === 'none' && ids.length) {
+      warn('selectedRowIds needs selectionMode "single" or "multiple"');
+      return;
+    }
+    this._selection.setIds(this._source, list);
+    const after = this._selection.count ? JSON.stringify(this._selection.indices()) : '[]';
+    if (before !== after) this._selectionChanged(null, this._selection.count > 0, 'api');
+  }
+
+  private _selectionChanged(
+    rowId: AeGridRowId | null,
+    selected: boolean,
+    source: AeGridChangeSource,
+  ): void {
+    this._selectionVersion++;
+    if (this._renderer) this._renderer.refreshSelection(this._state());
+    this._emit<AeGridSelectEventDetail>('ae-grid-select', {
+      rowId,
+      selected,
+      selectedCount: this._selection.count,
+      source,
+    });
+  }
+
+  /** Toggle one row, as the checkbox, Ctrl+click and Space do. */
+  private _toggleRow(viewIndex: number): void {
+    const source = this._view.sourceAt(viewIndex);
+    if (source < 0 || this._selectionMode === 'none') return;
+    const select = !this._selection.has(source);
+    if (select && this._selectionMode === 'single') this._selection.clear();
+    this._selection.set(source, select);
+    this._selection.anchor = source;
+    this._selectionChanged(this._source.rowId(source), select, 'user');
+  }
+
+  /** Select from the anchor row to `viewIndex` (Shift+click, Shift+Space). */
+  private _selectRangeTo(viewIndex: number, keepOthers: boolean): void {
+    const anchor =
+      this._selection.anchor >= 0 ? this._view.viewIndexOf(this._selection.anchor) : -1;
+    if (this._selectionMode !== 'multiple' || anchor < 0) {
+      this._toggleRow(viewIndex);
+      return;
+    }
+    let changed = !keepOthers && this._selection.clear();
+    if (this._selection.setRange(this._view, anchor, viewIndex, true)) changed = true;
+    if (changed) this._selectionChanged(null, true, 'user');
+  }
+
+  /** Select only this row (plain click when there is no checkbox column). */
+  private _selectOnly(viewIndex: number): void {
+    const source = this._view.sourceAt(viewIndex);
+    if (source < 0) return;
+    this._selection.anchor = source;
+    if (this._selection.count === 1 && this._selection.has(source)) return;
+    this._selection.clear();
+    this._selection.set(source, true);
+    this._selectionChanged(this._source.rowId(source), true, 'user');
+  }
+
+  private _toggleAll(source: AeGridChangeSource): void {
+    if (this._selectionMode !== 'multiple') return;
+    const all = this._computeHeaderCheck() === 'true';
+    if (this._selection.setRange(this._view, 0, this._view.rowCount - 1, !all)) {
+      this._selectionChanged(null, !all, source);
+    }
+  }
+
+  private _computeHeaderCheck(): 'true' | 'false' | 'mixed' {
+    const key = `${this._selectionVersion}|${this._contentVersion}`;
+    if (key === this._headerCheckKey) return this._headerCheck;
+    this._headerCheckKey = key;
+    const total = this._view.rowCount;
+    let state: 'true' | 'false' | 'mixed' = 'false';
+    if (this._selection.count > 0 && total > 0) {
+      const selected =
+        total === this._source.rowCount
+          ? this._selection.count
+          : this._selection.countIn(this._view);
+      state = selected === 0 ? 'false' : selected >= total ? 'true' : 'mixed';
+    }
+    this._headerCheck = state;
+    return state;
+  }
+
+  // ---------------------------------------------------------------- active cell and scrolling
+
+  /** Keep the active cell on an existing column and row. */
+  private _validateActive(): void {
+    const layout = this._columns.layout;
+    if (this._activeColId === null || !layout.byId.has(this._activeColId)) {
+      this._activeColId = layout.cols.length ? layout.cols[0].col.id : null;
+    }
+    const count = this._view.rowCount;
+    if (this._activeRow >= count) {
+      this._activeRow = count - 1;
+      this._activeSource = this._activeRow >= 0 ? this._view.sourceAt(this._activeRow) : -1;
+    }
+    if (this._activeRow < HEADER_ROW) this._activeRow = HEADER_ROW;
+  }
+
+  private get _bodyHeight(): number {
+    return Math.max(0, this._viewportHeight - this._headerHeight);
+  }
+
+  private get _rtl(): boolean {
+    return getComputedStyle(this).direction === 'rtl';
+  }
+
+  private _applyScrollTop(physical: number): void {
+    if (Math.abs(this._viewport.scrollTop - physical) >= 1) this._viewport.scrollTop = physical;
+    this._scale.settle(this._viewport.scrollTop);
+  }
+
+  private _revealRow(viewIndex: number): void {
+    const top = this._metrics.top(viewIndex);
+    const bottom = top + this._metrics.height(viewIndex);
     const viewTop = this._scale.virtualTop;
     const height = this._bodyHeight;
-    if (top < viewTop) this._scrollToVirtual(top);
-    else if (bottom > viewTop + height) this._scrollToVirtual(bottom - height);
-    else this._paint();
+    if (top < viewTop) this._applyScrollTop(this._scale.moveTo(top));
+    else if (bottom > viewTop + height) this._applyScrollTop(this._scale.moveTo(bottom - height));
   }
+
+  private _revealColumn(laid: LaidCol): void {
+    if (laid.region !== REGION_CENTER) return;
+    const layout = this._columns.layout;
+    const visible = this._viewportWidth - layout.leftWidth - layout.rightWidth;
+    let x = this._scrollX;
+    if (laid.x < x || laid.width >= visible) x = laid.x;
+    else if (laid.x + laid.width > x + visible) x = laid.x + laid.width - visible;
+    if (x === this._scrollX) return;
+    this._viewport.scrollLeft = this._rtl ? -x : x;
+    this._scrollX = Math.abs(this._viewport.scrollLeft);
+  }
+
+  /** Change the active cell, bring it into view, render it and optionally focus it. */
+  private _setActive(row: number, colId: string, focus: boolean, reveal = true): void {
+    const changed = row !== this._activeRow || colId !== this._activeColId;
+    this._activeRow = row;
+    this._activeColId = colId;
+    this._activeSource = row >= 0 ? this._view.sourceAt(row) : -1;
+    if (!this._renderer) return;
+    this._syncGeometry();
+    if (reveal) {
+      if (row >= 0) this._revealRow(row);
+      const laid = this._columns.layout.byId.get(colId);
+      if (laid) this._revealColumn(laid);
+    }
+    this._paint();
+    if (focus) this._renderer.activeElement?.focus({ preventScroll: true });
+    if (changed) this._emitCellFocus();
+  }
+
+  private _emitCellFocus(): void {
+    const laid = this._activeColId ? this._columns.layout.byId.get(this._activeColId) : undefined;
+    if (!laid) return;
+    this._emit<AeGridCellFocusEventDetail>('ae-grid-cell-focus', {
+      rowIndex: this._activeRow,
+      rowId: this._activeRow >= 0 ? this._rowIdAt(this._activeRow) : null,
+      columnId: laid.col.id,
+      columnIndex: laid.index + 1,
+      value:
+        this._activeRow >= 0 && this._activeSource >= 0 && !laid.col.special
+          ? this._source.value(this._activeSource, laid.col)
+          : undefined,
+    });
+  }
+
+  private _resizeColumn(columnId: string, width: number, source: AeGridChangeSource): boolean {
+    const applied = this._columns.setWidth(columnId, width);
+    if (applied === null) return false;
+    this._paint();
+    this._emit<AeGridColumnResizeEventDetail>('ae-grid-column-resize', {
+      columnId,
+      width: applied,
+      source,
+    });
+    this._viewFlag = { reason: 'column-resize', source };
+    this.requestUpdate();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- input
+
+  private _activeRef(): CellRef | null {
+    const laid = this._activeColId ? this._columns.layout.byId.get(this._activeColId) : undefined;
+    return laid ? { row: this._activeRow, col: laid } : null;
+  }
+
+  private _onKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) return;
+    this._validateActive();
+    const active = this._activeRef();
+    for (const layer of this._layers) {
+      if (layer.keydown && layer.keydown(event, active)) {
+        event.preventDefault();
+        return;
+      }
+    }
+    if (!active) return;
+    const layout = this._columns.layout;
+    const count = this._view.rowCount;
+    const lastCol = layout.cols.length - 1;
+    const ctrl = event.ctrlKey || event.metaKey;
+    const forward = this._rtl ? -1 : 1;
+    let row = active.row;
+    let col = active.col.index;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        const step = event.key === 'ArrowRight' ? forward : -forward;
+        if (event.altKey) {
+          if (row !== HEADER_ROW || !active.col.col.resizable) return;
+          this._resizeColumn(
+            active.col.col.id,
+            active.col.width + step * KEYBOARD_RESIZE_STEP,
+            'user',
+          );
+          event.preventDefault();
+          return;
+        }
+        // Shift+Arrow is reserved for range selection.
+        if (event.shiftKey) return;
+        col = Math.min(lastCol, Math.max(0, col + step));
+        break;
+      }
+      case 'ArrowDown':
+        if (event.shiftKey || event.altKey) return;
+        row = Math.min(count - 1, row + 1);
+        break;
+      case 'ArrowUp':
+        if (event.shiftKey || event.altKey) return;
+        row = Math.max(HEADER_ROW, row - 1);
+        break;
+      case 'Home':
+        col = 0;
+        if (ctrl && count > 0) row = 0;
+        break;
+      case 'End':
+        col = lastCol;
+        if (ctrl && count > 0) row = count - 1;
+        break;
+      case 'PageDown':
+      case 'PageUp': {
+        if (count === 0) return;
+        const page = Math.max(1, Math.floor(this._bodyHeight / this._rowHeight) - 1);
+        row =
+          event.key === 'PageDown'
+            ? Math.min(count - 1, Math.max(0, row) + page)
+            : Math.max(0, row - page);
+        break;
+      }
+      case 'Enter':
+      case ' ': {
+        if (row === HEADER_ROW) {
+          if (active.col.col.special === 'select') this._toggleAll('user');
+          else if (active.col.col.sortable)
+            this._toggleSort(active.col.col, event.shiftKey || ctrl);
+          else return;
+        } else if (event.key === ' ' && this._selectionMode !== 'none') {
+          if (event.shiftKey) this._selectRangeTo(row, true);
+          else this._toggleRow(row);
+        } else {
+          return;
+        }
+        event.preventDefault();
+        return;
+      }
+      case 'a':
+      case 'A':
+        if (!ctrl || this._selectionMode !== 'multiple') return;
+        if (this._selection.setRange(this._view, 0, count - 1, true)) {
+          this._selectionChanged(null, true, 'user');
+        }
+        event.preventDefault();
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this._setActive(row, layout.cols[col].col.id, true);
+  };
+
+  private _onPointerDown = (event: PointerEvent): void => {
+    const hit = this._renderer?.hit(event.composedPath()) ?? null;
+    for (const layer of this._layers) {
+      if (layer.pointerdown && layer.pointerdown(event, hit && { row: hit.row, col: hit.col })) {
+        return;
+      }
+    }
+    if (!hit || event.button !== 0) return;
+    if (hit.part === 'resize') {
+      this._startResize(event, hit);
+      return;
+    }
+    this._setActive(hit.row, hit.col.col.id, true, false);
+  };
+
+  private _startResize(event: PointerEvent, hit: Hit): void {
+    event.preventDefault();
+    const id = hit.col.col.id;
+    const startX = event.clientX;
+    const startWidth = hit.col.width;
+    const direction = this._rtl ? -1 : 1;
+    let width = startWidth;
+    this._base.classList.add('resizing');
+    const move = (moveEvent: PointerEvent) => {
+      const applied = this._columns.setWidth(
+        id,
+        startWidth + (moveEvent.clientX - startX) * direction,
+      );
+      if (applied !== null) {
+        width = applied;
+        this._paint();
+      }
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      this._base.classList.remove('resizing');
+      // The click that ends a drag on the header must not sort.
+      this._suppressClick = true;
+      setTimeout(() => (this._suppressClick = false), 0);
+      if (width === startWidth) return;
+      this._emit<AeGridColumnResizeEventDetail>('ae-grid-column-resize', {
+        columnId: id,
+        width,
+        source: 'user',
+      });
+      this._viewFlag = { reason: 'column-resize', source: 'user' };
+      this.requestUpdate();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  private _onClick = (event: MouseEvent): void => {
+    if (this._suppressClick) {
+      this._suppressClick = false;
+      return;
+    }
+    const hit = this._renderer?.hit(event.composedPath());
+    if (!hit || hit.part === 'resize') return;
+    const col = hit.col.col;
+    if (hit.row === HEADER_ROW) {
+      if (col.special === 'select') {
+        if (hit.part === 'check') this._toggleAll('user');
+      } else {
+        this._toggleSort(col, event.shiftKey || event.ctrlKey || event.metaKey);
+      }
+      return;
+    }
+    const source = this._view.sourceAt(hit.row);
+    if (this._selectionMode !== 'none') {
+      const onCheck = col.special === 'select';
+      if (event.shiftKey && this._selectionMode === 'multiple') {
+        this._selectRangeTo(hit.row, onCheck || event.ctrlKey || event.metaKey);
+      } else if (onCheck || event.ctrlKey || event.metaKey) {
+        this._toggleRow(hit.row);
+      } else if (!this._checkboxSelection) {
+        this._selectOnly(hit.row);
+      }
+    }
+    this._emit<AeGridCellClickEventDetail>('ae-grid-cell-click', {
+      rowIndex: hit.row,
+      rowId: this._rowIdAt(hit.row),
+      columnId: col.id,
+      value: source >= 0 && !col.special ? this._source.value(source, col) : undefined,
+    });
+  };
+
+  private _onScroll = (): void => {
+    const again = this._scale.scrolled(this._viewport.scrollTop);
+    if (again !== null) this._applyScrollTop(again);
+    this._scrollX = Math.abs(this._viewport.scrollLeft);
+    this._paint();
+    if (this._scale.scaled) {
+      clearTimeout(this._reanchorTimer);
+      this._reanchorTimer = window.setTimeout(() => {
+        const physical = this._scale.reanchor();
+        if (physical !== null) {
+          this._applyScrollTop(physical);
+          this._paint();
+        }
+      }, REANCHOR_DELAY);
+    }
+  };
+
+  // ---------------------------------------------------------------- lifecycle and rendering
 
   connectedCallback(): void {
     super.connectedCallback();
     if (!this.hasAttribute('role')) this.setAttribute('role', 'grid');
     if (this._viewport && !this._resizeObserver) this._observe();
+    if (this._pipelineDirty) this.requestUpdate();
   }
 
   disconnectedCallback(): void {
@@ -209,6 +1219,21 @@ export class AeGrid extends LitElement {
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     clearTimeout(this._reanchorTimer);
+    if (this._pending) {
+      // The worker is released with its result; compute again when reconnected.
+      this._pending = null;
+      this._pipelineDirty = true;
+    }
+    this._pipeline.dispose();
+    for (const layer of this._layers) layer.disconnect?.();
+  }
+
+  protected willUpdate(): void {
+    this._resolveModels();
+    if (this._pipelineDirty) {
+      this._pipelineDirty = false;
+      this._runPipeline();
+    }
   }
 
   protected firstUpdated(): void {
@@ -217,9 +1242,26 @@ export class AeGrid extends LitElement {
     this._viewport = root.querySelector('.viewport') as HTMLElement;
     this._canvas = root.querySelector('.canvas') as HTMLElement;
     this._body = root.querySelector('.body') as HTMLElement;
+    this._live = root.querySelector('.live') as HTMLElement;
     this._renderer = new Renderer(root.querySelector('.header') as HTMLElement, this._body);
+    this._renderer.onHeaderCell = (cell, col) => {
+      for (const layer of this._layers) layer.headerCell?.(cell, col);
+    };
     this._viewport.addEventListener('scroll', this._onScroll, { passive: true });
+    this._base.addEventListener('keydown', this._onKeyDown);
+    this._base.addEventListener('pointerdown', this._onPointerDown);
+    this._base.addEventListener('click', this._onClick);
     this._observe();
+  }
+
+  protected updated(): void {
+    const busy = this.loading || this._pending !== null;
+    if (busy) this.setAttribute('aria-busy', 'true');
+    else this.removeAttribute('aria-busy');
+    if (this._selectionMode === 'multiple') this.setAttribute('aria-multiselectable', 'true');
+    else this.removeAttribute('aria-multiselectable');
+    this._paint();
+    this._flushChanges();
   }
 
   private _observe(): void {
@@ -239,19 +1281,11 @@ export class AeGrid extends LitElement {
     return true;
   }
 
-  private get _bodyHeight(): number {
-    return Math.max(0, this._viewportHeight - this._headerHeight);
-  }
-
-  protected updated(_changed: PropertyValues): void {
-    this._paint();
-  }
-
   /** Size the scrollable area. Runs before every paint; does nothing when sizes are unchanged. */
   private _syncGeometry(): void {
     const layout = this._columns.layout;
     const count = this._view.rowCount;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._bodyHeight}|${layout.totalWidth}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
@@ -265,48 +1299,27 @@ export class AeGrid extends LitElement {
     this.setAttribute('aria-rowcount', String(count + 1));
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
+    // Sizes changed, so scrollbars may have appeared or gone.
+    this._measure();
   }
-
-  private _applyScrollTop(physical: number): void {
-    if (Math.abs(this._viewport.scrollTop - physical) >= 1) this._viewport.scrollTop = physical;
-    this._scale.settle(this._viewport.scrollTop);
-  }
-
-  private _scrollToVirtual(virtualTop: number): void {
-    this._applyScrollTop(this._scale.moveTo(virtualTop));
-    this._paint();
-  }
-
-  private _onScroll = (): void => {
-    const again = this._scale.scrolled(this._viewport.scrollTop);
-    if (again !== null) this._applyScrollTop(again);
-    this._scrollX = Math.abs(this._viewport.scrollLeft);
-    this._paint();
-    if (this._scale.scaled) {
-      clearTimeout(this._reanchorTimer);
-      this._reanchorTimer = window.setTimeout(() => {
-        const physical = this._scale.reanchor();
-        if (physical !== null) {
-          this._applyScrollTop(physical);
-          this._paint();
-        }
-      }, REANCHOR_DELAY);
-    }
-  };
 
   private _text = (sourceIndex: number, col: Col): string =>
     this._formatter.text(this._source.value(sourceIndex, col), col);
 
-  private _isSelected = (): boolean => false;
+  private _isSelected = (sourceIndex: number): boolean => this._selection.has(sourceIndex);
 
-  private _sortStateOf = (): null => null;
+  private _sortStateOf = (colId: string) => {
+    const index = this._sortIndex.get(colId);
+    if (index === undefined) return null;
+    return {
+      direction: this._sort[index].direction,
+      order: index + 1,
+      count: this._sort.length,
+    };
+  };
 
-  /** Bring the DOM up to date now. Safe to call at any time after the first render. */
-  private _paint(): void {
-    const renderer = this._renderer;
-    if (!renderer) return;
-    this._syncGeometry();
-    const state: RenderState = {
+  private _state(): RenderState {
+    return {
       layout: this._columns.layout,
       view: this._view,
       source: this._source,
@@ -316,16 +1329,38 @@ export class AeGrid extends LitElement {
       scrollX: this._scrollX,
       bodyHeight: this._bodyHeight,
       viewportWidth: this._viewportWidth,
-      activeRow: -2,
-      activeColId: null,
+      activeRow: this._activeRow,
+      activeColId: this._activeColId,
       contentVersion: this._contentVersion,
       text: this._text,
       isSelected: this._isSelected,
-      selectable: false,
+      selectable: this._selectionMode !== 'none',
       sortStateOf: this._sortStateOf,
-      headerCheck: null,
+      headerCheck: this._selectionMode === 'multiple' ? this._computeHeaderCheck() : null,
     };
+  }
+
+  /** Bring the DOM up to date now. When it returns, the active cell is rendered. */
+  private _paint(): void {
+    const renderer = this._renderer;
+    if (!renderer) return;
+    const root = this.renderRoot as ShadowRoot;
+    const focused = root.activeElement;
+    const cellHadFocus = !!focused && focused.classList.contains('cell');
+    this._validateActive();
+    this._syncGeometry();
+    if (this._followActive) {
+      // The active row moved (sort, filter, new data); keep a focused cell in sight.
+      this._followActive = false;
+      if (cellHadFocus && this._activeRow >= 0) this._revealRow(this._activeRow);
+    }
+    const state = this._state();
     const window = renderer.paint(state);
+    // Focus stays on the active cell even when its element was replaced by this paint.
+    const target = renderer.activeElement;
+    if (cellHadFocus && target && root.activeElement !== target) {
+      target.focus({ preventScroll: true });
+    }
     const key = `${window.firstRow}|${window.lastRow}|${window.firstCol}|${window.lastCol}|${this._contentVersion}|${state.layout.version}`;
     if (key !== this._lastRenderKey) {
       this._lastRenderKey = key;
@@ -335,14 +1370,11 @@ export class AeGrid extends LitElement {
         rowCount: this._view.rowCount,
       });
     }
-  }
-
-  private _emit<T>(name: string, detail: T): void {
-    this.dispatchEvent(new CustomEvent<T>(name, { detail, bubbles: true, composed: true }));
+    for (const layer of this._layers) layer.afterPaint?.(window);
   }
 
   protected render() {
-    const empty = !this.loading && this._view.rowCount === 0;
+    const empty = !this.loading && this._pending === null && this._view.rowCount === 0;
     return html`
       <div class="base" part="base">
         <div class="viewport" part="viewport">
@@ -365,6 +1397,7 @@ export class AeGrid extends LitElement {
               </div>`
             : nothing
         }
+        <div class="live" aria-live="polite"></div>
       </div>
     `;
   }

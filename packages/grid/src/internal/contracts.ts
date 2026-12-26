@@ -3,13 +3,7 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { RowMetrics } from './viewport.js';
-import type {
-  AeGridColumnType,
-  AeGridFilter,
-  AeGridFormat,
-  AeGridRowId,
-  AeGridSortItem,
-} from '../types.js';
+import type { AeGridColumnType, AeGridFilter, AeGridFormat, AeGridRowId } from '../types.js';
 
 /** A validated column. Created only by the column model. */
 export interface Col {
@@ -108,8 +102,14 @@ export interface FilterSpec {
 }
 
 /** The serializable request the pipeline runs: the part of the view that changes row order or membership. */
+export interface SortSpec {
+  col: Col;
+  direction: 'asc' | 'desc';
+  nulls: 'first' | 'last';
+}
+
 export interface PipelineQuery {
-  sort: readonly AeGridSortItem[];
+  sort: readonly SortSpec[];
   filters: readonly FilterSpec[];
   quickFilter: string;
   quickFilterCols: readonly Col[];

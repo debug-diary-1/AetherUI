@@ -91,3 +91,68 @@ export function columnar(rowCount: number, columnCount = 4) {
   }
   return { data: { columns, rowCount }, columns: defs };
 }
+
+/** Press a key on whatever has focus inside the grid. Returns false when the grid handled it. */
+export function press(grid: AeGrid, key: string, init: KeyboardEventInit = {}): boolean {
+  const target = root(grid).activeElement ?? grid;
+  return target.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true, ...init }),
+  );
+}
+
+/** The focused cell as [aria-rowindex of its row, aria-colindex]. */
+export function focused(grid: AeGrid): [number, number] | null {
+  const el = root(grid).activeElement;
+  if (!el) return null;
+  return [
+    Number(el.parentElement?.getAttribute('aria-rowindex')),
+    Number(el.getAttribute('aria-colindex')),
+  ];
+}
+
+export function nextEvent<T>(grid: AeGrid, name: string): Promise<CustomEvent<T>> {
+  return new Promise((resolve) =>
+    grid.addEventListener(name, (event) => resolve(event as CustomEvent<T>), { once: true }),
+  );
+}
+
+export interface Person {
+  id: string;
+  name: string | null;
+  amount: number | null;
+  joined: string | null;
+  active: boolean | null;
+  city: string;
+}
+
+const NAMES = ['ada', 'Ada', 'grace', 'Linus', 'item 10', 'item 2', 'Émile', 'zoe', 'Bob', 'bob'];
+const CITIES = ['Oslo', 'Lima', 'Pune', 'Kyiv'];
+
+/** Deterministic rows with duplicates, mixed case, and empty values. */
+export function people(count: number): Person[] {
+  const out: Person[] = [];
+  for (let i = 0; i < count; i++) {
+    const h = (Math.imul(i + 1, 2654435761) >>> 0) % 1000;
+    out.push({
+      id: `p${i}`,
+      name: h % 13 === 0 ? null : NAMES[h % NAMES.length],
+      amount: h % 11 === 0 ? null : (h % 50) - 10 + (h % 4) / 4,
+      joined:
+        h % 17 === 0
+          ? null
+          : `2024-${String((h % 12) + 1).padStart(2, '0')}-${String((h % 28) + 1).padStart(2, '0')}`,
+      active: h % 7 === 0 ? null : h % 2 === 0,
+      city: CITIES[h % CITIES.length],
+    });
+  }
+  return out;
+}
+
+export const peopleColumns = [
+  { id: 'id', header: 'ID', width: 90 },
+  { id: 'name', header: 'Name', width: 140 },
+  { id: 'amount', header: 'Amount', type: 'number' as const, width: 110 },
+  { id: 'joined', header: 'Joined', type: 'date' as const, width: 130 },
+  { id: 'active', header: 'Active', type: 'boolean' as const, width: 90 },
+  { id: 'city', header: 'City', width: 110 },
+];

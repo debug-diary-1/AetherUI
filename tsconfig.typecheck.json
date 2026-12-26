@@ -9,6 +9,7 @@
     "packages/tokens/src/**/*.ts",
     "packages/accordion/src/**/*.ts",
     "packages/datatable/src/**/*.ts",
+    "packages/grid/src/**/*.ts",
     "packages/agent/src/**/*.ts",
     "packages/mcp/src/**/*.ts"
   ],
