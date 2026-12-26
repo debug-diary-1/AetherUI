@@ -20,11 +20,11 @@ catalog:
   '@lit/reactive-element': 2.1.2
   '@open-wc/testing': 5.0.0
   '@playwright/test': 1.66.0
-  '@storybook/addon-a11y': 11.0.5
-  '@storybook/addon-docs': 11.0.5
-  '@storybook/addon-links': 11.0.5
+  '@storybook/addon-a11y': 11.1.0
+  '@storybook/addon-docs': 11.1.0
+  '@storybook/addon-links': 11.1.0
   '@storybook/test-runner': 0.26.1
-  '@storybook/web-components-vite': 11.0.5
+  '@storybook/web-components-vite': 11.1.0
   '@types/node': 24.19.5
   '@types/prismjs': 1.26.6
   '@web/dev-server-esbuild': 2.0.1
@@ -34,7 +34,7 @@ catalog:
   astro: 7.5.2
   chromatic: 18.19.1
   concurrently: 10.1.0
-  eslint-plugin-storybook: 11.0.5
+  eslint-plugin-storybook: 11.1.0
   http-server: 14.1.1
   husky: 9.1.7
   lit: 3.3.3
@@ -45,7 +45,7 @@ catalog:
   playwright: 1.66.0
   prismjs: 1.30.0
   rimraf: 6.1.5
-  storybook: 11.0.5
+  storybook: 11.1.0
   turbo: 2.11.14
   typescript: npm:@typescript/typescript6@6.0.2
   vite: 8.4.3
