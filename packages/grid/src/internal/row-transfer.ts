@@ -46,6 +46,8 @@ const DRAG_THRESHOLD = 4;
 
 interface GridElement extends HTMLElement {
   rowDrag: boolean;
+  whenIdle(): Promise<void>;
+  clearSelection(): void;
   data: unknown;
   editMode: string;
   selectedRowIds: AeGridRowId[];
@@ -81,6 +83,8 @@ interface Carried {
   ids: AeGridRowId[];
   /** Source indices of the rows. */
   indices: number[];
+  /** The rows are the selected rows. */
+  selected: boolean;
   truncated: boolean;
   /** Made when an element is first offered the rows. */
   transfer: DataTransfer | null;
@@ -130,6 +134,30 @@ export function rowTransferLayer(): RowTransferLayer {
 
   const grid = () => (host as GridHost).element as GridElement;
 
+  /**
+   * Assign new `data` in apply mode. The grid finds its active cell again by row id, which for
+   * a million row objects means indexing them all in one task; a drop knows where the active
+   * cell belongs, so it is parked on the header for the assignment and put at `row` afterwards.
+   */
+  function replaceData(next: unknown[], row: number | null): void {
+    const h = host as GridHost;
+    const g = grid();
+    const active = h.active;
+    const cell = active && active.row >= 0 ? h.cellElement(active.row, active.col.col.id) : null;
+    const focused = cell !== null && (h.overlay.getRootNode() as ShadowRoot).activeElement === cell;
+    if (active && active.row >= 0) h.setActive(-1, active.col.col.id, false, false);
+    g.data = next;
+    if (!active || active.row < 0) return;
+    const at = row ?? active.row;
+    const colId = active.col.col.id;
+    void g.whenIdle().then(() => {
+      if (host !== h || h.view.rowCount === 0) return;
+      // Only if nothing else became the active cell meanwhile.
+      if (h.active && h.active.row >= 0) return;
+      h.setActive(Math.min(at, h.view.rowCount - 1), colId, focused, focused);
+    });
+  }
+
   // ---------------------------------------------------------------- the rows that travel
 
   /** The rows a drag of view row `row` carries: the selected rows when it is one of several. */
@@ -140,19 +168,34 @@ export function rowTransferLayer(): RowTransferLayer {
     if (source < 0 || !h.source.isLoaded(source)) return null;
     let indices = [source];
     let truncated = false;
-    const id = h.source.rowId(source);
-    if (g.selectedCount > 1) {
-      const selected = g.selectedRowIds;
-      if (selected.includes(id)) {
-        // In the order the grid shows them; rows a filter hides do not travel.
+    let selected = false;
+    if (g.selectedCount > 1 && h.isRowSelected(source)) {
+      // In the order the grid shows them; rows a filter hides do not travel.
+      indices = [];
+      selected = true;
+      if (g.selectedCount <= MAX_DRAG_ROWS) {
+        // Few rows: each is looked up, whatever the number of rows of the grid.
         const shown: number[] = [];
-        for (const entry of selected) {
-          const at = h.view.viewIndexOf(h.source.indexOfId(entry));
+        for (const id of g.selectedRowIds) {
+          const at = h.view.viewIndexOf(h.source.indexOfId(id));
           if (at >= 0) shown.push(at);
         }
         shown.sort((a, b) => a - b);
-        truncated = shown.length > MAX_DRAG_ROWS;
-        indices = shown.slice(0, MAX_DRAG_ROWS).map((at) => h.view.sourceAt(at));
+        for (const at of shown) indices.push(h.view.sourceAt(at));
+      } else {
+        // Many rows: the first of them as the grid shows them, without a list of all.
+        const view = h.view;
+        let left = g.selectedCount;
+        for (let at = 0; at < view.rowCount && left > 0; at++) {
+          const index = view.sourceAt(at);
+          if (index < 0 || !h.isRowSelected(index)) continue;
+          left--;
+          if (indices.length < MAX_DRAG_ROWS) indices.push(index);
+          else {
+            truncated = true;
+            break;
+          }
+        }
       }
     }
     const rows: Row[] = [];
@@ -165,7 +208,9 @@ export function rowTransferLayer(): RowTransferLayer {
       ids.push(h.source.rowId(index));
       kept.push(index);
     }
-    return rows.length > 0 ? { rows, ids, indices: kept, truncated, transfer: null } : null;
+    return rows.length > 0
+      ? { rows, ids, indices: kept, truncated, selected: selected && !truncated, transfer: null }
+      : null;
   }
 
   /** The rows as a `DataTransfer`: JSON under two types, and the shown columns as text. */
@@ -317,7 +362,10 @@ export function rowTransferLayer(): RowTransferLayer {
       if (beforeSource >= 0 && (index === 0 ? beforeSource === 0 : prior === beforeSource - 1)) {
         at = beforeSource;
       }
-      g.data = [...data.slice(0, at), ...rows.map((row) => ({ ...row })), ...data.slice(at)];
+      replaceData(
+        [...data.slice(0, at), ...rows.map((row) => ({ ...row })), ...data.slice(at)],
+        null,
+      );
       announce(h.msg('rowsDropped', { count: rows.length, position: at + 1 }));
     } else {
       // The application owns the data: it adds the rows (or not) in answer to the event.
@@ -424,7 +472,12 @@ export function rowTransferLayer(): RowTransferLayer {
     const data = g.data;
     if (g.editMode !== 'apply' || !Array.isArray(data)) return;
     const gone = new Set<unknown>(carried.rows);
-    g.data = data.filter((row) => !gone.has(row));
+    // The rows that left were the selection, or were not selected: nothing to find again.
+    if (carried.selected) g.clearSelection();
+    replaceData(
+      data.filter((row) => !gone.has(row)),
+      null,
+    );
   }
 
   function begin(row: number): Carried | null {

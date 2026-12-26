@@ -3982,6 +3982,8 @@ export class AeGrid extends LitElement {
       setCellWidget: (widget) => {
         grid._cellWidget = widget;
       },
+      // Quick slice
+      isRowSelected: (sourceIndex) => grid._isSelected(sourceIndex),
     };
   }
 

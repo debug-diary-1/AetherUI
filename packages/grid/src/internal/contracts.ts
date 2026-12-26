@@ -861,6 +861,9 @@ export interface GridHost {
   readonly shownSource: RowSource;
   /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
   setCellWidget(widget: CellWidget | null): void;
+  // --- quick slice
+  /** Whether a data row is selected, by source index. */
+  isRowSelected(sourceIndex: number): boolean;
 }
 
 // ---- fill, batch editing, richer editors and cell renderers slice
