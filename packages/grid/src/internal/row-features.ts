@@ -488,6 +488,38 @@ export function rowFeaturesLayer(): GridLayer {
     hideTip();
   }
 
+  /**
+   * A press closes the tooltip. On the tooltip itself that is all it does: the tooltip is inside
+   * the cell it belongs to, and a press on it must not sort the column, start a drag of it or
+   * make its cell the active one.
+   */
+  function onPress(event: PointerEvent): void {
+    if (!tip) return;
+    const onTip = event.composedPath().includes(tip.el);
+    hideTip();
+    if (!onTip) return;
+    event.stopPropagation();
+    const swallow = (click: Event): void => {
+      click.stopPropagation();
+      click.preventDefault();
+    };
+    const forget = (): void => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', forget, true);
+      window.removeEventListener('pointerdown', forget, true);
+    };
+    const release = (): void => {
+      forget();
+      // The click of this press, when there is one, comes right after the release.
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', forget, true);
+    // A release that never arrived must not take the click of a later press.
+    window.addEventListener('pointerdown', forget, true);
+  }
+
   // ---------------------------------------------------------------- the layer
 
   return {
@@ -505,6 +537,9 @@ export function rowFeaturesLayer(): GridLayer {
       next.header.addEventListener('pointerout', onPointerOut);
       next.header.addEventListener('focusin', onFocusIn);
       next.header.addEventListener('focusout', onFocusOut);
+      // Before every other listener: the layers before this one may take the press.
+      next.body.addEventListener('pointerdown', onPress, true);
+      next.header.addEventListener('pointerdown', onPress, true);
     },
 
     disconnect() {

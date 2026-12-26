@@ -228,15 +228,101 @@ describe('ae-grid evaluation fixes: tooltips', () => {
     expect(tipText(grid)).to.equal(longHeader);
     press(grid, 'ArrowLeft');
     expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
-    // A sort by a click on the header does not leave one behind.
+    // A press on the header closes it, and the click sorts as always.
+    const pointer = (target: Element, type: string) =>
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          pointerType: 'mouse',
+          button: 0,
+        }),
+      );
+    // The release and the click go to what is under the pointer then.
+    const clickOn = (target: Element, release: Element = target) => {
+      pointer(target, 'pointerdown');
+      pointer(release, 'pointerup');
+      return release.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }),
+      );
+    };
     over(label, null, 'pointerover');
     await wait(650);
-    cut.click();
+    expect(tipText(grid)).to.equal(longHeader);
+    pointer(label, 'pointerdown');
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    pointer(label, 'pointerup');
+    label.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
     await grid.whenIdle();
-    await wait(30);
-    const left = tooltip(grid);
-    expect(left === null || left.textContent === longHeader).to.equal(true);
-    expect(root(grid).querySelectorAll('[role="tooltip"]').length).to.be.at.most(1);
+    expect(grid.sort).to.deep.equal([{ column: 'cut', direction: 'asc' }]);
+
+    // A press on the tooltip itself closes it and does nothing else: no sort, no other cell.
+    over(grid.getCellElement(-1, 'cut') as HTMLElement, null, 'pointerover');
+    await wait(650);
+    const shown = tooltip(grid) as HTMLElement;
+    expect(shown.textContent).to.equal(longHeader);
+    const before = JSON.stringify([grid.sort, grid.activeCell, grid.columnState]);
+    clickOn(shown, grid.getCellElement(-1, 'cut') as HTMLElement);
+    await grid.whenIdle();
+    await wait(10);
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    expect(JSON.stringify([grid.sort, grid.activeCell, grid.columnState])).to.equal(before);
+    // The next click on the header is an ordinary one.
+    clickOn(grid.getCellElement(-1, 'cut') as HTMLElement);
+    await grid.whenIdle();
+    expect(grid.sort).to.deep.equal([{ column: 'cut', direction: 'desc' }]);
+  });
+
+  it('leaves the key to an open editor or popup, and closes with it', async () => {
+    const grid = await mount({
+      columns: headColumns.map((col) => ({ ...col, editable: true })),
+      data: headData,
+      rowId: 'short',
+    });
+    await grid.whenIdle();
+    const cell = grid.getCellElement(3, 'other') as HTMLElement;
+    // An editor is open in another cell while the pointer rests on this one.
+    grid.focusCell(1, 'cut');
+    press(grid, 'F2');
+    await grid.whenIdle();
+    const editor = root(grid).querySelector('[part="editor-input"]') as HTMLElement;
+    expect(root(grid).activeElement === editor, 'an editor is open').to.equal(true);
+    over(cell, null, 'pointerover');
+    await wait(650);
+    expect(tipText(grid)).to.equal(headData[3].other);
+    editor.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await grid.whenIdle();
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    expect(root(grid).querySelectorAll('[part="editor"]').length, 'the edit is cancelled').to.equal(
+      0,
+    );
+
+    // A column menu is open.
+    (root(grid).querySelector('[part="header-menu-button"]') as HTMLElement).click();
+    await grid.whenIdle();
+    expect(root(grid).querySelectorAll('[part~="popup"]').length).to.equal(1);
+    over(cell, null, 'pointerover');
+    await wait(650);
+    expect(tipText(grid)).to.equal(headData[3].other);
+    (root(grid).activeElement as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    await grid.whenIdle();
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    expect(root(grid).querySelectorAll('[part~="popup"]').length).to.equal(0);
   });
 
   it('shows the whole text of a column group header that is cut off', async () => {
