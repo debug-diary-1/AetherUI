@@ -1,5 +1,11 @@
 import type { AeGrid } from '@aetherui-kit/grid';
-import { createShipments, shipmentColumns } from '../data/grid-demo-data';
+import {
+  createShipments,
+  shipmentColumnGroups,
+  shipmentColumns,
+  shipmentDetail,
+  shipmentPivot,
+} from '../data/grid-demo-data';
 
 const wired = new WeakSet<Element>();
 const integer = new Intl.NumberFormat('en-US');
@@ -38,6 +44,40 @@ export function wireGridDemo(root: Element): void {
     if (!status) return;
     const text = `${integer.format(grid.filteredRowCount)} of ${integer.format(grid.totalRowCount)} shipments`;
     if (status.textContent !== text) status.textContent = text;
+  });
+
+  // The switches: each one turns a plain-data setting on the grid on or off.
+  // A switch that starts checked (a variant) is applied at once.
+  const option = (id: string, apply: (checked: boolean) => void) => {
+    const control = root.querySelector<HTMLElement & { checked: boolean }>(`#${id}`);
+    if (!control) return;
+    apply(control.hasAttribute('checked'));
+    control.addEventListener('ae-switch-change', (event) =>
+      apply((event as CustomEvent<{ checked: boolean }>).detail.checked),
+    );
+  };
+  option('grid-pivot', (checked) => {
+    grid.pivot = checked ? shipmentPivot : null;
+    // A pivot shows aggregates under its own header rows, so these settings
+    // have nothing to act on until the rows are shown again.
+    for (const id of ['grid-column-groups', 'grid-row-numbers', 'grid-detail', 'grid-group']) {
+      root.querySelector(`#${id}`)?.toggleAttribute('disabled', checked);
+    }
+  });
+  option('grid-column-groups', (checked) => {
+    grid.columnGroups = checked ? shipmentColumnGroups : [];
+  });
+  option('grid-status-bar', (checked) => {
+    grid.statusBar = checked;
+  });
+  option('grid-row-numbers', (checked) => {
+    grid.rowNumbers = checked;
+  });
+  option('grid-detail', (checked) => {
+    grid.detail = checked ? shipmentDetail : null;
+  });
+  option('grid-rtl', (checked) => {
+    grid.dir = checked ? 'rtl' : 'ltr';
   });
 
   on('grid-quick-filter', 'ae-input-input', (event) => {

@@ -1184,7 +1184,7 @@ export const componentConfigs: ComponentConfig[] = [
     name: 'Grid',
     tag: 'ae-grid',
     description:
-      'Windowed data grid for large tables: sorting, filtering, grouping, editing, CSV/XLSX export',
+      'Windowed data grid for large tables: sorting, filtering, grouping, pivot, editing, detail rows, CSV/XLSX export',
     category: 'Data',
     interactive: true,
     registerImport: `import '@aetherui-kit/grid/define';`,
@@ -1246,6 +1246,13 @@ export const componentConfigs: ComponentConfig[] = [
         html: gridDemoHtml('selection-mode="multiple" checkbox-selection'),
       },
       { name: 'Compact rows', html: gridDemoHtml('row-height="24" header-height="28"') },
+      { name: 'Pivot', html: gridDemoHtml('', ['pivot', 'status-bar']) },
+      {
+        name: 'Column groups and row numbers',
+        html: gridDemoHtml('', ['column-groups', 'row-numbers', 'status-bar']),
+      },
+      { name: 'Detail rows', html: gridDemoHtml('', ['detail']) },
+      { name: 'Right to left', html: gridDemoHtml('', ['rtl', 'row-numbers']) },
     ],
   },
 ];
