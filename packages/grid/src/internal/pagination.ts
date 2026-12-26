@@ -584,6 +584,18 @@ export function paginationLayer(): PaginationLayer {
     },
 
     applyView(view) {
+      // Keys an earlier form of a paged view had. They are not read: saying nothing would turn
+      // a saved page into the first page without a trace.
+      const old = view as { page?: unknown; pageSize?: unknown };
+      const keys = [
+        ...(old.page !== undefined ? ['view.page'] : []),
+        ...(old.pageSize !== undefined ? ['view.pageSize'] : []),
+      ];
+      if (keys.length > 0) {
+        warn(
+          `${keys.join(' and ')} ${keys.length > 1 ? 'are not keys' : 'is not a key'} of a view and ${keys.length > 1 ? 'were' : 'was'} ignored; the page is view.pagination = { page, pageSize }`,
+        );
+      }
       if (!config) return false;
       const raw = view.pagination;
       page = 1;
