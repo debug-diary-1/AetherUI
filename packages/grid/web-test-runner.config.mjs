@@ -22,6 +22,30 @@ function realInputPlugin() {
       if (command !== 'ae-grid-input' || session.browser.type !== 'playwright') return undefined;
       const page = session.browser.getPage(session.id);
       const input = payload ?? {};
+      if (input.type === 'accessibility') {
+        // What the browser's accessibility tree holds for one element (test/accessibility.ts):
+        // the computed role, name and description and the states. The test leaves the element
+        // in a global, because a selector does not reach into a shadow tree.
+        const client = await cdp(page);
+        const { result } = await client.send('Runtime.evaluate', {
+          expression: 'globalThis.__aeGridAccessibilityTarget',
+        });
+        if (!result.objectId) throw new Error('No element to look up');
+        const { nodes } = await client.send('Accessibility.getPartialAXTree', {
+          objectId: result.objectId,
+          fetchRelatives: false,
+        });
+        const node = nodes[0];
+        const states = {};
+        for (const property of node?.properties ?? []) states[property.name] = property.value.value;
+        return {
+          ignored: node?.ignored ?? true,
+          role: node?.role?.value ?? '',
+          name: node?.name?.value ?? '',
+          description: node?.description?.value ?? '',
+          states,
+        };
+      }
       if (input.type === 'wheel') {
         await page.mouse.move(input.x, input.y);
         await page.mouse.wheel(input.deltaX ?? 0, input.deltaY ?? 0);

@@ -163,7 +163,8 @@ export function sideBarLayer(): SideBarLayer {
     tablist.append(...tabs);
     el.append(tablist, panelEl);
     const chrome = chromeOf(grid);
-    chrome.side.setAttribute('aria-label', msg('sideBarLabel'));
+    // No name on the cell: the tab list inside carries the side bar's, and a cell is named by
+    // what it shows.
     chrome.side.replaceChildren(el);
     builtFor = marker();
     if (!listening) {

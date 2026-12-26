@@ -183,7 +183,13 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
   const buildBar = (next: GridHost) => {
     const msg = next.msg;
     const summaryId = `ae-grid-adv-${instance}`;
-    bar = h('div', 'adv-bar', { part: 'advanced-filter-bar' });
+    // The bar is a named group inside its cell. The cell itself has no name of its own: a
+    // cell is named by what it shows, and a label on it would stand in for all of that.
+    bar = h('div', 'adv-bar', {
+      part: 'advanced-filter-bar',
+      role: 'group',
+      'aria-label': msg('advBarLabel'),
+    });
     expression = h('input', 'popup-input adv-expression', {
       part: 'popup-input advanced-filter-input',
       type: 'text',
@@ -226,7 +232,6 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
     });
     bar.append(expression, summary, editButton, clearButton);
     const chrome = chromeOf(next);
-    chrome.bar.setAttribute('aria-label', msg('advBarLabel'));
     chrome.bar.appendChild(bar);
   };
 

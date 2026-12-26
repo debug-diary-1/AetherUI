@@ -14,6 +14,13 @@ export const gridStyles = css`
       var(--ae-border-primary, color-mix(in srgb, CanvasText 16%, Canvas))
     );
     --_accent: var(--ae-grid-accent-color, var(--ae-color-primary, Highlight));
+    /*
+     * Text that reports an error. The error color as it is does not reach 4.5:1 on every
+     * background the grid has (a dark theme's is 3.9:1 on its second background, and the
+     * fallback 3.9:1 on a dark canvas), so it is drawn towards the text color: red on a light
+     * background gets darker, on a dark one lighter, with any theme and with none.
+     */
+    --_error-fg: color-mix(in srgb, var(--ae-color-error, #d92d20) 60%, var(--_fg));
     display: block;
     position: relative;
     box-sizing: border-box;
@@ -696,7 +703,8 @@ export const gridStyles = css`
     line-height: 1.3;
     text-align: start;
     white-space: normal;
-    color: var(--ae-grid-editor-message-fg, var(--ae-text-inverse, Canvas));
+    /* White when there is no theme: the fallback background is the same red in light and dark. */
+    color: var(--ae-grid-editor-message-fg, var(--ae-text-inverse, #fff));
     background: var(
       --ae-grid-editor-message-bg,
       var(--ae-grid-editor-invalid-color, var(--ae-color-error, #d92d20))
@@ -1128,7 +1136,7 @@ export const gridStyles = css`
   }
 
   .filter-input[aria-invalid='true'] {
-    border-color: var(--ae-color-danger, #c62828);
+    border-color: var(--_error-fg);
     border-style: dashed;
   }
 
@@ -2096,8 +2104,14 @@ export const gridStyles = css`
     width: 0.75rem;
   }
 
-  .editor-option[aria-selected='true']::before {
+  /*
+   * The mark is drawn, not read: an option is named by its texts, and whether it is taken is
+   * the option's state. (The first declaration is for browsers without alternative text for
+   * generated content.)
+   */
+  .editor-option[data-chosen]::before {
     content: '✓';
+    content: '✓' / '';
   }
 
   .editor-option:hover {
@@ -2910,7 +2924,7 @@ export const gridStyles = css`
 
   .adv-summary.adv-bar-error,
   .adv-error {
-    color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+    color: var(--ae-grid-editor-invalid-color, var(--_error-fg));
   }
 
   .adv-bar .popup-button {
@@ -2924,7 +2938,7 @@ export const gridStyles = css`
   }
 
   .popup-input[aria-invalid='true'] {
-    border-color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+    border-color: var(--ae-grid-editor-invalid-color, var(--_error-fg));
     border-style: dashed;
   }
 
@@ -3320,7 +3334,7 @@ export const gridStyles = css`
   /* ---- calculated columns */
 
   .cell[data-formula-error] {
-    color: var(--ae-grid-formula-error-color, var(--ae-color-danger, #c62828));
+    color: var(--ae-grid-formula-error-color, var(--_error-fg));
   }
 
   @media (forced-colors: active) {
