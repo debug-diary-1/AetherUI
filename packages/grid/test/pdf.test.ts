@@ -99,6 +99,8 @@ describe('<ae-grid> PDF export: the file', () => {
       truncated: false,
       pageCount: 3,
       replacedCharacters: 0,
+      unshapedCharacters: 0,
+      tagged: true,
     });
     expect(live()).to.equal('Exported 100 rows to PDF');
     // A4 portrait by default, three pages, every page with the header row and its number.
