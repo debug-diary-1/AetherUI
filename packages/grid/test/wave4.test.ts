@@ -1310,6 +1310,90 @@ describe('fourth wave together', () => {
     });
   });
 
+  describe('what a scroll costs the style engine', () => {
+    it('pinned and merged cells paint the background of their row in every state, without inheriting it', async () => {
+      const grid = await mount(
+        {
+          columns: merged,
+          data: entries(60),
+          rowId: 'id',
+          selectionMode: 'multiple',
+          selectedRowIds: [2],
+        },
+        { width: 420, height: 400 },
+      );
+      grid.style.setProperty('--ae-grid-row-bg', 'rgb(250, 250, 250)');
+      grid.style.setProperty('--ae-grid-row-alt-bg', 'rgb(240, 240, 240)');
+      grid.style.setProperty('--ae-grid-row-selected-bg', 'rgb(200, 220, 250)');
+      await grid.whenIdle();
+      const bg = (el: Element | null | undefined) =>
+        getComputedStyle(el as Element).backgroundColor;
+      const rowOf = (index: number) => grid.getCellElement(index, 'id')?.parentElement;
+      expect(bg(rowOf(0))).to.equal('rgb(250, 250, 250)');
+      expect(bg(grid.getCellElement(0, 'id'))).to.equal('rgb(250, 250, 250)');
+      expect(bg(grid.getCellElement(0, 'country'))).to.equal('rgb(250, 250, 250)');
+      expect(bg(rowOf(1))).to.equal('rgb(200, 220, 250)');
+      expect(bg(grid.getCellElement(1, 'id'))).to.equal('rgb(200, 220, 250)');
+      expect(bg(rowOf(3))).to.equal('rgb(240, 240, 240)');
+      expect(bg(grid.getCellElement(3, 'id'))).to.equal('rgb(240, 240, 240)');
+      // The header's pinned cell has the header's background.
+      const headerCell = root(grid).querySelector('[part~="header-cell"]') as HTMLElement;
+      expect(bg(headerCell)).to.equal(bg(headerCell.parentElement));
+      // No rule gives a direct child of a row an inherited background: such a child would be
+      // styled again on every frame of a scroll.
+      const offenders: string[] = [];
+      const walk = (rules: CSSRuleList) => {
+        for (const rule of rules) {
+          if (rule instanceof CSSStyleRule) {
+            if (
+              /^\.cell[.[]|\.spacer/.test(rule.selectorText) &&
+              /inherit/.test(rule.style.background)
+            ) {
+              offenders.push(rule.selectorText);
+            }
+          } else if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules);
+        }
+      };
+      for (const sheet of root(grid).adoptedStyleSheets) walk(sheet.cssRules);
+      expect(offenders).to.deep.equal([]);
+    });
+
+    it('rows that merged cells cross are stacked by their place among the rendered rows', async () => {
+      const grid = await mount(
+        { columns: merged, data: entries(6000), rowId: 'id' },
+        { width: 700, height: 420 },
+      );
+      const stack = () =>
+        rows(grid)
+          .filter((row) => row.hasAttribute('data-span-row'))
+          .map((row) => [Number(row.getAttribute('aria-rowindex')), Number(row.style.zIndex)])
+          .sort((a, b) => a[0] - b[0]);
+      const check = () => {
+        const list = stack();
+        expect(list.length).to.be.above(10);
+        for (let i = 1; i < list.length; i++) {
+          // An upper row is above a lower one.
+          expect(list[i][1]).to.be.below(list[i - 1][1]);
+        }
+        // A few dozen values, whatever the position in the view.
+        expect(list[0][1]).to.be.at.most(-1);
+        expect(list[list.length - 1][1]).to.be.at.least(-80);
+      };
+      check();
+      // Row 5001 is the first in view: the cell of rows 4998 to 5003 starts above the window.
+      viewport(grid).scrollTop = 5001 * 32;
+      await laidOut(grid);
+      expect(grid.getCellElement(5003, 'name')?.textContent).to.equal('Person 5004');
+      check();
+      expect(grid.getCellSpan(5001, 'country')).to.deep.include({ rowIndex: 4998, rowSpan: 6 });
+      // It still covers the rows it reaches over, and the next cell starts under it.
+      const x = cellBox(grid, 5004, 'country').left + 20;
+      expect(hit(grid, x, cellBox(grid, 5001, 'name').top + 10).text).to.equal('Norway');
+      expect(hit(grid, x, cellBox(grid, 5003, 'name').top + 10).text).to.equal('Norway');
+      expect(hit(grid, x, cellBox(grid, 5004, 'name').top + 10).text).to.equal('Peru');
+    });
+  });
+
   describe('forced colours', () => {
     afterEach(async () => {
       await media({ forcedColors: 'none' });

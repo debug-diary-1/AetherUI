@@ -3539,7 +3539,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-accent-color` | Focus ring, sort indicator, selection tint, checkboxes |
 | `--ae-grid-header-bg`, `--ae-grid-header-fg`, `--ae-grid-header-font-weight`, `--ae-grid-header-border-color` | Header |
 | `--ae-grid-header-group-bg`, `--ae-grid-header-group-fg`, `--ae-grid-header-group-border-color` | Column group header rows (default: the header's colors) |
-| `--ae-grid-row-bg`, `--ae-grid-row-alt-bg`, `--ae-grid-row-hover-bg`, `--ae-grid-row-selected-bg`, `--ae-grid-row-border-color` | Rows (`row-alt` is every second row) |
+| `--ae-grid-row-bg`, `--ae-grid-row-alt-bg`, `--ae-grid-row-hover-bg`, `--ae-grid-row-selected-bg`, `--ae-grid-row-border-color` | Rows (`row-alt` is every second row). Colour rows with these: pinned and merged cells paint their row's token background, so a `background` set through `::part(row)` does not reach them (set `::part(cell)` as well, or the token). |
 | `--ae-grid-cell-padding-x` | Inline cell padding (default `0.75rem`) |
 | `--ae-grid-cell-border-color` | Border between columns (default transparent) |
 | `--ae-grid-pinned-border-color` | Border at the edge of pinned columns |

@@ -98,23 +98,30 @@ export const gridStyles = css`
     box-sizing: border-box;
     min-width: 100%;
     height: var(--_rh);
-    background: var(--ae-grid-row-bg, var(--_bg));
+    /* The background of a row is a custom property, which its cells inherit: a pinned cell (and
+       every other cell that must cover what scrolls under it) paints var(--_row-bg), not
+       'background: inherit'. With an explicit 'inherit' in a child, the browser works out the
+       style of every cell again whenever the row's own style changes, and a row's transform
+       changes with every frame of a scroll; measured at 1,000,000 rows, that was most of a
+       frame. Rules that colour a row set --_row-bg and never 'background'. */
+    --_row-bg: var(--ae-grid-row-bg, var(--_bg));
+    background: var(--_row-bg);
     border-bottom: 1px solid var(--ae-grid-row-border-color, var(--_border));
   }
 
   .row.alt {
-    background: var(--ae-grid-row-alt-bg, var(--ae-grid-row-bg, var(--_bg)));
+    --_row-bg: var(--ae-grid-row-alt-bg, var(--ae-grid-row-bg, var(--_bg)));
   }
 
   .row:hover {
-    background: var(
+    --_row-bg: var(
       --ae-grid-row-hover-bg,
       var(--ae-bg-secondary, color-mix(in srgb, CanvasText 4%, Canvas))
     );
   }
 
   .row.selected {
-    background: var(--ae-grid-row-selected-bg, color-mix(in srgb, var(--_accent) 14%, var(--_bg)));
+    --_row-bg: var(--ae-grid-row-selected-bg, color-mix(in srgb, var(--_accent) 14%, var(--_bg)));
   }
 
   .header-row {
@@ -123,7 +130,7 @@ export const gridStyles = css`
     height: calc(100% - var(--_hl, 0px));
     font-weight: var(--ae-grid-header-font-weight, 600);
     color: var(--ae-grid-header-fg, var(--_fg));
-    background: var(
+    --_row-bg: var(
       --ae-grid-header-bg,
       var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas))
     );
@@ -131,7 +138,7 @@ export const gridStyles = css`
   }
 
   .header-row:hover {
-    background: var(
+    --_row-bg: var(
       --ae-grid-header-bg,
       var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas))
     );
@@ -165,7 +172,7 @@ export const gridStyles = css`
     position: sticky;
     flex: none;
     z-index: 1;
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   .pinned-left.pinned-edge {
@@ -344,14 +351,14 @@ export const gridStyles = css`
 
   .row.group-row {
     color: var(--ae-grid-group-row-fg, var(--_fg));
-    background: var(
+    --_row-bg: var(
       --ae-grid-group-row-bg,
       var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas))
     );
   }
 
   .row.total-row {
-    background: var(
+    --_row-bg: var(
       --ae-grid-total-row-bg,
       var(--ae-bg-tertiary, color-mix(in srgb, CanvasText 9%, Canvas))
     );
@@ -362,7 +369,7 @@ export const gridStyles = css`
     display: flex;
     overflow: visible;
     padding: 0;
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   /* Holders of the aggregates of pinned columns: no width of their own, stuck to their edge. */
@@ -372,7 +379,7 @@ export const gridStyles = css`
     flex: none;
     width: 0;
     height: 100%;
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   .group-pin-start {
@@ -385,7 +392,7 @@ export const gridStyles = css`
   }
 
   .group-pin .group-value {
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   /* The pane of the pinned columns: what scrolls between the panes passes under it. */
@@ -394,7 +401,7 @@ export const gridStyles = css`
     top: 0;
     box-sizing: border-box;
     height: 100%;
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   .group-pin-start .group-pin-fill {
@@ -422,7 +429,7 @@ export const gridStyles = css`
           var(--ae-grid-group-indent, 1.25rem)
       )
       var(--ae-grid-cell-padding-x, 0.75rem);
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   .group-toggle {
@@ -487,7 +494,7 @@ export const gridStyles = css`
       --ae-grid-row-number-fg,
       var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
     );
-    background: inherit;
+    background: var(--_row-bg);
     user-select: none;
   }
 
@@ -1526,7 +1533,7 @@ export const gridStyles = css`
     display: flex;
     overflow: visible;
     padding: 0;
-    background: inherit;
+    background: var(--_row-bg);
   }
 
   /* The message stays in view while the row scrolls sideways. */
@@ -3900,7 +3907,7 @@ export const gridStyles = css`
   }
 
   .cell[data-span='rows'] {
-    background: var(--ae-grid-merged-cell-bg, inherit);
+    background: var(--ae-grid-merged-cell-bg, var(--_row-bg));
     border-bottom: 0;
   }
 
