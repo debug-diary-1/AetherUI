@@ -16,6 +16,7 @@ import type {
 import { announce } from './announce.js';
 import { setCellDescribedBy, setCellPart } from './cell-attrs.js';
 import { matchConditional } from './conditional.js';
+import { describe, warn } from './warn.js';
 import type { CellRef, Col, GridHost, GridLayer } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 
@@ -68,10 +69,19 @@ interface Drag {
 interface Tip {
   el: HTMLElement;
   cell: HTMLElement;
+  /** View row of a body cell; a header cell (a column header, a header group) has none. */
   row: number;
   colId: string;
   top: number;
   x: number;
+  header: boolean;
+}
+
+/** What a tooltip is asked for: a cell and the text that does not fit into it. */
+interface TipTarget {
+  cell: HTMLElement;
+  row: number;
+  col: Col | null;
 }
 
 export function rowFeaturesLayer(): GridLayer {
@@ -84,6 +94,8 @@ export function rowFeaturesLayer(): GridLayer {
   let blocked: MessageKey | '' | null = null;
   let drag: Drag | null = null;
   let tip: Tip | null = null;
+  /** The Escape key press that closed a tooltip from the listener on the document. */
+  let dismissedBy: KeyboardEvent | null = null;
   let tipTimer = 0;
   let tipCount = 0;
 
@@ -129,7 +141,13 @@ export function rowFeaturesLayer(): GridLayer {
     if (col.conditional.length === 0 && !before) return;
     const rule =
       col.conditional.length > 0 && sourceIndex >= 0
-        ? matchConditional(col.conditional, h.value(sourceIndex, col))
+        ? matchConditional(col.conditional, h.value(sourceIndex, col), (id) => {
+            // Another column of the same row, shown or hidden.
+            const other = h.column(id);
+            if (other) return h.value(sourceIndex, other);
+            warn(`column "${col.id}".conditional.of refers to unknown column ${describe(id)}`);
+            return undefined;
+          })
         : null;
     const tone = rule ? rule.tone : null;
     const bold = rule ? rule.bold : false;
@@ -158,11 +176,18 @@ export function rowFeaturesLayer(): GridLayer {
   function moveBlock(): MessageKey | '' {
     if (blocked !== null) return blocked;
     const g = grid();
+    const h = host as GridHost;
+    // The answer is shared by the cells of one paint and no longer: a key press that asked
+    // before a sort was assigned must not decide what the paint after it shows.
+    queueMicrotask(() => {
+      blocked = null;
+    });
     blocked = g.pivot
       ? 'rowMoveBlockedPivot'
       : g.remote
         ? 'rowMoveBlockedRemote'
-        : g.sort.length > 0 ||
+        : // A sort entry that waits for a pivot orders nothing here.
+          g.sort.some((item) => h.column(item.column) !== undefined) ||
             g.quickFilter !== '' ||
             g.group.length > 0 ||
             g.tree !== null ||
@@ -322,14 +347,41 @@ export function rowFeaturesLayer(): GridLayer {
     clearTimeout(tipTimer);
     tipTimer = 0;
     if (!tip) return;
-    const { el, cell } = tip;
+    const { el, cell, header } = tip;
     tip = null;
+    document.removeEventListener('keydown', onDocumentKey, true);
     el.remove();
-    describedBy(cell, states.get(cell)?.tone ?? null);
+    if (!header) describedBy(cell, states.get(cell)?.tone ?? null);
+  }
+
+  /**
+   * Escape takes a tooltip away wherever the focus is: a tooltip that came with the pointer
+   * must be dismissable without moving the pointer. The key is not taken from the page; inside
+   * the grid, `keydown` below keeps it from the layers after this one.
+   */
+  function onDocumentKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.ctrlKey || event.metaKey || event.altKey || !tip) return;
+    hideTip();
+    dismissedBy = event;
+    queueMicrotask(() => {
+      dismissedBy = null;
+    });
+  }
+
+  /** The header cell an event came from, when it is one whose text can be cut off. */
+  function headerTarget(event: Event): TipTarget | null {
+    const h = host as GridHost;
+    const start = event.target;
+    if (!(start instanceof Element)) return null;
+    // Not from a control inside the header cell: a filter input or an open popup.
+    if (start.closest('.filter-cell, [part~="popup"]')) return null;
+    const cell = start.closest<HTMLElement>('[role="columnheader"]');
+    if (!cell || !h.header.contains(cell)) return null;
+    return { cell, row: -1, col: null };
   }
 
   /** The body cell an event came from, when its column has tooltips. */
-  function tipTarget(event: Event): { cell: HTMLElement; row: number; col: Col } | null {
+  function tipTarget(event: Event): TipTarget | null {
     const h = host as GridHost;
     const start = event.target;
     if (!(start instanceof Element)) return null;
@@ -343,15 +395,28 @@ export function rowFeaturesLayer(): GridLayer {
     return { cell, row, col };
   }
 
-  function showTip(cell: HTMLElement, row: number, col: Col): void {
+  /** The text of a cell that does not fit into it, or '' when it fits (or there is none). */
+  function cutText(cell: HTMLElement, row: number, col: Col | null): string {
+    const h = host as GridHost;
+    if (!cell.isConnected) return '';
+    if (col === null) {
+      // A column header or the header of a column group: its label is what is cut.
+      const label = cell.querySelector<HTMLElement>('.header-label, .header-group-label');
+      if (!label || label.scrollWidth <= label.clientWidth + 1) return '';
+      return (label.textContent ?? '').slice(0, MAX_TOOLTIP_TEXT);
+    }
+    if (h.cellElement(row, col.id) !== cell) return '';
+    const source = h.view.sourceAt(row);
+    if (source < 0) return '';
+    // Only text that does not fit has a tooltip: it would repeat what is on screen otherwise.
+    if (cell.scrollWidth <= cell.clientWidth + 1) return '';
+    return h.text(source, col).slice(0, MAX_TOOLTIP_TEXT);
+  }
+
+  function showTip(cell: HTMLElement, row: number, col: Col | null): void {
     const h = host as GridHost;
     hideTip();
-    if (!cell.isConnected || h.cellElement(row, col.id) !== cell) return;
-    const source = h.view.sourceAt(row);
-    if (source < 0) return;
-    // Only text that does not fit has a tooltip: it would repeat what is on screen otherwise.
-    if (cell.scrollWidth <= cell.clientWidth + 1) return;
-    const text = h.text(source, col).slice(0, MAX_TOOLTIP_TEXT);
+    const text = cutText(cell, row, col);
     if (!text) return;
     if (!topLayer) {
       // Without the top layer a tooltip inside the cell would be clipped by it.
@@ -368,7 +433,16 @@ export function rowFeaturesLayer(): GridLayer {
     // Inside the cell it describes: `role="grid"` may only own rows, and a pointer moving from
     // the cell onto the tooltip stays inside the cell.
     cell.appendChild(el);
-    tip = { el, cell, row, colId: col.id, top: h.virtualTop, x: h.scrollX };
+    tip = {
+      el,
+      cell,
+      row,
+      colId: col ? col.id : '',
+      top: h.virtualTop,
+      x: h.scrollX,
+      header: col === null,
+    };
+    document.addEventListener('keydown', onDocumentKey, true);
     (el as HTMLElement & { showPopover(): void }).showPopover();
     const rect = cell.getBoundingClientRect();
     const box = el.getBoundingClientRect();
@@ -377,10 +451,11 @@ export function rowFeaturesLayer(): GridLayer {
     const left = Math.max(4, Math.min(rect.left, window.innerWidth - box.width - 4));
     el.style.top = `${top}px`;
     el.style.left = `${left}px`;
-    describedBy(cell, states.get(cell)?.tone ?? null);
+    // A header is named by its whole text already; a cell is described by its tooltip.
+    if (col !== null) describedBy(cell, states.get(cell)?.tone ?? null);
   }
 
-  function scheduleTip(target: { cell: HTMLElement; row: number; col: Col }): void {
+  function scheduleTip(target: TipTarget): void {
     if (tip && tip.cell === target.cell) return;
     hideTip();
     tipTimer = window.setTimeout(() => {
@@ -392,12 +467,14 @@ export function rowFeaturesLayer(): GridLayer {
   function onPointerOver(event: PointerEvent): void {
     // A finger has no hover; a long press belongs to range selection.
     if (event.pointerType === 'touch') return;
-    const target = tipTarget(event);
+    const target = tipTarget(event) ?? headerTarget(event);
     if (target) scheduleTip(target);
   }
 
   function onPointerOut(event: PointerEvent): void {
-    const cell = tip ? tip.cell : (event.target as Element | null)?.closest?.('[role="gridcell"]');
+    const cell = tip
+      ? tip.cell
+      : (event.target as Element | null)?.closest?.('[role="gridcell"], [role="columnheader"]');
     const next = event.relatedTarget;
     if (cell && next instanceof Node && cell.contains(next)) return;
     // Focus keeps a tooltip open when the pointer leaves.
@@ -406,13 +483,45 @@ export function rowFeaturesLayer(): GridLayer {
   }
 
   function onFocusIn(event: FocusEvent): void {
-    const target = tipTarget(event);
+    const target = tipTarget(event) ?? headerTarget(event);
     if (target && event.target === target.cell) scheduleTip(target);
     else hideTip();
   }
 
   function onFocusOut(): void {
     hideTip();
+  }
+
+  /**
+   * A press closes the tooltip. On the tooltip itself that is all it does: the tooltip is inside
+   * the cell it belongs to, and a press on it must not sort the column, start a drag of it or
+   * make its cell the active one.
+   */
+  function onPress(event: PointerEvent): void {
+    if (!tip) return;
+    const onTip = event.composedPath().includes(tip.el);
+    hideTip();
+    if (!onTip) return;
+    event.stopPropagation();
+    const swallow = (click: Event): void => {
+      click.stopPropagation();
+      click.preventDefault();
+    };
+    const forget = (): void => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', forget, true);
+      window.removeEventListener('pointerdown', forget, true);
+    };
+    const release = (): void => {
+      forget();
+      // The click of this press, when there is one, comes right after the release.
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', forget, true);
+    // A release that never arrived must not take the click of a later press.
+    window.addEventListener('pointerdown', forget, true);
   }
 
   // ---------------------------------------------------------------- the layer
@@ -427,6 +536,14 @@ export function rowFeaturesLayer(): GridLayer {
       next.body.addEventListener('pointerout', onPointerOut);
       next.body.addEventListener('focusin', onFocusIn);
       next.body.addEventListener('focusout', onFocusOut);
+      // Headers: the text of a column header or a header group that is cut off.
+      next.header.addEventListener('pointerover', onPointerOver);
+      next.header.addEventListener('pointerout', onPointerOut);
+      next.header.addEventListener('focusin', onFocusIn);
+      next.header.addEventListener('focusout', onFocusOut);
+      // Before every other listener: the layers before this one may take the press.
+      next.body.addEventListener('pointerdown', onPress, true);
+      next.header.addEventListener('pointerdown', onPress, true);
     },
 
     disconnect() {
@@ -447,8 +564,10 @@ export function rowFeaturesLayer(): GridLayer {
     keydown(event: KeyboardEvent, active: CellRef | null) {
       const h = host;
       if (!h || !active) return false;
+      // Escape dismisses the tooltip and nothing else. The listener on the document has
+      // closed it already when the key comes from inside the grid: the key is still this one's.
+      if (event === dismissedBy) return true;
       if (event.key === 'Escape' && tip && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        // Escape dismisses the tooltip and nothing else.
         hideTip();
         return true;
       }
@@ -508,11 +627,12 @@ export function rowFeaturesLayer(): GridLayer {
       blocked = null;
       if (drag && drag.started) updateDrag();
       if (tip) {
-        const cell = h.cellElement(tip.row, tip.colId);
+        const cell = tip.header ? tip.cell : h.cellElement(tip.row, tip.colId);
         if (
           cell !== tip.cell ||
+          !cell.isConnected ||
           tip.el.parentNode !== cell ||
-          tip.top !== h.virtualTop ||
+          (!tip.header && tip.top !== h.virtualTop) ||
           tip.x !== h.scrollX
         ) {
           hideTip();

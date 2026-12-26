@@ -723,11 +723,13 @@ describe('ae-grid pivot: sorting, columns and view state', () => {
     await grid.whenIdle();
     expect(valuesOf(0, 'pivot:rows')).to.deep.equal(['(empty)', 'West', 'South', 'North', 'East']);
     expect(valuesOf(1, 'pivot:rows').slice(0, 3)).to.deep.equal(['Pear', 'Fig', 'Apple']);
-    // A column of the data is not a column of the pivot: the entry is dropped, not applied.
-    await withWarnings(async () => {
+    // A column of the data is not a column of the pivot: the entry waits for the table, without
+    // a warning, and the pivot is not sorted by it.
+    await withWarnings(async (warnings) => {
       grid.sort = [{ column: 'amount', direction: 'asc' }];
       await grid.whenIdle();
-      expect(grid.sort).to.deep.equal([]);
+      expect(grid.sort).to.deep.equal([{ column: 'amount', direction: 'asc' }]);
+      expect(warnings).to.deep.equal([]);
       expect(valuesOf(0, 'pivot:rows')).to.deep.equal([
         'East',
         'North',

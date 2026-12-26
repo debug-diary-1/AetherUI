@@ -117,6 +117,14 @@ export function normalizeAdvanced(input: unknown, columns: ColumnLookup): Resolv
     // The kind may be left out: it is then the one that fits the column's type.
     if (copy.kind === undefined) copy.kind = col.type === 'boolean' ? 'set' : col.type;
     const filter = normalizeFilter(copy, what);
+    if (filter.kind === 'number' && (filter.op === 'top' || filter.op === 'bottom')) {
+      // "The N largest" is a statement about all rows of a column, not a test of one row, so it
+      // cannot be part of an expression; it stays a column filter.
+      warn(
+        `${what} uses "${filter.op}", which only a column filter can do, so no rows match the advanced filter`,
+      );
+      return invalid(col.id);
+    }
     return [{ column: col.id, ...filter } as AeGridAdvancedCondition, { col, filter }];
   };
   const result = visit(input, 1, 'advancedFilter');
@@ -415,6 +423,8 @@ export function toExpression(
         if (filter.op === 'between') {
           return `(${name} >= ${value} AND ${name} <= ${String(filter.valueTo)})`;
         }
+        // (Top and bottom N never get here: they are refused as conditions.)
+        if (filter.op === 'top' || filter.op === 'bottom') return null;
         const ops = { equals: '=', notEquals: '!=', lt: '<', lte: '<=', gt: '>', gte: '>=' };
         return `${name} ${ops[filter.op]} ${value}`;
       }

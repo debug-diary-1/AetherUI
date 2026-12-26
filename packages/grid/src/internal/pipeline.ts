@@ -1319,6 +1319,18 @@ export class Pipeline {
               ? { col: keyId(col), kind: input.join === 'and' ? 'all' : 'any', op: '', parts }
               : null;
         }
+      } else if (input.kind === 'number' && (input.op === 'top' || input.op === 'bottom')) {
+        // The N largest or smallest values: decided in the core over the rows the other filters
+        // leave, on the keys the column is sorted by (exact ranks for integers beyond 2^53).
+        filter =
+          col.type === 'number'
+            ? {
+                col: this.isBig(col) ? exactKeyId(col) : keyId(col),
+                kind: 'rank',
+                op: input.op,
+                a: Number(input.value),
+              }
+            : null;
       } else if (
         input.kind === 'number' &&
         col.type === 'number' &&
@@ -1727,7 +1739,15 @@ export class Pipeline {
     }
     // Advanced filter slice
     if (query.advanced) this.advancedNumberCols(query.advanced, add);
-    if (query.group && !query.tree) {
+    if (query.pivot) {
+      // Pivot slice: the fields and the values of a pivot are asked the same question. Without
+      // this the first pivot over a number column read all of it in one task.
+      for (const col of query.pivot.rows) add(col);
+      for (const col of query.pivot.columns) add(col);
+      for (const spec of query.pivot.values) add(spec.col);
+    } else if (query.tree) {
+      for (const spec of query.tree.aggregates ?? []) add(spec.col);
+    } else if (query.group) {
       for (const level of query.group.levels) add(level.col);
       for (const spec of query.group.aggregates) add(spec.col);
     }

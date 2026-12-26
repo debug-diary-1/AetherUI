@@ -15,6 +15,7 @@ import type { AeGridRangeStats, AeGridResolvedRange, AeGridStatusEventDetail } f
 import { announce } from './announce.js';
 import type { MessageKey } from './messages.js';
 import type { Col, GridHost, GridLayer } from './contracts.js';
+import { distinctCells } from './range-parts.js';
 
 /** Cells read per slice, and in total for one selection. */
 const SLICE_CELLS = 20_000;
@@ -323,7 +324,6 @@ export function statusBarLayer(): GridLayer {
     if (nextRange !== rangeKey) {
       rangeKey = nextRange;
       const boxes: Box[] = [];
-      let cellCount = 0;
       for (const range of ranges) {
         const from = layout.byId.get(range.startColumn);
         const to = layout.byId.get(range.endColumn);
@@ -336,7 +336,6 @@ export function statusBarLayer(): GridLayer {
         };
         if (box.bottom < box.top) continue;
         boxes.push(box);
-        cellCount += (box.bottom - box.top + 1) * (box.right - box.left + 1);
       }
       if (boxes.length === 0) {
         run++;
@@ -344,7 +343,8 @@ export function statusBarLayer(): GridLayer {
         stats = null;
         showStats();
       } else {
-        void compute(boxes, cellCount);
+        // A cell in several ranges counts once, here as in the numbers.
+        void compute(boxes, distinctCells(boxes));
       }
     }
     // While a selection is being read, its numbers are reported when they are complete.

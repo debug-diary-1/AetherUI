@@ -207,10 +207,29 @@ export interface AeGridTextFilter {
   caseSensitive?: boolean;
 }
 
-/** Number filter. `between` is inclusive and uses `value` and `valueTo`. */
+/**
+ * Number filter. `between` is inclusive and uses `value` and `valueTo`.
+ *
+ * `top` and `bottom` keep the rows with the N largest or N smallest values of the column, N being
+ * `value`: a whole number from 1 to 1,000,000,000. They are decided over the rows that pass
+ * every other filter and the quick filter. Rows that tie with the last value that is kept are
+ * kept too, so more than N rows can pass; rows without a value never pass. They cannot be one of
+ * the conditions of a compound filter.
+ */
 export interface AeGridNumberFilter {
   kind: 'number';
-  op: 'equals' | 'notEquals' | 'lt' | 'lte' | 'gt' | 'gte' | 'between' | 'blank' | 'notBlank';
+  op:
+    | 'equals'
+    | 'notEquals'
+    | 'lt'
+    | 'lte'
+    | 'gt'
+    | 'gte'
+    | 'between'
+    | 'blank'
+    | 'notBlank'
+    | 'top'
+    | 'bottom';
   /**
    * The operand: a number, a numeric string (`"12.5"`, `"1234567890123456789"`) or a BigInt.
    * Read back from the grid it is a number, or a decimal string for an integer beyond 2^53,
@@ -642,6 +661,15 @@ export type AeGridConditionalWhen =
 /** One conditional formatting rule of a column. A rule needs a `tone`, `bold`, or both. */
 export interface AeGridConditionalRule {
   when: AeGridConditionalWhen;
+  /**
+   * Compare with another column of the same row: the id of a column (it may be hidden). The
+   * numbers of `when` then count in units of that column's value, so
+   * `{ when: { op: 'gte', value: 0.2 }, of: 'fare' }` on a tip column matches a tip of at least
+   * 0.2 times the fare. `when` must be one number condition (`equals`, `notEquals`, `lt`, `lte`,
+   * `gt`, `gte`, `between`, `notBetween`). A row where either value is not a number matches
+   * nothing. At most 200 characters.
+   */
+  of?: string;
   tone?: AeGridConditionalTone;
   /** Default `false`. */
   bold?: boolean;

@@ -427,6 +427,25 @@ export const gridStyles = css`
     );
   }
 
+  /* The number of a group row or a total row, in the row number column. */
+  .group-row-number {
+    position: absolute;
+    top: 0;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: hidden;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    color: var(
+      --ae-grid-row-number-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+    background: inherit;
+    user-select: none;
+  }
+
   .group-value {
     position: absolute;
     top: 0;

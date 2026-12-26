@@ -367,6 +367,7 @@ grid.sort = []; // clear
   - `'locale'`: `Intl.Collator(locale)` — digits compared as characters.
   - `'binary'`: UTF-16 code unit order (`'B' < 'a'`), the fastest.
 - At most 16 sort keys are used, one per column.
+- `sort` is one list for the table and for a [pivot](#pivot). An entry names a column of your columns or a generated `pivot:` column, and it orders the rows only while its column is on display: a sort of the table waits, unapplied and without a warning, while a pivot is shown, and a sort of the pivot waits while it is not. `grid.sort`, `view.sort` and the `ae-grid-sort` detail hold the whole list, so a saved view brings back both; switching between the table and the pivot does not fire `ae-grid-sort`. A click on a header replaces the entries of the side on display and leaves the waiting ones; assigning `sort` replaces the list. Only an entry that names a column of neither side is dropped with a warning.
 
 Users sort from the header: click, or Enter/Space on a focused header, cycles ascending → descending → none. Shift (or Ctrl/⌘) adds the column as a further sort key instead of replacing the sort.
 
@@ -377,7 +378,7 @@ Users sort from the header: click, or Enter/Space on a focused header, cycles as
 | `kind` | `op` values | Other keys |
 | --- | --- | --- |
 | `'text'` | `contains`, `notContains`, `equals`, `notEquals`, `startsWith`, `endsWith`, `blank`, `notBlank` | `value: string`; `caseSensitive: boolean` (default `false`: matching ignores case) |
-| `'number'` | `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `blank`, `notBlank` | `value`; `valueTo` for `between` (inclusive). Each is a number, a numeric string (`"12.5"`, `"1e3"`, `"1234567890123456789"`) or a `BigInt`. |
+| `'number'` | `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `blank`, `notBlank`, `top`, `bottom` | `value`; `valueTo` for `between` (inclusive). Each is a number, a numeric string (`"12.5"`, `"1e3"`, `"1234567890123456789"`) or a `BigInt`. For `top` and `bottom`, `value` is a count of rows, see [Top N and bottom N](#top-n-and-bottom-n). |
 | `'date'` | `equals`, `notEquals`, `before`, `after`, `between`, `blank`, `notBlank` | `value`, `valueTo`: ISO string or epoch milliseconds. A date without time (`YYYY-MM-DD`) means that whole UTC day. `between` is inclusive. |
 | `'set'` | – | `values: (string \| number \| boolean \| null)[]`; `null` matches empty cells. At most 10,000 values. |
 | `'compound'` | – | `join: 'and' \| 'or'` and `conditions`: two text, number or date filters (the shapes above, both of the same kind) on this one column. See [Two conditions on one column](#two-conditions-on-one-column). |
@@ -424,7 +425,7 @@ grid.filters = {
 - `conditions` holds text, number or date filters, both of the same `kind`; a set filter or another compound inside is not a valid filter. **At most two conditions** are used (more are dropped with a warning). A compound of one condition is that condition and is read back in the single shape. Anything else malformed (an unknown `join`, no conditions, mixed kinds, an invalid condition) is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot understand.
 - It is evaluated where filters are (in the Worker from 50,000 rows), and exactly for integers beyond 2^53 in both conditions.
 - It is plain JSON in `grid.filters` and `grid.view`, and round-trips through both.
-- In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel; the header's description reads the same.
+- In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel and is named by the column and that text ("Filter Amount: > 50 and ≤ 200"); the header's description reads the same.
 
 **Integers beyond 2^53.** A number filter compares exactly, as integers and not as rounded doubles, whenever the column (of `type: 'number'`) holds `BigInt` values, a `BigInt64Array`/`BigUint64Array`, or decimal strings of 16 or more digits, or when the operand itself is such an integer. This holds for `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte` and `between`:
 
@@ -438,6 +439,20 @@ The filter model stays plain JSON: reading `grid.filters` or `grid.view` gives a
 **A filter the grid cannot understand matches no rows.** If the entry for a filterable column is not a well-formed filter (an unknown `kind` or `op`, a number operand such as `"ten"`, a date that cannot be parsed, a missing `valueTo`, a value that is not an object), the grid shows no rows and its empty state, warns once on the console, and reports the entry as `{ kind: 'invalid' }` in `grid.filters`, `grid.view` and the `ae-grid-filter` event. It never leaves the rows unfiltered, because unfiltered rows would look like the answer. Replace the entry with a valid filter, or remove it (`null`, or leave the key out), to get rows back. Entries for unknown or non-filterable columns are dropped with a warning, since there is nothing they could apply to.
 
 The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps rows where both words occur somewhere in the row. The text of a cell is its raw value, not its formatted one: a number as JavaScript prints it (`1234.5`), a date as ISO 8601 UTC (`2024-03-05T00:00:00.000Z`), a boolean as `true` or `false`.
+
+#### Top N and bottom N
+
+```js
+grid.filters = { total: { kind: 'number', op: 'top', value: 10 } }; // the 10 largest totals
+grid.filters = { total: { kind: 'number', op: 'bottom', value: 25 } }; // the 25 smallest
+```
+
+- `value` is a count of rows: a whole number from 1 to 1,000,000,000 (a numeric string is accepted and read back as a number). Anything else makes the filter `{ kind: 'invalid' }`, which matches no row.
+- It is decided **over the rows that pass every other filter and the quick filter** (also the [advanced filter](#advanced-filter) and the [row filter](#row-filter-rows-by-id)): with a filter on `region`, `top 10` keeps the ten largest totals of that region. Several such filters are each decided over those same rows, and a row has to pass all of them.
+- **Ties are kept.** The rows whose value equals the last value that is kept pass too, so more than N rows can pass (three rows share the second largest value: `top 2` keeps four rows when one row is larger). With fewer than N rows that have a value, all of them pass. Rows without a value never pass.
+- It is exact: numbers are compared as numbers, integers beyond 2^53 by their exact value. It only applies to `type: 'number'` columns; on another column it matches no row.
+- It stands alone: it cannot be one of the two conditions of a compound filter (that filter is invalid), and a [conditional format](#conditional-formatting) cannot use it (the rule is ignored with a warning). The [filter panel](#filter-panel) offers "Top (largest values)" and "Bottom (smallest values)" for the first condition and then shows no second one; the [filter row](#filter-row) shows it in words ("top 10") on its summary button.
+- The view follows edits, new data and the other filters: the cut is found again for each result. With [server-side rows](#server-side-rows) the filter travels in the request like every other filter, and the server decides what it means.
 
 ## Advanced filter
 
@@ -464,6 +479,7 @@ grid.advancedFilter = null; // remove it
 - A row must pass the advanced filter **and** every column filter **and** the quick filter (and the [row filter](#row-filter-rows-by-id)). It is evaluated with the column filters, in the Worker from 50,000 rows, and stops at the first entry that decides a group.
 - Conditions mean exactly what they mean as column filters: text ignores case unless `caseSensitive`, number conditions compare integers beyond 2^53 exactly, a date without time is that whole UTC day. `kind` may be left out and is then the column's type (`set` for a boolean column).
 - `not` holds when not all of its entries hold. The outermost group is `and` or `or`; anything else is wrapped in an `and` group.
+- A condition is one test of one row. Two conditions on a column are a group (not a `compound` filter), and [top N / bottom N](#top-n-and-bottom-n) cannot be a condition, because it is a statement about all rows: such an entry is invalid and matches no rows. As a column filter, top N is decided over the rows that pass the advanced filter and the row filter, like every other filter.
 - **Limits:** groups nest at most 5 levels and a filter has at most 200 entries (groups and conditions together). A filter beyond that is refused as a whole.
 - **Validation:** only own properties are read. A condition the grid cannot evaluate (unknown or non-filterable column, unknown `kind` or `op`, an operand that is not a number or a date) is kept as `{ column, kind: 'invalid' }` and matches no rows, with one console warning, for the same reason as a column filter: unfiltered rows would look like the answer. Empty groups are dropped; a filter with nothing left is `null`.
 - Reading `grid.advancedFilter` gives the validated filter as plain JSON (number operands beyond 2^53 as decimal strings). It is part of [`view`](#view-state) (key `advancedFilter`, left out while there is none) and of the `ae-grid-filter` event.
@@ -659,7 +675,7 @@ The column chooser lists groups as indented headings above their columns; checki
 
 ## Row numbers
 
-`grid.rowNumbers = true` (or the `row-numbers` attribute) adds a column pinned at the inline start that shows each row's position in the view: the first row on display is 1, whatever the sort and filters. Group and total rows count as rows. The column is as wide as the largest number needs, has no menu, cannot be sorted, moved or resized, and is not part of `columns`, `view`, cell ranges, copies or exports. `exportCsv({ rowNumbers: true })` and `exportXlsx({ rowNumbers: true })` write the numbers as a first column, counted over the rows written, whether or not the column is shown.
+`grid.rowNumbers = true` (or the `row-numbers` attribute) adds a column pinned at the inline start that shows each row's position in the view: the first row on display is 1, whatever the sort and filters. Every row of the view has a number and shows it: data rows, group rows and the total row (a group row and the total row are one cell across the columns; the number stands in the place of the column and the label starts after it, and assistive technology reads it as it reads the cell of a data row: "Row number", then the number). The numbers are in step with `aria-rowindex`, which also counts the header rows and the rows pinned at the top. [Pinned rows](#pinned-rows) are not rows of the view and show no number, and a [pivot](#pivot) has no row number column. The column is as wide as the largest number needs, has no menu, cannot be sorted, moved or resized, and is not part of `columns`, `view`, cell ranges, copies or exports. `exportCsv({ rowNumbers: true })` and `exportXlsx({ rowNumbers: true })` write the numbers as a first column, counted over the rows written, whether or not the column is shown.
 
 Column ids that start with `ae-grid:` are the grid's own; a column of yours with such an id is ignored with a warning.
 
@@ -699,11 +715,26 @@ A row has a position of its own only in the order of `data`. While the grid is s
 
 `when` is a [column filter](#filtering) (`kind` defaults to the column's type; conditions, `{ kind: 'set', values }` and two conditions joined with `{ kind: 'compound', join, conditions }` all work) and is evaluated with the same rules as filtering: text is compared without case, a date-only bound covers its whole day, blank cells match only `blank`. The first rule a value satisfies applies; a rule has a `tone` (`'positive'`, `'negative'`, `'warning'`, `'info'`, `'muted'`), `bold: true`, or both. At most 20 rules per column are used; rules that are not understood are ignored with a warning. Boolean columns compare `true` and `false` with `equals`.
 
+**Comparing with another column.** A rule reads its own column, unless it has `of`: the id of another column of the same row (shown or hidden). The numbers of `when` then count in units of that column's value:
+
+```js
+{ id: 'tip', type: 'number', conditional: [
+  // the tip is at least a fifth of the fare
+  { when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' },
+  // the tip is more than the fare
+  { when: { op: 'gt', value: 1 }, of: 'fare', tone: 'warning' },
+] }
+```
+
+The cell matches when `value op (number × other)`, computed as a product, so a fare of 0 divides nothing. With `of`, `when` is one number condition (`equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `notBetween`); a rule with anything else, or with an `of` that is not a string of at most 200 characters, is ignored with a warning. A row where either value is not a number (blank, not loaded) matches nothing, and so does a rule whose `of` names no column (one warning). Editing the other column repaints the tone.
+
 A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data-bold`. **Tone is never color alone:** a mark stands in front of the value (▲ positive, ▼ negative, `!` warning, `i` info; muted text is italic), and the cell is described to assistive technology by the tone's name (`aria-describedby`; the names are the messages `tonePositive` … `toneMuted`). The text keeps the grid's own color, so its contrast stays the grid's: the tone is a 14% tint of `--ae-grid-tone-<tone>-color` over the row background (4.5:1 or better with the default tokens in light and dark). Raise `--ae-grid-tone-strength` only as far as your colors keep that contrast. Formatting is display only: it is not exported or copied.
 
 ## Cell tooltips
 
-With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. Escape closes the tooltip and nothing else; moving on, scrolling, a press or leaving the grid close it too. The pointer can move onto the tooltip without closing it. Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
+With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. With the focus on a cell, Escape closes the tooltip and nothing else (a range stays until the next Escape). Escape closes it from anywhere else too, so a tooltip that came with the pointer can be dismissed without moving the pointer: the key is not taken from the page, and in an open editor, popup or filter input it also does what it does there. Moving on, scrolling, a press or leaving the grid close it as well. The pointer can move onto the tooltip without closing it; a press on the tooltip closes it and does nothing else (it does not sort the column or move the active cell). Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
+
+**Headers.** A column header or the header of a [column group](#column-groups) (or of a pivot key) whose text is cut off shows it whole in the same tooltip, on hover and on keyboard focus, without any setting. The header is named by its whole text for assistive technology already (`aria-label`), so the tooltip is not referred to with `aria-describedby`.
 
 ## Calculated columns
 
@@ -1029,7 +1060,7 @@ grid.pivot = null;   // back to the rows
   `grid.getPivotColumns()` lists them with their `kind`, `keys`, `column`, `aggregate` and `header`. Combinations are ordered by key, empty keys last.
 - **Header.** One header row per pivot column sits above the column headers; a cell spans the columns that share a key. They are real rows of `columnheader` cells with `aria-colindex` and `aria-colspan`, so the row indices of the body follow them (`aria-rowindex` of the first body row is the number of header rows plus one). A column header shows its value (`Amount (sum)`); its accessible name and its header in a copy or an export is the whole path (`Norway / 2024 / Amount (sum)`).
 - **Results are exact** and defined like [aggregates](#aggregates): every cell is computed from its own rows, sums are correctly rounded (BigInt for integers beyond 2^53), empty cells are skipped. A combination that has no rows, or no values, is **blank** (`null`) for `sum`, `avg`, `min`, `max`, `first`, `last`, and **0** for `count` and `countDistinct`.
-- **Sorting.** `sort` names generated columns: `pivot:rows` orders row groups by key, a value or total column by its value, with children ordered inside their parent, blanks last (`nulls`) and the total row always last. A sort entry on a column of the data is ignored in pivot mode. Header clicks and the column menu work as usual.
+- **Sorting.** `sort` names generated columns: `pivot:rows` orders row groups by key, a value or total column by its value, with children ordered inside their parent, blanks last (`nulls`) and the total row always last. A sort entry on a column of the data is kept and not applied in pivot mode; it orders the table again when the pivot ends (see [Sorting](#sorting)). Header clicks and the column menu work as usual.
 - **Filters apply before pivoting** (`filters`, `quickFilter`, [`advancedFilter`](#advanced-filter) and [`rowFilter`](#row-filter-rows-by-id) on the columns of the data, [calculated columns](#calculated-columns) among them); `filteredRowCount` and `ae-grid-filter` count data rows. Generated columns cannot be filtered or grouped.
 - **Editing and row selection are off** in pivot mode: cells are aggregates, `startEditing()`, `applyEdits()` and `paste()` change nothing, and `selectedRowIds` is kept untouched for when the rows are shown again. The same holds for the features that work on cells of the data: no [notes](#cell-notes), no [fill handle](#fill-handle), no cut or Delete, and [pending edits](#batch-editing) are kept but cannot be committed until the rows are back. The [cell context menu](#cell-context-menu) offers what is left, and [find](#find-in-grid) searches the pivot's cells. `group`, `tree`, `grandTotal` (the property) and `aggregates` are not applied, but kept: leaving pivot mode shows the groups or the tree as they were, with the same rows open.
 - **Copy and export write what is shown:** the displayed rows (open groups and the total row included, children of closed groups not), with the flattened headers.
@@ -1043,7 +1074,7 @@ grid.pivot = null;   // back to the rows
 `grid.statusBar = true` (or the `status-bar` attribute) adds a bar under the rows:
 
 - **Row counts:** `Rows` (`totalRowCount`), `Filtered` (`filteredRowCount`, while it differs) and `Selected` (`selectedCount`, while `selectionMode` is not `none`).
-- **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data. They are the numbers the cells show: results of [calculated columns](#calculated-columns), the values behind [renderers](#cell-renderers), aggregates in a pivot, and pending values of a [batch](#batch-editing).
+- **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once, in these numbers and in the reported `cellCount`; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data. They are the numbers the cells show: results of [calculated columns](#calculated-columns), the values behind [renderers](#cell-renderers), aggregates in a pivot, and pending values of a [batch](#batch-editing).
 - Large selections are read in slices of 20,000 cells between tasks, so the page stays responsive; a new selection abandons the one being read. At most **2,000,000 cells** are read; beyond that the bar says "Of the first 2,000,000 cells" and the result has `truncated: true`. Sums use compensated (Neumaier) summation.
 - `ae-grid-status-change` reports what the bar shows: `{ rowCount, filteredRowCount, selectedCount, range }` with `range: { cellCount, count, sum, avg, min, max, truncated } | null`.
 - With [server-side rows](#server-side-rows) the grid only has the rows that are loaded: `Rows` is the number of rows of the server's result (as far as known), the bar adds `Loaded` (`loadedRowCount` in the event), and the numbers of a selection that spans rows that are not loaded are those of its loaded rows: the bar says "Of the loaded rows" and the result has `partial: true`. The bar never asks the server for rows.
@@ -1230,7 +1261,7 @@ grid.ranges; // [{ startRow: 2, endRow: 40, startColumn: 'customer', endColumn: 
 grid.ranges = []; // clear
 ```
 
-`endRow` and `endColumn` default to the start. Reading `ranges` always gives all four members, with `startRow <= endRow` and `startColumn` displayed before `endColumn`. Every effective change fires `ae-grid-range-change` with `{ ranges, cellCount, source }`.
+`endRow` and `endColumn` default to the start. Reading `ranges` always gives all four members, with `startRow <= endRow` and `startColumn` displayed before `endColumn`. Every effective change fires `ae-grid-range-change` with `{ ranges, cellCount, source }`. Ranges may overlap; `cellCount` is the number of cells they hold together, so a cell that is in several ranges counts once (here, in the [status bar](#status-bar) and in what a copy, a cut or an export of the ranges reports).
 
 With `cellSelection="range"` (the default) people select ranges like in a spreadsheet:
 
@@ -1266,7 +1297,7 @@ Ctrl/⌘+C, or `grid.copy()`, copies the selected ranges, or the active cell whe
 
 - **`text/plain`**: tab-separated values, one line per row, lines separated by `\n`. Text is copied whole, also where the cell shows it cut at 2,000 characters. A value that contains a tab, a line break or a double quote is wrapped in double quotes with quotes doubled, as spreadsheets expect.
 - **`text/html`**: the same cells as a `<table>`, for spreadsheets that prefer it. Cell text is escaped. Left out above 200,000 cells.
-- Several ranges are copied one under the other, in the order they were made. Group rows and the total row are skipped unless `groupRows` is set.
+- Several ranges are copied one under the other, in the order they were made. A cell is copied once: a range that overlaps ranges made before it is copied without the cells they hold already, from top to bottom (its rows above, beside and below them), so `cellCount` is the number of cells in the text. Group rows and the total row are skipped unless `groupRows` is set.
 - Ctrl/⌘+C also copies the ranges while focus is on a header cell, for example right after a column menu closed. Inside a filter input, a popup or a cell editor it copies that control's own text.
 
 Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`grid.clipboardOptions = options`):
@@ -1362,7 +1393,7 @@ Options common to both (plain data except `signal`):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other (the active cell when there is none); the header row comes from the first range. |
+| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other, each cell once as in a [copy](#copy) (the active cell when there is none); the header row comes from the first range. |
 | `groupRows` | `false` | Also write the group rows and the total row; the file then holds the rows as displayed (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 | `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` only). Hidden and unknown ids are ignored. |
 | `headers` | `true` | Write the header row. |
@@ -1988,6 +2019,7 @@ grid.messages = {
 | **Filter panel and filter row** | |
 | `filterTitle` | `Filter: {column}` |
 | `filterRowLabel` | `Filter {column}` |
+| `filterRowSummaryLabel` | `{label}: {summary}` |
 | `filtered` | `Filtered: {description}` |
 | `filterBy` | `Filter by` |
 | `filterModeCondition` | `Condition` |
@@ -2025,6 +2057,8 @@ grid.messages = {
 | `filterIsGt` | `> {value}` |
 | `filterIsGte` | `≥ {value}` |
 | `filterIsBetween` | `between {value} and {valueTo}` |
+| `filterIsTop` | `top {value}` |
+| `filterIsBottom` | `bottom {value}` |
 | `filterIsOn` | `on {value}` |
 | `filterIsNotOn` | `not on {value}` |
 | `filterIsBefore` | `before {value}` |
@@ -2042,6 +2076,8 @@ grid.messages = {
 | `opGt` | `Greater than` |
 | `opGte` | `Greater than or equal to` |
 | `opBetween` | `Between` |
+| `opTop` | `Top (largest values)` |
+| `opBottom` | `Bottom (smallest values)` |
 | `opOn` | `On` |
 | `opNotOn` | `Not on` |
 | `opBefore` | `Before` |
@@ -2544,7 +2580,8 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
          │        ├─ [part="editor-input"]    <input> or <select>, aria-label, aria-invalid
          │        └─ [part="editor-message"]  validation message, hidden while valid
          └─ [part="range"]      one per cell range, aria-hidden, drawn over the rows (a range that
-                                includes the grand-total row has a second one over that row)
+                                includes the grand-total row has a second one over that row, and
+                                a range across rows with open details one per run of rows)
 ```
 
 While rows are grouped the host's role is `treegrid`, and rows carry the tree attributes:
@@ -2698,13 +2735,26 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on. The Worker is created from an inline Blob; if that is not possible (for example a Content Security Policy without `worker-src blob:`) or the Worker fails, the grid warns once and does the work on the main thread.
 - The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them. Both the reading of the rows (also the look at a number column that decides whether it holds integers beyond 2^53) and the hand-over are done in slices of a few milliseconds, at most about 8 ms in a row, with a pause for input and painting in between, so a million values do not block the page. The aim is that no task of the grid around a Worker operation reaches 50 ms; rendering the result is one paint of the visible rows.
 - While the Worker is busy the grid has `aria-busy="true"`, and after 150 ms a [busy indicator](#busy-indicator) shows.
-- Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again is immediate.
+- Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again does not rank anything again (see the table below).
 - Text filters and the quick filter decide once per distinct value for columns with repeated values. The quick filter does not look at columns whose text cannot contain a word (a letter in a number, say), searches the numbers and dates of a column as one text, and stops at the first column that contains the word.
 - Number columns containing integers beyond 2^53 are read in slices and ranked exactly in the Worker (from 50,000 rows), so sorting or grouping a million unique ids does not block the page; an exact number filter on such a column is evaluated on the main thread, in slices when it runs for the Worker.
 - Grouping and aggregation run in the same place as sorting (the Worker from 50,000 rows). The result comes back as typed arrays describing the group tree, so hundreds of thousands of groups cost a few megabytes, not objects. Expanding or collapsing costs one step per visible group and no work per data row; the DOM stays at the visible rows.
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
+
+What the first sort or the first grouping of a column costs depends on the column, not only on the number of rows: text is ordered by a collator, which runs once per **distinct** string and takes longer for longer strings. Measured at 1,000,000 rows (row objects, Chromium, a shared 4-core machine; the time from the assignment until the rows are shown, in the Worker, with no main-thread task of 50 ms):
+
+| Column | First sort | Sort again or reversed | First grouping |
+| --- | --- | --- | --- |
+| Short text, 16 distinct values | 0.25 s | 0.05 s | 0.3 s (16 groups) |
+| Long text (about 50 characters), 20,000 distinct values | 0.5 s | 0.1 s | 0.7 s (20,000 groups) |
+| Long text (about 65 characters), every value different | 4.2 s | 0.1 s | 3.5 s (1,000,000 groups) |
+| Unique text ids (`ORD-0123456789-17`) | 2.8 s | 0.1 s | 2.0 s (1,000,000 groups) |
+| Unique numbers | 0.2 s | 0.07 s | 0.2 s (1,000,000 groups) |
+| Unique integers beyond 2^53 (BigInt) | 0.6 s | 0.06 s | 0.6 s (1,000,000 groups) |
+
+These are one machine's numbers, to show the proportions: expect a first sort of a text column with a million different long strings to take seconds, and the same column with a few thousand different strings a fraction of a second. `collation: 'binary'` skips the collator and takes about half the time for text that is all different. The order found for a column is kept per collation, so sorting it again, reversing it, or grouping by a column that was sorted before (and the reverse) does not run the collator again.
 
 ### Busy indicator
 

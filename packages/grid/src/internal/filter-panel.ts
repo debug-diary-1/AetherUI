@@ -43,7 +43,11 @@ const NUMBER_OPS: readonly Op[] = [
   ['between', 'opBetween', 'filterIsBetween'],
   ['blank', 'opBlank', 'filterIsBlank'],
   ['notBlank', 'opNotBlank', 'filterIsNotBlank'],
+  ['top', 'opTop', 'filterIsTop'],
+  ['bottom', 'opBottom', 'filterIsBottom'],
 ];
+/** Operators that take a count of rows and stand alone (no second condition beside them). */
+const isRankOp = (op: string): boolean => op === 'top' || op === 'bottom';
 const DATE_OPS: readonly Op[] = [
   ['equals', 'opOn', 'filterIsOn'],
   ['notEquals', 'opNotOn', 'filterIsNotOn'],
@@ -231,7 +235,11 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       const row = h('div', 'filter-condition-row');
       const op = h('select', 'popup-input', { part: 'popup-input' });
       if (second) op.appendChild(h('option', '', { value: '' }, msg('filterNoSecond')));
-      for (const [value, label] of ops) op.appendChild(h('option', '', { value }, msg(label)));
+      for (const [value, label] of ops) {
+        // The N largest values is a statement about the column: never a second condition.
+        if (second && isRankOp(value)) continue;
+        op.appendChild(h('option', '', { value }, msg(label)));
+      }
       const inputType = kind === 'text' ? 'text' : kind;
       const attributes: Record<string, string> = { part: 'popup-input', type: inputType };
       if (kind === 'number') attributes.step = 'any';
@@ -289,6 +297,12 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         if (kind === 'number') {
           const a = numberOperand(from.value);
           if (a === null) return undefined;
+          if (isRankOp(name)) {
+            // A count of rows: whole and at least 1, or it is still being typed.
+            return typeof a === 'number' && Number.isInteger(a) && a >= 1
+              ? { kind, op: name as 'top', value: a }
+              : undefined;
+          }
           if (name !== 'between') return { kind, op: name as 'equals', value: a };
           const b = numberOperand(to.value);
           if (b === null) return undefined;
@@ -344,12 +358,16 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       return radio;
     });
     const syncJoin = () => {
-      join.hidden = second.op.value === '';
+      // Top N and bottom N stand alone.
+      const alone = isRankOp(first.op.value);
+      second.el.hidden = alone;
+      join.hidden = alone || second.op.value === '';
     };
     condition.append(first.el, join, second.el);
 
     readAll = () => {
       const a = first.read();
+      if (isRankOp(first.op.value)) return a;
       const b = second.read();
       if (a === undefined || b === undefined) return undefined;
       if (a === null || b === null) return a ?? b;

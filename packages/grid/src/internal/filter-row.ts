@@ -318,6 +318,11 @@ export function createFilterCell(
       if (mode === 'summary') {
         control.textContent = shown;
         control.title = shown;
+        // The name of a control holds the text it shows: the column first, then the filter.
+        control.setAttribute(
+          'aria-label',
+          shown ? msg('filterRowSummaryLabel', { label: name, summary: shown }) : name,
+        );
       } else {
         control.value = shown;
         control.removeAttribute('aria-invalid');

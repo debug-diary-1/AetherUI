@@ -167,11 +167,12 @@ describe('ae-grid status bar', () => {
       { startRow: 0, endRow: 9, startColumn: 'amount', endColumn: 'amount' },
       { startRow: 5, endRow: 14, startColumn: 'name', endColumn: 'amount' },
     ];
+    // Five amounts are in both: 10 + 20 - 5 cells, in the cell count as in the numbers.
     const union = reference(
       data.slice(0, 15).map((person) => person.amount),
-      10 + 20,
+      25,
     );
-    expect((await settled(events, (detail) => detail.range?.cellCount === 30)).range).to.deep.equal(
+    expect((await settled(events, (detail) => detail.range?.cellCount === 25)).range).to.deep.equal(
       union,
     );
 
