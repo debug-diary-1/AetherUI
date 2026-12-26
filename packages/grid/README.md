@@ -7,10 +7,12 @@
 - **The whole description is JSON.** Columns, formats, filters, sort and the complete view state are plain data with no callbacks, so a view can be saved, restored, diffed, or written by an AI. Everything assigned is validated; bad input is ignored or clamped with a console warning.
 - **ARIA grid keyboard model that survives recycling.** One tab stop, full arrow/Home/End/Page navigation including the header row, and the focused cell stays focused while its row is scrolled out of view, sorted or filtered.
 
+- **Grouping and aggregation as data.** Group rows by one or more columns, with exact sums, averages and other aggregates per group and a grand-total row; one million rows grouped into hundreds of thousands of groups stay usable. See [Grouping and aggregation](#grouping-and-aggregation).
+- **Tree data.** Rows that name their parent row are shown as an expandable hierarchy with the same keyboard model. See [Tree data](#tree-data).
 - **Column menus and filter UI.** Every header has a menu (sort, filter, pin, hide, auto-size); there is a filter panel per column, an optional filter row, column reordering by drag or keyboard, and a column chooser (see [Column menu, filter UI and column chooser](#column-menu-filter-ui-and-column-chooser)).
 - **Cell ranges, clipboard and export.** Spreadsheet-style range selection, copy and paste, and CSV and XLSX export that handle a million rows without freezing the page (see [Cell ranges, clipboard and export](#cell-ranges-clipboard-and-export)).
 
-Cell editing, row grouping and aggregation, server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
+Cell editing, server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
 
 ## Install and register
 
@@ -93,8 +95,13 @@ await grid.whenIdle();
 | Filter | `grid.filters = { name: { kind: 'text', op: 'contains', value: 'ada' } }`; clear: `grid.filters = {}` |
 | Exact 64-bit match | `grid.filters = { id: { kind: 'number', op: 'equals', value: '1234567890123456789' } }` (a decimal string or a `BigInt`; see [Filtering](#filtering)) |
 | Quick filter | `grid.quickFilter = 'ada oslo'`; clear: `grid.quickFilter = ''` |
-| Rows displayed | `grid.rowCount` (after filtering); `grid.totalRowCount` (in `data`) |
-| Row at display position | `grid.getRow(index)` → `{ rowId, data }`; ids of a range: `grid.getRowIds(start, end)`; position of an id: `grid.indexOfRow(rowId)` |
+| Rows displayed | `grid.rowCount` (rows on display, including group rows and the total row); `grid.filteredRowCount` (data rows that pass the filters); `grid.totalRowCount` (in `data`) |
+| Row at display position | `grid.getRow(index)` → `{ rowId, data }` (a group row: `{ kind: 'group', group }`); `grid.getRowKind(index)`; ids of a range: `grid.getRowIds(start, end)`; position of an id: `grid.indexOfRow(rowId)` |
+| Group rows | `grid.group = [{ column: 'country' }, { column: 'city' }]`; clear: `grid.group = []` |
+| Aggregates | per column: `{ id: 'total', type: 'number', aggregate: 'sum' }`; grand total: `grid.grandTotal = true` |
+| Expand and collapse | `grid.expandAll()`, `grid.collapseAll()`, `grid.setRowExpanded(index, true)`, `grid.setGroupExpanded(['Norway', 'Oslo'], true)` |
+| Read a group | `grid.getRow(index).group` → `{ column, key, path, text, level, count, childCount, expanded, aggregates }` |
+| Tree data | `grid.tree = { parentField: 'parentId' }` (with `grid.rowId = 'id'`); open a row: `grid.setRowExpanded(index, true)` or `grid.setGroupExpanded([rowId], true)`; read: `grid.getRow(index).tree` → `{ level, childCount, descendantCount, expanded, parentId }` |
 | Scroll a row into view | `grid.scrollToRow(index)`; a column: `grid.scrollToColumn(columnId)` |
 | Focus a cell | `grid.focusCell(index, columnId)` (`index` -1 is the header row) |
 | Wait until settled | `await grid.whenIdle()` — covers Worker sorting and filtering, rendering, and a scroll position you just set. Event form: `ae-grid-render`. |
@@ -129,8 +136,11 @@ await grid.whenIdle();
 | `cellSelection` | `cell-selection` | `'range' \| 'none'` | `'range'` | Whether the keyboard and the pointer select cell ranges. See [Cell ranges](#cell-ranges). |
 | `ranges` | – | `AeGridRange[]` | `[]` | The selected cell ranges. Reading gives complete, ordered ranges; assigning replaces them. At most 64. |
 | `clipboardOptions` | – | `AeGridCopyOptions` | `{}` | Defaults for Ctrl/⌘+C and `copy()`: `{ values, headers, html, guardFormulas }`. See [Copy](#copy). |
+| `group` | – | `AeGridGroupItem[]` | `[]` | Group levels, outermost first. See [Grouping and aggregation](#grouping-and-aggregation). |
+| `grandTotal` | `grand-total` | `boolean` | `false` | Adds a last row with the aggregates of all filtered rows. |
+| `tree` | – | `{ parentField: string } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
 
-Read-only properties: `rowCount`, `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
+Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
 Give the grid an accessible name with `aria-label` or `aria-labelledby` on the host. The host carries `role="grid"`, `aria-rowcount`, `aria-colcount`, `aria-multiselectable` and `aria-busy`.
 
@@ -142,8 +152,12 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | --- | --- | --- |
 | `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. |
 | `getView(options?)` | `AeGridView` | Same as `view`. `getView({ selection: true })` adds `selection`, the selected row ids; `getView({ ranges: true })` adds `ranges`. |
-| `getRow(rowIndex)` | `{ rowId, data } \| null` | Row at a position of the current view. For row-object data, `data` is your original object; for columnar data it is a new object with one key per field. |
-| `getRowIds(start?, end?)` | `(string \| number)[]` | Ids of view rows `start` (inclusive, default 0) to `end` (exclusive, default `rowCount`). |
+| `getRow(rowIndex)` | `{ rowId, data } \| null` | Row at a display position. For row-object data, `data` is your original object; for columnar data it is a new object with one key per field. A group row is reported as `{ kind: 'group', rowId: null, data: null, group }` and the grand-total row as `{ kind: 'total', rowId: null, data: null, count, aggregates }` (see [Reading groups](#reading-groups)). |
+| `getRowKind(rowIndex)` | `'data' \| 'group' \| 'total' \| null` | What is displayed at a position; `null` outside the view. |
+| `getRowIds(start?, end?)` | `(string \| number)[]` | Ids of the data rows among display rows `start` (inclusive, default 0) to `end` (exclusive, default `rowCount`). Group rows and the total row have no id and are left out. |
+| `expandAll()` / `collapseAll()` | `void` | Open or close every group (with tree data: every row that has children). |
+| `setRowExpanded(rowIndex, expanded)` | `boolean` | Open or close the group row at a display position (with tree data: the row there). `false` when there is no group row there, or the tree row has no children. |
+| `setGroupExpanded(path, expanded)` | `void` | Open or close the group with this key path, outermost key first (`['Norway', 'Oslo']`). A path that matches no current group is remembered and applied when the group appears. With tree data the path is one row id: `[rowId]`. |
 | `indexOfRow(rowId)` | `number` | Position of a row in the current view, or `-1` if it is filtered out or unknown. |
 | `scrollToRow(rowIndex)` | `void` | Scrolls the minimum distance that makes the row fully visible. Renders synchronously. |
 | `scrollToColumn(columnId)` | `void` | Scrolls the column into view. |
@@ -188,6 +202,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `hidden` | `boolean` | `false` | |
 | `format` | object | – | See [Formats](#formats). |
 | `collation` | `'natural' \| 'locale' \| 'binary'` | `'natural'` | Text ordering, see [Sorting](#sorting). |
+| `aggregate` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| 'countDistinct' \| 'first' \| 'last'` | – | Value shown for the column on group rows and the grand-total row, see [Aggregates](#aggregates). |
 
 ### Value types
 
@@ -345,6 +360,147 @@ Drag a header to move its column; a line shows where it will be placed and the u
 
 `grid.openColumnChooser()`, or "Choose columns…" in a column menu, opens a searchable list of all columns with a checkbox each. It is a `role="listbox"` with one tab stop: ArrowUp/ArrowDown, Home/End, PageUp/PageDown move, Space or Enter toggles, Ctrl+A toggles all; "Show all" applies to the search results. Only the options in view are rendered, so it stays usable with thousands of columns. The last visible column cannot be hidden.
 
+## Grouping and aggregation
+
+```js
+grid.columns = [
+  { id: 'country' },
+  { id: 'city' },
+  { id: 'customer' },
+  { id: 'total', type: 'number', aggregate: 'sum', format: { kind: 'currency', currency: 'USD' } },
+  { id: 'placed', type: 'date', aggregate: 'max' },
+];
+grid.group = [{ column: 'country' }, { column: 'city' }]; // outermost level first
+grid.grandTotal = true;
+await grid.whenIdle();
+grid.setGroupExpanded(['Norway'], true);
+```
+
+Rows are shown under group rows, one level per entry of `group`. A group row shows the column header and the group's key, the number of data rows in the group, and each aggregated column's value under that column. Groups start collapsed. Up to 8 levels are used; a column appears at most once. The grouped column does not have to be visible.
+
+- **Filters apply first.** Groups, counts and aggregates are computed from the rows that pass the column filters and the quick filter. A group without passing rows does not exist.
+- **Rows keep the grid's sort inside their group.** `grid.sort` orders the rows of each innermost group (stable, as without grouping).
+- **Empty values form one group.** Rows whose group column is empty (`null`, `undefined`, `''`, `NaN`) are grouped under the key `null`, shown as `(empty)` and placed last.
+- **Keys are exact values.** Two rows are in the same group when their values are equal as the column's type reads them: text by exact string (`"01234"` and `"1234"` are different groups even though a numeric collation sorts them as equal), numbers by numeric value (`1`, `"1"` and `1.0` are one group), dates by instant, booleans by value.
+
+### Group order
+
+Each level orders its groups by `orderBy`:
+
+```js
+grid.group = [{ column: 'city' }];                                            // by key, ascending
+grid.group = [{ column: 'city', direction: 'desc' }];                         // by key, descending
+grid.group = [{ column: 'city', orderBy: 'count', direction: 'desc' }];       // largest group first
+grid.group = [{ column: 'city', orderBy: 'aggregate', orderColumn: 'total', direction: 'desc' }]; // by the city's summed total
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `column` | `string` | required | Id of the column whose values form the groups. |
+| `orderBy` | `'key' \| 'count' \| 'aggregate'` | `'key'` | Order groups by their key (the column's sort order and `collation`), by their number of rows, or by an aggregate. |
+| `orderColumn` | `string` | – | With `orderBy: 'aggregate'`: id of a column that has `aggregate`. Its value per group orders the groups. |
+| `direction` | `'asc' \| 'desc'` | from `sort`, else `'asc'` | When left out and the grouped column is in `grid.sort`, that entry's direction (and `nulls`) is used, so sorting a grouped column from its header orders the groups. |
+
+Ties in count or aggregate keep key order. Groups whose aggregate has no value go last in both directions. Sorting an aggregated column with `grid.sort` orders rows inside groups, not the groups; use `orderBy: 'aggregate'` for that.
+
+### Aggregates
+
+Set `aggregate` on a column to show one value per group for it:
+
+| `aggregate` | Result | Column types |
+| --- | --- | --- |
+| `sum` | Sum of the values. `0` when there are none. | number, boolean (`true` counts as 1) |
+| `avg` | Sum divided by the number of non-empty values. `null` when there are none. | number, boolean |
+| `min` / `max` | Smallest / largest value in the column's sort order (text by its `collation`). `null` when there are none. | all |
+| `count` | Number of non-empty values. | all |
+| `countDistinct` | Number of different non-empty values. | all |
+| `first` / `last` | First / last non-empty value in display order (the grid's sort). `null` when there are none. | all |
+
+- **Empty cells are skipped by every function**: `null`, `undefined`, `''`, `NaN`, and in a number column anything that is not a number. They never count, never become 0 in an average, and never win `min`, `first` or `last`.
+- **Sums are exact.** `sum` is the mathematically exact sum of the stored doubles, rounded once (the method of Python's `math.fsum`), so it does not depend on row order or on the sort, and it is the same for a group, its parent and the grand total computed over the same rows: `0.1` ten times sums to `1`, and `1e16 + 1 − 1e16` to `1`. Plain left-to-right addition differs from this in the last digits when values are not exactly representable. `avg` is that sum divided by the count. A sum containing `Infinity` is `Infinity` (`null` when both infinities occur).
+- **Integers beyond 2^53.** In a number column that holds big integers (BigInt values, a `BigInt64Array`/`BigUint64Array`, or strings of 16 or more digits), `sum` is computed with BigInt and reported as a `bigint` while every value is an integer, and `min`, `max` and `countDistinct` compare exactly. `avg` of such a column is the exact sum converted to a double, divided by the count.
+- `min`, `max`, `first` and `last` report the cell's original value (for example your `Date` object or ISO string), and show it formatted like a cell.
+- `sum` and `avg` on a text or date column, and unknown function names, are ignored with a warning.
+
+Aggregates are shown through the column's `format`; `count` and `countDistinct` are shown as plain integers.
+
+### Grand total
+
+`grid.grandTotal = true` adds one row after all others (`getRowKind(grid.rowCount - 1) === 'total'`) with the number of filtered rows and every column's aggregate over them. It works with and without `group`. It is the last row of the view and scrolls with it (Ctrl+End reaches it); it is not pinned.
+
+### Expanding and collapsing
+
+- Methods: `expandAll()`, `collapseAll()`, `setRowExpanded(rowIndex, expanded)`, `setGroupExpanded(path, expanded)`.
+- Keyboard and pointer: see [Keyboard](#keyboard). The chevron toggles on press; a double click anywhere on a group row toggles it.
+- Expanding or collapsing never recomputes the groups; it only changes which rows are displayed, also at one million rows.
+- The state is part of the view as a default plus the groups that differ from it:
+
+```js
+grid.view.expansion; // { default: 'collapsed', toggled: [['Norway'], ['Norway', 'Oslo']] }
+```
+
+A group is identified by its **key path**: the keys from the outermost level down. A key is JSON: the text of a text column, the number of a number column (an integer beyond 2^53 as a string of digits), epoch milliseconds for a date column, `true`/`false` for a boolean column, and `null` for the group of empty values. The state follows the groups through sorting, filtering and new `data`. At most 2,000 toggled groups are remembered (the oldest are dropped first, with one warning); `expandAll()` and `collapseAll()` reset the list. Changing which columns are grouped clears it.
+
+### Reading groups
+
+```js
+grid.rowCount;         // rows on display: group rows + rows of open groups (+ 1 with grandTotal)
+grid.filteredRowCount; // data rows that pass the filters, in open and closed groups
+grid.getRowKind(0);    // 'group' | 'data' | 'total' | null
+grid.getRow(0);
+// {
+//   kind: 'group', rowId: null, data: null,
+//   group: {
+//     column: 'country',        // column id of this level
+//     key: 'Norway',            // JSON key (null for the group of empty values)
+//     path: ['Norway'],         // keys from the outermost level
+//     text: 'Norway',           // the key as displayed ('(empty)' for null)
+//     level: 0,                 // zero-based depth
+//     count: 1250,              // data rows in the group, nested groups included
+//     childCount: 12,           // direct children: subgroups, or rows on the innermost level
+//     expanded: false,
+//     aggregates: { total: 56184.94, placed: '2024-12-28' }, // by column id; null when there is no value
+//   },
+// }
+grid.getRow(grid.rowCount - 1); // with grandTotal: { kind: 'total', rowId: null, data: null, count, aggregates }
+```
+
+Data rows are reported as before (`{ rowId, data }`, no `kind`). `aggregates` has one entry per column with `aggregate`, visible or hidden.
+
+### Grouping and selection
+
+Group rows and the total row are not selectable. "Select all" (`selectAll()`, Ctrl/⌘+A, the header checkbox) selects every filtered row, including rows inside collapsed groups; Shift+click and Shift+Space select the displayed rows of the range.
+
+## Tree data
+
+Rows can form a hierarchy: each row names its parent row in one field.
+
+```js
+grid.rowId = 'id';
+grid.tree = { parentField: 'parentId' };
+grid.data = [
+  { id: 'eu', parentId: null, name: 'Europe' },
+  { id: 'no', parentId: 'eu', name: 'Norway' },
+  { id: 'osl', parentId: 'no', name: 'Oslo' },
+];
+```
+
+- `parentField` holds the **row id** of the parent: the value of the `rowId` field, or without `rowId` the row's index in `data`. Ids are compared as text unless both fields are typed arrays of numbers, so `7` and `'7'` name the same row. Rows can be in any order.
+- A row whose parent value is empty, names no row, or names the row itself is a root. If the links form a cycle, the cycle is cut at one link and its rows stay visible; nothing is hidden and nothing loops. With duplicate ids the first row with an id is the parent.
+- Every row is an ordinary data row with all its cells, selectable and reported by `getRow()` as before, plus `tree`:
+
+```js
+grid.getRow(1);
+// { rowId: 'no', data: { … }, tree: { level: 1, childCount: 1, descendantCount: 1, expanded: false, parentId: 'eu' } }
+```
+
+- The first visible data column shows the hierarchy: its cells are indented by `--ae-grid-group-indent` per level and carry the toggle.
+- **Sorting** orders siblings; children stay under their parent. **Filters** keep every row that passes and all its ancestors, so a match is always shown in its place in the tree. `filteredRowCount` counts those rows.
+- **Expanding and collapsing** work like groups: rows start collapsed (roots only), `expandAll()`, `collapseAll()`, `setRowExpanded(rowIndex, expanded)` and `setGroupExpanded([rowId], expanded)`, the keys in [Keyboard](#keyboard), and a press on the toggle. `ae-grid-expand` reports `path: [rowId]`. The state is `view.expansion` with row ids as one-element paths (`{ default: 'collapsed', toggled: [['eu'], ['no']] }`), bounded like group expansion. Opening and closing never recomputes the tree.
+- The tree is built where sorting runs (the Worker from 50,000 rows): one million rows work, and the DOM stays at the visible rows.
+- `tree` is a property like `rowId` (it says what the data means) and is not part of `view`. While `tree` is set, `group`, column aggregates and `grandTotal` are not applied. Setting or clearing `tree` clears the remembered expansion.
+- Not included: a path field (`['Europe', 'Norway']`) as the parent relation, aggregates rolled up the tree, and loading children on demand.
+
 ## View state
 
 `grid.view` (or `getView()`) returns the complete view as JSON:
@@ -359,8 +515,13 @@ Drag a header to move its column; a line shows where it will be placed and the u
   pinned: { left: ['id'], right: [] },
   hidden: [],
   // selection: [1, 7]   only from getView({ selection: true })
+  // group: [{ column: 'country' }]                              only while rows are grouped
+  // expansion: { default: 'collapsed', toggled: [['Norway']] }  only when some group is open
+  // grandTotal: true                                            only when the total row is on
 }
 ```
+
+The three grouping keys are left out of the view while they have their default values, and a view without them restores "not grouped".
 
 Assigning `grid.view = saved` restores exactly that view; reading it back gives an equal object. Assignment replaces the whole view: a key that is left out returns to what the column definitions say (`grid.view = {}` resets everything). Use the `sort`, `filters` and `quickFilter` properties to change one aspect.
 
@@ -368,7 +529,7 @@ Columns are displayed as left-pinned, then unpinned, then right-pinned columns, 
 
 `columnOrder`, `columnWidths`, `pinned` and `hidden` are what the column menu, dragging, the column chooser and `moveColumn`, `setColumnVisible`, `setColumnPin`, `autoSizeColumns` and `resetColumns` change. The filter row setting (`filterRow`) is a property of the grid, not part of the view.
 
-Validation: unknown column ids, entries of the wrong type and non-sortable or non-filterable columns are dropped; widths are clamped to the column's limits; long strings and lists are cut. A filter for a filterable column that cannot be understood is kept as `{ kind: 'invalid' }` and matches no rows (see [Filtering](#filtering)). Each problem is reported once with `console.warn`. Nothing in a view can execute code.
+Validation: unknown column ids, entries of the wrong type and non-sortable or non-filterable columns are dropped; widths are clamped to the column's limits; long strings and lists are cut; at most 8 group levels and 2,000 toggled groups are used, and key paths that are not arrays of strings, finite numbers, booleans or `null` are dropped. A filter for a filterable column that cannot be understood is kept as `{ kind: 'invalid' }` and matches no rows (see [Filtering](#filtering)). Each problem is reported once with `console.warn`. Nothing in a view can execute code.
 
 Cell ranges are not part of `view` by default, like the row selection. `getView({ ranges: true })` adds `ranges`, and a view that has `ranges` restores them when assigned.
 
@@ -555,9 +716,18 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Ctrl/⌘+C | Copy the ranges, or the active cell |
 | Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
+| ArrowRight on a group row | Expand the group; when it is expanded, move to its first child row |
+| ArrowLeft on a group row | Collapse the group; when it is collapsed, move to its parent group row |
+| Enter or Space on a group row | Expand or collapse the group |
+| ArrowLeft on the first cell of a row inside a group | Move to the row's group row |
+| ArrowRight on the tree cell of a closed tree row | Expand the row (otherwise it moves one cell, as usual) |
+| ArrowLeft on the tree cell of a tree row | Collapse the row; when it is closed or has no children and the cell is the first, move to the parent row |
+| Enter on the tree cell of a tree row with children | Expand or collapse the row (also Space when selection is off) |
 | Tab / Shift+Tab | Leave the grid |
 
 The range keys are described under [Cell ranges](#cell-ranges); with `cell-selection="none"` the grid leaves Shift+Arrow alone. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
+
+A group row and the total row are one cell that spans all columns; ArrowUp/ArrowDown, Home/End, PageUp/PageDown and Ctrl+Home/Ctrl+End move through them like through any other row. When a group closes over the focused row, focus moves to that group row.
 
 When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
 
@@ -569,8 +739,8 @@ All events bubble and are composed. They report every effective change; `detail.
 
 | Event | `detail` | When |
 | --- | --- | --- |
-| `ae-grid-sort` | `{ sort, rowCount, source }` | The sort changed and has been applied. |
-| `ae-grid-filter` | `{ filters, quickFilter, rowCount, totalRowCount, source }` | Filters or the quick filter changed and have been applied. |
+| `ae-grid-sort` | `{ sort, rowCount, source }` | The sort changed and has been applied. `rowCount` is the number of filtered data rows. |
+| `ae-grid-filter` | `{ filters, quickFilter, rowCount, totalRowCount, source }` | Filters or the quick filter changed and have been applied. `rowCount` is the number of data rows that pass (`filteredRowCount`). |
 | `ae-grid-select` | `{ rowId, selected, selectedCount, source }` | The selection changed. `rowId` is `null` for changes of several rows; read `selectedRowIds` for the list. |
 | `ae-grid-cell-focus` | `{ rowIndex, rowId, columnId, columnIndex, value }` | The active cell changed. `rowIndex` `-1` (with `rowId` `null`, `value` `undefined`) is the header row; `columnIndex` is one-based. |
 | `ae-grid-cell-click` | `{ rowIndex, rowId, columnId, value }` | A body cell was clicked. |
@@ -578,7 +748,9 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-column-move` | `{ columnId, fromIndex, toIndex, columnOrder, source }` | A column moved. Indices are positions in `view.columnOrder`. |
 | `ae-grid-column-visibility` | `{ columnId, visible, hidden, source }` | A column was shown or hidden; `hidden` lists all hidden ids. One event per column. |
 | `ae-grid-column-pin` | `{ columnId, pin, pinned, source }` | A column was pinned (`'left'`, `'right'`) or unpinned (`null`); `pinned` is `{ left, right }`. |
-| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset) or `'view'` (assignment of `view`). |
+| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'` or `'view'` (assignment of `view`). |
+| `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
+| `ae-grid-expand` | `{ rowIndex, path, expanded, rowCount, source }` | A group was expanded or collapsed (`rowIndex`: its display position, `path`: its key path), or all groups were (`rowIndex` `-1`, `path` `null`). `rowCount` is the number of rows on display afterwards. |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
 | `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or layout cut or dropped a range. |
 | `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |
@@ -603,6 +775,24 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
          └─ [part="range"]      one per cell range, aria-hidden, drawn over the rows
 ```
 
+While rows are grouped the host's role is `treegrid`, and rows carry the tree attributes:
+
+```
+[part="row group-row"]   role="row" aria-rowindex aria-level aria-expanded aria-posinset aria-setsize
+└─ [part="cell"]         role="gridcell" aria-colindex="1" aria-colspan   (the whole row is one cell)
+   ├─ [part="group-lead"]
+   │  ├─ [part="group-toggle"]   aria-hidden
+   │  ├─ [part="group-label"]    "Country: Norway"
+   │  └─ [part="group-count"]    "(1,250)"
+   └─ [part="group-value"]       data-column-id, one per visible aggregated column, placed under it
+[part="row"]             a data row inside a group: aria-level (depth + 1), aria-posinset, aria-setsize
+[part="row total-row"]   the grand-total row: same content as a group row, label "Total", no toggle
+```
+
+With tree data the host's role is also `treegrid`. Rows keep their cells; each row has `aria-level`, `aria-posinset`, `aria-setsize`, and `aria-expanded` when it has children. The cell that shows the hierarchy has the class `tree-cell` and `data-tree="open" | "closed" | "leaf"`; its toggle is drawn in the cell's padding (`::part(cell)` rules apply to it as to any cell).
+
+- `aria-level` is 1 for the outermost groups; `aria-posinset`/`aria-setsize` give a group's position among its siblings and a row's position in its group.
+- An aggregate's text is preceded by a visually hidden name (`Total sum: `), so `textContent` of a `group-value` is, for example, `Total sum: $56,184.94`.
 - A row's position in the view is `aria-rowindex - 2` (the header row is 1). `data-row-id` is the row's id.
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Elements are recycled and positioned with transforms, so DOM order is not visual order; use the indices.
@@ -621,6 +811,8 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
 ## CSS parts
 
 `base`, `viewport`, `header`, `header-row`, `header-cell`, `header-label`, `sort-indicator`, `resize-handle`, `body`, `row`, `cell`, `checkbox`, `empty`, `loading`, `range`.
+
+Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `group-toggle`, `group-label`, `group-count`, `group-value`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -655,6 +847,10 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-filter-indicator-color`, `--ae-grid-header-menu-button-color` | Header controls |
 | `--ae-grid-drop-indicator-color` | Line shown while a column is dragged |
 | `--ae-grid-range-bg`, `--ae-grid-range-border-color`, `--ae-grid-range-border-width` | Cell range rectangle (defaults: a 14% tint and a 1px border in the accent color) |
+| `--ae-grid-group-row-bg`, `--ae-grid-group-row-fg`, `--ae-grid-group-font-weight` | Group rows (weight also applies to the total row) |
+| `--ae-grid-group-indent` | Indentation per group level (default `1.25rem`) |
+| `--ae-grid-group-count-fg` | Row count on group rows |
+| `--ae-grid-total-row-bg` | Grand-total row |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -671,14 +867,17 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again is immediate.
 - Text filters and the quick filter decide once per distinct value for columns with repeated values. The quick filter does not look at columns whose text cannot contain a word (a letter in a number, say), searches the numbers and dates of a column as one text, and stops at the first column that contains the word.
 - Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting; an exact number filter on such a column is evaluated on the main thread (in slices when it runs for the Worker).
+- Grouping and aggregation run in the same place as sorting (the Worker from 50,000 rows). The result comes back as typed arrays describing the group tree, so hundreds of thousands of groups cost a few megabytes, not objects. Expanding or collapsing costs one step per visible group and no work per data row; the DOM stays at the visible rows.
+- Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
+- Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
 
 ## TypeScript
 
-The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, and one `…EventDetail` type per event.
+The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, and one `…EventDetail` type per event.
 
 ## Not yet supported
 
-Cell editing (paste reports the changes but does not apply them; there is no cut, delete or fill handle), row grouping, aggregation, tree data and pivoting, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cell editing (paste reports the changes but does not apply them; there is no cut, delete or fill handle), pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

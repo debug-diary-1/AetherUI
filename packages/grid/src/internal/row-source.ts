@@ -19,7 +19,7 @@ function isIdValue(value: unknown): value is AeGridRowId {
 
 abstract class MemorySource implements RowSource {
   abstract readonly rowCount: number;
-  protected idField: string;
+  readonly idField: string;
   private idIndex: Map<AeGridRowId, number> | null = null;
 
   constructor(idField: string) {

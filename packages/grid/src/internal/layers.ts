@@ -1,5 +1,6 @@
 import { columnMenuLayer } from './column-menu.js';
 import type { GridLayer } from './contracts.js';
+import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
 
 /**
@@ -12,7 +13,7 @@ import { rangesLayer } from './ranges.js';
  * **the narrower a layer's claim, the earlier it goes; the layer that claims keys everywhere goes
  * last.**
  *
- * 1. (grouping, when it lands) claims Enter, Space, ArrowLeft and ArrowRight, but only while the
+ * 1. `groupingLayer` claims Enter, Space, ArrowLeft and ArrowRight, but only while the
  *    active row is a group row. It must be asked before editing (Enter must toggle the group, not
  *    start an edit) and before ranges (ArrowLeft/ArrowRight must collapse/expand, and Shift+Arrow
  *    on a group row has no cell to extend to).
@@ -32,7 +33,7 @@ import { rangesLayer } from './ranges.js';
  * order among each other only documents intent; what matters is that all of them precede ranges.
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
-  // groupingLayer goes here.
+  groupingLayer, // row groups, aggregates, grand total, tree data
   // editingLayer goes here.
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export

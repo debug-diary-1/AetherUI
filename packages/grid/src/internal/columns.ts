@@ -1,4 +1,4 @@
-import type { AeGridColumnType } from '../types.js';
+import type { AeGridAggregate, AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
 import { normalizeFormat } from './format.js';
@@ -16,6 +16,17 @@ const SELECT_COLUMN_WIDTH = 44;
 
 const TYPES: readonly AeGridColumnType[] = ['text', 'number', 'date', 'boolean'];
 const ALIGNS = ['left', 'center', 'right', 'start', 'end'];
+// Grouping slice
+const AGGREGATES: readonly AeGridAggregate[] = [
+  'sum',
+  'avg',
+  'min',
+  'max',
+  'count',
+  'countDistinct',
+  'first',
+  'last',
+];
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -94,6 +105,21 @@ function normalizeColumn(input: unknown, position: number): Col | null {
       warn(`column "${id}": unknown collation ${describe(raw.collation)}`);
     }
   }
+  // Grouping slice
+  let aggregate: AeGridAggregate | null = null;
+  if (raw.aggregate !== undefined && raw.aggregate !== null) {
+    if (!AGGREGATES.includes(raw.aggregate as AeGridAggregate)) {
+      warn(`column "${id}": unknown aggregate ${describe(raw.aggregate)}`);
+    } else if (
+      (raw.aggregate === 'sum' || raw.aggregate === 'avg') &&
+      type !== 'number' &&
+      type !== 'boolean'
+    ) {
+      warn(`column "${id}": aggregate "${raw.aggregate}" needs a number or boolean column`);
+    } else {
+      aggregate = raw.aggregate as AeGridAggregate;
+    }
+  }
   const header =
     typeof raw.header === 'string'
       ? raw.header.slice(0, MAX_TEXT)
@@ -118,6 +144,7 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     format: raw.format === undefined ? null : normalizeFormat(raw.format, id),
     collation,
     special: null,
+    aggregate,
   };
 }
 
@@ -139,6 +166,7 @@ const SELECT_COLUMN: Col = {
   format: null,
   collation: 'natural',
   special: 'select',
+  aggregate: null,
 };
 
 function stringList(value: unknown, what: string): string[] | null {
