@@ -820,6 +820,20 @@ test('the document schema closes the properties and events of every component', 
   assert.equal(accepts(grid({ sort: [], view: { filters: {} } })), true);
 });
 
+test('the catalog says apply-mode edits go to a copy the grid owns', async () => {
+  const stale = /objects? (?:you )?passed to the renderer\)|into the document's own inline/;
+  for (const file of [
+    'packages/agent/component-catalog.json',
+    'packages/mcp/component-catalog.json',
+    'packages/docs/public/component-catalog.json',
+    'packages/docs/public/llms-full.txt',
+  ]) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, stale, file);
+    assert.match(text, /its own copy of the document\\?'s inline `data`/, file);
+  }
+});
+
 test('the limits the generator publishes are the ones the validator enforces', async () => {
   const source = await readFile(
     new URL('../packages/agent/src/limits.ts', import.meta.url),
