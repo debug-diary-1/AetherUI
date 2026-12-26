@@ -152,6 +152,9 @@ interface Panel {
   focus(): boolean;
   /** Put the panel where its chart belongs for the room there is now. */
   place(): void;
+  /** Observe and listen (the grid is in a document) / stop, so that nothing outside holds it. */
+  attach(): void;
+  release(): void;
   destroy(): void;
   /** The dialog a detached chart is shown in, while it is. */
   dialog: HTMLElement | null;
@@ -198,8 +201,27 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
           });
         })
       : null;
-  room?.observe(host.element);
-  room?.observe(chrome.side);
+  /**
+   * What reaches a grid from outside it (the listener on the media query, which the window
+   * keeps, and the observers) exists only while the grid is in a document: a grid that was
+   * removed is then held by nothing here, and one that is put back gets them again.
+   */
+  let attached = false;
+  function attach(): void {
+    if (attached || !host.element.isConnected) return;
+    attached = true;
+    room?.observe(host.element);
+    room?.observe(chrome.side);
+    for (const panel of panels.values()) panel.attach();
+  }
+  function release(): void {
+    if (!attached) return;
+    attached = false;
+    room?.disconnect();
+    if (roomFrame) cancelAnimationFrame(roomFrame);
+    roomFrame = 0;
+    for (const panel of panels.values()) panel.release();
+  }
 
   function dock(placement: 'below' | 'side'): HTMLElement {
     let el = docks[placement];
@@ -528,6 +550,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     function drawOptions(current: ChartModel): DrawOptions {
       const forced = !!forcedQuery && forcedQuery.matches;
+      forcedThen = forced;
       return {
         width,
         height,
@@ -957,9 +980,26 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
             if (Math.abs(box.width - width) >= 1 || Math.abs(box.height - height) >= 1) queueDraw();
           })
         : null;
-    resize?.observe(plot);
     const onForced = () => queueDraw();
-    forcedQuery?.addEventListener('change', onForced);
+    let listening = false;
+    let forcedThen = false;
+    function attachPanel(): void {
+      if (listening) return;
+      listening = true;
+      resize?.observe(plot);
+      forcedQuery?.addEventListener('change', onForced);
+      // The colour mode may have changed while nobody listened.
+      if (model && !!forcedQuery && forcedQuery.matches !== forcedThen) queueDraw();
+    }
+    function releasePanel(): void {
+      if (!listening) return;
+      listening = false;
+      resize?.disconnect();
+      forcedQuery?.removeEventListener('change', onForced);
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      onDragEnd();
+    }
 
     // ---- computing
 
@@ -1240,14 +1280,13 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         return root.activeElement === plot;
       },
       place,
+      attach: attachPanel,
+      release: releasePanel,
       destroy() {
         destroyed = true;
         if (timer) clearTimeout(timer);
         timer = 0;
-        if (frame) cancelAnimationFrame(frame);
-        resize?.disconnect();
-        forcedQuery?.removeEventListener('change', onForced);
-        onDragEnd();
+        releasePanel();
         dialog?.remove();
         el.remove();
         const done = wait;
@@ -1278,13 +1317,17 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
   const views: ChartViews = {
     sync(specs) {
+      attach();
       checkRoom();
       const wanted = new Set<string>();
       for (const spec of specs) {
         wanted.add(spec.id);
         const panel = panels.get(spec.id);
-        if (!panel) panels.set(spec.id, createPanel(spec, ++serial));
-        else if (panel.spec !== spec) panel.apply(spec);
+        if (!panel) {
+          const made = createPanel(spec, ++serial);
+          panels.set(spec.id, made);
+          if (attached) made.attach();
+        } else if (panel.spec !== spec) panel.apply(spec);
       }
       for (const [id, panel] of panels) {
         if (wanted.has(id)) continue;
@@ -1316,6 +1359,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     afterPaint() {
       if (panels.size === 0) return;
+      // The first paint after the grid was put back into a document.
+      attach();
       const key = `${host.locale ?? ''}|${host.msg('chartTools')}|${host.msg('chartEmpty')}|${host.msg('chartHint')}`;
       if (key !== textKey) {
         const first = textKey === '';
@@ -1349,8 +1394,9 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     },
 
     disconnect() {
-      // Timers and observers belong to panels that are still the grid's; a pending computation
-      // finishes and draws into the detached panel, which is shown again with the grid.
+      // The panels stay the grid's and are shown again with it; a computation that is under way
+      // finishes and draws into them. Nothing else may reach the grid from outside it.
+      release();
     },
 
     async data(id): Promise<AeGridChartData | null> {
