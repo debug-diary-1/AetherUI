@@ -69,6 +69,14 @@ export interface Block {
   message: string;
   /** The request whose answer this block waits for (while loading). */
   requestId: number;
+  /**
+   * Rows were added or removed around it: `rows` are the first rows of the block, and the rest
+   * (up to the end of the block or of the level) is not known. Those rows are placeholders, and
+   * the block is read again when one of them is shown.
+   */
+  partial?: boolean;
+  /** A request to read a partial block again is open; its rows stay on display meanwhile. */
+  reloading?: boolean;
 }
 
 export interface StoreConfig {
@@ -252,8 +260,26 @@ export class ServerStore {
   }
 
   stateAt(level: Level, index: number): number {
-    const block = level.blocks.get(Math.floor(index / this.size));
-    return block ? block.state : LOADING;
+    const b = Math.floor(index / this.size);
+    const block = level.blocks.get(b);
+    if (!block) return LOADING;
+    if (block.partial && block.state === LOADED && index - b * this.size >= block.rows.length) {
+      return LOADING;
+    }
+    return block.state;
+  }
+
+  /** Whether the row is one a partial block does not have (and no request for it is open). */
+  restAt(level: Level, index: number): boolean {
+    const b = Math.floor(index / this.size);
+    const block = level.blocks.get(b);
+    return (
+      block !== undefined &&
+      block.partial === true &&
+      !block.reloading &&
+      block.state === LOADED &&
+      index - b * this.size >= block.rows.length
+    );
   }
 
   rowAt(level: Level, index: number): Row | null {
@@ -437,7 +463,9 @@ export class ServerStore {
     const visit = (level: Level): void => {
       for (const [b, block] of level.blocks) {
         if (block.state !== LOADED) continue;
-        total += Math.max(0, Math.min(this.size, level.count - b * this.size));
+        total += block.partial
+          ? block.rows.length
+          : Math.max(0, Math.min(this.size, level.count - b * this.size));
       }
       for (const child of level.open.values()) visit(child);
     };
@@ -475,6 +503,10 @@ export class ServerStore {
 
   /** Put delivered rows in a block, index their ids and keys, and open the rows that are to be open. */
   fill(level: Level, b: number, block: Block, rows: Array<Row | null>, meta: Block['meta']): void {
+    // A partial block that was read again: its old rows are not rows of the level any more.
+    if (block.state === LOADED) this.unindex(level, b, block);
+    block.partial = false;
+    block.reloading = false;
     block.state = LOADED;
     block.rows = rows;
     block.meta = meta;
@@ -511,27 +543,47 @@ export class ServerStore {
     }
   }
 
+  /** Forget the ids and keys of the rows of a loaded block. */
+  private unindex(level: Level, b: number, block: Block): void {
+    const start = b * this.size;
+    for (let i = 0; i < block.rows.length; i++) {
+      const id = this.idOf(block.rows[i]);
+      if (id !== undefined && this.idIndex.get(id) === this.sourceOf(level, start + i)) {
+        this.idIndex.delete(id);
+      }
+      const entry = block.meta ? block.meta[i] : null;
+      if (entry && level.keys.get(keyToken(entry.key)) === start + i) {
+        level.keys.delete(keyToken(entry.key));
+      }
+    }
+    this.version++;
+  }
+
   /** Forget a block and the ids and keys of its rows. Returns it. */
   drop(level: Level, b: number): Block | undefined {
     const block = level.blocks.get(b);
     if (!block) return undefined;
     level.blocks.delete(b);
     this.lru.delete(this.lruKey(level, b));
-    if (block.state === LOADED) {
-      const start = b * this.size;
-      for (let i = 0; i < block.rows.length; i++) {
-        const id = this.idOf(block.rows[i]);
-        if (id !== undefined && this.idIndex.get(id) === this.sourceOf(level, start + i)) {
-          this.idIndex.delete(id);
-        }
-        const entry = block.meta ? block.meta[i] : null;
-        if (entry && level.keys.get(keyToken(entry.key)) === start + i) {
-          level.keys.delete(keyToken(entry.key));
-        }
-      }
-      this.version++;
-    }
+    if (block.state === LOADED) this.unindex(level, b, block);
     return block;
+  }
+
+  /** A block could not be read: its rows are error rows. */
+  fail(level: Level, b: number, block: Block, message: string): void {
+    if (block.state === LOADED) this.unindex(level, b, block);
+    block.state = FAILED;
+    block.rows = [];
+    block.meta = null;
+    block.partial = false;
+    block.reloading = false;
+    block.message = message;
+    this.dirty = true;
+  }
+
+  /** Whether a request for a block is open: one that loads it, or one that reads it again. */
+  waiting(block: Block): boolean {
+    return block.state === LOADING || block.reloading === true;
   }
 
   /** Whether a block holds a row that is open: its level hangs on that row, so it stays. */
@@ -560,7 +612,7 @@ export class ServerStore {
       if (this.lru.size <= max) break;
       if (needed(entry.level, entry.b) || this.holdsOpen(entry.level, entry.b)) continue;
       const block = this.drop(entry.level, entry.b);
-      if (block && block.state === LOADING) dropped.push(block.requestId);
+      if (block && this.waiting(block)) dropped.push(block.requestId);
     }
     return dropped;
   }
@@ -571,7 +623,7 @@ export class ServerStore {
     for (const b of level.blocks.keys()) {
       if (b * this.size < level.count) continue;
       const block = this.drop(level, b);
-      if (block && block.state === LOADING) dropped.push(block.requestId);
+      if (block && this.waiting(block)) dropped.push(block.requestId);
     }
     for (const index of level.open.keys()) {
       if (index >= level.count) this.detach(level, index);
@@ -588,12 +640,30 @@ export class ServerStore {
     const visit = (target: Level): void => {
       for (const b of target.blocks.keys()) {
         const block = this.drop(target, b);
-        if (block && block.state === LOADING) dropped.push(block.requestId);
+        if (block && this.waiting(block)) dropped.push(block.requestId);
       }
       for (const child of target.open.values()) visit(child);
     };
     visit(level);
     return dropped;
+  }
+
+  /**
+   * A level that is kept but not on display holds rows that are out of date: forget them and its
+   * count, so that it is read afresh when its row is opened again. Returns the open requests.
+   */
+  reset(level: Level): number[] {
+    const dropped = this.purge(level);
+    level.known = false;
+    level.count = 1;
+    level.seenEnd = 0;
+    this.dirty = true;
+    return dropped;
+  }
+
+  /** Whether a level is on display: the top level, or the level of an open row of one that is. */
+  shown(level: Level): boolean {
+    return this.isAttached(level);
   }
 
   // ---------------------------------------------------------------- open rows
@@ -664,6 +734,7 @@ export class ServerStore {
     let at: Level | null = level;
     for (let guard = 0; at && guard <= MAX_SERVER_DEPTH; guard++) {
       if (at === this.root) return true;
+      if (!at.parent || at.parent.open.get(at.at) !== at) return false;
       at = at.parent;
     }
     return false;
@@ -868,7 +939,11 @@ export class ServerStore {
       for (const [b, block] of level.blocks) {
         if (block.state !== LOADED) continue;
         let from = Math.max(level.from, b * this.size);
-        const to = Math.min(level.to, (b + 1) * this.size) - 1;
+        const to =
+          Math.min(
+            level.to,
+            block.partial ? b * this.size + block.rows.length : (b + 1) * this.size,
+          ) - 1;
         if (from > to) continue;
         // Open rows split the block: the rows of their levels lie in between.
         let lo = 0;
@@ -929,8 +1004,9 @@ export class ServerStore {
   /**
    * Remove the rows at `removed` (ascending positions) from a level and put `added` in at
    * `position` (counted after the removal). The loaded rows after the first change move to their
-   * new positions; a block that the move leaves incomplete is forgotten and asked for again when
-   * it is shown. Open rows keep their levels. Returns the requests of blocks that were loading.
+   * new positions. A block the move leaves without its last rows (the rows after it were not
+   * loaded) keeps the rows it has and is partial: the rest is read when it is shown. Open rows
+   * keep their levels. Returns the requests of blocks that were loading.
    */
   splice(
     level: Level,
@@ -952,7 +1028,7 @@ export class ServerStore {
     const hasMeta = this.keyed(level);
     for (const b of blocks) {
       const block = this.drop(level, b) as Block;
-      if (block.state === LOADING) dropped.push(block.requestId);
+      if (this.waiting(block)) dropped.push(block.requestId);
       if (block.state !== LOADED) continue;
       for (let i = 0; i < block.rows.length; i++) {
         const index = b * size + i;
@@ -995,7 +1071,8 @@ export class ServerStore {
       child.at = to;
       level.open.set(to, child);
     }
-    // Whole blocks only: a block is the unit that is asked for.
+    // A block is what is asked for, so it holds its rows from its start on: the rows it has up to
+    // the first one that is not known.
     const starts = new Set<number>();
     for (const index of next.keys()) starts.add(Math.floor(index / size));
     for (const b of [...starts].sort((a, c) => a - c)) {
@@ -1003,19 +1080,16 @@ export class ServerStore {
       const length = Math.min(size, total - b * size);
       const rows: Array<Row | null> = [];
       const meta: Array<RowMeta | null> = [];
-      let complete = length > 0;
-      for (let i = 0; i < length && complete; i++) {
+      for (let i = 0; i < length; i++) {
         const entry = next.get(b * size + i);
-        if (!entry) complete = false;
-        else {
-          rows.push(entry.row);
-          meta.push(entry.meta);
-        }
+        if (!entry) break;
+        rows.push(entry.row);
+        meta.push(entry.meta);
       }
-      // The furthest rows of a result of unknown length stand for "more": not a block that ends.
-      if (!complete) continue;
+      if (rows.length === 0) continue;
       const block = this.begin(level, b, 0);
       this.fill(level, b, block, rows, hasMeta ? meta : null);
+      block.partial = rows.length < length;
     }
     // A level that lost its last block's rows may now be empty stretches: its open rows whose
     // row is not loaded any more keep their place until the block is here again.

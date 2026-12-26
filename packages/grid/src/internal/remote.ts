@@ -737,7 +737,7 @@ export function remoteLayer(): RemoteLayer {
   let cancels = new Map<CancelReason, number[]>();
   let emitting = false;
   // Which blocks the screen needs, and when the viewport last jumped
-  let needed: Array<{ level: Level; b: number }> = [];
+  let needed: Array<{ level: Level; b: number; rest: boolean }> = [];
   let previous: { first: number; last: number } | null = null;
   let lastJump = -Infinity;
   let timer = 0;
@@ -992,9 +992,20 @@ export function remoteLayer(): RemoteLayer {
     if (!view) return;
     const s = view.store;
     let asked = false;
-    for (const { level, b } of needed) {
-      if (level.blocks.has(b) || b * s.size >= level.count) continue;
-      request(view, level, b);
+    for (const { level, b, rest } of needed) {
+      const block = level.blocks.get(b);
+      if (b * s.size >= level.count) continue;
+      if (!block) request(view, level, b);
+      // Rows a partial block does not have are on display: read the block again. The rows it
+      // has stay until the answer is here.
+      else if (rest && block.partial && !block.reloading && block.state === LOADED) {
+        const id = nextId++;
+        block.requestId = id;
+        block.reloading = true;
+        pending.set(id, { store: s, level, block: b, at: 0 });
+        outbox.push(id);
+        flushSoon();
+      } else continue;
       asked = true;
     }
     if (asked) cancelBlocks(s.evict(isNeeded), 'evicted');
@@ -1138,10 +1149,7 @@ export function remoteLayer(): RemoteLayer {
     message: unknown,
   ): void {
     const s = view.store;
-    block.state = FAILED;
-    block.rows = [];
-    block.meta = null;
-    block.message = typeof message === 'string' ? message.slice(0, MAX_MESSAGE) : '';
+    s.fail(level, b, block, typeof message === 'string' ? message.slice(0, MAX_MESSAGE) : '');
     const start = b * s.size;
     if (host) {
       announce(
@@ -1734,8 +1742,11 @@ export function remoteLayer(): RemoteLayer {
     for (const raw of list(input.groups, 'groups')) {
       const path = isObject(raw) ? normalizePath(raw.groupKeys) : null;
       const at = path && shape.kind === 'group' ? s.find(path) : null;
-      const meta = at ? s.metaAt(at.level, at.index) : null;
-      if (!isObject(raw) || !at || !meta) {
+      // No keys: the grand-total row.
+      const all = isObject(raw) && Array.isArray(raw.groupKeys) && raw.groupKeys.length === 0;
+      const meta =
+        all && shape.kind === 'group' ? s.total : at ? s.metaAt(at.level, at.index) : null;
+      if (!isObject(raw) || !meta) {
         result.missed++;
         continue;
       }
@@ -1747,19 +1758,28 @@ export function remoteLayer(): RemoteLayer {
     }
 
     // Removals, by level.
-    const removals = new Map<Level, number[]>();
+    const removals = new Map<Level, Set<number>>();
     const removedIds: AeGridRowId[] = [];
     for (const id of list(input.remove, 'remove')) {
       const at = isId(id) ? s.decode(s.indexOfId(id)) : null;
-      if (!at || !isId(id) || s.stateAt(at.level, at.index) !== LOADED) {
+      const indices = at ? removals.get(at.level) : undefined;
+      if (
+        !at ||
+        !isId(id) ||
+        s.stateAt(at.level, at.index) !== LOADED ||
+        (indices && indices.has(at.index))
+      ) {
         result.missed++;
         continue;
       }
-      const indices = removals.get(at.level);
-      if (indices) indices.push(at.index);
-      else removals.set(at.level, [at.index]);
+      if (indices) indices.add(at.index);
+      else removals.set(at.level, new Set([at.index]));
       removedIds.push(id);
     }
+    /** A level that is kept but closed is out of date after a change inside it. */
+    const outdated = (level: Level | null): void => {
+      if (level && !s.shown(level)) cancelBlocks(s.reset(level), 'removed');
+    };
 
     // Additions go into one level, at one place.
     const adds: Array<{ row: Row; meta: RowMeta | null }> = [];
@@ -1772,9 +1792,12 @@ export function remoteLayer(): RemoteLayer {
         else if (isId(parent)) {
           const at = s.decode(s.indexOfId(parent));
           target = at ? (s.childOf(at.level, at.index) ?? null) : null;
+          if (target && !s.shown(target)) target = null;
           // A parent that is closed takes the rows as a number: it has more children now.
           if (at && !target) {
             const meta = s.metaAt(at.level, at.index);
+            const path = s.pathOf(at.level, at.index);
+            outdated(path ? s.levelOf(path) : null);
             if (meta) {
               meta.kids =
                 meta.kids > 0 ? meta.kids + given.length : meta.kids === 0 ? given.length : -1;
@@ -1786,7 +1809,8 @@ export function remoteLayer(): RemoteLayer {
       } else if (shape.kind === 'group' && shape.depth > 0) {
         const path = normalizePath(input.groupKeys);
         target = path && path.length === shape.depth ? s.levelOf(path) : null;
-        if (target && (!target.parent || target.parent.open.get(target.at) !== target)) {
+        if (target && !s.shown(target)) {
+          outdated(target);
           target = null;
         }
         // A group that is closed counts the rows: its number is what is shown of it.
@@ -1796,6 +1820,13 @@ export function remoteLayer(): RemoteLayer {
           if (meta) {
             if (meta.count >= 0) meta.count += given.length;
             if (meta.kids > 0) meta.kids += given.length;
+            // The groups above it stand for more rows too.
+            for (let depth = path.length - 1; depth > 0; depth--) {
+              const above = s.find(path.slice(0, depth));
+              const outer = above ? s.metaAt(above.level, above.index) : null;
+              if (outer && outer.count >= 0) outer.count += given.length;
+            }
+            if (s.total && s.total.count >= 0) s.total.count += given.length;
             result.added += given.length;
             content = true;
           }
@@ -1824,7 +1855,7 @@ export function remoteLayer(): RemoteLayer {
       view,
       () => {
         for (const level of levelsOf) {
-          const gone = (removals.get(level) ?? []).sort((a, b) => a - b);
+          const gone = [...(removals.get(level) ?? [])].sort((a, b) => a - b);
           const mine = level === target ? adds : [];
           const end = level.known ? level.count - gone.length : level.seenEnd - gone.length;
           const stated =
@@ -1836,21 +1867,24 @@ export function remoteLayer(): RemoteLayer {
           const delta = mine.length - gone.length;
           result.removed += gone.length;
           result.added += mine.length;
-          // The rows above know how many they stand for.
-          let child: Level = level;
-          for (let guard = 0; child.parent && guard <= MAX_SERVER_DEPTH; guard++) {
-            const meta = s.metaAt(child.parent, child.at);
-            if (meta) {
-              if (meta.count >= 0) meta.count = Math.max(0, meta.count + delta);
-              if (child === level && meta.kids > 0) meta.kids = Math.max(0, meta.kids + delta);
-              if (child === level && meta.kids === 0 && level.count === 0) {
-                s.detach(child.parent, child.at);
-              }
-            }
-            child = child.parent;
+          // The rows above know how many they stand for. They are found by key: a level that
+          // is kept but closed does not know where its row is.
+          const path = level.path;
+          for (let depth = path.length; depth > 0; depth--) {
+            const above = s.find(path.slice(0, depth));
+            const meta = above ? s.metaAt(above.level, above.index) : null;
+            if (!above || !meta) continue;
+            if (meta.count >= 0) meta.count = Math.max(0, meta.count + delta);
+            if (depth < path.length) continue;
+            if (meta.kids > 0) meta.kids = Math.max(0, meta.kids + delta);
+            // A row that lost its last child is a leaf.
+            if (meta.kids === 0 && level.count === 0) s.detach(above.level, above.index);
+          }
+          if (s.total && s.total.count >= 0 && shape.kind === 'group') {
+            s.total.count = Math.max(0, s.total.count + delta);
           }
         }
-        if (view.store.root && view.config.pagination) clampPage(view);
+        if (view.config.pagination) clampPage(view);
       },
       (at, id) => {
         if (id !== null) return s.decode(s.indexOfId(id));
@@ -2435,16 +2469,19 @@ export function remoteLayer(): RemoteLayer {
       armExpiry();
       const first = rendered.firstRow;
       const last = rendered.lastRow;
-      const blocks: Array<{ level: Level; b: number }> = [];
+      const blocks: Array<{ level: Level; b: number; rest: boolean }> = [];
       const add = (i: number): void => {
         if (!s.locate(i)) return;
         const level = s.locLevel;
         const b = Math.floor(s.locIndex / s.size);
+        const rest = s.restAt(level, s.locIndex);
         const tail = blocks[blocks.length - 1];
-        if (tail && tail.level === level && tail.b === b) return;
-        if (!blocks.some((entry) => entry.level === level && entry.b === b)) {
-          blocks.push({ level, b });
-        }
+        const known =
+          tail && tail.level === level && tail.b === b
+            ? tail
+            : blocks.find((entry) => entry.level === level && entry.b === b);
+        if (known) known.rest ||= rest;
+        else blocks.push({ level, b, rest });
       };
       if (first >= 0 && last >= first) {
         // A window is a screenful of rows; the bound only guards against absurd row heights.
@@ -2454,7 +2491,8 @@ export function remoteLayer(): RemoteLayer {
       if (active >= 0) add(active);
       needed = blocks;
       let missing = false;
-      for (const { level, b } of blocks) {
+      for (const { level, b, rest } of blocks) {
+        if (rest) missing = true;
         if (!level.blocks.has(b)) {
           if (b * s.size < level.count) missing = true;
           continue;

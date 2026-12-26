@@ -495,7 +495,6 @@ export const DEFAULT_MESSAGES = {
   // ---- server slice
   serverNoGroups: 'The answer held no groups.',
   serverOpenLimit: 'At most {limit} rows can be open at once. Close some first.',
-  serverRowsChanged: 'Rows changed: {added} added, {removed} removed',
   pagerLabel: 'Pagination',
   pagerSummary: 'Rows {from} to {to} of {total}',
   pagerSummaryOpen: 'Rows {from} to {to}',
