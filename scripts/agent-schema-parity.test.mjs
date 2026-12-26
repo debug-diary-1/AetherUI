@@ -73,6 +73,128 @@ test('a conflict that names a key is the same in the schema file and in the vali
   }
 });
 
+test('what a grid would ignore or cut is refused by the schema file and the validator alike', () => {
+  // Rules between keys and between properties, written out: generated documents seldom hit them.
+  const grid = (props) => ({ version: '1', root: { component: 'ae-grid', props } });
+  const columns = [
+    { id: 'region' },
+    { id: 'day', type: 'date' },
+    { id: 'amount', type: 'number' },
+    { id: 'units', type: 'number' },
+  ];
+  const chart = (extra) => ({ id: 'c', category: 'region', series: ['amount'], ...extra });
+  const pivot = { rows: [{ column: 'region' }], values: [{ column: 'amount' }] };
+  const ofPivot = { id: 'p', source: 'pivot' };
+  for (const [props, expected] of [
+    // A column merges rows or spans columns; the off values are no conflict.
+    [{ columns: [{ id: 'a', rowSpan: true, colSpan: 2 }] }, false],
+    [{ columns: [{ id: 'a', rowSpan: { by: 'b' }, colSpan: { field: 'n' } }] }, false],
+    [{ columns: [{ id: 'a', rowSpan: false, colSpan: 2 }] }, true],
+    [{ columns: [{ id: 'a', rowSpan: true, colSpan: 1 }] }, true],
+    [
+      {
+        columns: [
+          { id: 'a', rowSpan: true },
+          { id: 'b', colSpan: 2 },
+        ],
+      },
+      true,
+    ],
+    // The page of a view is read while the grid shows pages.
+    [{ view: { pagination: { page: 2 } } }, false],
+    [{ pagination: false, view: { pagination: { page: 2 } } }, false],
+    [{ pagination: true, view: { pagination: { page: 2 } } }, true],
+    [{ pagination: { pageSize: 10 }, view: { pagination: { page: 2 } } }, true],
+    [{ pagination: false, view: {} }, true],
+    // A chart of the pivot needs a pivot, wherever either is written.
+    [{ columns, charts: [ofPivot] }, false],
+    [{ columns, charts: [chart(), ofPivot] }, false],
+    [{ columns, view: { charts: [ofPivot] } }, false],
+    [{ columns, pivot: null, charts: [ofPivot] }, false],
+    [{ columns, pivot, charts: [ofPivot] }, true],
+    [{ columns, pivot, view: { charts: [ofPivot] } }, true],
+    [{ columns, view: { pivot, charts: [ofPivot] } }, true],
+    [{ columns, charts: [chart()] }, true],
+    // Settings of a chart that do nothing next to another.
+    [{ columns, charts: [chart({ category: 'day', axis: 'time' })] }, true],
+    [{ columns, charts: [chart({ category: 'day', axis: 'time', type: 'line' })] }, true],
+    [{ columns, charts: [chart({ category: 'day', axis: 'category', type: 'bar' })] }, true],
+    [{ columns, charts: [chart({ category: 'day', axis: 'time', type: 'bar' })] }, false],
+    [{ columns, charts: [chart({ category: 'day', axis: 'time', type: 'pie' })] }, false],
+    [{ columns, charts: [chart({ category: 'day', axis: 'time', type: 'scatter' })] }, false],
+    [{ columns, pivot, charts: [{ ...ofPivot, axis: 'time' }] }, false],
+    [{ columns, charts: [chart({ filterByCategory: true })] }, true],
+    [{ columns, charts: [chart({ filterByCategory: true, rows: null })] }, true],
+    [{ columns, charts: [chart({ filterByCategory: false, aggregate: 'none' })] }, true],
+    [{ columns, charts: [chart({ filterByCategory: true, aggregate: 'none' })] }, false],
+    [{ columns, charts: [chart({ filterByCategory: true, rows: { start: 0, end: 1 } })] }, false],
+    [
+      { columns, charts: [chart({ filterByCategory: true, type: 'scatter', category: 'units' })] },
+      false,
+    ],
+    [{ columns, pivot, charts: [{ ...ofPivot, filterByCategory: true }] }, false],
+    // Keys the grid has that a document cannot use.
+    [{ columns: [{ id: 't', cell: { kind: 'sparkline', xAxis: 'time' } }] }, false],
+    [{ columns, maxPages: 10 }, false],
+  ]) {
+    assert.equal(accepts(grid(props)), expected, `schema: ${JSON.stringify(props)}`);
+    assert.equal(validateAgentUi(grid(props)).ok, expected, `validator: ${JSON.stringify(props)}`);
+  }
+  // What depends on the columns or the rows is the validator's, each under a published rule.
+  const rule = { when: { op: 'blank' }, span: 2 };
+  const wide = (count) =>
+    Array.from({ length: count }, (_, index) => ({ id: `w${index}`, colSpan: 2 }));
+  for (const [props, id] of [
+    [{ columns, charts: [chart({ type: 'pie', series: ['amount', 'units'] })] }, 'charts'],
+    [{ columns, charts: [chart({ axis: 'time' })] }, 'charts'],
+    [{ columns, charts: [{ id: 'c', series: ['amount'], axis: 'time' }] }, 'charts'],
+    [{ columns, charts: [{ id: 'c', series: ['amount'], filterByCategory: true }] }, 'charts'],
+    [{ columns: [{ id: 'a', rowSpan: true }, ...wide(32)] }, 'merged-cells'],
+    [
+      {
+        columns: [{ id: 'a', rowSpan: true }, ...wide(32)],
+        data: Array.from({ length: 4097 }, () => ({ a: 1 })),
+      },
+      'merged-cells',
+    ],
+    [
+      {
+        columns: Array.from({ length: 196 }, (_, index) => ({
+          id: `c${index}`,
+          colSpan: { field: 'n', rules: Array.from({ length: 20 }, () => rule) },
+        })),
+      },
+      'merged-cells',
+    ],
+  ]) {
+    const result = validateAgentUi(grid(props));
+    assert.equal(accepts(grid(props)), true, `schema: ${JSON.stringify(props).slice(0, 200)}`);
+    assert.equal(result.ok, false, JSON.stringify(props).slice(0, 200));
+    assert.deepEqual(result.issues.map(validatorOnlyRuleOf), [id], result.issues[0].message);
+  }
+  // Inside the bounds: the same documents one step smaller.
+  for (const props of [
+    { columns: [{ id: 'a', rowSpan: true }, ...wide(31)] },
+    {
+      columns: [{ id: 'a', rowSpan: true }, ...wide(32)],
+      data: Array.from({ length: 4096 }, () => ({ a: 1 })),
+    },
+    {
+      columns: Array.from({ length: 195 }, (_, index) => ({
+        id: `c${index}`,
+        colSpan: { field: 'n', rules: Array.from({ length: 20 }, () => rule) },
+      })),
+    },
+    {
+      columns,
+      charts: [chart({ type: 'pie', series: ['amount', 'units'], hiddenSeries: ['units'] })],
+    },
+  ]) {
+    assert.equal(validateAgentUi(grid(props)).ok, true, JSON.stringify(props).slice(0, 200));
+    assert.equal(accepts(grid(props)), true);
+  }
+});
+
 test('the validator-only rules are published where a model and a host read them', async () => {
   const ids = validatorOnlyRules.map((rule) => rule.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -163,6 +285,26 @@ test('an issue the schema could have expressed is not attributed to a validator-
     { code: 'invalid-property', message: 'Text must be a decimal number such as "12.5".' },
     { code: 'conflicting-properties', message: '"sort" cannot be set together with "view.sort".' },
     { code: 'reserved-id', message: 'Ids that start with "ae-grid:" are reserved.' },
+    {
+      code: 'conflicting-properties',
+      path: '$.root.props.columns[0].colSpan',
+      message: '"colSpan" cannot be set together with "rowSpan" here: a cell covers several rows.',
+    },
+    {
+      code: 'conflicting-properties',
+      path: '$.root.props.charts[0].axis',
+      message: '"axis" cannot be set together with "type" here: a time axis is for some types.',
+    },
+    {
+      code: 'invalid-property',
+      path: '$.root.props.charts[0].source',
+      message: 'source: "pivot" in "charts" needs "pivot" or "view.pivot" to be set: a chart.',
+    },
+    {
+      code: 'invalid-property',
+      path: '$.root.props.view.pagination',
+      message: '"view.pagination" needs "pagination" to be set: the page of a view is read.',
+    },
   ]) {
     assert.equal(explained(issue), false, issue.message);
   }

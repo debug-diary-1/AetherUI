@@ -14525,5 +14525,3176 @@
       "components": ["ae-grid"],
       "accessible": true
     }
+  },
+  {
+    "id": "grid-chart-time-axis",
+    "prompt": "Draw the amount per day as a line on a time axis, so that the gaps between the dates show.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "trend",
+              "type": "line",
+              "category": "placed",
+              "series": ["amount"],
+              "axis": "time",
+              "title": "Amount over time"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-chart-filters-grid",
+    "prompt": "Chart the amount by region and let a click on a bar filter the orders to that region; report the filter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "region",
+              "series": ["amount"],
+              "type": "bar",
+              "filterByCategory": true
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-filter": "orders-filtered"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-filtered"]
+    }
+  },
+  {
+    "id": "grid-chart-donut-one-series",
+    "prompt": "Show the share of each region in the amount as a donut, with the numbers as a table.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "share",
+              "category": "region",
+              "series": ["amount"],
+              "type": "donut",
+              "table": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-chart-pivot-in-view",
+    "prompt": "Restore a saved view that pivots the amount by region and charts the totals of the pivot.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "view": {
+            "pivot": {
+              "rows": [
+                {
+                  "column": "region"
+                }
+              ],
+              "values": [
+                {
+                  "column": "amount",
+                  "aggregate": "sum"
+                }
+              ]
+            },
+            "charts": [
+              {
+                "id": "totals",
+                "type": "bar",
+                "source": "pivot"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-charts-eight-of-fifty-series",
+    "prompt": "Put eight charts of fifty measures each under a sheet whose rows the application supplies.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Measures",
+          "columns": [
+            {
+              "id": "site",
+              "header": "Site"
+            },
+            {
+              "id": "n0",
+              "type": "number"
+            },
+            {
+              "id": "n1",
+              "type": "number"
+            },
+            {
+              "id": "n2",
+              "type": "number"
+            },
+            {
+              "id": "n3",
+              "type": "number"
+            },
+            {
+              "id": "n4",
+              "type": "number"
+            },
+            {
+              "id": "n5",
+              "type": "number"
+            },
+            {
+              "id": "n6",
+              "type": "number"
+            },
+            {
+              "id": "n7",
+              "type": "number"
+            },
+            {
+              "id": "n8",
+              "type": "number"
+            },
+            {
+              "id": "n9",
+              "type": "number"
+            },
+            {
+              "id": "n10",
+              "type": "number"
+            },
+            {
+              "id": "n11",
+              "type": "number"
+            },
+            {
+              "id": "n12",
+              "type": "number"
+            },
+            {
+              "id": "n13",
+              "type": "number"
+            },
+            {
+              "id": "n14",
+              "type": "number"
+            },
+            {
+              "id": "n15",
+              "type": "number"
+            },
+            {
+              "id": "n16",
+              "type": "number"
+            },
+            {
+              "id": "n17",
+              "type": "number"
+            },
+            {
+              "id": "n18",
+              "type": "number"
+            },
+            {
+              "id": "n19",
+              "type": "number"
+            },
+            {
+              "id": "n20",
+              "type": "number"
+            },
+            {
+              "id": "n21",
+              "type": "number"
+            },
+            {
+              "id": "n22",
+              "type": "number"
+            },
+            {
+              "id": "n23",
+              "type": "number"
+            },
+            {
+              "id": "n24",
+              "type": "number"
+            },
+            {
+              "id": "n25",
+              "type": "number"
+            },
+            {
+              "id": "n26",
+              "type": "number"
+            },
+            {
+              "id": "n27",
+              "type": "number"
+            },
+            {
+              "id": "n28",
+              "type": "number"
+            },
+            {
+              "id": "n29",
+              "type": "number"
+            },
+            {
+              "id": "n30",
+              "type": "number"
+            },
+            {
+              "id": "n31",
+              "type": "number"
+            },
+            {
+              "id": "n32",
+              "type": "number"
+            },
+            {
+              "id": "n33",
+              "type": "number"
+            },
+            {
+              "id": "n34",
+              "type": "number"
+            },
+            {
+              "id": "n35",
+              "type": "number"
+            },
+            {
+              "id": "n36",
+              "type": "number"
+            },
+            {
+              "id": "n37",
+              "type": "number"
+            },
+            {
+              "id": "n38",
+              "type": "number"
+            },
+            {
+              "id": "n39",
+              "type": "number"
+            },
+            {
+              "id": "n40",
+              "type": "number"
+            },
+            {
+              "id": "n41",
+              "type": "number"
+            },
+            {
+              "id": "n42",
+              "type": "number"
+            },
+            {
+              "id": "n43",
+              "type": "number"
+            },
+            {
+              "id": "n44",
+              "type": "number"
+            },
+            {
+              "id": "n45",
+              "type": "number"
+            },
+            {
+              "id": "n46",
+              "type": "number"
+            },
+            {
+              "id": "n47",
+              "type": "number"
+            },
+            {
+              "id": "n48",
+              "type": "number"
+            },
+            {
+              "id": "n49",
+              "type": "number"
+            }
+          ],
+          "charts": [
+            {
+              "id": "chart-1",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-2",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-3",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-4",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-5",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-6",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-7",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            },
+            {
+              "id": "chart-8",
+              "type": "line",
+              "category": "site",
+              "series": [
+                "n0",
+                "n1",
+                "n2",
+                "n3",
+                "n4",
+                "n5",
+                "n6",
+                "n7",
+                "n8",
+                "n9",
+                "n10",
+                "n11",
+                "n12",
+                "n13",
+                "n14",
+                "n15",
+                "n16",
+                "n17",
+                "n18",
+                "n19",
+                "n20",
+                "n21",
+                "n22",
+                "n23",
+                "n24",
+                "n25",
+                "n26",
+                "n27",
+                "n28",
+                "n29",
+                "n30",
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n36",
+                "n37",
+                "n38",
+                "n39",
+                "n40",
+                "n41",
+                "n42",
+                "n43",
+                "n44",
+                "n45",
+                "n46",
+                "n47",
+                "n48",
+                "n49"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-merged-cells-application-rows",
+    "prompt": "Merge equal regions, and equal dates within a region, for rows the application supplies; a North order covers the next column.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region",
+              "rowSpan": true
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              },
+              "rowSpan": {
+                "within": ["region"]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum",
+              "colSpan": {
+                "rules": [
+                  {
+                    "when": {
+                      "kind": "text",
+                      "op": "equals",
+                      "value": "North"
+                    },
+                    "span": 2,
+                    "field": "region"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-span-off-values",
+    "prompt": "Let every region cell cover two columns and leave row merging off.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region",
+              "rowSpan": false,
+              "colSpan": 2
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-export-reported",
+    "prompt": "Let the user export the orders from the cell menu and report each finished export.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "contextMenu": {
+            "items": ["copy", "separator", "exportCsv", "exportXlsx", "exportPdf"]
+          }
+        },
+        "actions": {
+          "ae-grid-export": "orders-exported"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-exported"]
+    }
+  },
+  {
+    "id": "reject-grid-row-and-col-span",
+    "prompt": "Merge equal regions over rows and let the same column cover two columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region",
+              "rowSpan": true,
+              "colSpan": 2
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.columns[1].colSpan"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-page-without-pagination",
+    "prompt": "Open the saved view on its second page.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "view": {
+            "sort": [
+              {
+                "column": "amount",
+                "direction": "desc"
+              }
+            ],
+            "pagination": {
+              "page": 2,
+              "pageSize": 2
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.pagination"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-page-pagination-off",
+    "prompt": "Turn paging off and open the saved view on page 2.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": false,
+          "view": {
+            "pagination": {
+              "page": 2
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.pagination"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-pivot-chart-without-pivot",
+    "prompt": "Chart the totals of the pivot.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "totals",
+              "type": "bar",
+              "source": "pivot"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].source"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-pivot-chart-without-pivot",
+    "prompt": "Restore a saved view with a chart of the pivot next to a chart of the rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "view": {
+            "charts": [
+              {
+                "id": "by-region",
+                "category": "region",
+                "series": ["amount"]
+              },
+              {
+                "id": "totals",
+                "source": "pivot"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.charts[1].source"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-pie-two-series",
+    "prompt": "Show amount and units by region in one pie.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "region",
+              "series": ["amount", "units"],
+              "type": "pie"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].series[1]"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-time-axis-bar",
+    "prompt": "Draw the amount per day as horizontal bars on a time axis.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "placed",
+              "series": ["amount"],
+              "type": "bar",
+              "axis": "time"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.charts[0].axis"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-time-axis-text-category",
+    "prompt": "Draw the amount per region as a line on a time axis.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "region",
+              "series": ["amount"],
+              "type": "line",
+              "axis": "time"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].axis"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-time-axis-pivot",
+    "prompt": "Chart the pivot on a time axis.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "sum"
+              }
+            ]
+          },
+          "charts": [
+            {
+              "id": "totals",
+              "source": "pivot",
+              "axis": "time"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.charts[0].axis"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-filter-by-category-scatter",
+    "prompt": "Plot units against amount and let a click on a point filter the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "units",
+              "series": ["amount"],
+              "type": "scatter",
+              "filterByCategory": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.charts[0].filterByCategory"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-filter-by-category-rows",
+    "prompt": "Chart the first three rows by region and let a click on a bar filter the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "region",
+              "series": ["amount"],
+              "rows": {
+                "start": 0,
+                "end": 2
+              },
+              "filterByCategory": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.charts[0].filterByCategory"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-filter-by-category-ungrouped",
+    "prompt": "Draw one bar per order and let a click on a bar filter the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "by-region",
+              "category": "region",
+              "series": ["amount"],
+              "aggregate": "none",
+              "filterByCategory": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.charts[0].filterByCategory"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-filter-by-category-no-category",
+    "prompt": "Chart the amount and let a click filter the grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "charts": [
+            {
+              "id": "amounts",
+              "series": ["amount"],
+              "filterByCategory": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].filterByCategory"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-sparkline-x-keys",
+    "prompt": "Draw a trend per order with dates on its x axis.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            },
+            {
+              "id": "trend",
+              "header": "Trend",
+              "cell": {
+                "kind": "sparkline",
+                "xKey": "day",
+                "yKey": "value",
+                "xAxis": "time",
+                "timeZone": "Europe/Oslo"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": [
+        "$.root.props.columns[5].cell.xKey",
+        "$.root.props.columns[5].cell.yKey",
+        "$.root.props.columns[5].cell.xAxis",
+        "$.root.props.columns[5].cell.timeZone"
+      ],
+      "issueCount": 4
+    }
+  },
+  {
+    "id": "reject-grid-sparkline-pairs-in-cell",
+    "prompt": "Give every order a sparkline of [day, value] pairs.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            },
+            {
+              "id": "trend",
+              "header": "Trend",
+              "cell": {
+                "kind": "sparkline"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3,
+              "trend": [
+                ["2025-01-01", 3],
+                ["2025-01-02", 5]
+              ]
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2,
+              "trend": [
+                ["2025-01-01", 3],
+                ["2025-01-02", 5]
+              ]
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7,
+              "trend": [
+                ["2025-01-01", 3],
+                ["2025-01-02", 5]
+              ]
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9,
+              "trend": [
+                ["2025-01-01", 3],
+                ["2025-01-02", 5]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": [
+        "$.root.props.data[0].trend",
+        "$.root.props.data[1].trend",
+        "$.root.props.data[2].trend",
+        "$.root.props.data[3].trend"
+      ],
+      "issueCount": 4
+    }
+  },
+  {
+    "id": "reject-grid-export-start-action",
+    "prompt": "Ask the model before every export starts.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-export-start": "export-starting"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": ["$.root.actions.ae-grid-export-start"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-pdf-font",
+    "prompt": "Export PDFs with our own font and at most ten pages.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "font": "AAEAAAALAIAAAwAwT1MvMg==",
+          "boldFont": "AAEAAAALAIAAAwAwT1MvMg==",
+          "maxPages": 10,
+          "tagged": true
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": [
+        "$.root.props.font",
+        "$.root.props.boldFont",
+        "$.root.props.maxPages",
+        "$.root.props.tagged"
+      ],
+      "issueCount": 4
+    }
+  },
+  {
+    "id": "reject-grid-pdf-options-in-menu",
+    "prompt": "Add a menu item that exports a PDF of at most ten pages.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "contextMenu": {
+            "items": [
+              {
+                "id": "pdf",
+                "label": "PDF, ten pages",
+                "maxPages": 10
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.contextMenu.items[0].maxPages"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-merged-cell-cut",
+    "prompt": "Merge equal regions over 4,200 rows in a sheet where 32 columns cover their neighbour.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sheet",
+          "columns": [
+            {
+              "id": "region",
+              "rowSpan": true
+            },
+            {
+              "id": "w0",
+              "colSpan": 2
+            },
+            {
+              "id": "w1",
+              "colSpan": 2
+            },
+            {
+              "id": "w2",
+              "colSpan": 2
+            },
+            {
+              "id": "w3",
+              "colSpan": 2
+            },
+            {
+              "id": "w4",
+              "colSpan": 2
+            },
+            {
+              "id": "w5",
+              "colSpan": 2
+            },
+            {
+              "id": "w6",
+              "colSpan": 2
+            },
+            {
+              "id": "w7",
+              "colSpan": 2
+            },
+            {
+              "id": "w8",
+              "colSpan": 2
+            },
+            {
+              "id": "w9",
+              "colSpan": 2
+            },
+            {
+              "id": "w10",
+              "colSpan": 2
+            },
+            {
+              "id": "w11",
+              "colSpan": 2
+            },
+            {
+              "id": "w12",
+              "colSpan": 2
+            },
+            {
+              "id": "w13",
+              "colSpan": 2
+            },
+            {
+              "id": "w14",
+              "colSpan": 2
+            },
+            {
+              "id": "w15",
+              "colSpan": 2
+            },
+            {
+              "id": "w16",
+              "colSpan": 2
+            },
+            {
+              "id": "w17",
+              "colSpan": 2
+            },
+            {
+              "id": "w18",
+              "colSpan": 2
+            },
+            {
+              "id": "w19",
+              "colSpan": 2
+            },
+            {
+              "id": "w20",
+              "colSpan": 2
+            },
+            {
+              "id": "w21",
+              "colSpan": 2
+            },
+            {
+              "id": "w22",
+              "colSpan": 2
+            },
+            {
+              "id": "w23",
+              "colSpan": 2
+            },
+            {
+              "id": "w24",
+              "colSpan": 2
+            },
+            {
+              "id": "w25",
+              "colSpan": 2
+            },
+            {
+              "id": "w26",
+              "colSpan": 2
+            },
+            {
+              "id": "w27",
+              "colSpan": 2
+            },
+            {
+              "id": "w28",
+              "colSpan": 2
+            },
+            {
+              "id": "w29",
+              "colSpan": 2
+            },
+            {
+              "id": "w30",
+              "colSpan": 2
+            },
+            {
+              "id": "w31",
+              "colSpan": 2
+            },
+            {
+              "id": "end"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 4200,
+              "value": {
+                "region": "North"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].rowSpan"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-merged-cells-application-rows",
+    "prompt": "Merge thirteen columns over rows the application supplies, next to a column with twenty column-span rules.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sheet",
+          "columns": [
+            {
+              "id": "m0",
+              "rowSpan": true
+            },
+            {
+              "id": "m1",
+              "rowSpan": true
+            },
+            {
+              "id": "m2",
+              "rowSpan": true
+            },
+            {
+              "id": "m3",
+              "rowSpan": true
+            },
+            {
+              "id": "m4",
+              "rowSpan": true
+            },
+            {
+              "id": "m5",
+              "rowSpan": true
+            },
+            {
+              "id": "m6",
+              "rowSpan": true
+            },
+            {
+              "id": "m7",
+              "rowSpan": true
+            },
+            {
+              "id": "m8",
+              "rowSpan": true
+            },
+            {
+              "id": "m9",
+              "rowSpan": true
+            },
+            {
+              "id": "m10",
+              "rowSpan": true
+            },
+            {
+              "id": "m11",
+              "rowSpan": true
+            },
+            {
+              "id": "m12",
+              "rowSpan": true
+            },
+            {
+              "id": "wide",
+              "colSpan": {
+                "rules": {
+                  "$repeat": {
+                    "count": 20,
+                    "value": {
+                      "when": {
+                        "kind": "text",
+                        "op": "equals",
+                        "value": "North"
+                      },
+                      "span": 2
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "end"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].rowSpan"],
+      "issueCount": 1
+    }
   }
 ]
