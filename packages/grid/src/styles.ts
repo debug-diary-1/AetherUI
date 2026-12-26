@@ -954,6 +954,73 @@ export const gridStyles = css`
     cursor: grabbing;
   }
 
+  /* ---- server-side rows slice: placeholders for rows that are not loaded, and error rows ---- */
+
+  /* The cell keeps its box; a bar stands where its text will be. */
+  .row.loading-row .cell:not(.check-cell)::after {
+    content: '';
+    position: absolute;
+    inset-block: calc(50% - 0.3125rem);
+    inset-inline: var(--ae-grid-cell-padding-x, 0.75rem);
+    max-width: 9rem;
+    border-radius: 0.25rem;
+    background: var(--ae-grid-skeleton-color, color-mix(in srgb, CanvasText 12%, Canvas));
+    animation: ae-grid-skeleton 1.4s ease-in-out infinite;
+  }
+
+  @keyframes ae-grid-skeleton {
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .row.loading-row .cell::after {
+      animation: none;
+    }
+  }
+
+  .cell.remote-error-cell {
+    display: flex;
+    overflow: visible;
+    padding: 0;
+    background: inherit;
+  }
+
+  /* The message stays in view while the row scrolls sideways. */
+  .remote-error {
+    position: sticky;
+    inset-inline-start: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    box-sizing: border-box;
+    max-width: 100%;
+    height: 100%;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    color: var(--ae-grid-row-error-fg, var(--ae-text-danger, var(--_fg)));
+  }
+
+  .remote-error-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .retry-button {
+    flex: none;
+    padding: 0 0.5rem;
+    line-height: 1.5;
+    color: var(--_fg);
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .retry-button:hover {
+    border-color: var(--_accent);
+  }
+
   @media (forced-colors: active) {
     .filter-indicator,
     .header-menu-button::before,
@@ -983,6 +1050,11 @@ export const gridStyles = css`
 
     .editor-message {
       border: 1px solid CanvasText;
+    }
+
+    .row.loading-row .cell:not(.check-cell)::after {
+      forced-color-adjust: none;
+      background: GrayText;
     }
   }
 `;

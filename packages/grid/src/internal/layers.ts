@@ -3,6 +3,7 @@ import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
+import { remoteLayer } from './remote.js';
 
 /**
  * The feature layers of `<ae-grid>`. Each feature slice (cell editing, range selection, grouping,
@@ -43,6 +44,7 @@ import { rangesLayer } from './ranges.js';
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data
+  remoteLayer, // server-side rows: block requests, placeholders, error rows with retry
   editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export

@@ -379,6 +379,10 @@ export interface AeGridView {
   expansion?: AeGridExpansion;
   /** Grouping slice: show the grand-total row. Present only when `true`. */
   grandTotal?: boolean;
+  /** Master/detail slice: ids of rows whose detail is open (at most 500). Present only when some are. */
+  detailExpanded?: AeGridRowId[];
+  /** Pinned rows slice: ids of the rows pinned above and below the scrolling rows. Present only when some are. */
+  pinnedRows?: { top?: AeGridRowId[]; bottom?: AeGridRowId[] };
 }
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
@@ -444,7 +448,17 @@ export interface AeGridColumnResizeEventDetail {
 
 export interface AeGridViewChangeEventDetail {
   view: AeGridView;
-  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view' | 'group' | 'expand';
+  reason:
+    | 'sort'
+    | 'filter'
+    | 'column-resize'
+    | 'column-state'
+    | 'view'
+    | 'group'
+    | 'expand'
+    // master/detail and pinned rows slices
+    | 'detail'
+    | 'pinned-rows';
   source: AeGridChangeSource;
 }
 
@@ -704,4 +718,126 @@ export interface AeGridApplyEditsResult {
   applied: number;
   /** Edits that were not written (at most the first 1,000 are listed). */
   rejected: AeGridRejectedEdit[];
+}
+
+// ---------------------------------------------------------------- server-side rows slice
+
+/**
+ * Server-side rows: the grid never holds all rows. It asks for blocks with `ae-grid-rows-request`
+ * and the page answers with `provideRows()` or `failRows()`. Sorting, filtering and the quick
+ * filter are then the server's work: every request carries the current ones.
+ */
+export interface AeGridRemote {
+  /**
+   * Number of rows in the server's result, 0 to 4,294,967,295. `null` or absent: unknown. The grid
+   * then grows as blocks arrive (infinite scrolling) until a response gives `rowCount` or
+   * delivers fewer rows than asked for.
+   */
+  rowCount?: number | null;
+  /** Rows per request, 10 to 1000. Default 100. */
+  blockSize?: number;
+  /** Blocks kept in memory, 4 to 1000; beyond it the least recently shown are dropped. Default 50. */
+  maxBlocks?: number;
+  /**
+   * Milliseconds to wait before asking for rows after the viewport jumped to rows that do not
+   * overlap the ones it showed (a scrollbar drag, a fling), 0 to 2000. Default 60.
+   */
+  debounce?: number;
+}
+
+/** Detail of `ae-grid-rows-request`: the grid needs the rows `startRow` (inclusive) to `endRow` (exclusive). */
+export interface AeGridRowsRequestEventDetail {
+  /** Pass it to `provideRows()` or `failRows()`. An answer to an outdated request is ignored. */
+  requestId: number;
+  startRow: number;
+  endRow: number;
+  /** The order the rows must be in. */
+  sort: AeGridSortItem[];
+  /** The column filters the rows must pass, by column id. */
+  filters: AeGridFilters;
+  /** The quick filter the rows must pass (`''` for none). */
+  quickFilter: string;
+}
+
+/** What `provideRows()` takes. */
+export interface AeGridRowsResponse {
+  /** The rows from `startRow` on, at most as many as were asked for. */
+  rows: ReadonlyArray<Record<string, unknown>>;
+  /**
+   * Number of rows in the whole result under the request's filters. Give it whenever it may differ
+   * from what the grid assumes (after a filter change, or once the end of an unknown result is known).
+   */
+  rowCount?: number;
+}
+
+/** Detail of `ae-grid-filter-values-request`: a filter panel needs the distinct values of a column. */
+export interface AeGridFilterValuesRequestEventDetail {
+  /** Pass it to `provideFilterValues()`. */
+  requestId: number;
+  columnId: string;
+  /** The field the column reads. */
+  field: string;
+  /** At most this many values are shown. */
+  limit: number;
+  filters: AeGridFilters;
+  quickFilter: string;
+}
+
+/** What `provideFilterValues()` takes. */
+export interface AeGridFilterValuesResponse {
+  /** Distinct values of the column; `null` stands for empty cells. Dates as ISO strings or epoch milliseconds. */
+  values: Array<string | number | boolean | null>;
+  /** Number of rows per value, in the order of `values`. Optional; left out, no counts are shown. */
+  counts?: number[];
+  /** There are more values than were sent: the list then starts unchecked. */
+  truncated?: boolean;
+}
+
+// ---------------------------------------------------------------- master/detail slice
+
+/** A field shown by the `keyValue` detail template. */
+export interface AeGridDetailField {
+  field: string;
+  /** Default: the header of the column with this id, else the field name. */
+  label?: string;
+}
+
+/**
+ * What a row shows when its detail is opened. Either a nested grid over an array field of the row
+ * (`field` and `columns`), or a read-only list of fields (`template: 'keyValue'` and `fields`).
+ */
+export interface AeGridDetail {
+  /** Nested grid: the field of the row that holds an array of row objects. */
+  field?: string;
+  /** Nested grid: its column definitions. */
+  columns?: AeGridColumn[];
+  /** Nested grid: the field that identifies its rows. */
+  rowId?: string;
+  /** `keyValue`: show `fields` of the row as a list of labels and values, as text. */
+  template?: 'keyValue';
+  /** `keyValue`: the fields to show (at most 100), as field names or `{ field, label }`. */
+  fields?: Array<string | AeGridDetailField>;
+  /** Fixed height of the detail in CSS pixels, 48 to 2000. Without it the height follows the content up to `maxHeight`. */
+  height?: number;
+  /** Largest height of a detail whose height follows its content, 48 to 2000. Default 320. */
+  maxHeight?: number;
+}
+
+export interface AeGridDetailToggleEventDetail {
+  rowId: AeGridRowId;
+  /** Index of the row in the current view, -1 when it is not displayed. */
+  rowIndex: number;
+  expanded: boolean;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- pinned rows slice
+
+/** A pinned row: the id of a row of `data`, or a row object of its own. */
+export type AeGridPinnedRow = AeGridRowId | Record<string, unknown>;
+
+/** Rows shown in fixed bands above (`top`) and below (`bottom`) the scrolling rows; at most 50 each. */
+export interface AeGridPinnedRows {
+  top?: AeGridPinnedRow[];
+  bottom?: AeGridPinnedRow[];
 }

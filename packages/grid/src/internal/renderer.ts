@@ -26,6 +26,8 @@ interface CellRec {
   sel: boolean | null;
   /** Cell editing: whether the element carries `aria-readonly="true"`. */
   readOnly: boolean;
+  /** Server-side rows slice: whether the element carries `aria-busy="true"` (its row is not loaded). */
+  busy: boolean;
 }
 
 interface RowRec {
@@ -45,6 +47,8 @@ interface RowRec {
   cells: Map<string, CellRec>;
   /** The single cell of a non-data row. */
   full: HTMLElement | null;
+  /** Server-side rows slice: the row is a placeholder for a row that is not loaded. */
+  busy: boolean;
 }
 
 export type HitPart = 'cell' | 'resize' | 'check';
@@ -115,6 +119,7 @@ export class Renderer {
       selected: null,
       cells: new Map(),
       full: null,
+      busy: false,
     };
   }
 
@@ -141,6 +146,7 @@ export class Renderer {
         indicator: null,
         sel: null,
         readOnly: false,
+        busy: false,
       };
       if (special === 'select') {
         const check = document.createElement('span');
@@ -276,9 +282,27 @@ export class Renderer {
     return added;
   }
 
+  /** Server-side rows slice: mark a row as a placeholder for a row that is not loaded, or not. */
+  private setBusy(row: RowRec, busy: boolean): void {
+    if (busy === row.busy) return;
+    row.busy = busy;
+    row.el.classList.toggle('loading-row', busy);
+    if (busy) row.el.setAttribute('aria-busy', 'true');
+    else row.el.removeAttribute('aria-busy');
+  }
+
   private fillRow(row: RowRec, state: RenderState): void {
     const source = row.source;
+    // Server-side rows slice: a row that is not here yet keeps its cells (no layout shift); they
+    // are empty, say so with `aria-busy`, and show a skeleton.
+    const busy = source >= 0 && !state.source.isLoaded(source);
+    this.setBusy(row, busy);
     for (const rec of row.cells.values()) {
+      if (busy !== rec.busy) {
+        rec.busy = busy;
+        if (busy) rec.el.setAttribute('aria-busy', 'true');
+        else rec.el.removeAttribute('aria-busy');
+      }
       if (rec.check) {
         rec.check.setAttribute('aria-checked', row.selected ? 'true' : 'false');
         continue;
@@ -340,6 +364,7 @@ export class Renderer {
       row.el.removeAttribute('aria-selected');
       row.el.classList.remove('selected');
       row.selected = null;
+      this.setBusy(row, false);
       row.kind = kind;
       row.viewIndex = viewIndex;
       row.source = -1;

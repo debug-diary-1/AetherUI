@@ -377,7 +377,8 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
           key,
           value: col.type === 'boolean' ? key === 1 : key,
           label: (text || String(key)).slice(0, MAX_LABEL),
-          detail: format.format(result.counts[i]),
+          // Server-side rows slice: a negative count is "not known" and shows nothing.
+          detail: result.counts[i] >= 0 ? format.format(result.counts[i]) : '',
           checked: false,
         });
       }
@@ -387,20 +388,23 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       } else {
         items.sort((a, b) => (a.key as number) - (b.key as number));
       }
-      if (result.blanks > 0) {
+      if (result.blanks !== 0) {
         items.unshift({
           key: null,
           value: null,
           label: '(Blanks)',
-          detail: format.format(result.blanks),
+          detail: result.blanks > 0 ? format.format(result.blanks) : '',
           checked: false,
         });
       }
       all = items;
       truncated = result.distinct > result.values.length;
-      note.textContent = truncated
-        ? `Too many values: the ${format.format(result.values.length)} most frequent of ${format.format(result.distinct)} are listed. Only checked values are kept.`
-        : '';
+      note.textContent = !truncated
+        ? ''
+        : Number.isFinite(result.distinct)
+          ? `Too many values: the ${format.format(result.values.length)} most frequent of ${format.format(result.distinct)} are listed. Only checked values are kept.`
+          : // Server-side rows slice: the server sent a part of the values and no total.
+            `Too many values: ${format.format(result.values.length)} are listed. Only checked values are kept.`;
       note.hidden = !truncated;
       resetChecks();
       showVisible();

@@ -75,19 +75,34 @@ export interface WalkResult {
   stopped: boolean;
 }
 
+/**
+ * Server-side rows slice: the stretches of a block's rows that can be read. All of it, unless the
+ * view says that only some rows are loaded; rows that are not are left out of copies and exports,
+ * and are never walked (a block can span millions of them).
+ */
+function readable(snapshot: CellSnapshot, block: Block): Array<[number, number]> {
+  return snapshot.view.loadedSpans
+    ? snapshot.view.loadedSpans(block.top, block.bottom)
+    : [[block.top, block.bottom]];
+}
+
 /** Feed every data row of the snapshot to the sink, synchronously. Only for small snapshots. */
 export function walkSync(snapshot: CellSnapshot, sink: RowSink, maxRows = Infinity): WalkResult {
   let rows = 0;
   for (const block of snapshot.blocks) {
-    for (let v = block.top; v <= block.bottom; v++) {
-      let sourceIndex = snapshot.view.sourceAt(v);
-      if (sourceIndex < 0) {
-        // Rows that are not data rows have cells only when the snapshot describes them.
-        if (!snapshot.summary || !snapshot.summary(v, block)) continue;
-        sourceIndex = SUMMARY_ROW;
+    for (const [top, bottom] of readable(snapshot, block)) {
+      for (let v = top; v <= bottom; v++) {
+        let sourceIndex = snapshot.view.sourceAt(v);
+        if (sourceIndex < 0) {
+          // Rows that are not data rows have cells only when the snapshot describes them.
+          if (!snapshot.summary || !snapshot.summary(v, block)) continue;
+          sourceIndex = SUMMARY_ROW;
+        }
+        if (rows >= maxRows || sink.row(sourceIndex, block) === false) {
+          return { rows, stopped: true };
+        }
+        rows++;
       }
-      if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
-      rows++;
     }
   }
   return { rows, stopped: false };
@@ -110,21 +125,25 @@ export async function walkChunked(
   for (const block of snapshot.blocks) {
     // Look at the clock about every 320 cells: every 64 rows of 5 columns, every row of a wide grid.
     const every = Math.max(1, Math.floor(320 / Math.max(1, block.cols.length)));
-    for (let v = block.top; v <= block.bottom; v++) {
-      passed++;
-      let sourceIndex = snapshot.view.sourceAt(v);
-      if (sourceIndex < 0) {
-        if (!snapshot.summary || !snapshot.summary(v, block)) continue;
-        sourceIndex = SUMMARY_ROW;
-      }
-      if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
-      rows++;
-      if (++sinceCheck < every) continue;
-      sinceCheck = 0;
-      if (slicer.due) {
-        if (sink.drain) await sink.drain();
-        if (progress) progress(passed);
-        await slicer.pause();
+    for (const [top, bottom] of readable(snapshot, block)) {
+      for (let v = top; v <= bottom; v++) {
+        passed++;
+        let sourceIndex = snapshot.view.sourceAt(v);
+        if (sourceIndex < 0) {
+          if (!snapshot.summary || !snapshot.summary(v, block)) continue;
+          sourceIndex = SUMMARY_ROW;
+        }
+        if (rows >= maxRows || sink.row(sourceIndex, block) === false) {
+          return { rows, stopped: true };
+        }
+        rows++;
+        if (++sinceCheck < every) continue;
+        sinceCheck = 0;
+        if (slicer.due) {
+          if (sink.drain) await sink.drain();
+          if (progress) progress(passed);
+          await slicer.pause();
+        }
       }
     }
   }

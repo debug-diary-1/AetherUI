@@ -24,13 +24,15 @@ import type {
   RowView,
   SortSpec,
 } from './internal/contracts.js';
-import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
+import { REGION_CENTER, ROW_GROUP, ROW_REMOTE_ERROR, ROW_TOTAL } from './internal/contracts.js';
 import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
+import { IdSelection } from './internal/remote.js';
+import type { RemoteLayer } from './internal/remote.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
@@ -64,6 +66,9 @@ import type {
   AeGridPasteEventDetail,
   AeGridPasteOptions,
   AeGridRange,
+  AeGridRemote,
+  AeGridRowsResponse,
+  AeGridFilterValuesResponse,
   AeGridGroupItem,
   AeGridGroupKey,
   AeGridRenderEventDetail,
@@ -156,6 +161,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
+ * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -176,6 +182,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
+ * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
+ * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -226,6 +234,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
+ * @csspart row-error - Message on a row whose block the server failed to deliver
+ * @csspart retry-button - Button on such a row that asks for the rows again
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -281,6 +291,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-editor-invalid-color - Editor outline and message color for an invalid value
  * @cssproperty --ae-grid-editor-message-bg - Background of the validation message
  * @cssproperty --ae-grid-editor-message-fg - Text color of the validation message
+ * @cssproperty --ae-grid-skeleton-color - Color of the placeholder bars in rows that are not loaded yet
+ * @cssproperty --ae-grid-row-error-fg - Text color of a row that could not be loaded
  *
  * @example
  * ```html
@@ -332,6 +344,8 @@ export class AeGrid extends LitElement {
     // --- cell editing
     editMode: { type: String, attribute: 'edit-mode', noAccessor: true },
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
+    // server-side rows slice
+    remote: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -769,13 +783,73 @@ export class AeGrid extends LitElement {
   }
 
   /** What is displayed at an index: a data row, a group row or the grand-total row. */
-  getRowKind(rowIndex: number): 'data' | 'group' | 'total' | null {
+  getRowKind(rowIndex: number): 'data' | 'group' | 'total' | 'error' | null {
     if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) return null;
     const kind = this._view.kindAt(rowIndex);
+    // Server-side rows slice: a row of a block the server failed to deliver.
+    if (kind === ROW_REMOTE_ERROR) return 'error';
     return kind === ROW_GROUP ? 'group' : kind === ROW_TOTAL ? 'total' : 'data';
   }
 
   // ---------------------------------------------------------------- end grouping slice
+
+  // ---------------------------------------------------------------- server-side rows slice
+
+  /** The remote layer (internal/remote.ts) implements everything in this section. */
+  private _remote = this._layers.find((layer) => layer.name === 'remote') as RemoteLayer;
+
+  /**
+   * Server-side rows. `{ rowCount: 10_000_000 }` (or `{ rowCount: null }` when the number of rows
+   * is unknown) makes the grid ask for rows in blocks with `ae-grid-rows-request` instead of
+   * reading `data`; sorting and filtering become the server's work. `null` (default): rows are
+   * local.
+   */
+  get remote(): AeGridRemote | null {
+    return this._remote.config;
+  }
+
+  set remote(value: AeGridRemote | null) {
+    const old = this._remote.config;
+    this._remote.configure(value);
+    this._setSource();
+    this.requestUpdate('remote', old);
+  }
+
+  /**
+   * Server-side rows: answer an `ae-grid-rows-request`. `rows` are the rows from the request's
+   * `startRow` on; `rowCount`, when given, is the number of rows in the whole result. Returns
+   * false, and changes nothing, when the request is outdated (the sort or a filter changed, the
+   * rows were refreshed, the block was dropped) or was answered already.
+   */
+  provideRows(requestId: number, response: AeGridRowsResponse): boolean {
+    return this._remote.provide(requestId, response);
+  }
+
+  /**
+   * Server-side rows: say that an `ae-grid-rows-request` failed. Its rows show the message and a
+   * Retry button. Returns false when the request is outdated.
+   */
+  failRows(requestId: number, message?: string): boolean {
+    return this._remote.fail(requestId, message);
+  }
+
+  /** Server-side rows: forget every loaded row and ask again for the rows on screen. */
+  refreshRows(): void {
+    if (!this._remote.config) return;
+    this._remote.purge();
+    this._pipelineDirty = true;
+    this.requestUpdate();
+  }
+
+  /**
+   * Server-side rows: answer an `ae-grid-filter-values-request` with the distinct values of the
+   * column. Returns false when the request is outdated.
+   */
+  provideFilterValues(requestId: number, response: AeGridFilterValuesResponse): boolean {
+    return this._remote.provideValues(requestId, response);
+  }
+
+  // ---------------------------------------------------------------- end server-side rows slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -908,10 +982,15 @@ export class AeGrid extends LitElement {
   getRowIds(start = 0, end = this._view.rowCount): AeGridRowId[] {
     const out: AeGridRowId[] = [];
     const last = Math.min(this._view.rowCount, Math.floor(end));
-    for (let i = Math.max(0, Math.floor(start)); i < last; i++) {
-      // Grouping slice: group and total rows have no id and are left out.
-      const id = this._rowIdAt(i);
-      if (id !== null) out.push(id);
+    const first = Math.max(0, Math.floor(start));
+    // Server-side rows slice: only loaded rows have ids, and only they are walked.
+    const spans = this._view.loadedSpans?.(first, last - 1) ?? [[first, last - 1]];
+    for (const [from, to] of spans) {
+      for (let i = from; i <= to; i++) {
+        // Grouping slice: group and total rows have no id and are left out.
+        const id = this._rowIdAt(i);
+        if (id !== null) out.push(id);
+      }
     }
     return out;
   }
@@ -1168,8 +1247,14 @@ export class AeGrid extends LitElement {
     const heldId = held && held.source >= 0 ? previous.rowId(held.source) : null;
     const selectedIds =
       this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
-    this._source = createRowSource(this._dataInput, this._rowId);
-    this._pipeline.setSource(this._source);
+    // Server-side rows slice: the remote layer is the source, the pipeline gets nothing to work
+    // on, and rows are selected by id because most of them are not here.
+    const remote = this._remote.source(this._rowId);
+    this._source = remote ?? createRowSource(this._dataInput, this._rowId);
+    this._pipeline.setSource(remote ? createRowSource([], '') : this._source);
+    if (!!remote !== this._selection instanceof IdSelection) {
+      this._selection = remote ? new IdSelection(() => this._source) : new SelectionModel();
+    }
     this._selection.resize(this._source.rowCount);
     if (selectedIds) this._selection.setIds(this._source, selectedIds);
     if (this._pendingSelection && this._source.rowCount > 0) {
@@ -1180,12 +1265,14 @@ export class AeGrid extends LitElement {
     if (activeId !== null) this._activeSource = this._source.indexOfId(activeId);
     if (held) held.source = heldId !== null ? this._source.indexOfId(heldId) : -1;
     const plain =
-      !this._modelsDirty &&
-      this._sort.length === 0 &&
-      !this._quickFilter &&
-      Object.keys(this._filters).length === 0 &&
-      // Grouping slice: a layer that shapes the rows has nothing to show before the pipeline ran.
-      !this._layers.some((layer) => layer.shapesRows?.(this._columns));
+      // Server-side rows slice: the server sorts and filters; its rows are shown as they come.
+      remote !== null ||
+      (!this._modelsDirty &&
+        this._sort.length === 0 &&
+        !this._quickFilter &&
+        Object.keys(this._filters).length === 0 &&
+        // Grouping slice: a layer that shapes the rows has nothing to show before the pipeline ran.
+        !this._layers.some((layer) => layer.shapesRows?.(this._columns)));
     this._pipelineView = null;
     // With sorting or filtering active there is nothing valid to show until the pipeline has run.
     this._view = plain
@@ -1289,6 +1376,15 @@ export class AeGrid extends LitElement {
     };
     // Grouping slice: layers add their part of the query.
     for (const layer of this._layers) layer.extendQuery?.(query, this._columns);
+    // Server-side rows slice: the server answers the query. A changed sort or filter is another
+    // server view, which is another source.
+    const remote = this._remote.run(query, this._rowId);
+    if (remote) {
+      this._source = remote.source;
+      this._pending = null;
+      this._adoptView(remote.view);
+      return;
+    }
     const result = this._pipeline.run(query);
     if (!(result instanceof Promise)) {
       this._pending = null;
@@ -1409,15 +1505,22 @@ export class AeGrid extends LitElement {
   // ---------------------------------------------------------------- selection
 
   private _setSelectedIds(ids: readonly unknown[]): void {
-    const before = this._selection.count ? JSON.stringify(this._selection.indices()) : '[]';
+    const before = this._selectionSignature();
     const list = this._selectionMode === 'single' ? ids.slice(0, 1) : ids;
     if (this._selectionMode === 'none' && ids.length) {
       warn('selectedRowIds needs selectionMode "single" or "multiple"');
       return;
     }
     this._selection.setIds(this._source, list);
-    const after = this._selection.count ? JSON.stringify(this._selection.indices()) : '[]';
+    const after = this._selectionSignature();
     if (before !== after) this._selectionChanged(null, this._selection.count > 0, 'api');
+  }
+
+  /** What is selected, as text: source indices, or row ids for server-side rows. */
+  private _selectionSignature(): string {
+    const selection = this._selection;
+    if (selection instanceof IdSelection) return selection.signature();
+    return selection.count ? JSON.stringify(selection.indices()) : '[]';
   }
 
   private _selectionChanged(
@@ -1472,8 +1575,17 @@ export class AeGrid extends LitElement {
 
   private _toggleAll(source: AeGridChangeSource): void {
     if (this._selectionMode !== 'multiple') return;
-    const all = this._computeHeaderCheck() === 'true';
+    // Server-side rows slice: "all" can only be all loaded rows, so the checkbox is rarely
+    // checked; activating it while anything is selected clears the selection.
+    const all =
+      this._selection instanceof IdSelection
+        ? this._selection.count > 0
+        : this._computeHeaderCheck() === 'true';
     const rows = this._dataView;
+    if (all && this._selection instanceof IdSelection) {
+      if (this._selection.clear()) this._selectionChanged(null, false, source);
+      return;
+    }
     if (this._selection.setRange(rows, 0, rows.rowCount - 1, !all)) {
       this._selectionChanged(null, !all, source);
     }
@@ -1487,7 +1599,10 @@ export class AeGrid extends LitElement {
     const rows = this._dataView;
     const total = rows.rowCount;
     let state: 'true' | 'false' | 'mixed' = 'false';
-    if (this._selection.count > 0 && total > 0) {
+    if (this._selection instanceof IdSelection) {
+      // Server-side rows slice: checked only when every row is loaded and selected.
+      state = this._selection.headerCheck(rows);
+    } else if (this._selection.count > 0 && total > 0) {
       const selected =
         total === this._source.rowCount ? this._selection.count : this._selection.countIn(rows);
       state = selected === 0 ? 'false' : selected >= total ? 'true' : 'mixed';
@@ -1980,7 +2095,9 @@ export class AeGrid extends LitElement {
   private _syncGeometry(): void {
     const layout = this._columns.layout;
     const count = this._view.rowCount;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
+    // Server-side rows slice: while the number of rows is unknown, `aria-rowcount` is -1.
+    const openEnded = this._view.openEnded === true;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
@@ -1991,7 +2108,7 @@ export class AeGrid extends LitElement {
     this._base.style.setProperty('--_hh', `${this._headerHeight + this._headerExtra}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
-    this.setAttribute('aria-rowcount', String(count + 1));
+    this.setAttribute('aria-rowcount', openEnded ? '-1' : String(count + 1));
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
@@ -2064,7 +2181,11 @@ export class AeGrid extends LitElement {
         // Layers call this from afterPaint, inside an update; the next one starts right after it.
         queueMicrotask(() => grid.requestUpdate());
       },
-      distinct: (col, limit) => grid._pipeline.distinct(col, limit),
+      // Server-side rows slice: a source that does not hold all rows asks for the values itself.
+      distinct: (col, limit) =>
+        grid._source.distinct
+          ? grid._source.distinct(col, limit)
+          : grid._pipeline.distinct(col, limit),
       // range selection, clipboard and export slice
       get virtualTop() {
         return grid._scale.virtualTop;
@@ -2124,7 +2245,16 @@ export class AeGrid extends LitElement {
         grid._contentVersion++;
         grid._paint();
       },
+      // server-side rows, master/detail and pinned rows slices
+      get rowIndexBase() {
+        return grid._rowIndexBase;
+      },
     };
+  }
+
+  /** `aria-rowindex` of view row 0: the header is row 1. */
+  private get _rowIndexBase(): number {
+    return 2;
   }
 
   private _text = (sourceIndex: number, col: Col): string =>

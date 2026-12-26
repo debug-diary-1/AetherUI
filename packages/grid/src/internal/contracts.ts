@@ -105,6 +105,12 @@ export interface RowSource {
    * the editing layer, and only for writes the application asked for.
    */
   set?(sourceIndex: number, col: Col, value: unknown): boolean;
+  // ---- server-side rows slice
+  /**
+   * Distinct values of a column when the rows are not all here: the source asks whoever has them.
+   * When present, `GridHost.distinct` goes here instead of to the pipeline.
+   */
+  distinct?(col: Col, limit: number): Promise<DistinctValues | null>;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -112,6 +118,8 @@ export const ROW_DATA = 0;
 /** Grouping slice: a group row and the grand-total row. */
 export const ROW_GROUP = 1;
 export const ROW_TOTAL = 2;
+/** Server-side rows slice: a row of a block the server failed to deliver (message and retry). */
+export const ROW_REMOTE_ERROR = 10;
 
 /**
  * The flattened list of rows the grid shows, after filter, sort and (later) grouping.
@@ -129,6 +137,18 @@ export interface RowView {
   payloadAt?(viewIndex: number): unknown;
   /** Grouping slice: the group structure the pipeline computed for this view, if it grouped. */
   readonly groups?: GroupData;
+  /**
+   * Server-side rows slice: the stretches of view rows `top..bottom` (inclusive pairs, ascending)
+   * whose rows are loaded. Absent: every row is. Code that reads many rows (select all, copy,
+   * export, `getRowIds`) walks these instead of every index, so its work is bounded by what is
+   * loaded and not by the declared row count.
+   */
+  loadedSpans?(top: number, bottom: number): Array<[number, number]>;
+  /**
+   * Server-side rows slice: the number of rows is not known yet (infinite scrolling), so
+   * `aria-rowcount` is -1 as ARIA prescribes.
+   */
+  readonly openEnded?: boolean;
 }
 
 /** One applied column filter, resolved against the column model. */
@@ -432,6 +452,13 @@ export interface GridHost {
   applyUserEdits(
     edits: readonly UserEdit[],
   ): { applied: number; rejected: UserEditRejection[] } | null;
+
+  // ---- server-side rows, master/detail and pinned rows slices
+  /**
+   * `aria-rowindex` of the view row 0: 2 (the header is row 1) plus the rows pinned above the
+   * scrolling rows. The view index of a rendered row is its `aria-rowindex` minus this.
+   */
+  readonly rowIndexBase: number;
 }
 
 // ---- column menus slice
