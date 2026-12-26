@@ -526,36 +526,44 @@ export const gridStyles = css`
     );
   }
 
-  .cell.tree-cell::before {
+  /*
+   * The toggle: an element in the cell's padding, in front of the text. It is as tall as the cell
+   * and 1.625rem wide, which is what a press may hit; the arrow is drawn inside it. A row that
+   * cannot be opened has none.
+   */
+  .tree-toggle {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(
+      var(--ae-grid-cell-padding-x, 0.75rem) + min(var(--_level, 0), 24) *
+        var(--ae-grid-group-indent, 1.25rem) - 0.25rem
+    );
+    width: 1.625rem;
+    cursor: pointer;
+  }
+
+  .tree-toggle::before {
     content: '';
     position: absolute;
     top: 50%;
-    inset-inline-start: calc(
-      var(--ae-grid-cell-padding-x, 0.75rem) + min(var(--_level, 0), 24) *
-        var(--ae-grid-group-indent, 1.25rem) + 0.25rem
-    );
+    inset-inline-start: 0.5rem;
     width: 0.375rem;
     height: 0.375rem;
     border-block-end: 2px solid currentColor;
     border-inline-end: 2px solid currentColor;
     transform: translateY(-50%) rotate(-45deg);
-    cursor: pointer;
   }
 
-  .cell.tree-cell:dir(rtl)::before {
+  .tree-toggle:dir(rtl)::before {
     transform: translateY(-50%) rotate(45deg);
   }
 
-  .cell.tree-cell[data-tree='open']::before {
+  .cell[data-tree='open'] > .tree-toggle::before {
     transform: translateY(-70%) rotate(45deg);
   }
 
-  .cell.tree-cell[data-tree='open']:dir(rtl)::before {
+  .cell[data-tree='open'] > .tree-toggle:dir(rtl)::before {
     transform: translateY(-70%) rotate(-45deg);
-  }
-
-  .cell.tree-cell[data-tree='leaf']::before {
-    content: none;
   }
 
   /* ---- end grouping slice ---- */

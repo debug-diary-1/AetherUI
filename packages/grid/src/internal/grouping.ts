@@ -43,6 +43,7 @@ import type {
 import { ROW_DATA, ROW_GROUP, ROW_TOTAL } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { toBooleanKey, toStringKey } from './pipeline.js';
+import { markTreeCell, pressedTreeToggle, unmarkTreeCell } from './tree-cell.js';
 import { describe, warn } from './warn.js';
 
 export const MAX_GROUP_LEVELS = 8;
@@ -63,8 +64,6 @@ const TOTAL_BAND_ORDER = 100;
 const SHARED_VALUE_WIDTH = 120;
 const MIN_SHARED_LEAD = 40;
 const NONE = 0xffffffff;
-/** CSS pixels in front of a tree cell's text that take a press as "toggle". */
-const TREE_TOGGLE_WIDTH = 26;
 const FN_LABEL: Record<string, MessageKey> = {
   sum: 'aggSum',
   avg: 'aggAvg',
@@ -1004,9 +1003,7 @@ export function groupingLayer(): GroupingLayer {
             // checked on every paint rather than remembered.
             const cell = treeColumn === undefined ? null : h.cellElement(i, treeColumn);
             if (cell) {
-              const value = state === 'leaf' ? 'leaf' : state === '1' ? 'open' : 'closed';
-              if (!cell.classList.contains('tree-cell')) cell.classList.add('tree-cell');
-              if (cell.getAttribute('data-tree') !== value) cell.setAttribute('data-tree', value);
+              markTreeCell(cell, state === 'leaf' ? 'leaf' : state === '1' ? 'open' : 'closed');
               treeSeen.add(cell);
             }
             // Aggregates slice: a row with children shows the aggregates of its subtree in the
@@ -1075,8 +1072,7 @@ export function groupingLayer(): GroupingLayer {
     // Cells that are no longer the tree cell of a rendered tree row lose their marks.
     for (const cell of treeCells) {
       if (treeSeen.has(cell)) continue;
-      cell.classList.remove('tree-cell');
-      cell.removeAttribute('data-tree');
+      unmarkTreeCell(cell);
       treeCells.delete(cell);
     }
     for (const cell of treeSeen) treeCells.add(cell);
@@ -1336,12 +1332,7 @@ export function groupingLayer(): GroupingLayer {
         const cell = h.cellElement(hit.row, hit.col.col.id);
         if (!cell || !locate(hit.row) || d.childCount[locNode] === 0) return false;
         const node = locNode;
-        const box = cell.getBoundingClientRect();
-        const style = getComputedStyle(cell);
-        const padding = parseFloat(style.paddingInlineStart) || 0;
-        const offset =
-          style.direction === 'rtl' ? box.right - event.clientX : event.clientX - box.left;
-        if (offset > padding || offset < padding - TREE_TOGGLE_WIDTH) return false;
+        if (!pressedTreeToggle(cell, event)) return false;
         h.setActive(hit.row, hit.col.col.id, true);
         swallowClick = true;
         window.addEventListener('pointerup', () => setTimeout(() => (swallowClick = false), 0), {

@@ -15,13 +15,12 @@ import { ROW_DATA, ROW_SERVER_GROUP, ROW_SERVER_TOTAL } from './contracts.js';
 import type { MessageKey } from './messages.js';
 import { LOADED } from './server-store.js';
 import type { Level, RowMeta, ServerStore } from './server-store.js';
+import { markTreeCell, pressedTreeToggle, unmarkTreeCell } from './tree-cell.js';
 
 /** Narrowest the label of a group row gets when aggregates follow it. */
 const MIN_LEAD_WIDTH = 160;
 const SHARED_VALUE_WIDTH = 120;
 const MIN_SHARED_LEAD = 40;
-/** CSS pixels in front of a tree cell's text that take a press as "toggle". */
-const TREE_TOGGLE_WIDTH = 26;
 /** The band the total row is shown in: the one the grouping layer uses for its total row. */
 const TOTAL_BAND = 'total';
 const TOTAL_BAND_ORDER = 100;
@@ -254,8 +253,7 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
   function clearTreeCells(keep: Set<HTMLElement> | null): void {
     for (const cell of treeCells) {
       if (keep && keep.has(cell)) continue;
-      cell.classList.remove('tree-cell');
-      cell.removeAttribute('data-tree');
+      unmarkTreeCell(cell);
       treeCells.delete(cell);
     }
   }
@@ -320,9 +318,7 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
           const cell = treeColumn === undefined ? null : h.cellElement(i, treeColumn);
           if (cell) {
             // The renderer resets a cell's classes whenever it lays it out: checked every paint.
-            const value = state === 'leaf' ? 'leaf' : state === '1' ? 'open' : 'closed';
-            if (!cell.classList.contains('tree-cell')) cell.classList.add('tree-cell');
-            if (cell.getAttribute('data-tree') !== value) cell.setAttribute('data-tree', value);
+            markTreeCell(cell, state === 'leaf' ? 'leaf' : state === '1' ? 'open' : 'closed');
             seen.add(cell);
           }
         } else {
@@ -450,12 +446,7 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
       const index = s.locIndex;
       const meta = s.metaAt(level, index);
       if (!meta || meta.kids === 0 || !s.canHold(level)) return false;
-      const box = cell.getBoundingClientRect();
-      const style = getComputedStyle(cell);
-      const padding = parseFloat(style.paddingInlineStart) || 0;
-      const offset =
-        style.direction === 'rtl' ? box.right - event.clientX : event.clientX - box.left;
-      if (offset > padding || offset < padding - TREE_TOGGLE_WIDTH) return false;
+      if (!pressedTreeToggle(cell, event)) return false;
       h.setActive(hit.row, hit.col.col.id, true);
       swallowClick = true;
       window.addEventListener('pointerup', () => setTimeout(() => (swallowClick = false), 0), {

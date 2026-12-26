@@ -11,7 +11,8 @@ import type {
   AeGridRowsRequestEventDetail,
 } from '../src/index';
 import { accessibleNode } from './accessibility';
-import { mount, root, rows } from './helpers';
+import { mount, root, row, rows } from './helpers';
+import { mouseClick as mouse } from './input';
 import {
   saleColumns,
   sales,
@@ -1005,6 +1006,144 @@ describe('ae-grid fourth-round fixes', () => {
       expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
       await frames(grid);
       expect(grid.getPage()?.pageSize).to.equal(page?.pageSize);
+    });
+  });
+
+  describe('the toggle of a tree row', () => {
+    const toggles = (grid: AeGrid) => [
+      ...root(grid).querySelectorAll<HTMLElement>('[part~="tree-toggle"]'),
+    ];
+    const toggleOf = (grid: AeGrid, index: number, column = 'name') =>
+      grid.getCellElement(index, column)?.querySelector<HTMLElement>('[part~="tree-toggle"]') ??
+      null;
+    const centre = (el: HTMLElement): [number, number] => {
+      const r = el.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    };
+    const localTree = (dir: 'ltr' | 'rtl' = 'ltr') =>
+      mount({
+        columns: treeColumns,
+        data: treeTable(4, 2, 3),
+        rowId: 'id',
+        tree: { parentField: 'parent' },
+        dir,
+      });
+
+    for (const dir of ['ltr', 'rtl'] as const) {
+      it(`is an element with a part, in front of the text, that takes the press (${dir})`, async () => {
+        const grid = await localTree(dir);
+        // Every row that can be opened has one; it is the only one in its cell.
+        expect(toggles(grid).length).to.equal(4);
+        const toggle = toggleOf(grid, 1) as HTMLElement;
+        const cell = grid.getCellElement(1, 'name') as HTMLElement;
+        expect(cell.querySelectorAll('[part~="tree-toggle"]').length).to.equal(1);
+        // The row says what is open, not the toggle: it is decoration for assistive technology.
+        expect(toggle.getAttribute('aria-hidden')).to.equal('true');
+        expect((row(grid, 1) as HTMLElement).getAttribute('aria-expanded')).to.equal('false');
+        // As tall as its cell and wide enough to press, between the edge and the text.
+        const box = toggle.getBoundingClientRect();
+        const outer = cell.getBoundingClientRect();
+        expect(Math.round(box.height)).to.equal(Math.round(outer.height));
+        expect(Math.round(box.width)).to.equal(26);
+        const padding = parseFloat(getComputedStyle(cell).paddingInlineStart);
+        const textEdge = dir === 'rtl' ? outer.right - padding : outer.left + padding;
+        expect(Math.round(dir === 'rtl' ? box.left : box.right)).to.equal(Math.round(textEdge));
+        // The element is what a pointer finds there.
+        const [x, y] = centre(toggle);
+        expect(root(grid).elementFromPoint(x, y) === toggle).to.equal(true);
+        await mouse(x, y);
+        await grid.whenIdle();
+        expect((row(grid, 1) as HTMLElement).getAttribute('aria-expanded')).to.equal('true');
+        expect(grid.rowCount).to.equal(6);
+        expect(cell.getAttribute('data-tree')).to.equal('open');
+        // A press on the text of the cell selects nothing open or closed.
+        const inText = dir === 'rtl' ? textEdge - 12 : textEdge + 12;
+        await mouse(inText, y);
+        await grid.whenIdle();
+        expect(grid.rowCount).to.equal(6);
+        const again = toggleOf(grid, 1) as HTMLElement;
+        await mouse(...centre(again));
+        await grid.whenIdle();
+        expect(grid.rowCount).to.equal(4);
+      });
+    }
+
+    it('leaves have none, and none is left behind when rows are recycled or the tree ends', async () => {
+      const grid = await localTree();
+      grid.expandAll();
+      await grid.whenIdle();
+      // 4 top rows, 8 children, 16 leaves: the rendered rows that can be opened have a toggle.
+      const expected = () => rows(grid).filter((el) => el.hasAttribute('aria-expanded')).length;
+      expect(expected()).to.be.greaterThan(3);
+      expect(toggles(grid).length).to.equal(expected());
+      for (const el of rows(grid)) {
+        const cell = el.querySelector<HTMLElement>('[data-column-id="name"]') as HTMLElement;
+        const count = cell.querySelectorAll('[part~="tree-toggle"]').length;
+        expect(count).to.equal(el.hasAttribute('aria-expanded') ? 1 : 0);
+      }
+      // Scrolling gives the row elements to other rows.
+      grid.scrollToRow(27);
+      await grid.whenIdle();
+      expect(toggles(grid).length).to.equal(expected());
+      grid.scrollToRow(0);
+      await grid.whenIdle();
+      expect(toggles(grid).length).to.equal(expected());
+      // The text of a tree cell is the value alone.
+      expect(grid.getCellElement(0, 'name')?.textContent).to.equal('Node n0');
+      grid.tree = null;
+      await grid.whenIdle();
+      expect(toggles(grid).length).to.equal(0);
+    });
+
+    it('can be styled from the page', async () => {
+      const style = document.createElement('style');
+      style.textContent =
+        'ae-grid.styled-toggle::part(tree-toggle) { background-color: rgb(1, 2, 3); }';
+      document.head.appendChild(style);
+      try {
+        const grid = await localTree();
+        grid.classList.add('styled-toggle');
+        const toggle = toggleOf(grid, 0) as HTMLElement;
+        expect(getComputedStyle(toggle).backgroundColor).to.equal('rgb(1, 2, 3)');
+      } finally {
+        style.remove();
+      }
+    });
+
+    it('a tree and a pivot from a server have the same element', async () => {
+      const tree = await serverGrid(treeTable(5, 2, 3), { tree: true }, { columns: treeColumns });
+      expect(toggles(tree.grid).length).to.equal(5);
+      const toggle = toggleOf(tree.grid, 2) as HTMLElement;
+      expect(toggle.getAttribute('aria-hidden')).to.equal('true');
+      await mouse(...centre(toggle));
+      await settle(tree.grid, tree.server);
+      expect((row(tree.grid, 2) as HTMLElement).getAttribute('aria-expanded')).to.equal('true');
+      expect(tree.grid.rowCount).to.equal(7);
+      // Rows 3 and 4 are its children and can be opened; opened, their children are leaves.
+      tree.grid.setRowExpanded(3, true);
+      await settle(tree.grid, tree.server);
+      expect(toggleOf(tree.grid, 3) === null).to.equal(false);
+      expect(toggleOf(tree.grid, 4) === null).to.equal(true);
+      await expect(tree.grid).to.be.accessible();
+      tree.grid.remove();
+
+      const pivot = await serverGrid(
+        sales(600),
+        { pivot: true },
+        {
+          pivot: {
+            rows: [{ column: 'region' }, { column: 'country' }],
+            values: [{ column: 'qty', aggregate: 'sum' }],
+          },
+        },
+      );
+      const first = toggleOf(pivot.grid, 0, 'pivot:rows') as HTMLElement;
+      expect(first === null).to.equal(false);
+      await mouse(...centre(first));
+      await settle(pivot.grid, pivot.server);
+      expect((row(pivot.grid, 0) as HTMLElement).getAttribute('aria-expanded')).to.equal('true');
+      // The countries of the region cannot be opened.
+      expect(toggleOf(pivot.grid, 1, 'pivot:rows') === null).to.equal(true);
     });
   });
 });
