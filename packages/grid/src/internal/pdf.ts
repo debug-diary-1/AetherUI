@@ -1,13 +1,17 @@
 /**
- * PDF export slice: a PDF writer with no dependency. Pages of a table with real text (the two
- * standard fonts every reader has, Helvetica and Helvetica-Bold, in the WinAnsi encoding), built
- * row by row: a page's content is finished, deflated with the platform's `CompressionStream` and
- * kept as bytes before the next one is started, so the file never exists as one string. No DOM,
- * so it also runs outside a browser. See INTERNALS.md, "PDF export".
+ * PDF export slice: a PDF writer with no dependency. Pages of a table with real text, built row
+ * by row: a page's content is finished, deflated with the platform's `CompressionStream` and
+ * kept as bytes before the next one is started, so the file never exists as one string. The text
+ * is in the two standard fonts every reader has (Helvetica and Helvetica-Bold, in the WinAnsi
+ * encoding), or in a font the page supplies, of which the glyphs in use are embedded (see
+ * `pdf-font.ts`). A tagged file also says what its content is: a table of rows of header and
+ * data cells. No DOM, so it also runs outside a browser. See INTERNALS.md, "PDF export".
  */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import { SUMMARY_ROW, cellValue, formattedText, rawText } from './cell-io.js';
+import { Slicer } from './chunked.js';
 import { BlockSpans } from './export-extras.js';
+import type { PdfFont } from './pdf-font.js';
 
 // ---------------------------------------------------------------- text
 
@@ -29,6 +33,31 @@ const HYPHEN = 0x2d;
 const ELLIPSIS = 0x85;
 const LINE_BREAK = 0x0a;
 
+/** Characters that are not shown: direction marks, zero-width characters, variation selectors. */
+function hidden(point: number): boolean {
+  return (
+    (point >= 0x200b && point <= 0x200f) ||
+    (point >= 0x202a && point <= 0x202e) ||
+    (point >= 0x2060 && point <= 0x2069) ||
+    (point >= 0xfe00 && point <= 0xfe0f) ||
+    (point >= 0xe0100 && point <= 0xe01ef) ||
+    point === 0x61c ||
+    point === 0xfeff ||
+    point === 0x2028 ||
+    point === 0x2029
+  );
+}
+
+/** What stands in for a character a font does not have: a space, a hyphen, a slash, or 0 for nothing. */
+function standIn(point: number): number {
+  if (point >= 0x2000 && point <= 0x200a) return SPACE;
+  if (point === 0xa0 || point === 0x202f || point === 0x205f || point === 0x3000) return SPACE;
+  if (point === 0x1680) return SPACE;
+  if (point === 0x2212 || (point >= 0x2010 && point <= 0x2012)) return HYPHEN;
+  if (point === 0x2044 || point === 0x2215) return 0x2f;
+  return 0;
+}
+
 /**
  * WinAnsi code of a character: its own code in Windows-1252; a space for every Unicode space; a
  * hyphen-minus for the minus sign and the other hyphens; -1 for characters that are not shown
@@ -41,62 +70,272 @@ function winAnsi(point: number): number {
   if (point <= 0xff) return point === 0xad ? -1 : point;
   const high = HIGH[point];
   if (high !== undefined) return high;
-  if (point >= 0x2000 && point <= 0x200a) return SPACE;
-  if (point === 0x202f || point === 0x205f || point === 0x3000 || point === 0x1680) return SPACE;
-  if (point === 0x2212 || (point >= 0x2010 && point <= 0x2012)) return HYPHEN;
-  if (point === 0x2044 || point === 0x2215) return 0x2f;
-  if (
-    (point >= 0x200b && point <= 0x200f) ||
-    (point >= 0x202a && point <= 0x202e) ||
-    (point >= 0x2060 && point <= 0x2069) ||
-    point === 0x61c ||
-    point === 0xfeff ||
-    point === 0x2028 ||
-    point === 0x2029
-  ) {
-    return -1;
+  const other = standIn(point);
+  if (other !== 0) return other;
+  return hidden(point) ? -1 : -2;
+}
+
+/**
+ * Scripts that need a shaping engine or the bidirectional algorithm to be drawn as they are
+ * written: Hebrew, Arabic and the other right-to-left scripts, the Indic scripts, Thai, Lao,
+ * Tibetan, Myanmar, Khmer and Mongolian. The export has neither: their characters are drawn one
+ * glyph each (a run from right to left turned round as a whole) and counted, so that the person
+ * who exports is told.
+ */
+function unshaped(point: number): boolean {
+  if (point < 0x590) return false;
+  return (
+    point <= 0x109f ||
+    (point >= 0x1780 && point <= 0x18af) ||
+    (point >= 0xa800 && point <= 0xaadf && !(point >= 0xa960 && point <= 0xa97f)) ||
+    (point >= 0xfb1d && point <= 0xfdff) ||
+    (point >= 0xfe70 && point <= 0xfeff) ||
+    (point >= 0x10800 && point <= 0x10fff) ||
+    (point >= 0x11000 && point <= 0x11fff) ||
+    (point >= 0x1e800 && point <= 0x1efff)
+  );
+}
+
+/** Letters that are written from right to left. */
+function rightToLeft(point: number): boolean {
+  return (
+    (point >= 0x590 && point <= 0x8ff) ||
+    (point >= 0xfb1d && point <= 0xfdff) ||
+    (point >= 0xfe70 && point <= 0xfeff) ||
+    (point >= 0x10800 && point <= 0x10fff) ||
+    (point >= 0x1e800 && point <= 0x1efff)
+  );
+}
+
+/** How a character takes part in a run of right-to-left text: a letter of it, a digit, or between. */
+const RUN_LETTER = 1;
+const RUN_DIGIT = 2;
+const RUN_BETWEEN = 3;
+/** Between letters like any punctuation, but part of a number when it stands between digits. */
+const RUN_IN_NUMBER = 4;
+const MIRRORED = '()[]{}<>';
+
+function runKind(point: number): number {
+  if (rightToLeft(point)) return RUN_LETTER;
+  if (point >= 0x30 && point <= 0x39) return RUN_DIGIT;
+  if (point === 0x2c || point === 0x2e || point === 0x2d || point === 0x2f || point === 0x3a) {
+    return RUN_IN_NUMBER;
   }
-  return -2;
+  // Spaces and the punctuation of ASCII and Latin-1 go with the letters around them.
+  if (point === SPACE || point === 0xa0) return RUN_BETWEEN;
+  if (point < 0x30 || (point >= 0x3a && point <= 0x40)) return RUN_BETWEEN;
+  if ((point >= 0x5b && point <= 0x60) || (point >= 0x7b && point <= 0x7e)) return RUN_BETWEEN;
+  return 0;
 }
 
 /** Longest text of one cell that is looked at; the rest could not be shown in a cell anyway. */
 const MAX_CELL_CHARS = 4000;
 
-/** Text as the fonts can draw it: one character per byte of the WinAnsi encoding. */
+/**
+ * One font of the file: how a character becomes a code of the text, how wide a code is, and how
+ * codes are written. Encoded text is a string whose characters are those codes; code 10 is a
+ * line break in every face.
+ */
+interface Face {
+  /** Width of a code in thousandths of the font size, by code. */
+  readonly widths: ArrayLike<number>;
+  readonly space: number;
+  /** The codes that end a text that was cut. */
+  readonly dots: string;
+  /** The code written for a character the font does not have. */
+  readonly missing: number;
+  /** A font of the page: its characters are counted when their script needs shaping. */
+  readonly embedded: PdfFont | null;
+  /** Bold is drawn with this face by thickening the strokes of the regular font. */
+  readonly thicken: boolean;
+  /** The code of a character; -1: not shown; -2: the font does not have it. */
+  code(point: number): number;
+  /** Encoded text as an operand of a text operator. */
+  show(text: string): string;
+}
+
+function standardFace(bold: boolean): Face {
+  const source = bold ? BOLD_WIDTHS : WIDTHS;
+  const widths: number[] = [];
+  for (let code = 0; code < 256; code++) widths.push(code < SPACE ? 0 : source[code - SPACE]);
+  return {
+    widths,
+    space: SPACE,
+    dots: String.fromCharCode(ELLIPSIS),
+    missing: 0x3f,
+    embedded: null,
+    thicken: false,
+    code: winAnsi,
+    show: literal,
+  };
+}
+
+const HEX = '0123456789ABCDEF';
+
+function embeddedFace(font: PdfFont, thicken: boolean): Face {
+  // The glyphs the layout itself needs come first; a font without one of them does without.
+  const space = Math.max(0, font.code(SPACE));
+  const question = Math.max(0, font.code(0x3f));
+  const ellipsis = font.code(0x2026);
+  const period = font.code(0x2e);
+  const dots =
+    ellipsis >= 0
+      ? String.fromCharCode(ellipsis)
+      : period >= 0
+        ? String.fromCharCode(period, period, period)
+        : '';
+  // For text from right to left: what every code is to such a run, and the mirror image of a
+  // bracket. Nothing of it is looked at until a right-to-left letter has been met.
+  const kinds: number[] = [];
+  const mirror = new Map<number, number>();
+  const opening = new Set<number>();
+  const closing = new Set<number>();
+  let anyRightToLeft = false;
+  const note = (point: number, code: number): void => {
+    if (kinds[code] !== undefined) return;
+    const kind = runKind(point);
+    kinds[code] = kind;
+    if (kind === RUN_LETTER) anyRightToLeft = true;
+    const at = MIRRORED.indexOf(String.fromCharCode(point));
+    if (at >= 0 && point < 0x80) {
+      (at & 1 ? closing : opening).add(code);
+      const other = font.code(MIRRORED.charCodeAt(at ^ 1));
+      if (other >= 0) {
+        mirror.set(code, other);
+        mirror.set(other, code);
+        (at & 1 ? opening : closing).add(other);
+        kinds[other] = RUN_BETWEEN;
+      }
+    }
+  };
+  /**
+   * A line in the order it is drawn, from left to right: a run of right-to-left letters, with
+   * the spaces, digits and punctuation between them, is turned round, and the numbers in it
+   * are turned back. This is not the bidirectional algorithm: a line that mixes both directions
+   * keeps the order of its parts from left to right.
+   */
+  const visual = (text: string): string => {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      if (kinds[text.charCodeAt(i)] !== RUN_LETTER) {
+        out += text[i++];
+        continue;
+      }
+      let end = i;
+      for (let k = i + 1; k < text.length; k++) {
+        const kind = kinds[text.charCodeAt(k)];
+        if (kind === RUN_LETTER) end = k;
+        else if (kind === undefined || kind === 0) break;
+      }
+      // A bracket that was opened inside the run is closed with it.
+      let open = 0;
+      for (let k = i; k <= end; k++) {
+        const code = text.charCodeAt(k);
+        if (opening.has(code)) open++;
+        else if (closing.has(code) && open > 0) open--;
+      }
+      while (open > 0 && end + 1 < text.length && closing.has(text.charCodeAt(end + 1))) {
+        end++;
+        open--;
+      }
+      let digits = '';
+      for (let k = end; k >= i; k--) {
+        const code = text.charCodeAt(k);
+        const kind = kinds[code];
+        if (
+          kind === RUN_DIGIT ||
+          (kind === RUN_IN_NUMBER && digits !== '' && kinds[text.charCodeAt(k - 1)] === RUN_DIGIT)
+        ) {
+          digits = text[k] + digits;
+          continue;
+        }
+        out += digits;
+        digits = '';
+        const other = mirror.get(code);
+        out += other === undefined ? text[k] : String.fromCharCode(other);
+      }
+      out += digits;
+      i = end + 1;
+    }
+    return out;
+  };
+  note(SPACE, space);
+  return {
+    widths: font.widths,
+    space,
+    dots,
+    missing: question,
+    embedded: font,
+    thicken,
+    code(point: number): number {
+      if (point < SPACE) return point === 0x09 ? space : -1;
+      if ((point >= 0x7f && point < 0xa0) || point === 0xad || hidden(point)) return -1;
+      let code = font.code(point);
+      if (code < 0) {
+        const other = standIn(point);
+        if (other === SPACE) return space;
+        if (other === 0) return -2;
+        code = font.code(other);
+        if (code >= 0) note(other, code);
+        return code;
+      }
+      note(point, code);
+      return code;
+    },
+    show(text: string): string {
+      const drawn = anyRightToLeft ? visual(text) : text;
+      let out = '<';
+      for (let i = 0; i < drawn.length; i++) {
+        const code = drawn.charCodeAt(i);
+        out += HEX[code >> 12] + HEX[(code >> 8) & 15] + HEX[(code >> 4) & 15] + HEX[code & 15];
+      }
+      return `${out}>`;
+    },
+  };
+}
+
+/** Text as a face can draw it: one code per character. */
 class Encoder {
   /** Characters written as `?` because the fonts do not have them. */
   replaced = 0;
+  /** Characters of scripts that need shaping, written as one glyph each. */
+  unshaped = 0;
 
   /** `breaks`: keep line breaks (as code 10) instead of turning them into spaces. */
-  encode(input: string, breaks: boolean): string {
+  encode(input: string, breaks: boolean, face: Face): string {
     let text = input.length > MAX_CELL_CHARS ? input.slice(0, MAX_CELL_CHARS) : input;
-    let plain = true;
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i);
-      if (code < SPACE || code > 0x7e) {
-        plain = false;
-        break;
+    if (!face.embedded) {
+      let plain = true;
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (code < SPACE || code > 0x7e) {
+          plain = false;
+          break;
+        }
       }
+      if (plain) return text;
     }
-    if (plain) return text;
-    // A letter and its combining accent become the one character the encoding has.
+    // A letter and its combining accent become the one character the font has.
     if (/[\u0300-\u036f]/.test(text)) text = text.normalize('NFC');
     let out = '';
     for (let i = 0; i < text.length; i++) {
       let point = text.charCodeAt(i);
       if (point === 0x0a || point === 0x0d) {
         if (point === 0x0d && text.charCodeAt(i + 1) === 0x0a) i++;
-        out += breaks ? '\n' : ' ';
+        out += breaks ? '\n' : String.fromCharCode(face.space);
         continue;
       }
       if (point >= 0xd800 && point <= 0xdbff && i + 1 < text.length) {
         point = text.codePointAt(i) as number;
         if (point > 0xffff) i++;
       }
-      const code = winAnsi(point);
-      if (code >= 0) out += String.fromCharCode(code);
-      else if (code === -2) {
-        out += '?';
+      const code = face.code(point);
+      if (code >= 0) {
+        out += String.fromCharCode(code);
+        if (face.embedded && point >= 0x590 && unshaped(point)) this.unshaped++;
+      } else if (code === -2) {
+        out += String.fromCharCode(face.missing);
         this.replaced++;
       }
     }
@@ -105,39 +344,36 @@ class Encoder {
 }
 
 /** Width of encoded text in thousandths of the font size. */
-function measure(text: string, bold: boolean): number {
-  const widths = bold ? BOLD_WIDTHS : WIDTHS;
+function measure(text: string, face: Face): number {
+  const widths = face.widths;
   let width = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code >= SPACE) width += widths[code - SPACE];
-  }
+  for (let i = 0; i < text.length; i++) width += widths[text.charCodeAt(i)] || 0;
   return width;
 }
 
 /** The longest start of `text` that fits `limit` (thousandths), with an ellipsis when it is cut. */
-function fitText(text: string, bold: boolean, limit: number): string {
-  const widths = bold ? BOLD_WIDTHS : WIDTHS;
+function fitText(text: string, face: Face, limit: number): string {
+  const widths = face.widths;
   let width = 0;
   for (let i = 0; i < text.length; i++) {
-    width += widths[text.charCodeAt(i) - SPACE] || 0;
+    width += widths[text.charCodeAt(i)] || 0;
     if (width <= limit) continue;
-    const dots = widths[ELLIPSIS - SPACE];
+    const dots = measure(face.dots, face);
     let end = i;
-    width -= widths[text.charCodeAt(i) - SPACE] || 0;
+    width -= widths[text.charCodeAt(i)] || 0;
     while (end > 0 && width + dots > limit) {
       end--;
-      width -= widths[text.charCodeAt(end) - SPACE] || 0;
+      width -= widths[text.charCodeAt(end)] || 0;
     }
-    while (end > 0 && text.charCodeAt(end - 1) === SPACE) end--;
-    return dots <= limit ? text.slice(0, end) + String.fromCharCode(ELLIPSIS) : '';
+    while (end > 0 && text.charCodeAt(end - 1) === face.space) end--;
+    return dots <= limit ? text.slice(0, end) + face.dots : '';
   }
   return text;
 }
 
 /** Break encoded text into at most `maxLines` lines that fit `limit`; the last one is cut. */
-function wrapText(text: string, bold: boolean, limit: number, maxLines: number): string[] {
-  const widths = bold ? BOLD_WIDTHS : WIDTHS;
+function wrapText(text: string, face: Face, limit: number, maxLines: number): string[] {
+  const widths = face.widths;
   const lines: string[] = [];
   let start = 0;
   while (start < text.length && lines.length < maxLines) {
@@ -147,10 +383,8 @@ function wrapText(text: string, bold: boolean, limit: number, maxLines: number):
       const at = rest.indexOf('\n');
       const more = at >= 0 && at < rest.length - 1;
       if (at >= 0) rest = rest.slice(0, at);
-      let line = fitText(rest, bold, limit);
-      if (more && line === rest) {
-        line = fitText(`${rest}${String.fromCharCode(ELLIPSIS)}`, bold, limit);
-      }
+      let line = fitText(rest, face, limit);
+      if (more && line === rest) line = fitText(`${rest}${face.dots}`, face, limit);
       lines.push(line);
       break;
     }
@@ -160,9 +394,9 @@ function wrapText(text: string, bold: boolean, limit: number, maxLines: number):
     for (; end < text.length; end++) {
       const code = text.charCodeAt(end);
       if (code === LINE_BREAK) break;
-      width += widths[code - SPACE] || 0;
+      width += widths[code] || 0;
       if (width > limit && end > start) break;
-      if (code === SPACE) space = end;
+      if (code === face.space) space = end;
     }
     if (end >= text.length || text.charCodeAt(end) === LINE_BREAK) {
       lines.push(text.slice(start, end));
@@ -177,7 +411,7 @@ function wrapText(text: string, bold: boolean, limit: number, maxLines: number):
       lines.push(text.slice(start, end));
       start = end;
     }
-    while (text.charCodeAt(start) === SPACE) start++;
+    while (text.charCodeAt(start) === face.space) start++;
   }
   return lines.length > 0 ? lines : [''];
 }
@@ -226,6 +460,19 @@ export const PDF_MIN_SIDE = 144;
 export const PDF_MAX_SIDE = 14400;
 /** Pages a file holds at most; the export stops there and says so. */
 export const PDF_MAX_PAGES = 50_000;
+/**
+ * Cells (rows times columns) up to which a file is tagged unless the options say otherwise: the
+ * structure is an object per cell, which makes a file about four times as large and twice as
+ * slow to write, so a large export gets it only when asked.
+ */
+export const PDF_AUTO_TAGGED_CELLS = 200_000;
+/** Cells up to which a file can be tagged at all; a larger export is always written untagged. */
+export const PDF_MAX_TAGGED_CELLS = 1_000_000;
+/** Rows of one `TBody` of a tagged table: a reader never meets a list of a million children. */
+const BODY_ROWS = 1024;
+/** Objects of one object stream, and the size of text at which it is closed. */
+const STREAM_OBJECTS = 400;
+const STREAM_CHARS = 1 << 16;
 /** With `fit: "width"` the table is made smaller down to this share of its size, then it is split. */
 const MIN_SCALE = 0.5;
 /** Narrowest column, in points before scaling. */
@@ -252,6 +499,11 @@ export interface PdfWriterOptions {
   raw: boolean;
   compress: boolean;
   language: string | undefined;
+  /** The page's fonts for all text and for bold text; null: the standard fonts. */
+  font: PdfFont | null;
+  boldFont: PdfFont | null;
+  /** Write the structure of the content: a table of rows of header and data cells. */
+  tagged: boolean;
   /** The text under a page: its number and the number of pages. */
   pageLabel(page: number, pages: number): string;
   /** Whether a new page starts before this row (the first row of an outermost group). */
@@ -276,6 +528,9 @@ interface Band {
   tx: number;
   ty: number;
   bold: boolean | null;
+  /** Object number of the page, and the structure element of each of its marked contents. */
+  pageId: number;
+  parents: number[];
   /** Top of the vertical line being drawn at each column boundary; -1: none. */
   open: number[];
 }
@@ -303,7 +558,19 @@ interface Cell {
   /** Columns the cell covers (1 unless it is wide). */
   across: number;
   indent: number;
+  /**
+   * In a tagged file: the object number of the cell's structure element, written when the cell
+   * is placed; 0 for text that is not content (a header repeated on a later page).
+   */
+  elem: number;
+  /** The rest of the element's dictionary: its type, its parent and its attributes. */
+  role: string;
 }
+
+/** What `BDC` says about content that is not part of the document's structure. */
+const ARTIFACT = '/Artifact BMC\n';
+const ARTIFACT_HEADER = '/Artifact <</Type /Pagination /Subtype /Header>> BDC\n';
+const ARTIFACT_FOOTER = '/Artifact <</Type /Pagination /Subtype /Footer>> BDC\n';
 
 const ROW_HEAD = 0;
 const ROW_DATA = 1;
@@ -325,11 +592,28 @@ export class PdfWriter implements RowSink {
   /** Byte offset of every object, by object number. */
   private offsets: number[] = [0];
   private nextId = 6;
-  /** Object number of the content of every page, in order. */
+  /** Object number of the content of every page, in order, and of the page itself. */
   private pageContents: number[] = [];
+  private pageIds: number[] = [];
   /** Finished pages that are not deflated yet. */
-  private pending: Array<{ id: number; content: string }> = [];
+  private pending: Array<{ id: number; content: string; pageId: number; parents: number[] }> = [];
   private readonly encoder = new Encoder();
+  /** The faces of regular and of bold text. */
+  private readonly regular: Face;
+  private readonly strong: Face;
+  private readonly tagged: boolean;
+  /** Objects that wait in the open object stream, and the closed streams that wait for `drain()`. */
+  private stream = { id: 0, ids: [] as number[], bodies: [] as string[], chars: 0 };
+  private closed: Array<{ id: number; ids: number[]; bodies: string[] }> = [];
+  /** Per page, the object that lists the structure element of each marked content. */
+  private parentLists: number[] = [];
+  /** Structure elements: the document, its children, and the table being written. */
+  private docElem = 0;
+  private docKids: number[] = [];
+  private tableElem = 0;
+  private tableKids: number[] = [];
+  private bodyElem = 0;
+  private bodyRows: number[] = [];
   private readonly spans: BlockSpans | null;
   private table: Table | null = null;
   /** Distance of the next row from the top of the page. */
@@ -362,12 +646,31 @@ export class PdfWriter implements RowSink {
       }
     }
     this.canDeflate = deflate;
-    this.put(bytesOf('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n'));
+    this.regular = options.font ? embeddedFace(options.font, false) : standardFace(false);
+    this.strong = options.font
+      ? options.boldFont
+        ? embeddedFace(options.boldFont, false)
+        : embeddedFace(options.font, true)
+      : standardFace(true);
+    this.tagged = options.tagged;
+    // Object streams and the cross-reference stream of a tagged file are of PDF 1.5.
+    this.put(bytesOf(`%PDF-${this.tagged ? '1.5' : '1.4'}\n%\u00e2\u00e3\u00cf\u00d3\n`));
+    if (this.tagged) this.docElem = this.nextId++;
   }
 
   /** Characters written as `?` because the fonts do not have them. */
   get replaced(): number {
     return this.encoder.replaced;
+  }
+
+  /** Characters of scripts that need shaping, written as one glyph each. */
+  get unshaped(): number {
+    return this.encoder.unshaped;
+  }
+
+  /** Whether the file says what its content is (a structure tree). */
+  get isTagged(): boolean {
+    return this.tagged;
   }
 
   /** Pages finished or begun. */
@@ -413,6 +716,35 @@ export class PdfWriter implements RowSink {
     this.put(bytesOf('\nendstream\nendobj\n'));
   }
 
+  /**
+   * An object without a stream of its own that is kept in an object stream: the structure
+   * elements of a tagged file, of which there is one per cell, deflate to a tenth together.
+   * Its place is noted as -(stream * 65536 + index) - 1.
+   */
+  private packed(id: number, body: string): void {
+    const stream = this.stream;
+    if (stream.ids.length === 0) stream.id = this.nextId++;
+    this.offsets[id] = -(stream.id * 65536 + stream.ids.length) - 1;
+    stream.ids.push(id);
+    stream.bodies.push(body);
+    stream.chars += body.length;
+    if (stream.ids.length >= STREAM_OBJECTS || stream.chars >= STREAM_CHARS) {
+      this.closed.push(stream);
+      this.stream = { id: 0, ids: [], bodies: [], chars: 0 };
+    }
+  }
+
+  /** The operator that selects the font of regular or bold text at a size. */
+  private fontOp(bold: boolean, size: number): string {
+    const face = bold ? this.strong : this.regular;
+    // Without a bold font of the page, bold is the regular font with its outlines stroked.
+    const shared = !!face.embedded && !this.options.boldFont;
+    if (!shared) return `/F${bold ? 2 : 1} ${num(size)} Tf\n`;
+    return bold
+      ? `/F1 ${num(size)} Tf 2 Tr ${num(size * 0.03)} w 0 G\n`
+      : `/F1 ${num(size)} Tf 0 Tr\n`;
+  }
+
   // ---------------------------------------------------------------- table layout
 
   private layout(block: Block): Table {
@@ -442,6 +774,8 @@ export class PdfWriter implements RowSink {
           tx: 0,
           ty: 0,
           bold: null,
+          pageId: 0,
+          parents: [],
           open: [],
         };
         bands.push(band);
@@ -454,7 +788,8 @@ export class PdfWriter implements RowSink {
     for (const each of bands)
       each.open = Array.from({ length: each.last - each.first + 2 }, () => -1);
     const font = options.fontSize * scale;
-    const encode = (text: string): string => this.encoder.encode(text, false);
+    // Header lines are bold.
+    const encode = (text: string): string => this.encoder.encode(text, false, this.strong);
     const head: string[][] = [];
     if (snapshot.groupLines)
       for (const line of snapshot.groupLines(block)) head.push(line.map(encode));
@@ -496,6 +831,8 @@ export class PdfWriter implements RowSink {
       band.fills = band.lines = band.text = '';
       band.tx = band.ty = 0;
       band.bold = null;
+      band.pageId = this.nextId++;
+      band.parents = [];
       band.open.fill(-1);
     }
     this.y = this.options.margin;
@@ -504,18 +841,31 @@ export class PdfWriter implements RowSink {
     this.started = true;
     if (!this.titled) {
       this.titled = true;
-      const title = this.encoder.encode(this.options.title, false);
+      const title = this.encoder.encode(this.options.title, false, this.strong);
       if (title) {
         const size = this.options.fontSize * 1.4;
         const band = table.bands[0];
         const limit = ((this.options.width - 2 * this.options.margin) / size) * 1000;
-        const text = fitText(title, true, limit);
-        const width = (measure(text, true) / 1000) * size;
+        const text = fitText(title, this.strong, limit);
+        const width = (measure(text, this.strong) / 1000) * size;
         const x = this.options.rtl
           ? this.options.width - this.options.margin - width
           : this.options.margin;
         const baseline = this.options.height - (this.y + size * 0.8);
-        band.text += `/F2 ${num(size)} Tf ${num(x)} ${num(baseline)} Td ${literal(text)} Tj\n`;
+        const shown = `${this.fontOp(true, size)}${num(x)} ${num(baseline)} Td ${this.strong.show(text)} Tj\n`;
+        if (this.tagged) {
+          // The title is the heading of the document.
+          const elem = this.nextId++;
+          band.text += `/H1 <</MCID ${band.parents.length}>> BDC\n${shown}EMC\n`;
+          this.packed(
+            elem,
+            `<</S/H1/P ${this.docElem} 0 R/Pg ${band.pageId} 0 R/K ${band.parents.length}>>`,
+          );
+          band.parents.push(elem);
+          this.docKids.push(elem);
+        } else {
+          band.text += shown;
+        }
         band.tx = x;
         band.ty = baseline;
         this.y += size * 1.6;
@@ -529,8 +879,14 @@ export class PdfWriter implements RowSink {
   private head(): void {
     const table = this.table as Table;
     const cols = table.block.cols;
+    // The header lines are content where the table starts, and a repetition on every later page.
+    const real = this.tagged && !this.headed;
+    const section = real ? this.nextId++ : 0;
+    const lines: number[] = [];
     table.head.forEach((line, index) => {
       const cells: Array<Cell | null> = [];
+      const tr = real ? this.nextId++ : 0;
+      const kids: number[] = [];
       const headers = index === table.head.length - 1 && this.options.headers;
       for (let k = 0; k < cols.length; k++) {
         let across = 1;
@@ -561,10 +917,30 @@ export class PdfWriter implements RowSink {
         }
         const width = table.widths.slice(k, k + across).reduce((sum, each) => sum + each, 0);
         const limit = (Math.max(0, width - 2 * table.padX) / table.font) * 1000;
-        cells.push({ lines: [fitText(line[k], true, limit)], bold: true, across, indent: 0 });
+        const elem = real ? this.nextId++ : 0;
+        if (real) kids.push(elem);
+        cells.push({
+          lines: [fitText(line[k], this.strong, limit)],
+          bold: true,
+          across,
+          indent: 0,
+          elem,
+          role: `/S/TH/P ${tr} 0 R/A<</O/Table/Scope/Column${across > 1 ? `/ColSpan ${across}` : ''}>>`,
+        });
       }
       this.place(cells, ROW_HEAD, null);
+      if (real) {
+        this.packed(tr, `<</S/TR/P ${section} 0 R/K[${kids.map((id) => `${id} 0 R`).join(' ')}]>>`);
+        lines.push(tr);
+      }
     });
+    if (real) {
+      this.packed(
+        section,
+        `<</S/THead/P ${this.tableElem} 0 R/K[${lines.map((id) => `${id} 0 R`).join(' ')}]>>`,
+      );
+      this.tableKids.push(section);
+    }
   }
 
   private endPage(): void {
@@ -577,8 +953,18 @@ export class PdfWriter implements RowSink {
         if (band.open[i] >= 0) this.vertical(band, i, this.y);
       }
       const strokes = band.lines ? `0.5 w 0.72 G\n${band.lines}S\n` : '';
-      const content = `q\n${band.fills}${strokes}BT\n0 g\n${band.text}ET\nQ\n`;
-      this.pending.push({ id: this.nextId++, content });
+      // The bands and rules of the table are decoration, not content.
+      const drawn =
+        this.tagged && (band.fills || strokes)
+          ? `${ARTIFACT}${band.fills}${strokes}EMC\n`
+          : `${band.fills}${strokes}`;
+      const content = `q\n${drawn}BT\n0 g\n${band.text}ET\nQ\n`;
+      this.pending.push({
+        id: this.nextId++,
+        content,
+        pageId: band.pageId,
+        parents: band.parents,
+      });
     }
   }
 
@@ -648,10 +1034,20 @@ export class PdfWriter implements RowSink {
         const innerRight = cellLeft + width - table.padX - (options.rtl ? cell.indent : 0);
         // The header of a column group starts where its columns start.
         const side = kind === ROW_HEAD && cell.across > 1 ? (options.rtl ? 2 : 0) : table.aligns[k];
+        const face = cell.bold ? this.strong : this.regular;
+        let marked = false;
         for (let n = 0; n < cell.lines.length; n++) {
           const line = cell.lines[n];
           if (line === '') continue;
-          const textWidth = (measure(line, cell.bold) / 1000) * table.font;
+          if (this.tagged && !marked) {
+            marked = true;
+            if (cell.elem > 0) {
+              band.text += `/T${kind === ROW_HEAD ? 'H' : 'D'} <</MCID ${band.parents.length}>> BDC\n`;
+            } else {
+              band.text += kind === ROW_HEAD ? ARTIFACT_HEADER : ARTIFACT;
+            }
+          }
+          const textWidth = (measure(line, face) / 1000) * table.font;
           let x = innerLeft;
           if (side === 1) x += Math.max(0, (innerRight - innerLeft - textWidth) / 2);
           else if (side === 2) x = innerRight - textWidth;
@@ -659,13 +1055,24 @@ export class PdfWriter implements RowSink {
             pageHeight - (top + table.padY + table.font * 0.92 + n * table.lineHeight);
           if (band.bold !== cell.bold) {
             band.bold = cell.bold;
-            band.text += `/F${cell.bold ? 2 : 1} ${num(table.font)} Tf\n`;
+            band.text += this.fontOp(cell.bold, table.font);
           }
           const dx = num(x - band.tx);
           const dy = num(baseline - band.ty);
-          band.text += `${dx} ${dy} Td ${literal(line)} Tj\n`;
+          band.text += `${dx} ${dy} Td ${face.show(line)} Tj\n`;
           band.tx += Number(dx);
           band.ty += Number(dy);
+        }
+        if (marked) band.text += 'EMC\n';
+        if (cell.elem > 0) {
+          // The element of the cell: with its content when it has any, on the page it is on.
+          this.packed(
+            cell.elem,
+            marked
+              ? `<<${cell.role}/Pg ${band.pageId} 0 R/K ${band.parents.length}>>`
+              : `<<${cell.role}>>`,
+          );
+          if (marked) band.parents.push(cell.elem);
         }
       }
       const end = band.last - band.first + 1;
@@ -684,12 +1091,39 @@ export class PdfWriter implements RowSink {
   header(block: Block): void {
     if (this.table && this.table.block === block) return;
     this.endPage();
+    this.endTable();
     this.table = this.layout(block);
+    if (this.tagged) this.tableElem = this.nextId++;
     this.remaining = block.cols.map(() => 0);
     this.carry = block.cols.map(() => null);
     this.coveredDown = block.cols.map(() => false);
     this.headed = false;
     this.beginPage();
+  }
+
+  /** Close the rows written since the last `TBody`. */
+  private endBody(): void {
+    if (this.bodyRows.length === 0) return;
+    this.packed(
+      this.bodyElem,
+      `<</S/TBody/P ${this.tableElem} 0 R/K[${this.bodyRows.map((id) => `${id} 0 R`).join(' ')}]>>`,
+    );
+    this.tableKids.push(this.bodyElem);
+    this.bodyRows = [];
+    this.bodyElem = 0;
+  }
+
+  /** Close the structure element of the table being written. */
+  private endTable(): void {
+    if (!this.tagged || this.tableElem === 0) return;
+    this.endBody();
+    this.packed(
+      this.tableElem,
+      `<</S/Table/P ${this.docElem} 0 R/K[${this.tableKids.map((id) => `${id} 0 R`).join(' ')}]>>`,
+    );
+    this.docKids.push(this.tableElem);
+    this.tableKids = [];
+    this.tableElem = 0;
   }
 
   row(sourceIndex: number, block: Block, viewIndex = -1): boolean {
@@ -740,12 +1174,21 @@ export class PdfWriter implements RowSink {
       const shown = options.raw
         ? rawText(snapshot, value, col)
         : formattedText(snapshot, value, col);
-      const text = this.encoder.encode(shown.text, options.wrap);
+      const face = summary ? this.strong : this.regular;
+      const text = this.encoder.encode(shown.text, options.wrap, face);
       const limit = (Math.max(0, width - 2 * table.padX - indent) / table.font) * 1000;
       const lines = options.wrap
-        ? wrapText(text, summary, limit, options.maxLines)
-        : [fitText(text, summary, limit)];
-      const cell: Cell = { lines, bold: summary, across: reach, indent };
+        ? wrapText(text, face, limit, options.maxLines)
+        : [fitText(text, face, limit)];
+      const cell: Cell = { lines, bold: summary, across: reach, indent, elem: 0, role: '' };
+      if (this.tagged) {
+        cell.elem = this.nextId++;
+        // The row's element takes the number after its cells: see below.
+        cell.role =
+          down > 1 || across > 1
+            ? `/A<</O/Table${down > 1 ? `/RowSpan ${down}` : ''}${across > 1 ? `/ColSpan ${across}` : ''}>>`
+            : '';
+      }
       cells.push(cell);
       this.remaining[k] = down - 1;
       this.carry[k] = down > 1 ? cell : null;
@@ -765,15 +1208,30 @@ export class PdfWriter implements RowSink {
       }
       this.endPage();
       this.beginPage();
-      // A merged cell that goes on from the page before shows its text again at the top.
+      // A merged cell that goes on from the page before shows its text again at the top: a
+      // repetition for the eye, not a second cell.
       for (let k = 0; k < cols.length; k++) {
-        if (cells[k] === null && this.coveredDown[k] && this.carry[k]) {
-          cells[k] = this.carry[k];
+        const carried = this.carry[k];
+        if (cells[k] === null && this.coveredDown[k] && carried) {
+          cells[k] = { ...carried, elem: 0 };
           this.coveredDown[k] = false;
         }
       }
     }
+    if (this.tagged) {
+      const tr = this.nextId++;
+      if (this.bodyElem === 0) this.bodyElem = this.nextId++;
+      let kids = '';
+      for (const cell of cells) {
+        if (!cell || cell.elem === 0) continue;
+        cell.role = `/S/TD/P ${tr} 0 R${cell.role}`;
+        kids += `${kids ? ' ' : ''}${cell.elem} 0 R`;
+      }
+      this.packed(tr, `<</S/TR/P ${this.bodyElem} 0 R/K[${kids}]>>`);
+      this.bodyRows.push(tr);
+    }
     this.place(cells, summary ? ROW_SUMMARY : ROW_DATA, below);
+    if (this.bodyRows.length >= BODY_ROWS) this.endBody();
     this.dataRows++;
     return true;
   }
@@ -782,7 +1240,10 @@ export class PdfWriter implements RowSink {
   async drain(): Promise<void> {
     const pending = this.pending;
     this.pending = [];
+    // Deflating is work of this thread too: it gives way like the walk over the rows does.
+    const slicer = new Slicer(undefined, 6);
     for (const page of pending) {
+      if (slicer.due) await slicer.pause();
       const raw = bytesOf(page.content);
       if (this.canDeflate) {
         const packed = await deflate(raw);
@@ -791,50 +1252,164 @@ export class PdfWriter implements RowSink {
         this.object(page.id, `<< /Length ${raw.length} >>`, raw);
       }
       this.pageContents.push(page.id);
+      this.pageIds.push(page.pageId);
+      if (this.tagged) {
+        const list = this.nextId++;
+        this.packed(list, `[${page.parents.map((id) => `${id} 0 R`).join(' ')}]`);
+        this.parentLists.push(list);
+      }
+    }
+    await this.drainStreams(slicer);
+  }
+
+  /** Write the object streams that are closed. */
+  private async drainStreams(slicer: Slicer): Promise<void> {
+    const closed = this.closed;
+    this.closed = [];
+    for (const stream of closed) {
+      if (slicer.due) await slicer.pause();
+      // First the number and the offset of every object, then the objects.
+      let index = '';
+      let at = 0;
+      for (let i = 0; i < stream.ids.length; i++) {
+        index += `${stream.ids[i]} ${at} `;
+        at += stream.bodies[i].length + 1;
+      }
+      const raw = bytesOf(`${index}\n${stream.bodies.join('\n')}\n`);
+      const head = `/Type /ObjStm /N ${stream.ids.length} /First ${index.length + 1}`;
+      if (this.canDeflate) {
+        const packed = await deflate(raw);
+        this.object(
+          stream.id,
+          `<< ${head} /Length ${packed.length} /Filter /FlateDecode >>`,
+          packed,
+        );
+      } else {
+        this.object(stream.id, `<< ${head} /Length ${raw.length} >>`, raw);
+      }
+    }
+  }
+
+  /** A stream object, deflated when the platform can. */
+  private async streamObject(id: number, entries: string, raw: Uint8Array): Promise<void> {
+    if (this.canDeflate) {
+      const packed = await deflate(raw);
+      this.object(id, `<< ${entries} /Length ${packed.length} /Filter /FlateDecode >>`, packed);
+    } else {
+      this.object(id, `<< ${entries} /Length ${raw.length} >>`, raw);
     }
   }
 
   /**
-   * Close the last page and write the page tree, the fonts and the cross-reference table. A file
-   * of tens of thousands of pages has as many footers and page objects, so this is sliced too:
-   * `pause` is asked after every few hundred objects and yields when the slice is used up.
+   * The objects of a font of the page: the composite font the text selects (object `id`), the
+   * font of its glyphs, its description, the glyphs in use as a TrueType font of their own, and
+   * the map from the codes of the text back to characters, which is what makes the text of the
+   * file text that can be searched and copied.
+   */
+  private async embed(
+    id: number,
+    font: PdfFont,
+    tag: string,
+    breathe: (index: number) => Promise<void>,
+    pause?: () => Promise<void> | null,
+  ): Promise<void> {
+    const program = await font.subset(pause);
+    const points = font.points();
+    const name = `${tag}+${font.name}`;
+    const file = this.nextId++;
+    await this.streamObject(file, `/Length1 ${program.length}`, program);
+    const descriptor = this.nextId++;
+    this.object(
+      descriptor,
+      `<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [${font.box.join(' ')}] /ItalicAngle ${font.italicAngle} /Ascent ${font.ascent} /Descent ${font.descent} /CapHeight ${font.capHeight} /StemV 80 /FontFile2 ${file} 0 R >>`,
+    );
+    const descendant = this.nextId++;
+    let widths = '';
+    for (let i = 0; i < points.length; i++) {
+      widths += `${i % 16 === 0 ? '\n' : ' '}${font.widths[i] || 0}`;
+      await breathe(i);
+    }
+    this.object(
+      descendant,
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptor} 0 R /DW 1000 /W [0 [${widths}\n]] /CIDToGIDMap /Identity >>`,
+    );
+    // Code to character, a hundred to a block; a character beyond the basic plane as two units.
+    const pairs: string[] = [];
+    const hex = (value: number): string => value.toString(16).toUpperCase().padStart(4, '0');
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i];
+      if (point < 0) continue;
+      const text =
+        point > 0xffff
+          ? hex(0xd800 + ((point - 0x10000) >> 10)) + hex(0xdc00 + ((point - 0x10000) & 0x3ff))
+          : hex(point);
+      pairs.push(`<${hex(i)}> <${text}>\n`);
+      await breathe(i);
+    }
+    let map =
+      '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n';
+    for (let i = 0; i < pairs.length; i += 100) {
+      const block = pairs.slice(i, i + 100);
+      map += `${block.length} beginbfchar\n${block.join('')}endbfchar\n`;
+      await breathe(255);
+    }
+    map += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+    const unicode = this.nextId++;
+    await this.streamObject(unicode, '', bytesOf(map));
+    this.object(
+      id,
+      `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${descendant} 0 R] /ToUnicode ${unicode} 0 R >>`,
+    );
+  }
+
+  /**
+   * Close the last page and write the page tree, the fonts, the structure tree and the
+   * cross-reference. A file of tens of thousands of pages has as many footers and page objects,
+   * so this is sliced too: `pause` is asked after every few hundred objects and yields when the
+   * slice is used up.
    */
   async finish(pause?: () => Promise<void> | null): Promise<Uint8Array[]> {
-    const { options } = this;
+    const { options, tagged } = this;
     const breathe = async (index: number): Promise<void> => {
       if (pause && index % 256 === 255) await pause();
     };
     this.endPage();
+    this.endTable();
     await this.drain();
     const media = `[0 0 ${num(options.width)} ${num(options.height)}]`;
     // Every page: its footer (the number of pages is known only now), then its dictionary.
     if (this.pageContents.length === 0) {
       // A file needs a page: nothing was written (no columns), so it is an empty one.
-      this.pending.push({ id: this.nextId++, content: 'q\nQ\n' });
+      this.pending.push({
+        id: this.nextId++,
+        content: 'q\nQ\n',
+        pageId: this.nextId++,
+        parents: [],
+      });
       await this.drain();
     }
     const count = this.pageContents.length;
-    const pageIds: number[] = [];
+    const pageIds = this.pageIds;
     const contentsOf: string[] = [];
     let level: Array<{ id: number; count: number }> = [];
+    const face = this.regular;
     for (let i = 0; i < count; i++) {
       let contents = `${this.pageContents[i]} 0 R`;
       if (options.pageNumbers) {
         const size = Math.max(6, options.fontSize * 0.85);
         const label = fitText(
-          this.encoder.encode(options.pageLabel(i + 1, count), false),
-          false,
+          this.encoder.encode(options.pageLabel(i + 1, count), false, face),
+          face,
           ((options.width - 2 * options.margin) / size) * 1000,
         );
-        const width = (measure(label, false) / 1000) * size;
+        const width = (measure(label, face) / 1000) * size;
         const footer = this.nextId++;
-        const stream = bytesOf(
-          `BT\n/F1 ${num(size)} Tf 0.35 g ${num((options.width - width) / 2)} ${num(options.margin * 0.5 + size * 0.3)} Td ${literal(label)} Tj\nET\n`,
-        );
+        const text = `BT\n${this.fontOp(false, size)}0.35 g ${num((options.width - width) / 2)} ${num(options.margin * 0.5 + size * 0.3)} Td ${face.show(label)} Tj\nET\n`;
+        // The number of the page is not part of what the document says.
+        const stream = bytesOf(tagged ? `${ARTIFACT_FOOTER}${text}EMC\n` : text);
         this.object(footer, `<< /Length ${stream.length} >>`, stream);
         contents = `[${contents} ${footer} 0 R]`;
       }
-      pageIds.push(this.nextId++);
       contentsOf.push(contents);
       level.push({ id: pageIds[i], count: 1 });
       await breathe(i);
@@ -859,9 +1434,11 @@ export class PdfWriter implements RowSink {
     }
     for (const kid of level) parentOf.set(kid.id, 2);
     for (let i = 0; i < count; i++) {
+      // A page of a tagged file names its entry in the list of structure parents.
+      const structure = tagged ? ` /StructParents ${i} /Tabs /S` : '';
       this.object(
         pageIds[i],
-        `<< /Type /Page /Parent ${parentOf.get(pageIds[i])} 0 R /Contents ${contentsOf[i]} >>`,
+        `<< /Type /Page /Parent ${parentOf.get(pageIds[i])} 0 R /Contents ${contentsOf[i]}${structure} >>`,
       );
       await breathe(i);
     }
@@ -871,29 +1448,128 @@ export class PdfWriter implements RowSink {
         `<< /Type /Pages /Parent ${parentOf.get(node.id)} 0 R /Kids [${node.kids.map((id) => `${id} 0 R`).join(' ')}] /Count ${node.count} >>`,
       );
     }
-    // The resources and the page size are inherited from the root of the tree.
+    // The resources and the page size are inherited from the root of the tree. Without a bold
+    // font of the page, bold text is drawn with the regular one.
+    const shared = !!options.font && !options.boldFont;
     this.object(
       2,
-      `<< /Type /Pages /Kids [${level.map((kid) => `${kid.id} 0 R`).join(' ')}] /Count ${count} /MediaBox ${media} /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>`,
+      `<< /Type /Pages /Kids [${level.map((kid) => `${kid.id} 0 R`).join(' ')}] /Count ${count} /MediaBox ${media} /Resources << /Font << /F1 3 0 R /F2 ${shared ? 3 : 4} 0 R >> >> >>`,
     );
     const language =
       options.language && /^[A-Za-z0-9-]{1,35}$/.test(options.language)
         ? ` /Lang (${options.language})`
         : '';
-    this.object(1, `<< /Type /Catalog /Pages 2 0 R${language} >>`);
-    this.object(
-      3,
-      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-    );
-    this.object(
-      4,
-      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
-    );
+    let marked = '';
+    if (tagged) {
+      // The structure: the document holds the title and the tables; the list of parents says for
+      // every page which element each of its marked contents belongs to.
+      const root = this.nextId++;
+      this.packed(
+        this.docElem,
+        `<</S/Document/P ${root} 0 R/K[${this.docKids.map((id) => `${id} 0 R`).join(' ')}]>>`,
+      );
+      const leaves: Array<{ id: number; from: number; to: number }> = [];
+      for (let i = 0; i < count; i += 64) {
+        const to = Math.min(count, i + 64) - 1;
+        let nums = '';
+        for (let k = i; k <= to; k++) nums += `${k} ${this.parentLists[k]} 0 R `;
+        const id = this.nextId++;
+        this.packed(id, `<</Limits[${i} ${to}]/Nums[${nums}]>>`);
+        leaves.push({ id, from: i, to });
+        await breathe(255);
+      }
+      const tree = this.nextId++;
+      this.packed(tree, `<</Kids[${leaves.map((leaf) => `${leaf.id} 0 R`).join(' ')}]>>`);
+      this.packed(
+        root,
+        `<</Type/StructTreeRoot/K ${this.docElem} 0 R/ParentTree ${tree} 0 R/ParentTreeNextKey ${count}>>`,
+      );
+      marked = ` /MarkInfo << /Marked true >> /StructTreeRoot ${root} 0 R${options.title ? ' /ViewerPreferences << /DisplayDocTitle true >>' : ''}`;
+    }
+    this.object(1, `<< /Type /Catalog /Pages 2 0 R${language}${marked} >>`);
+    if (options.font) {
+      await this.embed(3, options.font, 'AEGRID', breathe, pause);
+      if (options.boldFont) await this.embed(4, options.boldFont, 'AEGRIB', breathe, pause);
+    } else {
+      this.object(
+        3,
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      );
+    }
+    if (!options.font || shared) {
+      // Object 4 stays the standard bold font where no bold font of the page takes its place.
+      this.object(
+        4,
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+      );
+    }
     const now = new Date();
     const two = (value: number) => String(value).padStart(2, '0');
     const stamp = `D:${now.getUTCFullYear()}${two(now.getUTCMonth() + 1)}${two(now.getUTCDate())}${two(now.getUTCHours())}${two(now.getUTCMinutes())}${two(now.getUTCSeconds())}Z`;
     const title = options.title ? ` /Title ${infoString(options.title.slice(0, 200))}` : '';
     this.object(5, `<< /Producer (AetherUI grid)${title} /CreationDate (${stamp}) >>`);
+    if (tagged) {
+      // The objects kept in object streams can only be found through a cross-reference stream.
+      if (this.stream.ids.length > 0) {
+        this.closed.push(this.stream);
+        this.stream = { id: 0, ids: [], bodies: [], chars: 0 };
+      }
+      await this.drainStreams(new Slicer(undefined, 6));
+      const xref = this.nextId++;
+      const size = this.nextId;
+      const start = this.offset;
+      this.offsets[xref] = start;
+      // Seven bytes an entry: its kind, then an offset or the number of an object stream, then
+      // the index in that stream. Each entry is written as its difference from the one before
+      // (the "up" predictor of PNG, a byte in front of every row saying so): the entries of the
+      // objects of one stream differ by one, which deflates to almost nothing. A file that is
+      // not deflated has the entries as they are: the predictor belongs to the filter.
+      const predict = this.canDeflate;
+      const row = predict ? 8 : 7;
+      const table = new Uint8Array(size * row);
+      const entry = new Uint8Array(7);
+      const before = new Uint8Array(7);
+      for (let id = 0; id < size; id++) {
+        const at = id === 0 ? undefined : this.offsets[id];
+        let kind = 0;
+        let first = 0;
+        let second = id === 0 ? 0xffff : 0;
+        if (at !== undefined && at < 0) {
+          kind = 2;
+          first = Math.floor((-at - 1) / 65536);
+          second = (-at - 1) % 65536;
+        } else if (at !== undefined) {
+          kind = 1;
+          first = at;
+        }
+        entry[0] = kind;
+        entry[1] = (first / 0x1000000) & 0xff;
+        entry[2] = (first >>> 16) & 0xff;
+        entry[3] = (first >>> 8) & 0xff;
+        entry[4] = first & 0xff;
+        entry[5] = second >> 8;
+        entry[6] = second & 0xff;
+        const p = id * row;
+        if (predict) {
+          table[p] = 2;
+          for (let k = 0; k < 7; k++) {
+            table[p + 1 + k] = (entry[k] - before[k]) & 0xff;
+            before[k] = entry[k];
+          }
+        } else {
+          table.set(entry, p);
+        }
+        if (id % 4096 === 0) await breathe(255);
+      }
+      await this.streamObject(
+        xref,
+        `/Type /XRef /Size ${size} /W [1 4 2] /Root 1 0 R /Info 5 0 R${predict ? ' /DecodeParms << /Predictor 12 /Columns 7 >>' : ''}`,
+        table,
+      );
+      this.put(bytesOf(`startxref\n${start}\n%%EOF\n`));
+      this.flush();
+      return this.parts;
+    }
     const size = this.nextId;
     const start = this.offset;
     let xref = `xref\n0 ${size}\n0000000000 65535 f \n`;

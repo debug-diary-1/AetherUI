@@ -1337,6 +1337,25 @@ export interface AeGridPdfExportOptions extends AeGridExportOptions {
   spans?: boolean;
   /** Deflate the pages when the browser has `CompressionStream`. Default `true`. */
   compress?: boolean;
+  /**
+   * A font for the text of the file: the bytes of a TrueType font (outlines in `glyf`; `.ttf`,
+   * or the first font of a `.ttc`) that the page has loaded itself, at most 32 MiB. The glyphs
+   * the file uses are embedded, with a map back to characters, so the text can be searched and
+   * copied in any script the font has. Without it the two standard fonts are used, which hold
+   * Windows-1252 only. Code of the page only: it is not data, and no document or view can set it.
+   */
+  font?: ArrayBuffer | Uint8Array;
+  /** With `font`: the font of bold text (headers, group rows, the title). Default: `font`, drawn thicker. */
+  boldFont?: ArrayBuffer | Uint8Array;
+  /**
+   * Write the structure of the file (a tagged PDF): a table of rows of header and data cells,
+   * the title as a heading, page numbers and repeated headers as artifacts, so that assistive
+   * technology and text extraction read the file as a table. The structure is an object per
+   * cell (a file about four times as large, written in twice the time). Default: `true` for an
+   * export of at most 200,000 cells (rows times columns), `false` beyond; `true` asks for it up
+   * to 1,000,000 cells, above which a file is always written without tags.
+   */
+  tagged?: boolean;
 }
 
 export interface AeGridExportEventDetail {
@@ -1348,6 +1367,16 @@ export interface AeGridExportEventDetail {
    * (see the README for the characters a PDF can show).
    */
   replacedCharacters?: number;
+  /**
+   * PDF only, with `font`: characters of scripts that need a shaping engine or the bidirectional
+   * algorithm (Arabic, Hebrew, the Indic scripts, Thai and others). They are in the file and can
+   * be searched, but each is drawn as a glyph of its own: letters are not joined, stacked or
+   * moved, and only a run from right to left is turned round as a whole. 0 without `font`
+   * (such characters are then among `replacedCharacters`).
+   */
+  unshapedCharacters?: number;
+  /** PDF only: whether the file is tagged. */
+  tagged?: boolean;
   /** Data rows written (the header row is not counted). */
   rowCount: number;
   columnCount: number;

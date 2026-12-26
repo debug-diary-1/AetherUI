@@ -47,7 +47,15 @@ import { MAX_CLEAR_CELLS } from './contracts.js';
 import { indicesOfIds } from './row-source.js';
 import { CsvWriter } from './export-csv.js';
 import { withNotesColumn } from './export-extras.js';
-import { PDF_MAX_SIDE, PDF_MIN_SIDE, PDF_PAGE_SIZES, PdfWriter } from './pdf.js';
+import {
+  PDF_MAX_SIDE,
+  PDF_AUTO_TAGGED_CELLS,
+  PDF_MAX_TAGGED_CELLS,
+  PDF_MIN_SIDE,
+  PDF_PAGE_SIZES,
+  PdfWriter,
+} from './pdf.js';
+import { PdfFont } from './pdf-font.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
@@ -1876,6 +1884,24 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (typeof raw.title === 'string') title = raw.title.slice(0, 200);
     else if (raw.title !== undefined) warn(`${what}.title must be a string`);
     const groupBreaks = flag(raw, 'groupPageBreaks', false, what);
+    // Fonts of the page: read as hostile input; one that cannot be used is left out with a
+    // warning, and the text is then written in the standard fonts.
+    const font = raw.font === undefined ? null : PdfFont.read(raw.font, `${what}.font`);
+    let boldFont: PdfFont | null = null;
+    if (raw.boldFont !== undefined) {
+      if (font) boldFont = PdfFont.read(raw.boldFont, `${what}.boldFont`);
+      else warn(`${what}.boldFont needs a font; it is ignored`);
+    }
+    // The structure of a file is an object per cell: a large export has it only when asked,
+    // and beyond a size not at all.
+    const cells = plan.rows * Math.max(1, plan.columns);
+    let tagged = flag(raw, 'tagged', cells <= PDF_AUTO_TAGGED_CELLS, what);
+    if (tagged && cells > PDF_MAX_TAGGED_CELLS) {
+      tagged = false;
+      warn(
+        `export to PDF: more than ${PDF_MAX_TAGGED_CELLS} cells, so the file is written without tags`,
+      );
+    }
     const writer = new PdfWriter(plan.shot, {
       width,
       height,
@@ -1892,6 +1918,9 @@ export function rangesLayer(): GridLayer & RangesApi {
       raw: plan.raw,
       compress: flag(raw, 'compress', true, what),
       language: h.locale,
+      font,
+      boldFont,
+      tagged,
       pageLabel: (page, pages) => h.msg('pdfPage', { page: count(page), pages: count(pages) }),
       breakBefore: groupBreaks
         ? (viewIndex) => {
@@ -1913,18 +1942,30 @@ export function rangesLayer(): GridLayer & RangesApi {
     const parts = await writer.finish(() => (slicer.due ? slicer.pause() : null));
     const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
     const replaced = writer.replaced;
+    const unshaped = writer.unshaped;
     const done = finishExport('pdf', blob, plan, walked.rows, walked.stopped, {
       pageCount: writer.pageCount,
       replacedCharacters: replaced,
+      unshapedCharacters: unshaped,
+      tagged,
     });
+    // Never silently: the reader of the file sees `?`, or letters that are not joined; the
+    // person who exports is told how many (in place of the plain "exported" announcement).
+    const told: string[] = [];
     if (replaced > 0) {
-      // Never silently: the reader of the file sees `?`, the person who exports is told how many
-      // (this takes the place of the plain "exported" announcement).
-      announce(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
+      told.push(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
       warn(
         `export to PDF: ${replaced} characters are not in the fonts of the file and were written as "?"`,
       );
     }
+    if (unshaped > 0) {
+      // The text is in the file and can be searched, but it does not look as it is written.
+      told.push(h.msg('pdfUnshaped', { count: count(unshaped) }, unshaped));
+      warn(
+        `export to PDF: ${unshaped} characters belong to scripts that need shaping (letters that join, stack or change places); each was written as a glyph of its own`,
+      );
+    }
+    if (told.length > 0) announce(told.join('\n'));
     return done;
   }
 
