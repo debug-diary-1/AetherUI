@@ -1684,7 +1684,7 @@
   },
   {
     "id": "reject-grid-too-many-ranges",
-    "prompt": "Preselect 65 cell ranges, and one that starts at row -5.",
+    "prompt": "Preselect 65 cell ranges.",
     "document": {
       "version": "1",
       "root": {
@@ -1699,7 +1699,25 @@
                 "startColumn": "total"
               }
             }
-          },
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.ranges"]
+    }
+  },
+  {
+    "id": "reject-grid-negative-range-row-in-view",
+    "prompt": "Restore a view whose cell range starts at row -5.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
           "view": {
             "ranges": [
               {
@@ -1714,7 +1732,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["limit-exceeded"],
-      "issuePaths": ["$.root.props.ranges", "$.root.props.view.ranges[0].startRow"]
+      "issuePaths": ["$.root.props.view.ranges[0].startRow"]
     }
   },
   {
@@ -1834,7 +1852,7 @@
   },
   {
     "id": "reject-grid-unknown-column-reference",
-    "prompt": "Sort, filter, group and pin by columns the grid does not declare.",
+    "prompt": "Sort, filter and group by columns the grid does not declare.",
     "document": {
       "version": "1",
       "root": {
@@ -1863,6 +1881,34 @@
             {
               "column": "region"
             }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": [
+        "$.root.props.sort[0].column",
+        "$.root.props.filters.status",
+        "$.root.props.group[0].column"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-unknown-column-reference-in-view",
+    "prompt": "Pin, hide and order columns the grid does not declare.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "type": "number"
+            }
           ],
           "view": {
             "pinned": {
@@ -1878,9 +1924,6 @@
       "valid": false,
       "issueCodes": ["unknown-reference"],
       "issuePaths": [
-        "$.root.props.sort[0].column",
-        "$.root.props.filters.status",
-        "$.root.props.group[0].column",
         "$.root.props.view.pinned.left[0]",
         "$.root.props.view.hidden[0]",
         "$.root.props.view.columnOrder[1]"
@@ -2006,6 +2049,1099 @@
         "$.root.actions.ae-grid-export-progress",
         "$.root.actions.ae-grid-range-change"
       ]
+    }
+  },
+  {
+    "id": "node-text-at-limits",
+    "prompt": "Render an alert whose id, slot and action id are 200 characters and whose text is 20,000.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-alert",
+        "id": {
+          "$text": {
+            "count": 200,
+            "value": "a"
+          }
+        },
+        "slot": {
+          "$text": {
+            "count": 200,
+            "value": "x"
+          }
+        },
+        "actions": {
+          "ae-close": {
+            "$text": {
+              "count": 200,
+              "value": "x"
+            }
+          }
+        },
+        "children": [
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-alert"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-long-node-id",
+    "prompt": "Give a button an id of 201 characters.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "id": {
+          "$text": {
+            "count": 201,
+            "value": "a"
+          }
+        },
+        "children": ["Save"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.id"]
+    }
+  },
+  {
+    "id": "reject-long-slot",
+    "prompt": "Give a button a slot name of 201 characters.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "slot": {
+          "$text": {
+            "count": 201,
+            "value": "x"
+          }
+        },
+        "children": ["Save"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.slot"]
+    }
+  },
+  {
+    "id": "reject-long-action-id",
+    "prompt": "Map a click to an action identifier of 201 characters.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "actions": {
+          "ae-button-click": {
+            "$text": {
+              "count": 201,
+              "value": "x"
+            }
+          }
+        },
+        "children": ["Save"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.actions.ae-button-click"]
+    }
+  },
+  {
+    "id": "reject-long-text-child",
+    "prompt": "Put 20,001 characters of text in a button.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "children": [
+          {
+            "$text": {
+              "count": 20001,
+              "value": "x"
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.children[0]"]
+    }
+  },
+  {
+    "id": "reject-long-string-property",
+    "prompt": "Label a button with 20,001 characters.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "props": {
+          "ariaLabel": {
+            "$text": {
+              "count": 20001,
+              "value": "x"
+            }
+          }
+        },
+        "children": ["Save"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.ariaLabel"]
+    }
+  },
+  {
+    "id": "reject-document-text-budget",
+    "prompt": "Write 200,001 characters of text across the children of one alert.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-alert",
+        "children": [
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          {
+            "$text": {
+              "count": 20000,
+              "value": "x"
+            }
+          },
+          "x"
+        ]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.children[10]"]
+    }
+  },
+  {
+    "id": "object-with-1000-keys",
+    "prompt": "Give a tree item 1,000 extra fields.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-treeview",
+        "props": {
+          "label": "Files",
+          "data": [
+            {
+              "$keys": {
+                "count": 1000,
+                "prefix": "k",
+                "value": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-treeview"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-object-with-1001-keys",
+    "prompt": "Set 1,001 properties on a button.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "props": {
+          "$keys": {
+            "count": 1001,
+            "prefix": "k",
+            "value": 1
+          }
+        },
+        "children": ["Save"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-data-object-with-1001-keys",
+    "prompt": "Give a tree item 1,001 fields.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-treeview",
+        "props": {
+          "label": "Files",
+          "data": [
+            {
+              "$keys": {
+                "count": 1001,
+                "prefix": "k",
+                "value": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.data[0]"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-issue-flood",
+    "prompt": "Render 500 unknown elements.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-alert",
+        "children": {
+          "$repeat": {
+            "count": 500,
+            "value": {
+              "component": "ae-nothing"
+            }
+          }
+        }
+      }
+    },
+    "policy": {
+      "maxNodes": 1000
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-component"],
+      "issueCount": 100
+    }
+  },
+  {
+    "id": "reject-grid-view-with-sort",
+    "prompt": "Sort a grid and also give it a view that only sets a column width.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ],
+          "sort": [
+            {
+              "column": "total",
+              "direction": "desc"
+            }
+          ],
+          "view": {
+            "columnWidths": {
+              "total": 120
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.sort"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-before-sort",
+    "prompt": "Give a grid a view and then a separate sort.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "view": {
+            "columnWidths": {
+              "total": 120
+            }
+          },
+          "sort": [
+            {
+              "column": "total",
+              "direction": "desc"
+            }
+          ],
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.sort"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-with-separate-properties",
+    "prompt": "Give a grid a view together with filters, a quick filter, grouping and a grand total.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ],
+          "filters": {
+            "total": {
+              "kind": "number",
+              "op": "gt",
+              "value": 1
+            }
+          },
+          "quickFilter": "north",
+          "group": [
+            {
+              "column": "region"
+            }
+          ],
+          "grandTotal": true,
+          "view": {
+            "hidden": ["region"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": [
+        "$.root.props.filters",
+        "$.root.props.quickFilter",
+        "$.root.props.group",
+        "$.root.props.grandTotal"
+      ],
+      "issueCount": 4
+    }
+  },
+  {
+    "id": "reject-grid-view-selection-with-selected-rows",
+    "prompt": "Select rows in the view and again beside it.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ],
+          "rowId": "region",
+          "selectionMode": "multiple",
+          "selectedRowIds": ["North"],
+          "view": {
+            "selection": ["South"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["conflicting-properties"],
+      "issuePaths": ["$.root.props.selectedRowIds"]
+    }
+  },
+  {
+    "id": "grid-view-with-selected-rows",
+    "prompt": "Restore a sorted view and select a row beside it.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ],
+          "rowId": "region",
+          "selectionMode": "multiple",
+          "selectedRowIds": ["North"],
+          "view": {
+            "sort": [
+              {
+                "column": "total",
+                "direction": "desc"
+              }
+            ],
+            "columnWidths": {
+              "total": 120
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-reserved-column-id",
+    "prompt": "Name a column like the grid's own checkbox column.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "ae-grid:select",
+              "header": "Pick"
+            },
+            {
+              "id": "total"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["reserved-id"],
+      "issuePaths": ["$.root.props.columns[0].id"]
+    }
+  },
+  {
+    "id": "reject-grid-reserved-pivot-column-id",
+    "prompt": "Name a column like a pivot result column.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total"
+            },
+            {
+              "id": "pivot:2024:total"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["reserved-id"],
+      "issuePaths": ["$.root.props.columns[1].id"]
+    }
+  },
+  {
+    "id": "grid-column-ids-near-reserved",
+    "prompt": "Use the column ids ae-grid, pivot and select.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "ae-grid"
+            },
+            {
+              "id": "pivot"
+            },
+            {
+              "id": "select"
+            }
+          ],
+          "data": [
+            {
+              "ae-grid": 1,
+              "pivot": 2,
+              "select": 3
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-duplicate-node-id",
+    "prompt": "Give two buttons the same id.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-alert",
+        "children": [
+          {
+            "component": "ae-button",
+            "id": "save",
+            "children": ["Save"]
+          },
+          {
+            "component": "ae-button",
+            "id": "save",
+            "children": ["Save again"]
+          }
+        ]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["duplicate-id"],
+      "issuePaths": ["$.root.children[1].id"]
+    }
+  },
+  {
+    "id": "reject-unsafe-node-id",
+    "prompt": "Give a button an id with spaces and markup.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-button",
+        "id": "my id\"><img>",
+        "children": ["Save"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-node"],
+      "issuePaths": ["$.root.id"]
+    }
+  },
+  {
+    "id": "reject-tab-id-duplicates-node-id",
+    "prompt": "Give a tab the id its tab set already has.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-tabs",
+        "id": "profile",
+        "props": {
+          "label": "Settings"
+        },
+        "children": [
+          {
+            "component": "ae-tab",
+            "slot": "tab",
+            "props": {
+              "id": "profile"
+            },
+            "children": ["Profile"]
+          },
+          {
+            "component": "ae-tab-panel",
+            "slot": "panel",
+            "children": ["Profile settings"]
+          }
+        ]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["duplicate-id"],
+      "issuePaths": ["$.root.children[0].props.id"]
+    }
+  },
+  {
+    "id": "button-labelled-by-sibling-id",
+    "prompt": "Label an icon button by the id of a sibling.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-alert",
+        "id": "notice",
+        "children": [
+          {
+            "component": "ae-button",
+            "id": "dismiss-label",
+            "children": ["Dismiss"]
+          },
+          {
+            "component": "ae-button",
+            "id": "dismiss",
+            "props": {
+              "ariaLabelledBy": "dismiss-label"
+            },
+            "actions": {
+              "ae-button-click": "dismiss-notice"
+            },
+            "children": ["x"]
+          }
+        ]
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-alert", "ae-button"],
+      "actions": ["dismiss-notice"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-unknown-top-level-property",
+    "prompt": "Set an onCellClick property on a grid.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "onCellClick": "alert(1)"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.onCellClick"]
+    }
+  },
+  {
+    "id": "reject-grid-render-event-as-action",
+    "prompt": "Map the grid's render event to an action.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders"
+        },
+        "actions": {
+          "ae-grid-render": "rendered"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": ["$.root.actions.ae-grid-render"]
+    }
+  },
+  {
+    "id": "reject-grid-wrong-type-for-attribute-property",
+    "prompt": "Set loading to the text yes.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "loading": "yes"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.loading"]
+    }
+  },
+  {
+    "id": "policy-with-unusable-limits",
+    "prompt": "Validate a small document under limits of zero, a negative number and a fraction.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-alert",
+        "children": ["Saved"]
+      }
+    },
+    "policy": {
+      "maxNodes": 0,
+      "maxDepth": -1,
+      "maxPropertyDepth": 1.5
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-alert"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-deep-document-under-huge-limits",
+    "prompt": "Nest 100 alerts under limits of a billion.",
+    "document": {
+      "version": "1",
+      "root": {
+        "$nest": {
+          "count": 100,
+          "node": {
+            "component": "ae-alert"
+          }
+        }
+      }
+    },
+    "policy": {
+      "maxDepth": 1000000000,
+      "maxNodes": 1000000000
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-slow-pattern-with-optionals",
+    "prompt": "Validate edits with three open-ended repetitions followed by optional parts.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "code",
+              "editor": {
+                "kind": "text",
+                "pattern": "a*a*a*a?a?b"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-pattern"],
+      "issuePaths": ["$.root.props.columns[0].editor.pattern"]
+    }
+  },
+  {
+    "id": "reject-grid-invalid-locale",
+    "prompt": "Format a grid for the locale en_US.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number"
+            }
+          ],
+          "locale": "en_US"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.locale"]
+    }
+  },
+  {
+    "id": "reject-grid-invalid-currency-and-time-zone",
+    "prompt": "Format amounts in U$D and dates in the time zone Mars/Olympus_Mons.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "U$D"
+              }
+            },
+            {
+              "id": "day",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "timeZone": "Mars/Olympus_Mons"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": [
+        "$.root.props.columns[0].format.currency",
+        "$.root.props.columns[1].format.timeZone"
+      ]
+    }
+  },
+  {
+    "id": "grid-with-locale-currency-and-time-zone",
+    "prompt": "Format amounts in Swiss francs and dates in Zurich time for a German-speaking reader.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "locale": "de-CH",
+          "columns": [
+            {
+              "id": "total",
+              "header": "Total",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "CHF"
+              }
+            },
+            {
+              "id": "day",
+              "header": "Tag",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium",
+                "timeZone": "Europe/Zurich"
+              }
+            }
+          ],
+          "data": [
+            {
+              "total": 12.5,
+              "day": "2025-03-01"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
     }
   }
 ]
