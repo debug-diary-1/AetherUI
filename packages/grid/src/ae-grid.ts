@@ -1817,8 +1817,11 @@ export class AeGrid extends LitElement {
       // After the paint that is under way: a listener may call back into the grid.
       if (changed.length > 0) queueMicrotask(() => this._reportFit(changed));
     } else if (this._columns.refit()) {
-      this._viewFlag = { reason: 'column-resize', source: 'api' };
-      this.requestUpdate();
+      // Reported after the paint that is under way.
+      queueMicrotask(() => {
+        this._viewFlag = { reason: 'column-resize', source: 'api' };
+        this.requestUpdate();
+      });
     }
   }
 
