@@ -718,6 +718,11 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       '(?:[a-z]\\d){3}',
       'colou?r',
       '\\u{1F600}',
+      '\\u0041{2}',
+      'a{2,}b{0,3}',
+      '\\{[a-z]+\\}',
+      '[{}]+',
+      '(?:a{2}){1,5}',
     ];
     const refused = [
       '(a+)+',
@@ -742,6 +747,20 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       '*a',
       'a**',
       '\\',
+      // Braces that only mean a repetition without the unicode flag, or that the scanner cannot
+      // read: each of these hides a nested repetition from a scanner that skips them.
+      '(\\u{1,})+$',
+      '(\\p{1,})+$',
+      '(?:\\u{2,})*x',
+      '(a{0,1234567})+$',
+      'a{0,1234567}',
+      '(a{,5})+',
+      'a{',
+      'x{,5}',
+      'a}',
+      // Identity escapes are not valid in unicode mode.
+      '\\d{3}\\-\\d{4}',
+      '(?i:a)',
       'a?'.repeat(21),
       'a'.repeat(257),
       '('.repeat(17) + 'a' + ')'.repeat(17),
@@ -821,11 +840,26 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
     });
 
     it('rejects a catastrophic pattern quickly and renders nothing', () => {
-      const input = withPattern('(a+)+$');
+      for (const pattern of ['(a+)+$', '(\\u{1,})+$', '(a{0,1234567})+$']) {
+        const input = withPattern(pattern);
+        const started = performance.now();
+        expect(() => renderAgentUi(surface, input), pattern).to.throw(AgentUiValidationError);
+        expect(performance.now() - started).to.be.lessThan(100);
+        expect(surface.querySelector('ae-grid')).to.equal(null);
+      }
+    });
+
+    it('matches every accepted pattern against hostile text in bounded time', () => {
+      // What the grid does with a kept pattern: test it, anchored, against at most 256 characters.
+      const texts = ['a', 'ab', 'u', '1', ' ', 'a1', 'A-'].map(
+        (unit) => `${unit.repeat(256).slice(0, 255)}!`,
+      );
       const started = performance.now();
-      expect(() => renderAgentUi(surface, input)).to.throw(AgentUiValidationError);
-      expect(performance.now() - started).to.be.lessThan(100);
-      expect(surface.querySelector('ae-grid')).to.equal(null);
+      for (const pattern of accepted) {
+        const compiled = new RegExp(`^(?:${pattern})$`, 'u');
+        for (const text of texts) compiled.test(text);
+      }
+      expect(performance.now() - started).to.be.lessThan(1000);
     });
   });
 

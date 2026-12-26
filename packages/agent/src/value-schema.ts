@@ -171,7 +171,7 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
       run,
       path,
       'unsafe-pattern',
-      'Pattern must be a valid regular expression without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than three open-ended repetitions.',
+      'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than three open-ended repetitions.',
     );
   } else if (run.names) {
     const defines = schema['x-defines'];

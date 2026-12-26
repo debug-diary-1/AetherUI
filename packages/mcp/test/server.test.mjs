@@ -226,6 +226,10 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       'unsafe-pattern $.root.props.columns[0].editor.pattern',
     ],
     [
+      grid({ columns: [{ id: 'n', editable: true, editor: { pattern: '(\\u{1,})+$' } }] }),
+      'unsafe-pattern $.root.props.columns[0].editor.pattern',
+    ],
+    [
       grid({ columns: [{ id: 'n', editor: { validate: 'value => true' } }] }),
       'unknown-property $.root.props.columns[0].editor.validate',
     ],

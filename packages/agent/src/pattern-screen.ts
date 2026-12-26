@@ -5,6 +5,14 @@
  * edit-spec.ts), with further refusals, so a pattern accepted here is one the grid keeps. The
  * agent package cannot import the grid, which is an optional peer; `test/grid.test.ts` checks
  * the two against each other.
+ *
+ * Stricter than the grid in three ways:
+ * - The pattern must compile in unicode mode. Without the `u` flag `\u{1,}` means "one or more
+ *   u" and `a{,5}` is literal text, so a scanner that reads braces as escape arguments or skips
+ *   them misses the repetition: `(\u{1,})+$` would pass and backtrack exponentially.
+ * - A brace that is not a quantifier this scanner understands is refused, never skipped
+ *   (`a{0,1234567}` has more digits than it reads).
+ * - Lookarounds, named groups and group modifiers are refused.
  */
 
 const MAX_PATTERN = 256;
@@ -38,16 +46,14 @@ function quantifierAt(source: string, at: number): Quantifier | null {
   return quantifier;
 }
 
+/** Unicode mode only: there every brace is a quantifier or an escape argument, as scanned below. */
 function compiles(source: string): boolean {
-  for (const flags of ['u', '']) {
-    try {
-      new RegExp(`^(?:${source})$`, flags);
-      return true;
-    } catch {
-      // Hand-written patterns often contain identity escapes the unicode flag refuses.
-    }
+  try {
+    new RegExp(`^(?:${source})$`, 'u');
+    return true;
+  } catch {
+    return false;
   }
-  return false;
 }
 
 /**
@@ -59,7 +65,8 @@ function compiles(source: string): boolean {
  * `\d{1,3}` 3), an open-ended or wide one (`+`, `*`, `{2,}`) as 64, a group once per
  * alternative. Refused outright: a repeated group that contains a repetition of variable length
  * or an alternation (`(a+)+`, `(a|ab)*`), backreferences, lookarounds and named groups,
- * patterns longer than 256 characters, and patterns that do not compile.
+ * repetition counts of more than six digits, patterns longer than 256 characters, and patterns
+ * that do not compile in unicode mode.
  */
 export function isSafePattern(source: string): boolean {
   if (source.length === 0 || source.length > MAX_PATTERN || !compiles(source)) return false;
@@ -74,6 +81,8 @@ export function isSafePattern(source: string): boolean {
   const afterAtom = (groupVariable: boolean | null): boolean => {
     const quantifier = quantifierAt(source, i);
     if (!quantifier) {
+      // A brace here is a quantifier this scanner cannot read: refuse it instead of skipping it.
+      if (source[i] === '{') return false;
       if (groupVariable) top().variable = true;
       return true;
     }
@@ -124,7 +133,8 @@ export function isSafePattern(source: string): boolean {
       top().variable = true;
       top().alternatives += 1;
       i += 1;
-    } else if (ch === '*' || ch === '+' || ch === '?') {
+    } else if (ch === '*' || ch === '+' || ch === '?' || ch === '{' || ch === '}') {
+      // A quantifier with nothing to repeat, or a stray brace: not valid in unicode mode.
       return false;
     } else {
       i += 1;

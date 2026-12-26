@@ -121,8 +121,9 @@ const dateValue = { type: ['string', 'number'], maxLength: 64 };
 
 /**
  * How a cell is edited. `pattern` is a regular expression that arrives as data: the validator
- * refuses any pattern the grid's own screen (`src/internal/edit-spec.ts`) would not keep, and a
- * few more (lookarounds, named groups).
+ * refuses any pattern the grid's own screen (`src/internal/edit-spec.ts`) would not keep, and
+ * more: patterns that only compile without the `u` flag, braces it cannot read as a quantifier,
+ * lookarounds and named groups.
  */
 const editor = {
   type: 'object',
@@ -449,7 +450,7 @@ export default {
     `Cell ranges: \`cellSelection: "range"\` lets the user select rectangles of cells and copy them. \`ranges\` (at most ${limits.maxRanges}) preselects \`{ startRow, endRow?, startColumn, endColumn? }\` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: \`clipboardOptions.guardFormulas\` is on for agent documents and cannot be set to false.`,
     `Editing: \`editable: true\` on a column lets the user edit its cells; \`editor\` describes the control (\`kind\`: \`text\`, \`number\`, \`date\`, \`boolean\`, \`select\` with at most ${limits.maxEditorOptions} \`options\`; \`min\`, \`max\`, \`step\`, \`maxLength\` up to ${count(limits.maxEditorTextLength)}, \`required\`, \`pattern\`, \`patternMessage\`). \`readOnlyField\` names a boolean field that locks a row.`,
     'With `editMode: "request"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: "apply"` is allowed: the grid then writes accepted edits into the document\'s own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.',
-    `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it does not compile or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than three open-ended repetitions (\`+\`, \`*\`, \`{2,}\`). Example: \`[A-Z]{2}-[0-9]{4}\`.`,
+    `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it is not valid in unicode mode (the \`u\` flag: escape only syntax characters, write every \`{\` and \`}\` that is not a quantifier as \`\\{\` and \`\\}\`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than three open-ended repetitions (\`+\`, \`*\`, \`{2,}\`). Example: \`[A-Z]{2}-[0-9]{4}\`.`,
     '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties.',
     'Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.',
     '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions.',

@@ -1498,6 +1498,51 @@
     }
   },
   {
+    "id": "reject-grid-pattern-hidden-repetition",
+    "prompt": "Validate grid text editors whose patterns hide a nested repetition behind braces: one that only repeats without the unicode flag, and a repetition count of seven digits.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "code",
+              "editable": true,
+              "editor": {
+                "pattern": "(\\u{1,})+$"
+              }
+            },
+            {
+              "id": "note",
+              "editable": true,
+              "editor": {
+                "pattern": "(a{0,1234567})+$"
+              }
+            },
+            {
+              "id": "tag",
+              "editable": true,
+              "editor": {
+                "pattern": "(a{,5})+"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-pattern"],
+      "issuePaths": [
+        "$.root.props.columns[0].editor.pattern",
+        "$.root.props.columns[1].editor.pattern",
+        "$.root.props.columns[2].editor.pattern"
+      ]
+    }
+  },
+  {
     "id": "reject-grid-pattern-too-long",
     "prompt": "Validate a grid text editor with a 300-character pattern.",
     "document": {

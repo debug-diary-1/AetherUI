@@ -1093,7 +1093,7 @@ A model can write a whole grid as data. `@aetherui-kit/agent` validates and rend
 - **Limits.** A model-written grid may inline at most 200 columns, 5,000 rows and 100,000 cell values, 8 group levels, 1,000 toggled groups, 64 ranges and 200 options per select editor; the application can assign more rows itself. Every limit is at or below what the grid accepts.
 - **Column ids.** Ids must be unique, and when the document has `columns`, every id used by a sort, filter, group, range or view must be one of them. (The grid alone ignores unknown ids with a warning.)
 - **Editing.** `editMode="request"` is the default and writes nothing; the edit and paste events become actions for the application. A document may set `editMode: 'apply'`: the grid then writes into the document's own inline `data` and nowhere else.
-- **Patterns.** `editor.pattern` goes through the same screen as in [Editors](#editors), plus a refusal of lookarounds and named groups, before the grid sees it.
+- **Patterns.** `editor.pattern` goes through a stricter version of the screen in [Editors](#editors) before the grid sees it: it must compile in unicode mode, and braces that are not a readable quantifier, lookarounds and named groups are refused.
 - **Copying.** Agent documents are rendered with `clipboardOptions.guardFormulas` on and cannot turn it off, because their cell text is written by a model.
 - **Events.** All events can be mapped to actions except `ae-grid-render`, `ae-grid-export-progress` and `ae-grid-range-change`, which fire many times per gesture. Details reach an action as size-limited JSON copies.
 

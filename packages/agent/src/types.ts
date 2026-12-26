@@ -62,7 +62,7 @@ export interface AgentUiValueSchema {
   readonly 'x-keyPath'?: boolean;
   /** The string is a decimal number such as `"12.5"`, `"1e3"` or `"1234567890123456789"`. */
   readonly 'x-numeric'?: boolean;
-  /** The string is a regular expression that compiles and can be matched in bounded time. */
+  /** The string is a regular expression that compiles in unicode mode and can be matched in bounded time. */
   readonly 'x-safePattern'?: boolean;
   /** The string declares an id of this kind (for example `"column"`); ids of a kind are unique within a component. */
   readonly 'x-defines'?: string;
