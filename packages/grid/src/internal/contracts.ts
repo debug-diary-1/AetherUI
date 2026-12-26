@@ -522,6 +522,20 @@ export interface ChartRequest {
   /** `data`: the order of first appearance in the view. `value`, `valueAsc`: by the first series. */
   order: 'data' | 'category' | 'value' | 'valueAsc';
   locale: string | undefined;
+  /**
+   * Cross-filtering (with `rows: null`): read every row that passes the filters other than the
+   * category column's own, and count per category the rows that pass that one too
+   * (`ChartValues.passing`). A chart that filters the grid by its categories keeps them all so.
+   */
+  except?: boolean;
+}
+
+/** Charts slice: the two parts of the grid's filters a cross-filtering chart is computed from. */
+export interface ChartExcept {
+  /** Everything that filters rows but the category column's filter (and the sort, if it orders the categories). */
+  others: PipelineQuery;
+  /** The category column's filter alone. */
+  own: PipelineQuery;
 }
 
 /** The answer: `values[s][c]` is series s of category c, NaN where there is none. */
@@ -537,6 +551,8 @@ export interface ChartValues {
   rows: number;
   /** Position of the category of rows with an empty key, or -1. */
   blank: number;
+  /** With `except`: per category, how many of its rows pass the category column's own filter. */
+  passing?: Uint32Array;
 }
 
 // ---------------------------------------------------------------- end charts slice

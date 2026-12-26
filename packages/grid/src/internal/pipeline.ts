@@ -30,7 +30,7 @@ import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
 // Charts slice
 import type { CoreChart, CoreChartRequest } from './pipeline-core.js';
-import type { ChartRequest, ChartValues } from './contracts.js';
+import type { ChartExcept, ChartRequest, ChartValues } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 import type {
   CoreDistinctOptions,
@@ -2394,12 +2394,17 @@ export class Pipeline {
    * The values of a chart: the rows `top..bottom` of `view` grouped by the category column, one
    * aggregate per series, computed where sorting runs (the Worker for large data) by the kernels
    * of the group rows. Resolves to null when the source was replaced before the answer arrived.
+   *
+   * With `except` (cross-filtering) the rows are not those of `view`: they are the rows that
+   * pass `except.others`, found where the chart is computed, and the rows that also pass
+   * `except.own` are counted per category.
    */
   async chart(
     request: ChartRequest,
     view: RowView,
     top: number,
     bottom: number,
+    except?: ChartExcept,
   ): Promise<ChartValues | null> {
     const source = this.source;
     if (!source) return null;
@@ -2407,6 +2412,19 @@ export class Pipeline {
     const current = () => this.epoch === epoch && this.source === source;
     const large = source.rowCount >= WORKER_ROW_THRESHOLD;
     const cols = [request.category, ...request.series.map((entry) => entry.col)];
+    if (except) {
+      // Values of calculated columns the filters read are waited for, as a run would.
+      const settled = this.calcSettled;
+      if (settled && (this.readsCalc(except.others) || this.readsCalc(except.own))) {
+        await settled;
+        if (!current()) return null;
+      }
+      if (large) {
+        const unread = [...this.unscanned(except.others), ...this.unscanned(except.own)];
+        if (unread.length > 0 && !(await this.scan(unread))) return null;
+        if (!current()) return null;
+      }
+    }
     if (large) {
       // Number columns are looked through in slices before anything asks whether they hold
       // integers beyond 2^53 (see `run`).
@@ -2420,7 +2438,9 @@ export class Pipeline {
       if (pending.size > 0 && !(await this.scan([...pending.values()]))) return null;
       if (!current()) return null;
     }
-    const picked = await this.chartRows(view, top, bottom, current);
+    const picked = except
+      ? { rows: null, from: 0, to: source.rowCount }
+      : await this.chartRows(view, top, bottom, current);
     if (!picked || !current()) return null;
     const build = (rows: Uint32Array | null) => {
       const needed = new Map<string, Col>();
@@ -2448,6 +2468,19 @@ export class Pipeline {
         limit: request.limit,
         order: request.order,
       };
+      if (except) {
+        // The same requests a run would make of these filters, with the key columns they read.
+        // The column's own filter first: a build forgets the masks of advanced filter
+        // conditions it does not use, and the one that uses the view's must be the last.
+        const own = this.build(except.own);
+        if (own.none) own.request.none = true;
+        const others = this.build(except.others);
+        if (others.none) others.request.none = true;
+        spec.req = others.request;
+        spec.mark = own.request;
+        for (const [id, col] of others.needed) needed.set(id, col);
+        for (const [id, col] of own.needed) needed.set(id, col);
+      }
       return { spec, needed };
     };
     const local = (): ChartValues | null => {

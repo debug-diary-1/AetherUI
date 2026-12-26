@@ -83,6 +83,10 @@ export interface DrawnMark {
   name(): string;
   series: string;
   column: number;
+  /** The category of the model the mark is of; -1 where it is of none or of several. */
+  category: number;
+  /** Cross-filtering: whether the grid is filtered to the mark's category; null without a filter. */
+  selected: boolean | null;
   value: number;
   /** `scatter`: the x value. */
   xValue?: number;
@@ -98,6 +102,10 @@ export interface DrawnMark {
  * as one path, so that no drawing costs more than a frame or two.
  */
 export const MAX_CHART_MARK_ELEMENTS = 250;
+/** Cross-filtering: outlines drawn around runs of categories the grid is filtered to. */
+export const MAX_CHART_OUTLINES = 100;
+/** Cross-filtering: how far the marks of categories outside the filter stand back. */
+const DIM_OPACITY = 0.35;
 
 export interface LegendEntry {
   /** Series id; `''` for an entry that is not a series (a slice of a pie). */
@@ -341,7 +349,14 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     x: number,
     y: number,
     box: [number, number, number, number],
+    category: number = column,
   ): DrawnMark {
+    // Cross-filtering: a mark of a category the grid is filtered to says so in its name; the
+    // others stand back. (Not by colour alone: see the outline of the chosen categories.)
+    const picked = model.selected;
+    const selected = picked ? category >= 0 && picked[category] === true : null;
+    const base = name;
+    if (selected) name = () => o.msg('chartMarkFiltered', { name: base() });
     if (el) {
       el.setAttribute('class', 'chart-mark');
       el.setAttribute('part', 'chart-mark');
@@ -351,6 +366,10 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       el.setAttribute('data-series', seriesId);
       el.setAttribute('data-category', String(column));
       el.setAttribute('data-value', String(value));
+      if (selected !== null) {
+        el.setAttribute('data-selected', String(selected));
+        if (!selected) el.setAttribute('opacity', String(DIM_OPACITY));
+      }
     }
     while (drawn.marks.length <= row) drawn.marks.push([]);
     const entry: DrawnMark = {
@@ -359,6 +378,8 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       name,
       series: seriesId,
       column,
+      category,
+      selected,
       value,
       x: X(x),
       y,
@@ -499,6 +520,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     const point = (r: number, a: number) =>
       `${round(X(cx + r * Math.cos(a)))} ${round(cy + r * Math.sin(a))}`;
     const sweep = o.rtl ? 0 : 1;
+    const chosen: SVGElement[] = [];
     slices.forEach((slice, index) => {
       const share = total > 0 ? slice.value / total : 0;
       const end = angle + share * 2 * Math.PI;
@@ -537,9 +559,17 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
         cx + ((radius + inner) / 2) * Math.cos(mid),
         cy + ((radius + inner) / 2) * Math.sin(mid),
         [cx - radius, cy - radius, 2 * radius, 2 * radius],
+        slice.category,
       );
       if (slice.category >= 0) el.setAttribute('data-category', String(slice.category));
       else el.removeAttribute('data-category');
+      // Cross-filtering: the slices the grid is filtered to are outlined, and drawn last.
+      if (model.selected && slice.category >= 0 && model.selected[slice.category]) {
+        el.style.setProperty('stroke', forced ? 'Highlight' : paint.text);
+        el.setAttribute('stroke-width', '3');
+        el.setAttribute('stroke-dasharray', '6 3');
+        chosen.push(el);
+      }
       // Every slice is named next to it: the legend is not the only way to tell them apart.
       if (share >= 0.02) {
         const lx = cx + (radius + 8) * Math.cos(mid);
@@ -559,6 +589,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       }
       angle = end;
     });
+    for (const el of chosen) plot.appendChild(el);
     return drawn;
   }
 
@@ -753,6 +784,54 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       : times
         ? Math.min(plotW, 44)
         : band;
+  // ---- cross-filtering: an outline around the categories the grid is filtered to. It is there
+  // whether the marks have elements of their own or not, and it is not a colour.
+  if (model.selected && !scatter) {
+    const picked = model.selected;
+    let outlines = 0;
+    for (let c = 0; c < C && outlines < MAX_CHART_OUTLINES; c++) {
+      if (!picked[c]) continue;
+      let end = c;
+      // Neighbours in a row of bands share one outline.
+      while (!times && end + 1 < C && picked[end + 1]) end++;
+      let x = left;
+      let y = plotTop;
+      let w = plotW;
+      let h = plotH;
+      if (horizontal) {
+        y = plotTop + c * band;
+        h = (end - c + 1) * band;
+      } else if (times) {
+        w = Math.max(8, Math.min(plotW, room));
+        x = Math.max(left, Math.min(left + plotW - w, centre(c) - w / 2));
+      } else {
+        x = left + c * band;
+        w = (end - c + 1) * band;
+      }
+      const outline = node(
+        'rect',
+        {
+          class: 'chart-selection',
+          part: 'chart-selection',
+          'data-category': String(c),
+          'data-to': String(end),
+          x: round(o.rtl ? W - x - w : x),
+          y: round(y),
+          width: round(w),
+          height: round(h),
+          'stroke-width': 1.5,
+          'stroke-dasharray': '5 3',
+          'fill-opacity': 0.08,
+        },
+        back,
+      );
+      outline.style.setProperty('fill', forced ? 'Highlight' : paint.text);
+      outline.style.setProperty('stroke', forced ? 'Highlight' : paint.text);
+      outlines++;
+      c = end;
+    }
+  }
+
   if (scatter) {
     for (const tick of xTicks) {
       const group = node('g', { class: 'chart-tick', 'data-tick': String(tick) }, categoryAxis);

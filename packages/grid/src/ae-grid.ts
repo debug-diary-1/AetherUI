@@ -24,6 +24,8 @@ import type { ColumnState } from './internal/columns.js';
 import type {
   CellDecor,
   CellWidget,
+  ChartExcept,
+  ChartRequest,
   CellRef,
   CellSelectedTest,
   Col,
@@ -421,6 +423,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart chart-table - The table of a chart's values
  * @csspart chart-table-pages - The bar under a table of more rows than are shown at once: the range and two buttons
  * @csspart chart-table-page - A button of that bar (previous rows, next rows)
+ * @csspart chart-filter - The line under a chart that says which of its categories the grid is filtered to (`filterByCategory`)
+ * @csspart chart-filter-clear - The button of that line: removes the filter of the chart's category column
+ * @csspart chart-selection - The dashed outline around the categories of a chart that the grid is filtered to
  * @csspart sparkline-tooltip - The tooltip of a sparkline point
  * @csspart header-group-row - A header row above the column header row: column groups, or the keys of a pivot
  * @csspart header-group-cell - The header cell of a column group or of a pivot key, spanning its columns
@@ -3328,6 +3333,56 @@ export class AeGrid extends LitElement {
     return this._pipeline.distinct(col, limit, { ...options, query });
   }
 
+  /**
+   * Charts slice (cross-filtering): the grid's filters in two parts, for a chart that filters
+   * the grid by its category column and still shows every category. `others` is what a run
+   * asks for without that column's filter and without grouping; `own` is that filter alone.
+   */
+  private _chartExcept(request: ChartRequest): ChartExcept {
+    this._resolveModels();
+    const own: FilterSpec[] = [];
+    const filters: FilterSpec[] = [];
+    for (const id of Object.keys(this._filters)) {
+      const col = this._userColumns.get(id);
+      if (!col) continue;
+      const spec = { col, filter: builtInFilter(this._filters[id]) };
+      if (id === request.category.id) own.push(spec);
+      else filters.push(spec);
+    }
+    // The order of first appearance is the order of the sorted view (a pivot's sort names its
+    // own columns, not rows of the data).
+    const sort: SortSpec[] = [];
+    if (request.order === 'data' && !this._pivoting.shown) {
+      for (const item of this._sort) {
+        const col = this._sortColumn(item.column);
+        if (col) sort.push({ col, direction: item.direction, nulls: item.nulls ?? 'last' });
+      }
+    }
+    const locale = this._formatter.resolvedLocale;
+    const others: PipelineQuery = {
+      sort,
+      filters,
+      quickFilter: this._quickFilter,
+      quickFilterCols: this._quickFilter
+        ? this._userColumns.all.filter((col) => col.filterable)
+        : [],
+      locale,
+    };
+    if (this._emptyValues === 'sql') others.sqlEmpty = true;
+    // Of the layers only the advanced filter decides which rows pass (it adds the advanced
+    // filter and the row filter); a chart reads rows of the data, not groups of them.
+    this._advanced.extendQuery?.(others, this._userColumns);
+    const alone: PipelineQuery = {
+      sort: [],
+      filters: own,
+      quickFilter: '',
+      quickFilterCols: [],
+      locale,
+    };
+    if (this._emptyValues === 'sql') alone.sqlEmpty = true;
+    return { others, own: alone };
+  }
+
   private _runPipeline(): void {
     const sort: SortSpec[] = [];
     for (const item of this._sort) {
@@ -4404,7 +4459,13 @@ export class AeGrid extends LitElement {
         if (grid._remote.config !== null) return null;
         if (!request.rows) {
           const all = grid._dataView;
-          return grid._pipeline.chart(request, all, 0, all.rowCount - 1);
+          return grid._pipeline.chart(
+            request,
+            all,
+            0,
+            all.rowCount - 1,
+            request.except ? grid._chartExcept(request) : undefined,
+          );
         }
         if (grid._pivoting.shown) return null;
         return grid._pipeline.chart(request, grid._view, request.rows.top, request.rows.bottom);

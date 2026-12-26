@@ -14,10 +14,12 @@ import type {
   AeGridChartData,
   AeGridChartRenderEventDetail,
   AeGridChartType,
+  AeGridFilter,
+  AeGridFilters,
 } from '../types.js';
 import { announce } from './announce.js';
 import type { ChartModel, ChartSeries } from './chart-data.js';
-import { chartData, computeChart } from './chart-data.js';
+import { chartData, computeChart, filtersOf } from './chart-data.js';
 import type { DrawOptions, DrawPaint, Drawn, DrawnMark, LegendEntry } from './chart-draw.js';
 import { CHART_COLORS, drawChart, shapePath } from './chart-draw.js';
 import { clockOf } from './chart-time.js';
@@ -144,6 +146,8 @@ function dataKey(spec: ChartSpec): string {
     spec.type === 'pie' || spec.type === 'donut',
     spec.hiddenSeries,
     spec.live,
+    // A chart that filters the grid is computed from other rows than one that does not.
+    spec.filterByCategory,
   ]);
 }
 
@@ -391,6 +395,11 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     /** The series whose legend entry is the legend's one tab stop. */
     let legendStop = '';
     const note = h('div', 'chart-note', { part: 'chart-note', id: `${uid}-note` });
+    /** Cross-filtering: what the grid is filtered to through this chart, and the way back. */
+    const filterBar = h('div', 'chart-filter', { part: 'chart-filter', role: 'group' });
+    const filterText = h('span', 'chart-filter-text', { id: `${uid}-filter` });
+    filterBar.hidden = true;
+    const crossHint = h('span', 'chart-hint', { id: `${uid}-cross` });
     const hint = h('span', 'chart-hint', { id: `${uid}-hint` });
     /** What a floating panel is and how the keyboard leaves it: the description of its dialog. */
     const floatHint = h('span', 'chart-hint', { id: `${uid}-float` });
@@ -400,7 +409,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       tabindex: '0',
     });
     tableWrap.hidden = true;
-    el.append(header, settings, plot, legend, note, hint, tableWrap);
+    el.append(header, settings, plot, legend, filterBar, note, hint, crossHint, tableWrap);
 
     // ---- controls: built once, relabelled when the messages change
 
@@ -448,6 +457,12 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       placeSelect.focus({ preventScroll: true });
     });
     const removeButton = button('chartRemove', () => api.remove(spec.id));
+    const clearButton = h('button', 'chart-control', {
+      type: 'button',
+      part: 'chart-filter-clear',
+    });
+    clearButton.addEventListener('click', () => clearFilter());
+    filterBar.append(filterText, clearButton);
     tools.append(
       typeSelect,
       stackSelect,
@@ -470,6 +485,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     function retext(): void {
       tools.setAttribute('aria-label', msg('chartTools'));
       hint.textContent = msg('chartHint');
+      crossHint.textContent = msg('chartFilterHint');
+      clearButton.textContent = msg('chartFilterClear');
       floatHint.textContent = msg('chartFloatHint');
       plot.setAttribute('aria-roledescription', msg('chartRole'));
       typeSelect.setAttribute('aria-label', msg('chartType'));
@@ -589,6 +606,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         ['chartSettingLabels', 'labels'],
         ['chartSettingPatterns', 'patterns'],
         ['chartSettingLive', 'live'],
+        ['chartSettingFilter', 'filterByCategory'],
       ];
       for (const [key, name] of toggles) {
         const box = h('input', '', { type: 'checkbox' });
@@ -756,6 +774,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       drawn = drawChart(scratch, current, { ...drawOptions(current), sketch: true });
       scratch.textContent = '';
       drawLegend(current, drawn);
+      showFilter(current);
       const notes = [...current.notes, ...drawn.notes].join(' ');
       note.textContent = notes;
       note.hidden = notes === '';
@@ -1016,7 +1035,19 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       for (let c = from; c < to; c++) {
         const row = h('tr', '', {});
         if (pages > 1) row.setAttribute('aria-rowindex', String(c + 2));
-        row.appendChild(h('th', '', { scope: 'row' }, current.categories[c]));
+        // Cross-filtering: a category the grid is filtered to says so, here in words.
+        const chosen = current.selected ? current.selected[c] === true : null;
+        if (chosen !== null) row.dataset.selected = String(chosen);
+        row.appendChild(
+          h(
+            'th',
+            '',
+            { scope: 'row' },
+            chosen
+              ? msg('chartMarkFiltered', { name: current.categories[c] })
+              : current.categories[c],
+          ),
+        );
         for (const series of shown) {
           const value = series.values[c];
           const cell = h('td', '', {}, value === value ? format.value(series, value) : '');
@@ -1103,6 +1134,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         standIn.setAttribute('data-series', mark.series);
         standIn.setAttribute('data-category', String(mark.column));
         standIn.setAttribute('data-value', String(mark.value));
+        if (mark.selected === null) standIn.removeAttribute('data-selected');
+        else standIn.setAttribute('data-selected', String(mark.selected));
         if (mark.xValue === undefined) standIn.removeAttribute('data-x');
         else standIn.setAttribute('data-x', String(mark.xValue));
         if (standIn.parentNode !== svg) svg.insertBefore(standIn, cursor);
@@ -1165,6 +1198,15 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         event.stopPropagation();
         return;
       }
+      if (event.key === 'Enter' || event.key === ' ') {
+        // Cross-filtering: the point the keyboard is on filters the grid to its category.
+        const mark = active ? markAt(active[0], active[1]) : undefined;
+        if (!mark || !model || !model.crossing || event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        filterTo(mark);
+        return;
+      }
       if (!active) {
         if (
           !['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
@@ -1193,21 +1235,32 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       x <= mark.box[0] + mark.box[2] + 2 &&
       y >= mark.box[1] - 2 &&
       y <= mark.box[1] + mark.box[3] + 2;
-    plot.addEventListener('pointermove', (event) => {
-      if (!drawn) return;
+    /**
+     * The mark a pointer is on: the one under it, else the nearest within 24 px. Where marks have
+     * no elements of their own, "under it" is the rectangle of the mark with a margin for thin
+     * bars, and of several such the one the pointer is in, or nearest to.
+     */
+    function markUnder(event: MouseEvent): DrawnMark | undefined {
+      if (!drawn) return undefined;
       const box = plot.getBoundingClientRect();
       const x = event.clientX - box.left;
       const y = event.clientY - box.top;
       let best: DrawnMark | undefined;
+      let inside: DrawnMark | undefined;
+      let off = Infinity;
       const target = event.target instanceof Element ? event.target.closest('.chart-mark') : null;
       let nearest = 24 * 24;
       for (const entries of drawn.marks) {
         for (const mark of entries) {
           if (!mark) continue;
-          if (target ? mark.el === target : !mark.el && within(mark, x, y)) {
-            best = mark;
-            nearest = -1;
-            break;
+          if (target && mark.el === target) return mark;
+          if (!target && !mark.el && within(mark, x, y)) {
+            const dx = Math.max(mark.box[0] - x, 0, x - mark.box[0] - mark.box[2]);
+            const dy = Math.max(mark.box[1] - y, 0, y - mark.box[1] - mark.box[3]);
+            if (dx + dy < off) {
+              off = dx + dy;
+              inside = mark;
+            }
           }
           const distance = (mark.x - x) * (mark.x - x) + (mark.y - y) * (mark.y - y);
           if (distance < nearest) {
@@ -1215,10 +1268,124 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
             best = mark;
           }
         }
-        if (nearest < 0) break;
       }
-      showTip(best);
+      return inside ?? best;
+    }
+    plot.addEventListener('pointermove', (event) => {
+      if (!drawn) return;
+      showTip(markUnder(event));
     });
+    // Cross-filtering: a click on a value filters the grid to its category.
+    plot.addEventListener('click', (event) => {
+      if (!model || !model.crossing || event.button !== 0) return;
+      const mark = markUnder(event);
+      if (!mark) return;
+      // The keyboard goes on from the value that was clicked.
+      for (let row = 0; drawn && row < drawn.marks.length; row++) {
+        const column = drawn.marks[row].indexOf(mark);
+        if (column >= 0) active = [row, column];
+      }
+      filterTo(mark);
+    });
+
+    // ---- cross-filtering: the grid filtered to a category of this chart
+
+    /** The column filter that keeps the rows of one category: by its stored value, as it is. */
+    function filterOf(col: Col, key: unknown): AeGridFilter {
+      const blank = key === undefined || key === null || key === '';
+      switch (col.type) {
+        case 'number':
+          if (blank) return { kind: 'number', op: 'blank' };
+          return {
+            kind: 'number',
+            op: 'equals',
+            value: typeof key === 'bigint' ? key.toString() : (key as number | string),
+          };
+        case 'date':
+          if (blank) return { kind: 'date', op: 'blank' };
+          return {
+            kind: 'date',
+            op: 'equals',
+            value: key instanceof Date ? key.getTime() : (key as string | number),
+          };
+        case 'boolean':
+          return { kind: 'set', values: [blank ? null : key === true || key === 'true'] };
+        default:
+          if (blank) return { kind: 'text', op: 'blank' };
+          return { kind: 'text', op: 'equals', value: String(key), caseSensitive: true };
+      }
+    }
+
+    /** Filter the grid to the category of a mark, or take that filter away when it is there. */
+    function filterTo(mark: DrawnMark): void {
+      const current = model;
+      const col = current ? current.categoryCol : null;
+      if (!current || !current.crossing || !col) return;
+      if (mark.category < 0 || mark.category >= current.categories.length) {
+        announce(msg('chartFilterOther'));
+        return;
+      }
+      const column = col.header || col.id;
+      const wanted = filterOf(col, current.keys[mark.category]);
+      const filters = { ...(filtersOf(host) as AeGridFilters) };
+      const same = JSON.stringify(filters[col.id]) === JSON.stringify(wanted);
+      if (same) delete filters[col.id];
+      else filters[col.id] = wanted;
+      host.setFilters(filters, 'user');
+      announce(
+        same
+          ? msg('chartFilterOff', { column })
+          : msg('chartFilterOn', { column, category: current.categories[mark.category] }),
+      );
+    }
+
+    function clearFilter(): void {
+      const col = model ? model.categoryCol : null;
+      if (!col) return;
+      const filters = { ...(filtersOf(host) as AeGridFilters) };
+      if (!(col.id in filters)) return;
+      delete filters[col.id];
+      // The button goes with the filter: the keyboard goes on in the chart.
+      if (root.activeElement === clearButton) plot.focus({ preventScroll: true });
+      host.setFilters(filters, 'user');
+      announce(msg('chartFilterOff', { column: col.header || col.id }));
+    }
+
+    /** The line that says what the grid is filtered to through this chart. */
+    function showFilter(current: ChartModel): void {
+      plot.classList.toggle('chart-crossing', current.crossing);
+      plot.setAttribute(
+        'aria-describedby',
+        `${uid}-hint${current.crossing ? ` ${uid}-cross` : ''} ${uid}-note${current.selected ? ` ${uid}-filter` : ''}`,
+      );
+      const picked = current.selected;
+      if (!picked || !current.categoryCol) {
+        filterBar.hidden = true;
+        return;
+      }
+      let count = 0;
+      let first = -1;
+      for (let c = 0; c < picked.length; c++) {
+        if (!picked[c]) continue;
+        if (first < 0) first = c;
+        count++;
+      }
+      filterText.textContent =
+        count === 0
+          ? msg('chartFilteredNone', {
+              column: current.categoryCol.header || current.categoryCol.id,
+            })
+          : msg(
+              'chartFiltered',
+              {
+                count: numbers(host.locale).whole.format(count),
+                category: current.categories[first],
+              },
+              count,
+            );
+      filterBar.setAttribute('aria-labelledby', filterText.id);
+      filterBar.hidden = false;
+    }
     plot.addEventListener('pointerleave', () => {
       if (active && root.activeElement === plot) showActive(true);
       else showTip(undefined);

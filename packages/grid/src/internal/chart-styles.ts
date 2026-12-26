@@ -157,6 +157,7 @@ export const chartCss = `
   .chart-tools select,
   .chart-settings input,
   .chart-settings select,
+  .chart-filter button,
   .chart-legend button {
     box-sizing: border-box;
     min-height: 1.625rem;
@@ -170,8 +171,33 @@ export const chartCss = `
   }
 
   .chart-tools button,
+  .chart-filter button,
   .chart-legend button {
     cursor: pointer;
+  }
+
+  /* Cross-filtering: what the grid is filtered to through the chart, and the way back. */
+  .chart-filter {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+    padding-block-start: 0.25rem;
+    font-size: 0.75rem;
+  }
+
+  .chart-filter[hidden] {
+    display: none;
+  }
+
+  .chart-crossing .chart-mark,
+  .chart-crossing .chart-series {
+    cursor: pointer;
+  }
+
+  .chart-selection {
+    pointer-events: none;
   }
 
   .chart-tools button[aria-pressed='true'],
@@ -411,6 +437,7 @@ export const chartCss = `
     .chart-tools button,
     .chart-tools select,
     .chart-table-pages button,
+    .chart-filter button,
     .chart-legend button {
       min-height: 2.25rem;
       padding-inline: 0.625rem;

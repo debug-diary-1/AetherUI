@@ -49,6 +49,12 @@ export interface ChartModel {
    * categories stand side by side.
    */
   times: number[] | null;
+  /**
+   * Cross-filtering: whether activating a mark filters the grid to its category, and, while
+   * the category column has a filter, which categories pass it (null without one).
+   */
+  crossing: boolean;
+  selected: boolean[] | null;
   series: ChartSeries[];
   rowCount: number;
   total: number;
@@ -65,6 +71,13 @@ const keyOf = (value: unknown): unknown =>
   value === null || value === '' || (typeof value === 'number' && value !== value)
     ? undefined
     : value;
+
+/** The column filters of the grid, as its `filters` property reports them. */
+export const filtersOf = (h: GridHost): Record<string, unknown> =>
+  ((h.element as unknown as { filters?: Record<string, unknown> }).filters ?? {}) as Record<
+    string,
+    unknown
+  >;
 
 /** A number a chart can place: finite and not so large that a span of two overflows. */
 export const drawable = (value: number): boolean => Math.abs(value) <= 1e300;
@@ -93,6 +106,8 @@ function blankModel(spec: ChartSpec): ChartModel {
     categoryCol: null,
     keys: [],
     times: null,
+    crossing: false,
+    selected: null,
     series: [],
     rowCount: 0,
     total: 0,
@@ -165,6 +180,7 @@ function placeInTime(h: GridHost, model: ChartModel): void {
   const pick = <T>(list: T[]): T[] => at.map((c) => list[c]);
   model.categories = pick(model.categories);
   model.keys = pick(model.keys);
+  if (model.selected) model.selected = pick(model.selected);
   model.times = at.map((c) => moments[c]);
   for (const series of model.series) {
     series.values = pick(series.values);
@@ -525,6 +541,10 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
       )
     : 0;
   const asked = lead === 0 ? cols : [cols[lead], ...cols.filter((_col, at) => at !== lead)];
+  // Cross-filtering: a chart that filters the grid by its categories is computed from the rows
+  // the other filters leave, so that it keeps the categories there are to choose from.
+  const crossing = spec.filterByCategory && !spec.rows;
+  const filtered = crossing && Object.prototype.hasOwnProperty.call(filtersOf(h), category.id);
   const pending = h.chartData({
     category,
     series: asked.map((col) => ({ col, fn })),
@@ -533,6 +553,7 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
     // A time axis is in the order of time: the earliest categories are the ones that are kept.
     order: timed(spec) && category.type === 'date' ? 'category' : spec.order,
     locale: h.locale,
+    ...(filtered ? { except: true } : {}),
   });
   if (!pending) return finish(h, loadedModel(h, spec, category, cols, model));
   const source = h.dataSource;
@@ -546,6 +567,8 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   for (let s = 0; s < model.series.length; s++) {
     model.series[s].values = Array.from(values.values[asked.indexOf(cols[s])]);
   }
+  model.crossing = crossing;
+  if (filtered && values.passing) model.selected = Array.from(values.passing, (rows) => rows > 0);
   model.rowCount = values.rows;
   model.total = values.total;
   if (values.total > values.first.length) {

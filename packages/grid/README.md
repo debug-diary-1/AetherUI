@@ -2355,6 +2355,7 @@ grid.removeChart(id);
 | `patterns` | Fill every series with a pattern as well as a colour. | `false` |
 | `hiddenSeries` | Ids of series that are switched off (the legend does this). | `[]` |
 | `live` | `false` freezes the chart: it keeps its numbers until `live` is `true` again. | `true` |
+| `filterByCategory` | `true`: a click on a value, or Enter or Space on the point the keyboard is on, filters the grid to the category of the value (see [Filtering the grid from a chart](#filtering-the-grid-from-a-chart)). A boolean; anything else is ignored with a warning. | `false` |
 
 Reading `grid.charts` gives the validated list: every chart with its `id` and the keys that differ from their defaults, and no other key. `type` is no exception: a column chart reads back without it, so `[{ category: 'region', series: ['sales'] }]` reads back as `[{ id: 'chart-1', category: 'region', series: ['sales'] }]`, and a chart whose every key has its default as `{ id }`. The list is part of [`view`](#view-state) (`view.charts`, the same objects, left out while there is no chart), so a saved view restores its charts, and it is the `charts` of `ae-grid-chart-change`. Assigning what was read gives an equal list. A grid keeps at most 8 charts.
 
@@ -2410,6 +2411,29 @@ With `axis: 'time'` the categories of a `date` column are placed on a time scale
 | Reading it back | Every mark carries `data-x` (milliseconds since 1970); the category axis is `data-axis="time"` with `data-unit` and `data-step`, and every tick `data-tick`; `getChartData()` returns `times`. The table, the tooltip and the names of the marks show the date as the column formats it. |
 
 The settings form of the chart has the setting as a checkbox, **Dates on a time axis**.
+
+#### Filtering the grid from a chart
+
+```js
+grid.charts = [
+  { id: 'regions', category: 'region', series: ['sales'], filterByCategory: true },
+  { id: 'products', type: 'bar', category: 'product', series: ['sales'], filterByCategory: true },
+  { id: 'months', type: 'line', category: 'month', series: ['sales'] },
+];
+```
+
+Off unless the chart sets `filterByCategory: true` (data only; the settings form has it as the checkbox **Click a value to filter the grid**). With it:
+
+- **Choosing.** A click on a bar, a point or a slice, or **Enter** or **Space** on the point the keyboard is on, filters the grid to the rows of that category. In a chart of more than 250 values, where values have no elements of their own, the place of a value does the same. A line or an area takes the point nearest to the pointer (within 24 px).
+- **What is set** is the column filter of the category column, by the stored value of the category and through the path a user's filter takes (`ae-grid-filter` with `source: 'user'`, announced as every filter is): `{ kind: 'text', op: 'equals', value, caseSensitive: true }` for text, `{ kind: 'number', op: 'equals', value }`, `{ kind: 'date', op: 'equals', value }`, `{ kind: 'set', values: [true] }` for a boolean, and the `blank` filter for the category of rows without a value. One category at a time: another category replaces the filter, also a filter the column had from elsewhere. Nothing else is stored: the state is `filters`, so it is saved and restored with `view` and can be set through `filters` as well.
+- **Taking it away.** The same category again, or the button **Clear filter** under the chart (part `chart-filter-clear`). Both remove the column's filter and leave every other filter alone. The keyboard stays in the plot.
+- **What the chart shows.** A chart that filters keeps every category: it is computed from the rows that pass every filter but its category column's (the other column filters, the quick filter, the advanced filter and the row filter), where the grid aggregates (a Worker for large data). The categories the grid is filtered to are told apart by more than colour: a dashed outline around them (part `chart-selection`; around a slice of a pie, its own border), the other marks at 35 % opacity, `data-selected="true"` or `"false"` on every mark, "(in the filter)" in the name of the mark and in the table, and a line under the chart, "The grid is filtered to North." (part `chart-filter`), which is also part of the description of the plot. When the column's filter was set elsewhere, the chart marks every category that passes it ("The grid is filtered to 2 of these categories."). At most 100 outlines are drawn; neighbours share one.
+- **Other charts follow** as they follow any filter: a chart without `filterByCategory` shows what the grid shows, and a chart that filters by another column shows its own categories for the rows the first one left.
+- **Announced.** "Grid filtered to Region: North" and "Filter on Region cleared", beside the grid's own announcement of the rows that are left.
+
+It applies to charts that aggregate rows of the data by a category column. A chart of a pivot (`source: 'pivot'`), of a stretch of rows (`rows`), of one point per row (`aggregate: 'none'`, `scatter`) and a chart over server-side rows filter nothing: there a click is a click. The slice of a pie that holds several categories ("Other (12)") cannot be filtered to, and says so. While a chart filters and the grid is sorted, `order: 'data'` is still the order of first appearance in the sorted rows. With tree data and grouping the chart reads the rows of the data, as every aggregated chart does.
+
+Measured with 1,000,000 rows, 40 categories and two charts that filter (Chromium, development build, four shared cores): from the click to both charts drawn again 120 to 190 ms, no task over 50 ms, no frame later than 17 ms.
 
 #### The floating panel
 
@@ -3310,6 +3334,16 @@ grid.messages = {
 | `chartSettingPatterns` | `Patterns` |
 | `chartSettingLive` | `Follow the data` |
 | `chartSettingTime` | `Dates on a time axis` |
+| `chartSettingFilter` | `Click a value to filter the grid` |
+| `chartFilterHint` | `Enter filters the grid to the category of the point` |
+| `chartFiltered` | `The grid is filtered to {count} of these categories.` |
+| `chartFiltered#one` | `The grid is filtered to {category}.` |
+| `chartFilteredNone` | `The filter on {column} leaves none of these categories.` |
+| `chartFilterClear` | `Clear filter` |
+| `chartFilterOn` | `Grid filtered to {column}: {category}` |
+| `chartFilterOff` | `Filter on {column} cleared` |
+| `chartFilterOther` | `This slice holds several categories and cannot filter the grid` |
+| `chartMarkFiltered` | `{name} (in the filter)` |
 | `chartSeriesAggregate` | `{column} ({aggregate})` |
 | `chartSeriesCount` | `{count} series` |
 | `chartSeriesCount#one` | `{count} series` |
@@ -3432,6 +3466,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+F2 on a data cell | Add or edit the cell's [note](#cell-notes), in every kind of column (F2 without Shift edits the cell). Nothing on a group row, the total row, a pivot cell, a row that is not loaded, a pinned row, or the grid's own columns (row numbers, the checkbox, the detail toggle, where F2 without Shift still moves into the detail). On a header F2 goes to the column's filter with or without Shift. |
 | Alt+ArrowLeft / Alt+ArrowRight, Alt+Home / Alt+End on a sparkline cell | Step through the points of the sparkline and say them (see [Sparkline points](#sparkline-points)); Escape closes the tooltip |
 | Arrow keys, Home, End, Escape in the plot of a chart | Move through the points of the chart (see [Charts](#charts)) |
+| Enter, Space on a point of a chart with `filterByCategory` | Filter the grid to the category of the point, or take that filter away (see [Filtering the grid from a chart](#filtering-the-grid-from-a-chart)) |
 | Arrow keys, Home, End in the legend of a chart | Move between the legend's entries; Space or Enter switches the series (see [Charts](#charts)) |
 | F6, Shift+F6 on a cell or in a floating chart | Move between the cells and the charts that float over the grid (see [The floating panel](#the-floating-panel)) |
 | Escape in a floating chart | Dock the chart and return the focus to where it came from |
@@ -3596,7 +3631,7 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
-Charts: `chart-dock` (the row or column of docked charts), `chart-dialog` (a detached chart), `chart`, `chart-header`, `chart-title`, `chart-tools`, `chart-settings`, `chart-plot`, `chart-svg`, `chart-mark` (every bar, point and slice of a chart of up to 250 values; otherwise the one value the pointer or the keyboard is on), `chart-series` (the path of a series in a chart of more values), `chart-legend`, `chart-legend-item`, `chart-tooltip`, `chart-note`, `chart-table-wrap`, `chart-table`, `chart-table-pages` (the bar under a table of several pages), `chart-table-page` (its two buttons). Sparklines: `sparkline-tooltip`.
+Charts: `chart-dock` (the row or column of docked charts), `chart-dialog` (a detached chart), `chart`, `chart-header`, `chart-title`, `chart-tools`, `chart-settings`, `chart-plot`, `chart-svg`, `chart-mark` (every bar, point and slice of a chart of up to 250 values; otherwise the one value the pointer or the keyboard is on), `chart-series` (the path of a series in a chart of more values), `chart-legend`, `chart-legend-item`, `chart-tooltip`, `chart-note`, `chart-table-wrap`, `chart-table`, `chart-table-pages` (the bar under a table of several pages), `chart-table-page` (its two buttons), `chart-filter` (the line that says what the grid is filtered to through the chart), `chart-filter-clear` (its button), `chart-selection` (the outline around the categories in the filter). Sparklines: `sparkline-tooltip`.
 
 Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
 Pagination: `pager`, `pager-size`, `pager-status`, `pager-button` (each has `data-go="first | previous | next | last"`), `pager-page`. Rows to another grid: `row-drag-ghost`, `row-send-menu` (in addition to `popup menu`).

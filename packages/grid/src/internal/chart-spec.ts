@@ -63,6 +63,8 @@ export interface ChartSpec {
   patterns: boolean;
   hiddenSeries: string[];
   live: boolean;
+  /** Cross-filtering: activating a mark filters the grid to its category. */
+  filterByCategory: boolean;
 }
 
 const own = (input: object, key: string): unknown =>
@@ -202,6 +204,7 @@ export function normalizeChart(input: unknown, where = 'chart'): ChartSpec | nul
     patterns: flag(own(input, 'patterns'), false, `${what}.patterns`),
     hiddenSeries: idList(own(input, 'hiddenSeries'), `${what}.hiddenSeries`),
     live: flag(own(input, 'live'), true, `${what}.live`),
+    filterByCategory: flag(own(input, 'filterByCategory'), false, `${what}.filterByCategory`),
   };
 }
 
@@ -267,5 +270,6 @@ export function chartJson(spec: ChartSpec): AeGridChart {
   if (spec.patterns) out.patterns = true;
   if (spec.hiddenSeries.length > 0) out.hiddenSeries = [...spec.hiddenSeries];
   if (!spec.live) out.live = false;
+  if (spec.filterByCategory) out.filterByCategory = true;
   return out;
 }

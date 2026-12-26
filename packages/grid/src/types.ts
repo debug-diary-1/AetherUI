@@ -2447,6 +2447,16 @@ export interface AeGridChart {
    * sort. Default true.
    */
   live?: boolean;
+  /**
+   * Cross-filtering. `true`: a click on a mark, or Enter or Space on the point the keyboard is
+   * on, filters the grid to the category of the mark (a column filter on the category column,
+   * so it is part of `filters` and of `view`); the same category again, or the chart's "Clear
+   * filter" button, removes it. The chart keeps every category and marks the ones the grid is
+   * filtered to; other charts follow the filter like any other. For charts that aggregate rows
+   * of the data by a category column (not a pivot chart, a `rows` stretch, `aggregate: 'none'`
+   * or a scatter chart). Default false.
+   */
+  filterByCategory?: boolean;
 }
 
 /** Options of `createChart()`: a chart, and how its rows and columns are found when left out. */
