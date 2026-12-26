@@ -10,6 +10,7 @@ type Input =
   | { type: 'mouse'; x: number; y: number; button?: 'left' | 'right' | 'none'; count?: 2 }
   | { type: 'drag'; x: number; y: number; toX: number; toY: number; steps?: number }
   | { type: 'key'; key: string }
+  | { type: 'heap' }
   | {
       type: 'media';
       forcedColors?: 'active' | 'none';
@@ -21,7 +22,7 @@ interface Socket {
   sendMessageWaitForResponse(message: unknown): Promise<{ executed: boolean; result: unknown }>;
 }
 
-async function send(payload: Input): Promise<void> {
+async function ask(payload: Input): Promise<unknown> {
   const sessionId = new URL(window.location.href).searchParams.get('wtr-session-id');
   // The path is the test runner's own module; a variable keeps tools from resolving it.
   const path = '/__web-dev-server__web-socket.js';
@@ -33,7 +34,24 @@ async function send(payload: Input): Promise<void> {
     payload,
   });
   if (!response.executed) throw new Error('The ae-grid-input command is not installed');
+  return response.result;
 }
+
+async function send(payload: Input): Promise<void> {
+  await ask(payload);
+}
+
+export interface Heap {
+  /** DOM nodes that are alive, in a document or not. */
+  nodes: number;
+  /** Event listeners that are alive. */
+  listeners: number;
+  /** Bytes of the JavaScript heap in use. */
+  used: number;
+}
+
+/** Collect garbage, then count what is still alive in the page. */
+export const heap = () => ask({ type: 'heap' }) as Promise<Heap>;
 
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

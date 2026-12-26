@@ -50,22 +50,49 @@ export interface DrawOptions {
   tick(value: number): string;
   /** A value of a series, as its column formats it. */
   value(series: ChartSeries, value: number): string;
-  /** `scatter`: an x value. */
+  /** `scatter`: an x value, as its column formats it (the name and the tooltip of a point). */
   x(value: number): string;
+  /** `scatter`: a number of the x axis. */
+  xTick(value: number): string;
   /** A share (0 to 1) as a percentage. */
   percent(share: number): string;
   /** Draw the title and the legend inside the drawing (a file that stands on its own). */
   embed: boolean;
+  /**
+   * Only what takes room beside the drawing is worked out (the legend, the notes): nothing is
+   * drawn. The panel lays those out first and then draws once, for the room that is left.
+   */
+  sketch?: boolean;
 }
 
 export interface DrawnMark {
-  el: SVGElement;
+  /**
+   * The element of the mark; null where the marks of a series are one path (a chart of more
+   * than `MAX_CHART_MARK_ELEMENTS` values). The view then stands one element in for the mark the
+   * pointer or the keyboard is on, from `name`, `series`, `column`, `value` and `box`.
+   */
+  el: SVGElement | null;
   /** Lines of the tooltip. */
-  tip: string[];
+  tip(): string[];
+  /** The name of the mark for assistive technology. */
+  name(): string;
+  series: string;
+  column: number;
+  value: number;
+  /** `scatter`: the x value. */
+  xValue?: number;
   /** Where the mark is, for the tooltip and the pointer: its centre. */
   x: number;
   y: number;
+  /** The mark's rectangle in the drawing: x, y, width, height. */
+  box: [number, number, number, number];
 }
+
+/**
+ * Most marks a drawing holds as elements of their own. A chart of more values draws each series
+ * as one path, so that no drawing costs more than a frame or two.
+ */
+export const MAX_CHART_MARK_ELEMENTS = 250;
 
 export interface LegendEntry {
   /** Series id; `''` for an entry that is not a series (a slice of a pie). */
@@ -161,7 +188,24 @@ export function niceTicks(low: number, high: number, target = 6): number[] {
 }
 
 /** The outline of a marker around the origin: circle, square, triangle, diamond. */
-function shapePath(shape: number, r: number): string {
+/** The same outlines at a place in the drawing: many markers in one path. */
+function shapeAt(shape: number, r: number, x: number, y: number): string {
+  const q = round(r);
+  const px = round(x);
+  const py = round(y);
+  switch (shape % 4) {
+    case 1:
+      return `M${round(x - q)} ${round(y - q)}h${2 * q}v${2 * q}h${-2 * q}z`;
+    case 2:
+      return `M${px} ${round(y - r * 1.2)}l${round(r * 1.1)} ${round(r * 2)}h${round(-r * 2.2)}z`;
+    case 3:
+      return `M${px} ${round(y - r * 1.3)}l${round(r * 1.3)} ${round(r * 1.3)}l${round(-r * 1.3)} ${round(r * 1.3)}l${round(-r * 1.3)} ${round(-r * 1.3)}z`;
+    default:
+      return `M${round(x - q)} ${py}a${q} ${q} 0 1 0 ${2 * q} 0a${q} ${q} 0 1 0 ${-2 * q} 0z`;
+  }
+}
+
+export function shapePath(shape: number, r: number): string {
   const q = round(r);
   switch (shape % 4) {
     case 1:
@@ -277,28 +321,47 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     }
   }
 
+  /**
+   * One mark of the drawing: an element of its own, or (`el` null) a place in the path of its
+   * series. `box` is the mark's rectangle before mirroring.
+   */
   function mark(
-    el: SVGElement,
+    el: SVGElement | null,
     row: number,
     column: number,
     seriesId: string,
     value: number,
-    name: string,
-    tip: string[],
+    name: () => string,
+    tip: () => string[],
     x: number,
     y: number,
-  ): void {
-    el.setAttribute('class', 'chart-mark');
-    el.setAttribute('part', 'chart-mark');
-    el.setAttribute('role', 'img');
-    el.setAttribute('aria-label', name);
-    el.setAttribute('id', `${o.uid}-m${row}-${column}`);
-    el.setAttribute('data-series', seriesId);
-    el.setAttribute('data-category', String(column));
-    el.setAttribute('data-value', String(value));
+    box: [number, number, number, number],
+  ): DrawnMark {
+    if (el) {
+      el.setAttribute('class', 'chart-mark');
+      el.setAttribute('part', 'chart-mark');
+      el.setAttribute('role', 'img');
+      el.setAttribute('aria-label', name());
+      el.setAttribute('id', `${o.uid}-m${row}-${column}`);
+      el.setAttribute('data-series', seriesId);
+      el.setAttribute('data-category', String(column));
+      el.setAttribute('data-value', String(value));
+    }
     while (drawn.marks.length <= row) drawn.marks.push([]);
-    drawn.marks[row][column] = { el, tip, x: X(x), y };
+    const entry: DrawnMark = {
+      el,
+      tip,
+      name,
+      series: seriesId,
+      column,
+      value,
+      x: X(x),
+      y,
+      box: [o.rtl ? W - box[0] - box[2] : box[0], box[1], box[2], box[3]],
+    };
+    drawn.marks[row][column] = entry;
     drawn.count++;
+    return entry;
   }
 
   function message(content: string): Drawn {
@@ -385,7 +448,6 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
   // ---------------------------------------------------------------- pie and donut
   if (type === 'pie' || type === 'donut') {
     const series = shown[0];
-    if (shown.length > 1) drawn.notes.push(o.msg('chartPieSeries', { series: series.label }));
     const slices: Array<{ label: string; value: number; category: number; folded: number }> = [];
     let skipped = 0;
     for (let c = 0; c < model.categories.length; c++) {
@@ -418,6 +480,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       hidden: false,
       shape: -1,
     }));
+    if (o.sketch) return drawn;
     bottom -= embedLegend(drawn.legend);
     if (slices.length === 0) return message(o.msg('chartPieEmpty'));
     let total = 0;
@@ -463,10 +526,12 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
         index,
         series.id,
         slice.value,
-        o.msg('chartSliceLabel', { category: slice.label, value: valueText, share: shareText }),
-        [slice.label, `${series.label}: ${valueText}`, shareText],
+        () =>
+          o.msg('chartSliceLabel', { category: slice.label, value: valueText, share: shareText }),
+        () => [slice.label, `${series.label}: ${valueText}`, shareText],
         cx + ((radius + inner) / 2) * Math.cos(mid),
         cy + ((radius + inner) / 2) * Math.sin(mid),
+        [cx - radius, cy - radius, 2 * radius, 2 * radius],
       );
       if (slice.category >= 0) el.setAttribute('data-category', String(slice.category));
       else el.removeAttribute('data-category');
@@ -549,7 +614,12 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     }
   }
   if (bad > 0) drawn.notes.push(o.msg('chartNotFinite', { count: bad }, bad));
+  if (o.sketch) return drawn;
   if (min === Infinity) return message(o.msg('chartNoValues'));
+  let places = 0;
+  for (let s = 0; s < S; s++) for (let c = 0; c < C; c++) if (hi[s][c] === hi[s][c]) places++;
+  // More values than a drawing holds elements for: every series is one path then.
+  const merged = places > MAX_CHART_MARK_ELEMENTS;
   if (percent) {
     min = min < 0 ? -100 : 0;
     max = max > 0 ? 100 : 0;
@@ -638,7 +708,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       const group = node('g', { class: 'chart-tick', 'data-tick': String(tick) }, categoryAxis);
       const x = left + plotW * xScale(tick);
       line(group, x, plotTop, x, axisBottom, paint.grid);
-      text(group, o.x(tick), x, axisBottom + 13, 'middle');
+      text(group, o.xTick(tick), x, axisBottom + 13, 'middle');
     }
   } else if (horizontal) {
     const every = Math.max(1, Math.ceil(14 / band));
@@ -669,21 +739,34 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
   }
 
   const labels: Array<{ x: number; y: number; text: string; anchor: string }> = [];
-  const nameOf = (series: ChartSeries, c: number, valueText: string) =>
+  // Names and tooltips are made when they are asked for: a drawing of thousands of values
+  // formats the few that are looked at.
+  const nameOf = (series: ChartSeries, c: number) => () =>
     o.msg('chartPointLabel', {
       category: scatter ? o.x((series.x as number[])[c]) : model.categories[c],
       series: series.label,
-      value: valueText,
+      value: o.value(series, series.values[c]),
     });
-  const tipOf = (series: ChartSeries, s: number, c: number, valueText: string) => {
+  const tipOf = (series: ChartSeries, s: number, c: number) => () => {
     const tip = [
       scatter
         ? `${model.categoryLabel || o.msg('chartX')}: ${o.x((series.x as number[])[c])}`
         : model.categories[c],
-      `${series.label}: ${valueText}`,
+      `${series.label}: ${o.value(series, series.values[c])}`,
     ];
     if (percent) tip.push(o.percent(Math.abs(hi[s][c] - lo[s][c]) / 100));
     return tip;
+  };
+  const wantLabels = spec.labels && !merged;
+  /** The marks of a series as one path, where they have no elements of their own. */
+  const seriesPath = (series: ChartSeries, d: string): SVGPathElement => {
+    const path = node(
+      'path',
+      { d, class: 'chart-series', part: 'chart-series', 'data-series': series.id },
+      plot,
+    );
+    path.setAttribute('aria-hidden', 'true');
+    return path;
   };
 
   if (type === 'column' || type === 'bar') {
@@ -693,6 +776,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     for (let s = 0; s < S; s++) {
       const series = shown[s];
       const fill = fillOf(series.slot);
+      let all = '';
       for (let c = 0; c < C; c++) {
         if (hi[s][c] !== hi[s][c]) continue;
         const value = series.values[c];
@@ -714,27 +798,34 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
           h = Math.max(1, plotH * (b - a));
           y = axisBottom - plotH * b;
         }
-        const el = node(
-          'rect',
-          { x: round(o.rtl ? W - x - w : x), y: round(y), width: round(w), height: round(h) },
-          plot,
-        );
-        setFill(el, fill);
-        // A gap in the surface colour between neighbours; an outline where colours are forced.
-        el.style.setProperty('stroke', forced ? 'CanvasText' : paint.bg);
-        el.setAttribute('stroke-width', forced ? '1' : '0.5');
-        const valueText = o.value(series, value);
+        let el: SVGElement | null = null;
+        if (merged) {
+          all += `M${round(o.rtl ? W - x - w : x)} ${round(y)}h${round(w)}v${round(h)}h${round(-w)}z`;
+        } else {
+          el = node(
+            'rect',
+            { x: round(o.rtl ? W - x - w : x), y: round(y), width: round(w), height: round(h) },
+            plot,
+          );
+          setFill(el, fill);
+          // A gap in the surface colour between neighbours; an outline where colours are forced.
+          el.style.setProperty('stroke', forced ? 'CanvasText' : paint.bg);
+          el.setAttribute('stroke-width', forced ? '1' : '0.5');
+        }
         mark(
           el,
           s,
           c,
           series.id,
           value,
-          nameOf(series, c, valueText),
-          tipOf(series, s, c, valueText),
+          nameOf(series, c),
+          tipOf(series, s, c),
           x + w / 2,
           y + h / 2,
+          [x, y, w, h],
         );
+        if (!wantLabels) continue;
+        const valueText = o.value(series, value);
         if (spec.labels && stacked) {
           // Inside its segment, where it fits.
           if (h >= 12 && w >= textWidth(valueText, 10) + 4) {
@@ -758,6 +849,12 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
                 },
           );
         }
+      }
+      if (merged && all !== '') {
+        const path = seriesPath(series, all);
+        setFill(path, fill);
+        path.style.setProperty('stroke', forced ? 'CanvasText' : paint.bg);
+        path.setAttribute('stroke-width', forced ? '1' : '0.5');
       }
     }
   } else {
@@ -805,36 +902,53 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
         const dash = DASHES[(forced ? series.slot : Math.floor(series.slot / 4)) % DASHES.length];
         if (dash) path.setAttribute('stroke-dasharray', dash);
       }
+      const r = dense ? 2.2 : 3.6;
+      let all = '';
       for (let c = 0; c < C; c++) {
         if (hi[s][c] !== hi[s][c]) continue;
         const value = series.values[c];
         const x = cxOf(s, c);
         const y = vy(hi[s][c]);
-        const el = node(
-          'path',
-          {
-            d: shapePath(series.slot, dense ? 2.2 : 3.6),
-            transform: `translate(${round(X(x))} ${round(y)})`,
-            'stroke-width': 1,
-          },
-          plot,
-        );
-        setFill(el, color, scatter ? 0.8 : undefined);
-        el.style.setProperty('stroke', forced ? 'Canvas' : paint.bg);
-        const valueText = o.value(series, value);
-        mark(
+        let el: SVGElement | null = null;
+        if (merged) all += shapeAt(series.slot, r, X(x), y);
+        else {
+          el = node(
+            'path',
+            {
+              d: shapePath(series.slot, r),
+              transform: `translate(${round(X(x))} ${round(y)})`,
+              'stroke-width': 1,
+            },
+            plot,
+          );
+          setFill(el, color, scatter ? 0.8 : undefined);
+          el.style.setProperty('stroke', forced ? 'Canvas' : paint.bg);
+        }
+        const entry = mark(
           el,
           s,
           c,
           series.id,
           value,
-          nameOf(series, c, valueText),
-          tipOf(series, s, c, valueText),
+          nameOf(series, c),
+          tipOf(series, s, c),
           x,
           y,
+          [x - r - 1, y - r - 1, 2 * r + 2, 2 * r + 2],
         );
-        if (scatter) el.setAttribute('data-x', String((series.x as number[])[c]));
-        if (spec.labels) labels.push({ x, y: y - 7, text: valueText, anchor: 'middle' });
+        if (scatter) {
+          entry.xValue = (series.x as number[])[c];
+          if (el) el.setAttribute('data-x', String(entry.xValue));
+        }
+        if (wantLabels) {
+          labels.push({ x, y: y - 7, text: o.value(series, value), anchor: 'middle' });
+        }
+      }
+      if (merged && all !== '') {
+        const path = seriesPath(series, all);
+        setFill(path, color, scatter ? 0.8 : undefined);
+        path.style.setProperty('stroke', forced ? 'Canvas' : paint.bg);
+        path.setAttribute('stroke-width', '1');
       }
     }
   }

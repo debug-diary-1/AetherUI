@@ -74,6 +74,7 @@ export const chartCss = `
   }
 
   .chart {
+    container: ae-grid-chart / inline-size;
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
@@ -280,15 +281,22 @@ export const chartCss = `
     display: none;
   }
 
+  /* The legend gives way before the plot does: it keeps two rows and scrolls the rest. */
   .chart-legend {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     flex-wrap: wrap;
     gap: 0.25rem 0.5rem;
+    align-content: flex-start;
     justify-content: center;
-    max-height: 4.5rem;
+    min-height: 1.75rem;
+    max-height: max(4.5rem, 34%);
     padding-block-start: 0.25rem;
     overflow: auto;
+  }
+
+  .chart-legend[data-more] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 0.875rem), transparent);
   }
 
   .chart-legend-item {
@@ -367,12 +375,64 @@ export const chartCss = `
     background: var(--_chart-bg);
   }
 
+  /* A table of more rows than are shown at once: which rows these are, and the way to the others. */
+  .chart-table-pages {
+    position: sticky;
+    inset-block-end: 0;
+    inset-inline-start: 0;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.1875rem 0.375rem;
+    background: var(--_chart-bg);
+    border-block-start: 1px solid var(--_border);
+  }
+
+  .chart-table-pages button {
+    box-sizing: border-box;
+    min-height: 1.625rem;
+    margin: 0;
+    padding: 0.125rem 0.5rem;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+  }
+
+  .chart-table-pages button[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.55;
+  }
+
   @media (pointer: coarse) {
     .chart-tools button,
     .chart-tools select,
+    .chart-table-pages button,
     .chart-legend button {
       min-height: 2.25rem;
       padding-inline: 0.625rem;
+    }
+  }
+
+  /* A narrow panel (a phone, a chart beside the rows): entries as small as a pointer target may
+     be, packed from the start, so that ten series are in sight without scrolling. */
+  @container ae-grid-chart (max-width: 30rem) {
+    .chart-legend {
+      gap: 0.1875rem 0.25rem;
+      justify-content: flex-start;
+      font-size: 0.75rem;
+    }
+
+    .chart-legend button {
+      min-height: 1.5rem;
+      padding: 0 0.3125rem;
+    }
+
+    .chart-legend-item {
+      max-width: 100%;
     }
   }
 

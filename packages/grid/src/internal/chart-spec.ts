@@ -239,9 +239,13 @@ export function normalizeCharts(input: unknown): ChartSpec[] {
   return out;
 }
 
-/** The chart as JSON: its id and type, and every other key that differs from its default. */
+/**
+ * The chart as JSON: its id, and every other key that differs from its default (`type` like the
+ * rest: a column chart has none). This is what `charts`, `view.charts` and the events carry.
+ */
 export function chartJson(spec: ChartSpec): AeGridChart {
-  const out: AeGridChart = { id: spec.id, type: spec.type };
+  const out: AeGridChart = { id: spec.id };
+  if (spec.type !== 'column') out.type = spec.type;
   if (spec.source !== 'range') out.source = spec.source;
   if (spec.rows) out.rows = { start: spec.rows.start, end: spec.rows.end };
   if (spec.category !== '') out.category = spec.category;

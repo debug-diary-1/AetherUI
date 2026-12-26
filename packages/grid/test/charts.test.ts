@@ -836,7 +836,6 @@ describe('ae-grid charts', () => {
       // The first column that is not a number column is the category; number columns are series.
       expect(grid.charts[0]).to.deep.equal({
         id,
-        type: 'column',
         rows: { start: 10, end: 49 },
         category: 'region',
         series: ['units', 'price'],
@@ -978,9 +977,7 @@ describe('ae-grid charts', () => {
         stack: 'percent',
       }) as string;
       grid.updateChart(id, { title: null, stack: null, type: null } as never);
-      expect(grid.charts).to.deep.equal([
-        { id, type: 'column', category: 'region', series: ['units'] },
-      ]);
+      expect(grid.charts).to.deep.equal([{ id, category: 'region', series: ['units'] }]);
     });
 
     it('keeps at most eight charts and says so', async () => {
@@ -1170,7 +1167,6 @@ describe('ae-grid charts', () => {
       const data = await dataOf(grid, id);
       expect(grid.charts[0]).to.deep.equal({
         id,
-        type: 'column',
         category: 'product',
         series: ['units', 'price'],
         aggregate: 'max',

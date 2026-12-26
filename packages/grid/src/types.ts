@@ -2394,7 +2394,10 @@ export type AeGridChartType = 'column' | 'bar' | 'line' | 'area' | 'pie' | 'donu
 export interface AeGridChart {
   /** Names the chart within the grid: 1 to 64 characters. Given by the grid (`chart-1`, ...) when left out. */
   id?: string;
-  /** Default `'column'`. */
+  /**
+   * Default `'column'`; read back only when it is another type. A `pie` or `donut` draws one
+   * series: the first of `series` that is not in `hiddenSeries`.
+   */
   type?: AeGridChartType;
   /**
    * What is charted. `'range'` (default): rows of the view, by `category` and `series`.
@@ -2434,7 +2437,11 @@ export interface AeGridChart {
   maxCategories?: number;
   /** Heading of the chart and its accessible name; at most 200 characters. */
   title?: string;
-  /** Where the chart is shown: under the rows (default), beside them, or in a dialog over the grid. */
+  /**
+   * Where the chart is shown: under the rows (default), beside them, or floating over the grid
+   * in a dialog that is not modal (it takes no focus when it is shown from data; F6 leads into
+   * it from a cell and back, Escape inside docks it).
+   */
   placement?: 'below' | 'side' | 'dialog';
   /** Show the legend. Default true (a chart with one series has none). */
   legend?: boolean;
@@ -2473,6 +2480,7 @@ export interface AeGridChartData {
     values: Array<number | null>;
     /** `scatter` only: the x value of each point. */
     x?: Array<number | null>;
+    /** Not drawn: switched off (`hiddenSeries`), or a series a pie or donut has no room for. */
     hidden: boolean;
   }>;
   /** Data rows the values were computed from. */
@@ -2495,11 +2503,15 @@ export interface AeGridChartChangeEventDetail {
   source: AeGridChangeSource;
 }
 
-/** `ae-grid-chart-render`: a chart was drawn with new values. */
+/**
+ * `ae-grid-chart-render`: a chart was drawn. Fired once per drawing, whether the values, the
+ * chart's description (type, stacking, title, ...), its size or its colours made the drawing new.
+ */
 export interface AeGridChartRenderEventDetail {
   chartId: string;
   type: AeGridChartType;
   categories: number;
+  /** Series that are drawn: those not switched off; 1 for a pie or donut. */
   series: number;
   /** Marks drawn (bars, points, slices). */
   marks: number;
