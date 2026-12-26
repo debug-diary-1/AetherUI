@@ -58,7 +58,7 @@ export type AeGridFormat =
   | AeGridBooleanFormat;
 
 /** Which control edits a cell. */
-export type AeGridEditorKind = 'text' | 'number' | 'date' | 'boolean' | 'select';
+export type AeGridEditorKind = 'text' | 'textarea' | 'number' | 'date' | 'boolean' | 'select';
 
 /** One choice of a `select` editor. */
 export interface AeGridEditorOption {
@@ -70,24 +70,38 @@ export interface AeGridEditorOption {
 
 /** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
 export interface AeGridEditor {
-  /** Default: the column's `type`. */
+  /**
+   * Default: the column's `type`. `textarea` edits text on several lines: Enter commits,
+   * Shift+Enter or Alt+Enter starts a new line.
+   */
   kind?: AeGridEditorKind;
   /** Choices of a `select` editor (at most 1,000). */
   options?: AeGridEditorOption[];
-  /** Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. */
-  min?: number | string;
+  /**
+   * Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. A
+   * number editor also takes a string of digits (`"9007199254740993"`) or a BigInt, which is
+   * compared exactly with whole numbers beyond 2^53.
+   */
+  min?: number | string | bigint;
   /** Largest accepted value, as `min`. */
-  max?: number | string;
+  max?: number | string | bigint;
   /** Numbers must be `min` (or 0) plus a whole multiple of `step`. */
   step?: number;
   /** Longest accepted text. Default 10,000; 256 when `pattern` is set. */
   maxLength?: number;
+  /**
+   * Multi-line editor: lines of text the `textarea` editor shows (1 to 20, default 3). The value
+   * can have more; the editor scrolls.
+   */
+  rows?: number;
   /** An empty value is rejected. Default `false`. */
   required?: boolean;
   /**
-   * Regular expression source the whole text must match (`text` editors). Patterns that could
-   * take too long to match (nested repetitions, backreferences, too many optional or repeated
-   * parts) are ignored with a warning.
+   * Regular expression source the whole text must match (`text` editors), at most 256
+   * characters, compiled with the `u` flag. Patterns that could take too long to match (a
+   * quantified group containing a quantifier of variable length or an alternation,
+   * backreferences, lookarounds, too many optional or repeated parts) are ignored with a
+   * warning. Text longer than 256 characters is refused without trying the pattern.
    */
   pattern?: string;
   /** Message shown and announced when `pattern` does not match. */
@@ -110,6 +124,14 @@ export interface AeGridColumn {
   minWidth?: number;
   /** Default 2000. Never above 4000. */
   maxWidth?: number;
+  /**
+   * Share of the width the fixed-width columns leave over in the viewport (a positive number, at
+   * most 1000): flex columns divide it in proportion, within `minWidth` and `maxWidth`, and follow
+   * the size of the grid. `width` is then only used before the grid is measured. A width set for
+   * the column (by dragging, `setColumnWidth()`, or `view.columnWidths`) replaces `flex` until a
+   * view without that width is applied.
+   */
+  flex?: number;
   /** Freeze the column at the inline start (`"left"`) or inline end (`"right"`) edge. */
   pin?: 'left' | 'right';
   /** Text alignment. Number columns default to `"end"`, others to `"start"`. */
@@ -205,6 +227,22 @@ export interface AeGridSetFilter {
   values: Array<string | number | boolean | null>;
 }
 
+/** One condition on a column: a text, number or date filter in its usual shape. */
+export type AeGridCondition = AeGridTextFilter | AeGridNumberFilter | AeGridDateFilter;
+
+/**
+ * Two conditions on one column, joined by AND or OR:
+ * `{ kind: 'compound', join: 'and', conditions: [{ kind: 'number', op: 'gt', value: 5 }, { kind: 'number', op: 'lt', value: 10 }] }`.
+ * Both conditions are of the same kind. At most two are used; a compound of one condition is the
+ * same as that condition and is read back as it.
+ */
+export interface AeGridCompoundFilter {
+  kind: 'compound';
+  /** `'and'`: a row must pass both conditions. `'or'`: either one. */
+  join: 'and' | 'or';
+  conditions: AeGridCondition[];
+}
+
 /** A column filter. */
 /**
  * What the grid keeps in place of a filter it was given for a column but could not understand
@@ -220,17 +258,28 @@ export type AeGridFilter =
   | AeGridNumberFilter
   | AeGridDateFilter
   | AeGridSetFilter
+  | AeGridCompoundFilter
   | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */
 export type AeGridFilters = Record<string, AeGridFilter>;
+
+/**
+ * What counts as "no value" for aggregates, group keys and sorting. `"blank"` (default): `null`,
+ * `undefined`, `''` and `NaN`. `"sql"`: as a SQL database sees a text column, only `null` and
+ * `undefined` are empty and `''` is a value; the `sum` of no values is `null` instead of 0.
+ */
+export type AeGridEmptyValues = 'blank' | 'sql';
 
 /** Identity of a row: the value of the `rowId` field, or the row's index in `data`. */
 export type AeGridRowId = string | number;
 
 // ---------------------------------------------------------------- grouping slice
 
-/** Aggregate functions. Empty cells (`null`, `undefined`, `''`, `NaN`) are skipped by all of them. */
+/**
+ * Aggregate functions. Empty cells (`null`, `undefined`, `''`, `NaN`) are skipped by all of them;
+ * with `emptyValues: 'sql'` an empty string in a text column is a value.
+ */
 export type AeGridAggregate =
   | 'sum'
   | 'avg'
@@ -325,6 +374,27 @@ export interface AeGridTreeInfo {
   aggregates?: Record<string, AeGridAggregateValue>;
   /** Id of the parent row, or `null` for a root. */
   parentId: AeGridRowId | null;
+}
+
+/** Rows of one kind of repaired parent link. */
+export interface AeGridTreeIssueList {
+  /** How many rows have the problem. */
+  count: number;
+  /** Ids of the first of them, in data order; at most 100. */
+  rowIds: AeGridRowId[];
+}
+
+/**
+ * Tree data: parent links the grid could not follow. Each such row is shown as a root. Read from
+ * `grid.treeIssues` and from the detail of `ae-grid-tree-issues`.
+ */
+export interface AeGridTreeIssues {
+  /** Rows whose parent field names an id that no row has. */
+  missingParent: AeGridTreeIssueList;
+  /** Rows that name themselves as their parent. */
+  selfParent: AeGridTreeIssueList;
+  /** Loops (a row is its own ancestor): one row per loop, the one whose link was cut. */
+  cycle: AeGridTreeIssueList;
 }
 
 /** What `getRow()` returns for a data row. */
@@ -769,6 +839,24 @@ export interface AeGridCopyEventDetail {
   source: AeGridChangeSource;
 }
 
+/** What a cut did to the cells after copying them. */
+export interface AeGridCutCounts {
+  /** Cells the grid emptied (`editMode="apply"`). */
+  cleared: number;
+  /** Changes asked for with `ae-grid-cell-edit` that no listener canceled (both edit modes). */
+  requested: number;
+  /** Cells left alone because they may not be edited (read-only column, row or cell). */
+  readOnly: number;
+  /** Cells left alone because they cannot be empty (a required value, a checkbox). */
+  required: number;
+}
+
+/** What `cut()` resolves to: the copy, and what was cleared. */
+export interface AeGridCutResult extends AeGridCopyResult, AeGridCutCounts {}
+
+/** Detail of `ae-grid-cut`. */
+export interface AeGridCutEventDetail extends AeGridCopyEventDetail, AeGridCutCounts {}
+
 /** One cell a paste wants to change. Same member names as an edit: `rowId`, `columnId`, `value`. */
 export interface AeGridPasteChange {
   rowId: AeGridRowId;
@@ -827,7 +915,8 @@ export interface AeGridExportOptions {
   /**
    * Also write the group rows and the total row: the group's key and row count in the first column
    * without an aggregate, the aggregates in their columns. The file then holds the rows as
-   * displayed, so the rows of collapsed groups are not in it. Default `false`.
+   * displayed, so the rows of collapsed groups are not in it. In XLSX the rows also carry outline
+   * levels (group depth, or tree depth; at most 7). Default `false`.
    */
   groupRows?: boolean;
   /** Ids of the columns to write, in this order. Default: the visible columns in display order. */
@@ -1031,6 +1120,11 @@ export interface AeGridFilterValuesRequestEventDetail {
   limit: number;
   filters: AeGridFilters;
   quickFilter: string;
+  /**
+   * Present while the user searches a value list that was cut (`truncated`): answer with the
+   * values whose text contains this, case-insensitively, among all values of the column.
+   */
+  search?: string;
 }
 
 /** What `provideFilterValues()` takes. */

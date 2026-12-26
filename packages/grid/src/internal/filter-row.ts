@@ -71,6 +71,8 @@ function modeFor(col: Col, filter: AeGridFilter | undefined): Mode {
   if (!col.filterable) return 'none';
   // A filter the grid could not understand is shown in words; the panel replaces or clears it.
   if (filter && filter.kind === 'invalid') return 'summary';
+  // Two conditions do not fit one small control: they are shown in words and edited in the panel.
+  if (filter && filter.kind === 'compound') return 'summary';
   const unary =
     !!filter && filter.kind !== 'set' && (filter.op === 'blank' || filter.op === 'notBlank');
   switch (col.type) {
@@ -106,7 +108,10 @@ export interface FilterCellCallbacks {
 
 export interface FilterCell {
   readonly el: HTMLElement;
-  /** Show the column's current filter. A control the user is typing in is left alone. */
+  /**
+   * Show the column's current filter. A filter the control sent itself changes nothing in it; any
+   * other filter replaces what it shows, also while the user is in it.
+   */
   sync(filter: AeGridFilter | undefined): void;
   /** Move focus into the control. Returns false when the column has none. */
   focus(): boolean;
@@ -114,9 +119,17 @@ export interface FilterCell {
    * Whether the control had focus when it was last seen, and the text typed into it that is not
    * applied yet. Used to carry on in a new control when the header cell is rebuilt.
    */
-  interrupted(): { text: string | null } | null;
+  interrupted(): FilterCellHandover | null;
   /** Take over from a control that was `interrupted()`. */
-  resume(state: { text: string | null }): void;
+  resume(state: FilterCellHandover): void;
+}
+
+/** What a focused control hands to the one that replaces it. */
+export interface FilterCellHandover {
+  /** Text typed but not applied, or null. */
+  text: string | null;
+  /** The filter the text was typed against, as JSON: typing only carries on over the same filter. */
+  against: string;
 }
 
 export function createFilterCell(
@@ -287,15 +300,20 @@ export function createFilterCell(
     sync(next) {
       const wanted = modeFor(col, next);
       const same = JSON.stringify(next ?? null) === JSON.stringify(filter ?? null);
+      // A filter this control sent itself comes back equal to what it remembers (`commit` stores
+      // it first), so the text being typed is left alone. Anything else is a change from
+      // outside (code assigned `filters` or `view`, the panel, the menu): the control shows it,
+      // also while it has the focus, and what was typed but not applied goes with it.
       if (wanted === mode && same) return;
-      const typing = focused() && wanted === mode && mode !== 'summary';
       filter = next;
+      clearTimeout(timer);
+      timer = 0;
       if (wanted !== mode) {
         const hadFocus = focused();
         build(wanted);
         if (hadFocus && control) control.focus({ preventScroll: true });
       }
-      if (!control || typing) return;
+      if (!control) return;
       shown = display();
       if (mode === 'summary') {
         control.textContent = shown;
@@ -317,11 +335,14 @@ export function createFilterCell(
       // The control that takes over applies the text; this one is done.
       clearTimeout(timer);
       timer = 0;
-      return { text: typed ? control.value : null };
+      return { text: typed ? control.value : null, against: JSON.stringify(filter ?? null) };
     },
     resume(state) {
       if (!control) return;
-      if (state.text !== null && (mode === 'text' || mode === 'number')) {
+      // The filter changed from outside while the header was rebuilt: the typed text belonged
+      // to the old one and is dropped, as `sync()` drops it in a control that stays.
+      const same = JSON.stringify(filter ?? null) === state.against;
+      if (same && state.text !== null && (mode === 'text' || mode === 'number')) {
         control.value = state.text;
         clearTimeout(timer);
         timer = window.setTimeout(commit, INPUT_DELAY);

@@ -33,6 +33,8 @@ export interface Col {
   readonly width: number;
   readonly minWidth: number;
   readonly maxWidth: number;
+  /** Column sizing: share of the leftover viewport width; absent or 0 for a fixed width. */
+  readonly flex?: number;
   readonly pin: 'left' | 'right' | null;
   readonly align: string;
   readonly sortable: boolean;
@@ -132,7 +134,7 @@ export interface RowSource {
    * Distinct values of a column when the rows are not all here: the source asks whoever has them.
    * When present, `GridHost.distinct` goes here instead of to the pipeline.
    */
-  distinct?(col: Col, limit: number): Promise<DistinctValues | null>;
+  distinct?(col: Col, limit: number, options?: DistinctOptions): Promise<DistinctValues | null>;
   /**
    * Row features slice: move a row to another index in the caller's data, in place. False when
    * the data cannot be reordered (a frozen array). The source must be replaced afterwards: source
@@ -213,6 +215,11 @@ export interface PipelineQuery {
   };
   /** Pivot slice: set by the pivot layer in `extendQuery`. Takes precedence over `tree` and `group`. */
   pivot?: PivotQuery;
+  /**
+   * Empty values (`emptyValues: 'sql'`): only null and undefined are empty in text columns; ''
+   * is a value for aggregates, group keys and sorting, and the sum of no values is no value.
+   */
+  sqlEmpty?: boolean;
 }
 
 // ---------------------------------------------------------------- grouping slice
@@ -295,6 +302,20 @@ export interface GroupData {
   };
   /** Pivot slice: a tree node that is a total row (marked `total-row`, pinned to the bottom), or -1. */
   readonly totalNode?: number;
+  /** Empty values: the result was computed with '' as a value (`PipelineQuery.sqlEmpty`). */
+  readonly sqlEmpty?: boolean;
+  /**
+   * Tree data: parent links that were cut (see `CoreTreeIssues`): complete counts, and the
+   * source indices of the first rows of each kind.
+   */
+  readonly issues?: {
+    missing: number;
+    missingRows: number[];
+    self: number;
+    selfRows: number[];
+    cycle: number;
+    cycleRows: number[];
+  };
 }
 
 // ---------------------------------------------------------------- pivot slice
@@ -541,10 +562,11 @@ export interface GridHost {
    */
   setHeaderExtra(height: number): void;
   /**
-   * Distinct values of a column over all source rows, with row counts. Runs where the pipeline
-   * runs (a Worker for large data). Resolves to null when the data was replaced meanwhile.
+   * Distinct values of a column with row counts, over the rows that pass the other columns'
+   * filters and the quick filter. Runs where the pipeline runs (a Worker for large data).
+   * Resolves to null when the data was replaced meanwhile.
    */
-  distinct(col: Col, limit: number): Promise<DistinctValues | null>;
+  distinct(col: Col, limit: number, options?: DistinctOptions): Promise<DistinctValues | null>;
 
   // ---- range selection, clipboard and export slice
   /** Top of the body viewport in virtual (unscaled) pixels; `virtualTop - scrollOffset` is its offset inside `body`. */
@@ -685,12 +707,34 @@ export interface GridHost {
    * `grid.ranges`, and report the change with `source`.
    */
   setCellRanges(ranges: AeGridRange[], source: AeGridChangeSource): void;
+  /**
+   * Cut: empty the cells of the selected ranges (else the active cell) that the user may edit,
+   * the way Delete does: each change is asked for with `ae-grid-cell-edit`, and with
+   * `editMode="apply"` the cells that were not refused are written as one undo step. Nothing is
+   * announced. Null when there is no cell to act on or more than `MAX_CLEAR_CELLS` are selected.
+   */
+  clearUserCells(): UserClearResult | null;
 }
 
 /** Column groups slice: one ancestor group of a column. */
 export interface ColumnGroupRef {
   readonly id: string;
   readonly header: string;
+}
+
+/** Most cells one Delete or one cut clears. */
+export const MAX_CLEAR_CELLS = 100_000;
+
+/** What became of the cells a Delete or a cut was asked to empty. */
+export interface UserClearResult {
+  /** Cells the grid emptied (`editMode="apply"`). */
+  cleared: number;
+  /** Changes asked for with `ae-grid-cell-edit` that no listener canceled. */
+  requested: number;
+  /** Cells that may not be edited: the column, the row or the cell is read-only. */
+  readOnly: number;
+  /** Cells that cannot be empty: the editor requires a value, or it is a checkbox. */
+  required: number;
 }
 
 // ---- column menus slice
@@ -707,8 +751,18 @@ export interface DistinctValues {
   first: number[];
   /** Number of rows whose value is empty. */
   blanks: number;
-  /** Number of distinct non-empty values in the column (may exceed `values.length`). */
+  /** Number of distinct non-empty values counted (matching the search, when there is one). */
   distinct: number;
+  /** How many of them are not in `values` because of the limit. */
+  more: number;
+}
+
+/** What a set filter's value list asks for beyond the most frequent values. */
+export interface DistinctOptions {
+  /** Only values whose text contains this (case-insensitive), searched over all of them. */
+  search?: string;
+  /** Filter keys that are listed whatever their rank, when the column holds them. */
+  keep?: Array<string | number>;
 }
 
 /**

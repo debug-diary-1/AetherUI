@@ -164,7 +164,7 @@ function referenceCsv(grid: AeGrid, ids: string[], labels: string[]): string {
 async function sheetRows(blob: Blob): Promise<string[][]> {
   const text = await blob.text();
   const out: string[][] = [];
-  for (const match of text.matchAll(/<row r="\d+">(.*?)<\/row>/g)) {
+  for (const match of text.matchAll(/<row r="\d+"[^>]*>(.*?)<\/row>/g)) {
     out.push(
       [...match[1].matchAll(/<c [^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>|<v>(.*?)<\/v>)<\/c>/g)].map(
         (entry) => entry[1] ?? entry[2],

@@ -19,7 +19,8 @@
 export interface KeyColumn {
   /**
    * 'n': numbers, NaN for empty. 's': strings, null for empty. 'b' (grouping slice): exact values
-   * of a big-integer column (bigint, number or null), used only to sum them.
+   * of a big-integer column (bigint, number or null). The core sums them as BigInt and ranks
+   * them (`exactRanks`) wherever such a column is sorted, grouped or compared.
    */
   kind: 'n' | 's' | 'b';
   type: 'text' | 'number' | 'date' | 'boolean';
@@ -29,8 +30,10 @@ export interface KeyColumn {
 export interface CoreFilter {
   /** Key column id. */
   col: string;
-  kind: 'text' | 'number' | 'set';
+  /** 'all' and 'any' join the filters in `parts` (AND / OR) and have no operator of their own. */
+  kind: 'text' | 'number' | 'set' | 'all' | 'any';
   op: string;
+  parts?: CoreFilter[];
   /** Text needle. */
   text?: string;
   caseSensitive?: boolean;
@@ -119,6 +122,24 @@ export interface CoreGroups {
   childCount: Uint32Array;
   pos: Uint32Array;
   aggs: CoreAggValues[];
+  /** Tree data: what was repaired in the parent links. */
+  issues?: CoreTreeIssues;
+}
+
+/**
+ * Tree data: parent links that could not be followed and were cut, so the row became a root.
+ * Counts are complete; the lists hold the source indices of the first rows of each kind.
+ */
+export interface CoreTreeIssues {
+  /** The row names a parent that no row has as its id. */
+  missing: number;
+  missingRows: number[];
+  /** The row names itself. */
+  self: number;
+  selfRows: number[];
+  /** The link closed a loop; one link per loop is cut. */
+  cycle: number;
+  cycleRows: number[];
 }
 
 // ---------------------------------------------------------------- end grouping slice
@@ -208,6 +229,11 @@ export interface CoreRequest {
   tree?: CoreTreeRequest;
   /** Pivot slice. Takes precedence over `tree` and `group`. */
   pivot?: CorePivotRequest;
+  /**
+   * Empty values: '' in a text column is a value for aggregates, group keys and sorting (only
+   * null is empty), and the sum of no values is no value. Filters still call '' blank.
+   */
+  sqlEmpty?: boolean;
 }
 
 export interface CoreResult {
@@ -226,16 +252,45 @@ export interface CoreDistinct {
   first: number[];
   blanks: number;
   distinct: number;
+  /** Counted (and matching) distinct values that are not in `values` because of the limit. */
+  more: number;
+}
+
+/** What a distinct-values request may add to "every value of every row". */
+export interface CoreDistinctOptions {
+  /** Count only the rows that pass these filters (the other columns' filters). */
+  req?: CoreRequest;
+  /** Lower-cased text; only values containing it are returned. */
+  search?: string;
+  /**
+   * Values to return even when they are not among the most frequent, or when no counted row
+   * holds them (count 0), as long as some row of the column does.
+   */
+  keep?: Array<string | number>;
 }
 
 export interface PipelineCore {
   setColumn(id: string, column: KeyColumn): void;
-  /** Receive rows `at..` of a text column that arrives in parts; `at` 0 starts the column. */
-  appendColumn(id: string, rowCount: number, at: number, rows: ArrayLike<string | null>): void;
+  /**
+   * Receive rows `at..` of a column that arrives in parts; `at` 0 starts the column. Text unless
+   * `kind` is 'b' (the exact values of a big-integer column).
+   */
+  appendColumn(
+    id: string,
+    rowCount: number,
+    at: number,
+    rows: ArrayLike<unknown>,
+    kind?: 'b',
+  ): void;
   reset(): void;
   run(request: CoreRequest): CoreResult;
   /** Count the distinct values of a key column and keep the `limit` most frequent. */
-  distinct(col: string, rowCount: number, limit: number): CoreDistinct;
+  distinct(
+    col: string,
+    rowCount: number,
+    limit: number,
+    options?: CoreDistinctOptions,
+  ): CoreDistinct;
   /** Cell editing: overwrite keys of a stored column at these source indices. */
   patch(id: string, indices: ArrayLike<number>, values: ArrayLike<unknown>): void;
   /** Cell editing: forget a stored column; it is sent again before the next run that needs it. */
@@ -267,10 +322,14 @@ export function pipelineCore(): PipelineCore {
     /** Parent row of every row (tree data), for the id column named in `parentsFor`. */
     parents?: Int32Array;
     parentsFor?: string;
+    /** What was repaired when `parents` was derived. */
+    treeIssues?: CoreTreeIssues;
   };
   /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
   type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
   let store: Record<string, StoredColumn> = Object.create(null);
+  /** Empty values: whether '' counts as a value (`CoreRequest.sqlEmpty` of the current run). */
+  let sql = false;
 
   /** Text of a numeric key, as the quick filter and text filters see it. */
   function numText(col: KeyColumn, n: number): string | null {
@@ -304,7 +363,7 @@ export function pipelineCore(): PipelineCore {
     let check = 16384;
     for (let i = 0; i < n; i++) {
       const v = data[i];
-      if (text ? v === null || v === undefined || v === '' : v !== v) continue;
+      if (text ? v === null || v === undefined || (!sql && v === '') : v !== v) continue;
       let code = seen.get(v);
       if (code === undefined) {
         code = dict.length;
@@ -364,6 +423,8 @@ export function pipelineCore(): PipelineCore {
     const needle = cs ? f.text || '' : (f.text || '').toLowerCase();
     // `s` is the cell text, already lower-cased unless the filter is case-sensitive.
     function test(s: string | null): boolean {
+      // Empty text is blank for a filter in either mode of `sqlEmpty`.
+      if (s === '') s = null;
       if (op === 'blank') return s === null;
       if (op === 'notBlank') return s !== null;
       if (s === null) return op === 'notContains' || op === 'notEquals';
@@ -725,20 +786,49 @@ export function pipelineCore(): PipelineCore {
   }
 
   /** Stage 1: keep rows that pass every column filter and the quick filter. */
+  /** The test of one filter, or of the filters a compound joins; null when its column is missing. */
+  function filterPredicate(f: CoreFilter, rowCount: number): ((i: number) => boolean) | null {
+    if (f.kind === 'all' || f.kind === 'any') {
+      const parts: Array<(i: number) => boolean> = [];
+      const list = f.parts || [];
+      for (let k = 0; k < list.length; k++) {
+        const part = filterPredicate(list[k], rowCount);
+        if (part) parts.push(part);
+      }
+      if (parts.length === 0) return null;
+      if (parts.length === 1) return parts[0];
+      const first = parts[0];
+      const second = parts[1];
+      if (parts.length === 2) {
+        return f.kind === 'all'
+          ? function (i) {
+              return first(i) && second(i);
+            }
+          : function (i) {
+              return first(i) || second(i);
+            };
+      }
+      const all = f.kind === 'all';
+      return function (i) {
+        for (let k = 0; k < parts.length; k++) if (parts[k](i) !== all) return !all;
+        return all;
+      };
+    }
+    const col = store[f.col];
+    if (!col) return null;
+    return f.kind === 'text'
+      ? textPredicate(col, f, rowCount)
+      : f.kind === 'set'
+        ? setPredicate(col, f)
+        : numberPredicate(col, f);
+  }
+
   function filterStage(request: CoreRequest): Uint32Array | null {
     if (request.none) return new Uint32Array(0);
     const predicates: Array<(i: number) => boolean> = [];
     for (let k = 0; k < request.filters.length; k++) {
-      const f = request.filters[k];
-      const col = store[f.col];
-      if (!col) continue;
-      predicates.push(
-        f.kind === 'text'
-          ? textPredicate(col, f, request.rowCount)
-          : f.kind === 'set'
-            ? setPredicate(col, f)
-            : numberPredicate(col, f),
-      );
+      const predicate = filterPredicate(request.filters[k], request.rowCount);
+      if (predicate) predicates.push(predicate);
     }
     if (request.quick) {
       const cols: StoredColumn[] = [];
@@ -787,6 +877,75 @@ export function pipelineCore(): PipelineCore {
     return collator.compare;
   }
 
+  /**
+   * Exact ranks of a big-integer column ('b'): per row the position of its value among the
+   * column's distinct values, compared as bigint and number without rounding; NaN for empty.
+   * Equal values share a rank (1 and 1n too), so the ranks serve as sort keys, as group keys and
+   * as dense codes of the distinct values (`usize` of them).
+   */
+  function exactRanks(col: StoredColumn, rowCount: number): Float64Array {
+    if (col.rank && col.rankLocale === 'exact' && col.rank.length === rowCount) return col.rank;
+    const data = col.data as ArrayLike<bigint | number | null | undefined>;
+    const n = Math.min(rowCount, data.length);
+    const keys = new Float64Array(rowCount);
+    keys.fill(NaN);
+    const top = BigInt('9223372036854775808');
+    // Whether every value fits a signed 64-bit integer, which a typed array sorts natively.
+    let narrow = true;
+    let filled = 0;
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      if (v === null || v === undefined || v !== v) continue;
+      filled++;
+      if (narrow && (typeof v !== 'bigint' || v >= top || v < -top)) narrow = false;
+    }
+    let distinct: ArrayLike<bigint | number>;
+    let size = 0;
+    if (narrow) {
+      const sorted = new BigInt64Array(filled);
+      let m = 0;
+      for (let i = 0; i < n; i++) {
+        const v = data[i];
+        if (v !== null && v !== undefined) sorted[m++] = v as bigint;
+      }
+      sorted.sort();
+      for (let j = 0; j < filled; j++) {
+        if (j === 0 || sorted[j] !== sorted[j - 1]) sorted[size++] = sorted[j];
+      }
+      distinct = sorted;
+    } else {
+      const sorted: Array<bigint | number> = [];
+      for (let i = 0; i < n; i++) {
+        const v = data[i];
+        if (v !== null && v !== undefined && v === v) sorted.push(v);
+      }
+      // A bigint and a number compare exactly with < and >.
+      sorted.sort(function (a, b) {
+        return a < b ? -1 : a > b ? 1 : 0;
+      });
+      for (let j = 0; j < sorted.length; j++) {
+        if (j === 0 || sorted[j - 1] < sorted[j]) sorted[size++] = sorted[j];
+      }
+      distinct = sorted;
+    }
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      if (v === null || v === undefined || v !== v) continue;
+      let lo = 0;
+      let hi = size - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (distinct[mid] < v) lo = mid + 1;
+        else hi = mid;
+      }
+      keys[i] = lo;
+    }
+    col.rank = keys;
+    col.rankLocale = 'exact';
+    col.usize = size;
+    return keys;
+  }
+
   /** Numeric sort keys for a column: the values themselves, or collation ranks for strings. */
   function sortKeys(
     col: StoredColumn,
@@ -795,6 +954,7 @@ export function pipelineCore(): PipelineCore {
     collation: string,
   ): ArrayLike<number> {
     if (col.kind === 'n') return col.data as ArrayLike<number>;
+    if (col.kind === 'b') return exactRanks(col, rowCount);
     const rankKey = collation + '|' + (locale || '');
     if (col.rank && col.rankLocale === rankKey) return col.rank;
     const compare = textCompare(collation, locale);
@@ -964,20 +1124,32 @@ export function pipelineCore(): PipelineCore {
 
   /**
    * Column menus slice: distinct values of one key column with their row counts, the `limit` most
-   * frequent first (ties in ascending value order, so the result is deterministic).
+   * frequent first (ties in ascending value order, so the result is deterministic). With
+   * `options.req` only rows passing those filters are counted; with `options.search` only values
+   * whose text contains it are returned; `options.keep` names values that are returned whatever
+   * their rank (see `CoreDistinctOptions`).
    */
-  function distinctValues(colId: string, rowCount: number, limit: number): CoreDistinct {
+  function distinctValues(
+    colId: string,
+    rowCount: number,
+    limit: number,
+    options?: CoreDistinctOptions,
+  ): CoreDistinct {
     const col = store[colId];
     const values: Array<string | number> = [];
     const counts: number[] = [];
     const first: number[] = [];
     let blanks = 0;
+    const slots = new Map<string | number, number>();
+    const text = !!col && col.kind === 's';
+    const n = col ? Math.min(rowCount, col.data.length) : 0;
     if (col) {
       const data = col.data;
-      const text = col.kind === 's';
-      const n = Math.min(rowCount, data.length);
-      const slots = new Map<string | number, number>();
-      for (let i = 0; i < n; i++) {
+      const rows = options && options.req ? filterStage(options.req) : null;
+      const total = rows ? rows.length : n;
+      for (let k = 0; k < total; k++) {
+        const i = rows ? rows[k] : k;
+        if (i >= n) continue;
         let v = data[i] as string | number | null | undefined;
         if (text) {
           if (v === null || v === undefined || v === '') {
@@ -1002,14 +1174,52 @@ export function pipelineCore(): PipelineCore {
           counts[slot]++;
         }
       }
+      // Values to keep that no counted row holds: listed with a count of 0 when some other row
+      // of the column holds them (found in one pass that stops at the last one).
+      if (rows && options && options.keep && options.keep.length > 0) {
+        const missing = new Set<string | number>();
+        for (let k = 0; k < options.keep.length; k++) {
+          const key = options.keep[k];
+          if (!slots.has(key)) missing.add(key);
+        }
+        for (let i = 0; i < n && missing.size > 0; i++) {
+          let v = data[i] as string | number | null | undefined;
+          if (v === null || v === undefined || v !== v) continue;
+          if (!text) v = (v as number) + 0;
+          if (!missing.has(v as string | number)) continue;
+          missing.delete(v as string | number);
+          slots.set(v as string | number, values.length);
+          values.push(v as string | number);
+          counts.push(0);
+          first.push(i);
+        }
+      }
     }
-    const total = values.length;
     const order: number[] = [];
-    for (let j = 0; j < total; j++) order.push(j);
+    const needle = options && options.search ? options.search : '';
+    const date = !!col && col.type === 'date';
+    for (let j = 0; j < values.length; j++) {
+      if (needle) {
+        const v = values[j];
+        // Text as it is; a number by its digits; a date by its ISO 8601 text.
+        let shown: string;
+        if (text) shown = (v as string).toLowerCase();
+        else if (date && Math.abs(v as number) <= 8.64e15) {
+          shown = new Date(v as number).toISOString().toLowerCase();
+          if (shown.slice(10) === 't00:00:00.000z') shown = shown.slice(0, 10);
+        } else shown = String(v).toLowerCase();
+        if (shown.indexOf(needle) < 0) continue;
+      } else if (counts[j] === 0) {
+        // Kept values without a counted row are added after the ranking.
+        continue;
+      }
+      order.push(j);
+    }
     order.sort(function (a, b) {
       if (counts[a] !== counts[b]) return counts[b] - counts[a];
       return values[a] < values[b] ? -1 : values[a] > values[b] ? 1 : 0;
     });
+    const total = order.length;
     const keep = Math.max(0, Math.min(total, limit));
     const out: CoreDistinct = {
       values: [],
@@ -1017,11 +1227,26 @@ export function pipelineCore(): PipelineCore {
       first: [],
       blanks: blanks,
       distinct: total,
+      more: total - keep,
     };
+    const taken = new Set<number>();
     for (let j = 0; j < keep; j++) {
+      taken.add(order[j]);
       out.values.push(values[order[j]]);
       out.counts.push(counts[order[j]]);
       out.first.push(first[order[j]]);
+    }
+    if (!needle && options && options.keep) {
+      for (let k = 0; k < options.keep.length; k++) {
+        const slot = slots.get(options.keep[k]);
+        if (slot === undefined || taken.has(slot)) continue;
+        taken.add(slot);
+        out.values.push(values[slot]);
+        out.counts.push(counts[slot]);
+        out.first.push(first[slot]);
+        // A kept value that was counted is no longer one of the values left out.
+        if (counts[slot] > 0) out.more--;
+      }
     }
     return out;
   }
@@ -1040,6 +1265,7 @@ export function pipelineCore(): PipelineCore {
     locale: string | undefined,
     collation: string,
   ): ArrayLike<number> {
+    if (col.kind === 'b') return exactRanks(col, rowCount);
     if (col.kind !== 's') return col.data as ArrayLike<number>;
     const rankKey = collation + '|' + (locale || '');
     if (col.urank && col.urankLocale === rankKey) return col.urank;
@@ -1049,7 +1275,7 @@ export function pipelineCore(): PipelineCore {
     const distinct: string[] = [];
     for (let i = 0; i < rowCount; i++) {
       const s = data[i];
-      if (s === null || s === undefined || s === '') continue;
+      if (s === null || s === undefined || (!sql && s === '')) continue;
       if (!ranks.has(s)) {
         ranks.set(s, 0);
         distinct.push(s);
@@ -1062,7 +1288,8 @@ export function pipelineCore(): PipelineCore {
     const keys = new Float64Array(rowCount);
     for (let i = 0; i < rowCount; i++) {
       const s = data[i];
-      keys[i] = s === null || s === undefined || s === '' ? NaN : (ranks.get(s) as number);
+      keys[i] =
+        s === null || s === undefined || (!sql && s === '') ? NaN : (ranks.get(s) as number);
     }
     col.urank = keys;
     col.urankLocale = rankKey;
@@ -1082,6 +1309,12 @@ export function pipelineCore(): PipelineCore {
   ): ArrayLike<number> {
     if (col.kind === 's') {
       const ranks = groupKeys(col, rowCount, locale, collation);
+      codeSize = col.usize || 0;
+      return ranks;
+    }
+    if (col.kind === 'b') {
+      // Exact ranks are dense codes of the distinct values already.
+      const ranks = exactRanks(col, rowCount);
       codeSize = col.usize || 0;
       return ranks;
     }
@@ -1234,13 +1467,13 @@ export function pipelineCore(): PipelineCore {
     const rows = x.rows;
     const col = store[agg.col];
     const fn = agg.fn;
-    if (col && col.kind === 'b') {
+    if (col && col.kind === 'b' && (fn === 'sum' || fn === 'avg')) {
       const data = col.data as ArrayLike<bigint | number | null>;
       const big: Array<bigint | number | null> = [];
       for (let g = 0; g <= G; g++) big.push(null);
       const one = function (from: number, to: number): bigint | number | null {
         const sum = bigSum(data, rows, from, to);
-        if (fn === 'sum') return agg.blank && seen === 0 ? null : sum;
+        if (fn === 'sum') return (agg.blank || sql) && seen === 0 ? null : sum;
         return seen === 0 ? null : Number(sum) / seen;
       };
       for (let g = 0; g < G; g++) {
@@ -1258,7 +1491,7 @@ export function pipelineCore(): PipelineCore {
     const data = col.data as ArrayLike<unknown>;
     const filled = function (row: number): boolean {
       const v = data[row];
-      return text ? v !== null && v !== undefined && v !== '' : v === v;
+      return text ? v !== null && v !== undefined && (sql || v !== '') : v === v && v !== null;
     };
     let kernel: (from: number, to: number) => number;
     if (fn === 'sum' || fn === 'avg') {
@@ -1268,7 +1501,8 @@ export function pipelineCore(): PipelineCore {
         fn === 'sum'
           ? function (from, to) {
               const sum = exactSum(numbers, rows, from, to);
-              return agg.blank && seen === 0 ? NaN : sum;
+              // Empty values: SQL's SUM over no values is NULL, not 0 (and so in a pivot cell).
+              return (agg.blank || sql) && seen === 0 ? NaN : sum;
             }
           : function (from, to) {
               const sum = exactSum(numbers, rows, from, to);
@@ -1576,6 +1810,16 @@ export function pipelineCore(): PipelineCore {
     const parents = new Int32Array(n);
     parents.fill(-1);
     if (!col) return parents;
+    // Links that cannot be followed are cut (the row becomes a root) and counted.
+    const issues: CoreTreeIssues = {
+      missing: 0,
+      missingRows: [],
+      self: 0,
+      selfRows: [],
+      cycle: 0,
+      cycleRows: [],
+    };
+    const LISTED = 100;
     const ids = spec.id === null ? null : store[spec.id];
     if (spec.path) {
       // Aggregates slice: rows name their own path. The first row with a path owns it.
@@ -1604,7 +1848,14 @@ export function pipelineCore(): PipelineCore {
       // A row's id is its index.
       for (let i = 0; i < n; i++) {
         const p = numAt(col, i);
-        if (p >= 0 && p < n && p !== i && Math.floor(p) === p) parents[i] = p;
+        if (p !== p) continue;
+        if (p === i) {
+          if (issues.self++ < LISTED) issues.selfRows.push(i);
+        } else if (p >= 0 && p < n && Math.floor(p) === p) {
+          parents[i] = p;
+        } else if (issues.missing++ < LISTED) {
+          issues.missingRows.push(i);
+        }
       }
     } else {
       const rowOf = new Map<unknown, number>();
@@ -1621,7 +1872,13 @@ export function pipelineCore(): PipelineCore {
         const id = data[i];
         if (text ? id === null || id === undefined || id === '' : id !== id) continue;
         const p = rowOf.get(id);
-        if (p !== undefined && p !== i) parents[i] = p;
+        if (p === undefined) {
+          if (issues.missing++ < LISTED) issues.missingRows.push(i);
+        } else if (p === i) {
+          if (issues.self++ < LISTED) issues.selfRows.push(i);
+        } else {
+          parents[i] = p;
+        }
       }
     }
     // Break cycles: walk up from every row; a link back into the path being walked is cut.
@@ -1636,9 +1893,13 @@ export function pipelineCore(): PipelineCore {
         path[length++] = r;
         r = parents[r];
       }
-      if (r >= 0 && state[r] === 1) parents[path[length - 1]] = -1;
+      if (r >= 0 && state[r] === 1) {
+        parents[path[length - 1]] = -1;
+        if (issues.cycle++ < LISTED) issues.cycleRows.push(path[length - 1]);
+      }
       for (let j = 0; j < length; j++) state[path[j]] = 2;
     }
+    col.treeIssues = issues;
     col.parents = parents;
     col.parentsFor = cacheKey;
     return parents;
@@ -1767,6 +2028,9 @@ export function pipelineCore(): PipelineCore {
         childCount: childCount,
         pos: pos,
         aggs: aggs,
+        issues: store[(request.tree as CoreTreeRequest).parent]
+          ? store[(request.tree as CoreTreeRequest).parent].treeIssues
+          : undefined,
       },
     };
   }
@@ -1784,6 +2048,20 @@ export function pipelineCore(): PipelineCore {
     if (want === undefined) return false;
     if (!col) return want === null;
     const v = col.data[row] as unknown;
+    if (col.kind === 'b') {
+      // Exact values (integers beyond 2^53 among them): 1, 1n and "1" name the same key.
+      if (v === null || v === undefined || v !== v) return want === null;
+      if (want === null) return false;
+      const whole = (x: unknown): bigint | null => {
+        if (typeof x === 'bigint') return x;
+        if (typeof x === 'number') return Number.isInteger(x) ? BigInt(x) : null;
+        if (typeof x === 'string' && /^-?\d+$/.test(x)) return BigInt(x);
+        return null;
+      };
+      const a = whole(v);
+      const b = whole(want);
+      return a !== null && b !== null ? a === b : Number(v) === Number(want);
+    }
     if (col.kind === 's') {
       return v === null || v === undefined || v === '' ? want === null : v === want;
     }
@@ -2253,20 +2531,32 @@ export function pipelineCore(): PipelineCore {
     setColumn: function (id, column) {
       store[id] = column;
     },
-    appendColumn: function (id, rowCount, at, rows) {
+    appendColumn: function (id, rowCount, at, rows, kind) {
       let col = store[id];
       if (!col || at === 0) {
-        col = { kind: 's', type: 'text', data: [] };
+        col =
+          kind === 'b'
+            ? { kind: 'b', type: 'number', data: [] }
+            : { kind: 's', type: 'text', data: [] };
         store[id] = col;
       }
       // Parts arrive in order, so the column grows to `rowCount` without ever having holes.
-      const data = col.data as Array<string | null>;
+      const data = col.data as unknown[];
       for (let j = 0; j < rows.length && at + j < rowCount; j++) data[at + j] = rows[j];
     },
     reset: function () {
       store = Object.create(null);
     },
     run: function (request) {
+      if (sql !== !!request.sqlEmpty) {
+        // Empty values: what was derived from the keys under the other rule (dictionaries,
+        // ranks, group codes) is void; the keys themselves are the same.
+        sql = !!request.sqlEmpty;
+        for (const id in store) {
+          const col = store[id];
+          store[id] = { kind: col.kind, type: col.type, data: col.data };
+        }
+      }
       const index = filterStage(request);
       // Pivot slice: pivoting takes precedence over tree data and grouping.
       if (request.pivot) return pivotStage(request, index);
@@ -2297,7 +2587,7 @@ export function workerSource(): string {
     pipelineCore.toString() +
     ')();onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
-    'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows);' +
+    'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows,m.k);' +
     'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
     'else if(m.t==="drop")core.drop(m.id);' +
@@ -2315,7 +2605,7 @@ export function workerSource(): string {
     'postMessage({id:m.id,index:r.index,groups:g,pivot:p},t)}' +
     'catch(err){postMessage({id:m.id,error:String(err)})}}' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
-    'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit)})}' +
+    'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +
     'catch(err){postMessage({d:m.id,error:String(err)})}}};'
   );
 }

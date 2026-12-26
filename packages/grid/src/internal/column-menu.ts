@@ -28,7 +28,7 @@ import { REGION_CENTER, REGION_LEFT } from './contracts.js';
 import { buildFilterPanel, describeFilter, MAX_SET_FILTER_VALUES } from './filter-panel.js';
 import type { FilterPanel } from './filter-panel.js';
 import { createFilterCell } from './filter-row.js';
-import type { FilterCell } from './filter-row.js';
+import type { FilterCell, FilterCellHandover } from './filter-row.js';
 import { buildMenu } from './menu.js';
 import type { MenuItems } from './menu.js';
 import { h, openPopup } from './popup.js';
@@ -86,7 +86,7 @@ interface HeaderParts {
   /** JSON of the filter the header currently shows. */
   filterKey: string | null;
   /** Focus and typing to carry on from the filter control of the cell this one replaced. */
-  resume: { text: string | null } | null;
+  resume: FilterCellHandover | null;
 }
 
 interface OpenPopup {
@@ -446,7 +446,7 @@ export function columnMenuLayer(): GridLayer {
       col,
       current: grid.filters[col.id],
       apply: (filter) => setFilter(col.id, filter),
-      distinct: () => host.distinct(col, MAX_SET_FILTER_VALUES),
+      distinct: (request) => host.distinct(col, MAX_SET_FILTER_VALUES, request),
       labelOf: (sourceIndex) => host.text(sourceIndex, col),
       locale: grid.locale || undefined,
       msg: host.msg,

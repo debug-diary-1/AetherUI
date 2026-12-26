@@ -624,6 +624,28 @@ export const gridStyles = css`
     color-scheme: inherit;
   }
 
+  /* Multi-line editor: taller than its cell, below it or (.up) standing on its bottom edge. */
+  .editor.multiline {
+    bottom: auto;
+    min-height: 100%;
+    align-items: stretch;
+  }
+
+  .editor.multiline.up {
+    top: auto;
+    bottom: 0;
+  }
+
+  textarea.editor-input {
+    display: block;
+    height: auto;
+    padding-block: 0.25rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    resize: none;
+    overflow: auto;
+  }
+
   select.editor-input {
     padding-inline: calc(var(--ae-grid-cell-padding-x, 0.75rem) - 4px);
     background: var(--ae-grid-editor-bg, var(--_bg));
@@ -1201,10 +1223,17 @@ export const gridStyles = css`
   }
 
   .filter-condition,
+  .filter-condition-row,
   .filter-values {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+  }
+
+  /* AND / OR between the two conditions of a column filter. */
+  .filter-join {
+    display: flex;
+    gap: 0.75rem;
   }
 
   .popup [hidden] {

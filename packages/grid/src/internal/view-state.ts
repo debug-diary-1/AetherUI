@@ -1,4 +1,4 @@
-import type { AeGridFilter, AeGridFilters, AeGridSortItem } from '../types.js';
+import type { AeGridCondition, AeGridFilter, AeGridFilters, AeGridSortItem } from '../types.js';
 import type { ColumnModel } from './columns.js';
 import { MAX_COLUMNS } from './columns.js';
 import { toEpoch } from './format.js';
@@ -6,6 +6,8 @@ import { describe, warn } from './warn.js';
 
 const MAX_FILTER_TEXT = 1000;
 const MAX_SET_VALUES = 10_000;
+/** Most conditions one compound filter joins. */
+export const MAX_FILTER_CONDITIONS = 2;
 const MAX_SORT_KEYS = 16;
 
 const TEXT_OPS = [
@@ -106,7 +108,11 @@ export function normalizeSort(input: unknown, columns: Pick<ColumnModel, 'get'>)
 }
 
 /** A clean copy of one filter. A filter that cannot be understood becomes `{ kind: 'invalid' }`. */
-export function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilter {
+export function normalizeFilter(
+  raw: Record<string, unknown>,
+  what: string,
+  quiet = false,
+): AeGridFilter {
   const op = raw.op;
   switch (raw.kind) {
     case 'text': {
@@ -151,6 +157,30 @@ export function normalizeFilter(raw: Record<string, unknown>, what: string): AeG
       }
       return filter;
     }
+    case 'compound': {
+      if ((raw.join !== 'and' && raw.join !== 'or') || !Array.isArray(raw.conditions)) break;
+      if (raw.conditions.length > MAX_FILTER_CONDITIONS) {
+        warn(`${what}: only the first ${MAX_FILTER_CONDITIONS} conditions are used`);
+      }
+      const conditions: AeGridCondition[] = [];
+      let usable = raw.conditions.length > 0;
+      for (const entry of raw.conditions.slice(0, MAX_FILTER_CONDITIONS)) {
+        const kind = isObject(entry) ? entry.kind : undefined;
+        // Conditions are single text, number or date filters, all of one kind.
+        if (kind !== 'text' && kind !== 'number' && kind !== 'date') usable = false;
+        else {
+          const condition = normalizeFilter(entry as Record<string, unknown>, what, true);
+          if (condition.kind === 'invalid') usable = false;
+          else if (conditions.length > 0 && conditions[0].kind !== condition.kind) usable = false;
+          else conditions.push(condition as AeGridCondition);
+        }
+        if (!usable) break;
+      }
+      if (!usable) break;
+      // One condition is that condition.
+      if (conditions.length === 1) return conditions[0];
+      return { kind: 'compound', join: raw.join, conditions };
+    }
     case 'set': {
       if (!Array.isArray(raw.values)) break;
       if (raw.values.length > MAX_SET_VALUES) {
@@ -166,7 +196,7 @@ export function normalizeFilter(raw: Record<string, unknown>, what: string): AeG
     }
   }
   // Leaving the rows unfiltered would present wrong data as the answer, so nothing matches.
-  if (raw.kind !== 'invalid') {
+  if (raw.kind !== 'invalid' && !quiet) {
     warn(`${what} is not a valid filter, so no rows match it: ${describe(raw)}`);
   }
   return { kind: 'invalid' };

@@ -20,7 +20,17 @@ const MAX_PATTERN_WAYS = 2 ** 20;
 /** What an open-ended or wide repetition counts as: text checked against a pattern is short. */
 const WIDE_REPETITION = 64;
 
-const KINDS: readonly AeGridEditorKind[] = ['text', 'number', 'date', 'boolean', 'select'];
+const KINDS: readonly AeGridEditorKind[] = [
+  'text',
+  'textarea',
+  'number',
+  'date',
+  'boolean',
+  'select',
+];
+/** Multi-line editor: lines a `textarea` editor shows. */
+const DEFAULT_ROWS = 3;
+const MAX_ROWS = 20;
 
 export type OptionValue = string | number | boolean | null;
 
@@ -36,8 +46,16 @@ export interface EditorSpec {
   /** Lower bound: a number, or epoch milliseconds for dates. */
   readonly min: number | null;
   readonly max: number | null;
+  /**
+   * Big integers in editors: the bounds of a number editor as exact whole numbers, when they
+   * are whole. A bound beyond 2^53 is only exact here; `min` and `max` hold its nearest double.
+   */
+  readonly minExact: bigint | null;
+  readonly maxExact: bigint | null;
   readonly step: number | null;
   readonly maxLength: number;
+  /** Multi-line editor: lines the `textarea` editor shows. */
+  readonly rows: number;
   readonly required: boolean;
   readonly pattern: RegExp | null;
   readonly patternMessage: string;
@@ -54,8 +72,11 @@ export function defaultEditor(type: AeGridColumnType): EditorSpec {
       options: [],
       min: null,
       max: null,
+      minExact: null,
+      maxExact: null,
       step: null,
       maxLength: DEFAULT_MAX_LENGTH,
+      rows: DEFAULT_ROWS,
       required: false,
       pattern: null,
       patternMessage: '',
@@ -71,17 +92,23 @@ interface Quantifier {
   length: number;
 }
 
-function quantifierAt(source: string, at: number): Quantifier | null {
+/**
+ * The quantifier at a position: null when there is none, `false` when a brace starts something
+ * that is not a well-formed quantifier (which the screen refuses rather than interprets).
+ */
+function quantifierAt(source: string, at: number): Quantifier | null | false {
   const ch = source[at];
   let q: Quantifier | null = null;
   if (ch === '*') q = { min: 0, max: Infinity, length: 1 };
   else if (ch === '+') q = { min: 1, max: Infinity, length: 1 };
   else if (ch === '?') q = { min: 0, max: 1, length: 1 };
   else if (ch === '{') {
-    const match = /^\{(\d{1,6})(,(\d{0,6}))?\}/.exec(source.slice(at, at + 16));
-    if (!match) return null;
-    const min = Number(match[1]);
-    const max = match[2] === undefined ? min : match[3] === '' ? Infinity : Number(match[3]);
+    // Counts of any number of digits: a count too long to read as a number is no less a count.
+    const match = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(at, at + MAX_PATTERN + 8));
+    if (!match) return false;
+    const count = (digits: string) => (digits.length > 9 ? Infinity : Number(digits));
+    const min = count(match[1]);
+    const max = match[2] === undefined ? min : match[3] === '' ? Infinity : count(match[3]);
     q = { min, max, length: match[0].length };
   }
   // A trailing "?" makes the quantifier lazy; it repeats just the same.
@@ -90,20 +117,27 @@ function quantifierAt(source: string, at: number): Quantifier | null {
 }
 
 /**
- * Whether a pattern can be matched in bounded time. A backtracking matcher can try every
+ * Whether a pattern can be matched in bounded time. The pattern is read as the `u` flag reads it
+ * (`compilePattern` only accepts patterns that compile with it, so a brace is always a
+ * quantifier and `\u{…}`, `\p{…}` always an escape). A backtracking matcher can try every
  * combination of the lengths its optional and repeated parts may take, so the check multiplies
  * those choices and refuses a pattern whose product exceeds `MAX_PATTERN_WAYS`:
  *
  * - a part that may repeat counts once per length it can take (`a?` 2, `\d{1,3}` 3), an
  *   open-ended or wide one (`+`, `*`, `{2,}`, `{0,99}`) as 64;
  * - a group with alternatives counts once per alternative;
- * - a repeated group that contains a repetition of variable length or an alternation
- *   (`(a+)+`, `(a|ab)*`, `(a?){20}`) is refused outright, as are backreferences.
+ * - a quantified group (anything but `(…)?`) whose content, at any depth, has a repetition of
+ *   variable length in any spelling (`*`, `+`, `?`, `{n,}`, `{n,m}`, lazy or not) or an
+ *   alternation is refused outright: `(a+)+`, `(a{1,})+`, `(a|ab)*`, `(a?){20}`. A group whose
+ *   content has one fixed length may repeat: `(,\d{3})*`;
+ * - backreferences, lookaheads and lookbehinds are refused, and so is anything the screen does
+ *   not recognise.
  *
  * Three open-ended repetitions pass, four do not; twenty optional parts pass, twenty-one do not.
  * The check is conservative: it also refuses some harmless patterns.
  */
 export function isSafePattern(source: string): boolean {
+  if (source.length > MAX_PATTERN) return false;
   /** Per open group: does it contain something of variable length, and how many alternatives? */
   const groups: Array<{ variable: boolean; alternatives: number }> = [
     { variable: false, alternatives: 1 },
@@ -114,11 +148,14 @@ export function isSafePattern(source: string): boolean {
   const top = () => groups[groups.length - 1];
   const afterAtom = (groupVariable: boolean | null): boolean => {
     const q = quantifierAt(source, i);
+    if (q === false) return false;
     if (!q) {
       if (groupVariable) top().variable = true;
       return true;
     }
     i += q.length;
+    // A quantifier directly behind a quantifier is not something to interpret.
+    if (quantifierAt(source, i) !== null) return false;
     if (groupVariable && q.max > 1) return false;
     const lengths = q.max - q.min + 1;
     ways *= lengths > WIDE_REPETITION ? WIDE_REPETITION : lengths;
@@ -132,11 +169,14 @@ export function isSafePattern(source: string): boolean {
       if (next === undefined) return false;
       if ((next >= '1' && next <= '9') || next === 'k') return false;
       i += 2;
-      // \p{..} and \u{..}: skip the braced argument so it is not read as a quantifier.
+      // \p{..} and \u{..}: skip the braced argument, and only if it is one. Anything else in
+      // braces behind such an escape would be a quantifier outside unicode mode.
       if ((next === 'p' || next === 'P' || next === 'u') && source[i] === '{') {
-        const close = source.indexOf('}', i);
-        if (close < 0) return false;
-        i = close + 1;
+        const argument = (next === 'u' ? /^\{[0-9A-Fa-f]{1,6}\}/ : /^\{[A-Za-z0-9_=]{1,64}\}/).exec(
+          source.slice(i, i + 68),
+        );
+        if (!argument) return false;
+        i += argument[0].length;
       }
       if (!afterAtom(null)) return false;
     } else if (ch === '[') {
@@ -148,7 +188,8 @@ export function isSafePattern(source: string): boolean {
     } else if (ch === '(') {
       i++;
       if (source[i] === '?') {
-        const head = /^\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>)/.exec(source.slice(i, i + 64));
+        // Only groups: `(?:…)` and `(?<name>…)`. Lookaheads and lookbehinds are refused.
+        const head = /^\?(?::|<[A-Za-z_$][\w$]*>)/.exec(source.slice(i, i + 64));
         if (!head) return false;
         i += head[0].length;
       }
@@ -164,8 +205,9 @@ export function isSafePattern(source: string): boolean {
       top().variable = true;
       top().alternatives++;
       i++;
-    } else if (ch === '*' || ch === '+' || ch === '?') {
-      // A quantifier with nothing to repeat: the pattern does not compile anyway.
+    } else if (ch === '*' || ch === '+' || ch === '?' || ch === '{' || ch === '}' || ch === ']') {
+      // A quantifier with nothing to repeat, or a stray bracket: not a pattern the `u` flag
+      // accepts, and nothing to interpret here.
       return false;
     } else {
       i++;
@@ -184,18 +226,18 @@ function compilePattern(value: unknown, what: string): RegExp | null {
     warn(`${what}.pattern is longer than ${MAX_PATTERN} characters and was ignored`);
     return null;
   }
-  const whole = `^(?:${value})$`;
+  // Unicode mode only. Without the flag the same text can mean something else (`\u{1,}` is
+  // "u, once or more", `a{1,` is literal), and the screen below reads patterns one way.
   let compiled: RegExp | null = null;
-  for (const flags of ['u', '']) {
-    try {
-      compiled = new RegExp(whole, flags);
-      break;
-    } catch {
-      // Try without the unicode flag: hand-written patterns often contain identity escapes.
-    }
+  try {
+    compiled = new RegExp(`^(?:${value})$`, 'u');
+  } catch {
+    compiled = null;
   }
   if (!compiled) {
-    warn(`${what}.pattern ${describe(value)} is not a valid regular expression and was ignored`);
+    warn(
+      `${what}.pattern ${describe(value)} is not a valid regular expression (with the u flag) and was ignored`,
+    );
     return null;
   }
   if (!isSafePattern(value)) {
@@ -212,10 +254,24 @@ function bound(value: unknown, kind: AeGridEditorKind, what: string): number | n
   let number = NaN;
   if (kind === 'date') number = toEpoch(value);
   else if (typeof value === 'number') number = value;
+  // Big integers in editors: a bound may be a string of digits or a BigInt, as in number filters.
+  else if (typeof value === 'bigint') number = Number(value);
+  else if (typeof value === 'string' && NUMERIC_BOUND.test(value.trim())) number = Number(value);
   if (Number.isFinite(number)) return number;
   warn(
-    `${what} must be ${kind === 'date' ? 'an ISO date or epoch milliseconds' : 'a finite number'} and was ignored`,
+    `${what} must be ${kind === 'date' ? 'an ISO date or epoch milliseconds' : 'a finite number or a string of digits'} and was ignored`,
   );
+  return null;
+}
+
+const NUMERIC_BOUND = /^[+-]?(\d{1,40}\.?\d{0,40}|\.\d{1,40})(e[+-]?\d{1,3})?$/i;
+const WHOLE_BOUND = /^[+-]?\d{1,40}$/;
+
+/** The exact whole number of a number editor's bound, or null when it is not whole. */
+function exactBound(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? BigInt(value) : null;
+  if (typeof value === 'string' && WHOLE_BOUND.test(value.trim())) return BigInt(value.trim());
   return null;
 }
 
@@ -293,9 +349,13 @@ export function normalizeEditor(
   const ranged = kind === 'number' || kind === 'date';
   let min = ranged ? bound(raw.min, kind, `${what}.min`) : null;
   const max = ranged ? bound(raw.max, kind, `${what}.max`) : null;
-  if (min !== null && max !== null && min > max) {
+  let minExact = kind === 'number' && min !== null ? exactBound(raw.min) : null;
+  const maxExact = kind === 'number' && max !== null ? exactBound(raw.max) : null;
+  // Compared exactly where both are whole: two bounds beyond 2^53 can share a double.
+  if (min !== null && max !== null && (minExact ?? min) > (maxExact ?? max)) {
     warn(`${what}: min is greater than max; min was ignored`);
     min = null;
+    minExact = null;
   }
   let step: number | null = null;
   if (raw.step !== undefined && kind === 'number') {
@@ -313,6 +373,15 @@ export function normalizeEditor(
       warn(`${what}.maxLength must be a number and was ignored`);
     }
   }
+  let rows = DEFAULT_ROWS;
+  if (raw.rows !== undefined && kind === 'textarea') {
+    if (typeof raw.rows === 'number' && Number.isFinite(raw.rows)) {
+      rows = Math.min(MAX_ROWS, Math.max(1, Math.floor(raw.rows)));
+      if (rows !== raw.rows) warn(`${what}.rows ${describe(raw.rows)} was clamped to ${rows}`);
+    } else {
+      warn(`${what}.rows must be a number and was ignored`);
+    }
+  }
   let required = false;
   if (raw.required !== undefined) {
     if (typeof raw.required === 'boolean') required = raw.required;
@@ -323,7 +392,20 @@ export function normalizeEditor(
   if (pattern) maxLength = Math.min(maxLength, MAX_PATTERN_INPUT);
   const patternMessage =
     typeof raw.patternMessage === 'string' ? raw.patternMessage.slice(0, MAX_LABEL) : '';
-  return { kind, options, min, max, step, maxLength, required, pattern, patternMessage };
+  return {
+    kind,
+    options,
+    min,
+    max,
+    minExact,
+    maxExact,
+    step,
+    maxLength,
+    rows,
+    required,
+    pattern,
+    patternMessage,
+  };
 }
 
 // ---------------------------------------------------------------- storage
@@ -357,6 +439,37 @@ export function storageOf(column: unknown): Storage {
 }
 
 export type Parsed = { ok: true; value: unknown } | { ok: false; message: string };
+
+/** Big integers in editors: the value has more digits than its place can hold. */
+const INEXACT = 'This whole number is too large to be stored exactly here';
+/** Whole numbers are kept exact up to this many digits (what a BigInt array column accepts). */
+const MAX_EXACT_DIGITS = 30;
+
+/**
+ * Big integers in editors: the kind of big integers a number column holds in row objects or a
+ * plain array (`bigint` values or strings of digits), or null when it holds ordinary numbers.
+ */
+export type BigKind = 'bigint' | 'string' | null;
+
+const WHOLE_TEXT = /^[+-]?\d{1,30}$/;
+
+/**
+ * Big integers in editors: bring a value written from code (`applyEdits`) into the kind of a
+ * big-integer column. Whole numbers given as BigInt, digits or a safe integer are stored in the
+ * column's kind; a number beyond 2^53 has been rounded before it got here and is refused.
+ */
+export function toBigKind(value: unknown, kind: BigKind): Parsed {
+  if (kind === null) return { ok: true, value };
+  let whole: bigint | null = null;
+  if (typeof value === 'bigint') whole = value;
+  else if (typeof value === 'string' && WHOLE_TEXT.test(value.trim())) whole = BigInt(value.trim());
+  else if (typeof value === 'number' && Number.isInteger(value)) {
+    if (!Number.isSafeInteger(value)) return fail(INEXACT);
+    whole = BigInt(value);
+  }
+  if (whole === null) return { ok: true, value };
+  return { ok: true, value: kind === 'bigint' ? whole : whole.toString() };
+}
 
 const fail = (message: string): Parsed => ({ ok: false, message });
 
@@ -398,10 +511,17 @@ export function toStorable(value: unknown, storage: Storage, msg: Msg = defaultM
   let number: number;
   if (value === null || value === '') number = NaN;
   else if (typeof value === 'number') number = value;
-  else if (typeof value === 'bigint') number = Number(value);
-  else if (typeof value === 'string' && value.trim() !== '' && value.length <= 64) {
+  else if (typeof value === 'bigint') {
+    number = Number(value);
+    // Big integers in editors: a whole number a double cannot hold is refused, never rounded.
+    if (BigInt(number) !== value) return fail(INEXACT);
+  } else if (typeof value === 'string' && value.trim() !== '' && value.length <= 64) {
     number = Number(value);
     if (number !== number) return fail(msg('editNumber'));
+    const text = value.trim();
+    if (WHOLE_BOUND.test(text) && Number.isFinite(number) && BigInt(number) !== BigInt(text)) {
+      return fail(msg('editInexact'));
+    }
   } else return fail(msg('editNumber'));
   if (storage.kind === 'float') return { ok: true, value: number };
   if (number !== number) return fail(msg('editRequired'));
@@ -471,15 +591,27 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** A number as typed: its double, and its exact value when it is a whole number. */
+interface TypedNumber {
+  number: number;
+  /**
+   * The exact whole number, when the text denotes one of at most 30 digits; `'long'` for a whole
+   * number with more digits than are kept exact; null for a fraction.
+   */
+  whole: bigint | 'long' | null;
+  /** Written with an exponent (`1e21`): the person asked for a double, not for digits. */
+  scientific: boolean;
+}
+
 /**
  * Read a number as people type it in `locale`: the locale's decimal separator, optional grouping
  * in its proper places, the locale's digits, a leading sign, an optional exponent and an optional
- * trailing percent sign (`"25%"` is 0.25). Returns NaN for anything else; never guesses.
+ * trailing percent sign (`"25%"` is 0.25). Null for anything else; never guesses.
  */
-export function parseLocaleNumber(text: string, locale: string | undefined): number {
+function readLocaleNumber(text: string, locale: string | undefined): TypedNumber | null {
   const syntax = numberSyntax(locale);
   let s = typed(text).trim();
-  if (s === '' || s.length > 64) return NaN;
+  if (s === '' || s.length > 64) return null;
   if (syntax.digits) {
     let mapped = '';
     for (const ch of s) mapped += syntax.digits.get(ch) ?? ch;
@@ -498,7 +630,7 @@ export function parseLocaleNumber(text: string, locale: string | undefined): num
     s = s.slice(1).trim();
   }
   const exponent = /^(.*?)(?:[eE]([+-]?\d{1,3}))?$/.exec(s);
-  if (!exponent) return NaN;
+  if (!exponent) return null;
   let mantissa = exponent[1];
   // A plain "." is accepted as the decimal separator wherever it cannot be a grouping separator.
   const decimal = mantissa.includes(syntax.decimal) || syntax.group === '.' ? syntax.decimal : '.';
@@ -508,20 +640,48 @@ export function parseLocaleNumber(text: string, locale: string | undefined): num
     fraction = mantissa.slice(at + decimal.length);
     mantissa = mantissa.slice(0, at);
   }
-  if (!/^\d*$/.test(fraction)) return NaN;
+  if (!/^\d*$/.test(fraction)) return null;
   if (syntax.group && mantissa.includes(syntax.group)) {
     const g = escapeRegExp(syntax.group);
     const grouped = new RegExp(
       syntax.pairs ? `^\\d{1,3}(?:${g}\\d{2})*${g}\\d{3}$` : `^\\d{1,3}(?:${g}\\d{3})+$`,
     );
-    if (!grouped.test(mantissa)) return NaN;
+    if (!grouped.test(mantissa)) return null;
     mantissa = mantissa.split(syntax.group).join('');
   }
-  if (!/^\d*$/.test(mantissa) || (mantissa === '' && fraction === '')) return NaN;
+  if (!/^\d*$/.test(mantissa) || (mantissa === '' && fraction === '')) return null;
   let number = Number(`${mantissa || '0'}.${fraction || '0'}e${exponent[2] ?? '0'}`);
-  if (!Number.isFinite(number)) return NaN;
+  if (!Number.isFinite(number)) return null;
   if (percent) number /= 100;
-  return negative ? -number : number;
+  // Big integers in editors: the digits of a whole number, before a double has rounded them.
+  let whole: bigint | 'long' | null = null;
+  if (!percent) {
+    let digits = (mantissa + fraction).replace(/^0+(?=\d)/, '');
+    const shift = Number(exponent[2] ?? '0') - fraction.length;
+    if (shift < 0) {
+      const cut = digits.length + shift;
+      // Whole only if everything behind the decimal point is zero.
+      digits = /^0*$/.test(digits.slice(Math.max(0, cut)))
+        ? cut > 0
+          ? digits.slice(0, cut)
+          : '0'
+        : '';
+    } else if (digits !== '0' && digits !== '') {
+      digits = digits.length + shift > MAX_EXACT_DIGITS ? 'long' : digits + '0'.repeat(shift);
+    }
+    if (digits === 'long' || digits.length > MAX_EXACT_DIGITS) whole = 'long';
+    else if (digits !== '') whole = BigInt(negative ? `-${digits}` : digits);
+  }
+  return { number: negative ? -number : number, whole, scientific: exponent[2] !== undefined };
+}
+
+/**
+ * Read a number as people type it in `locale` (see `readLocaleNumber`). Returns NaN for anything
+ * that is not a number; never guesses.
+ */
+export function parseLocaleNumber(text: string, locale: string | undefined): number {
+  const read = readLocaleNumber(text, locale);
+  return read ? read.number : NaN;
 }
 
 /** A number as the editor shows it: every digit, the locale's decimal separator, no grouping. */
@@ -545,7 +705,7 @@ export function toIsoDay(value: unknown): string {
   return /^\d{4}-/.test(iso) ? iso.slice(0, 10) : '';
 }
 
-const messageNumber = (value: number, locale: string | undefined) =>
+const messageNumber = (value: number | bigint, locale: string | undefined) =>
   numberFormat(locale, { maximumFractionDigits: 20 }).format(value);
 
 const isoDay = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
@@ -557,6 +717,8 @@ export interface ParseContext {
   storage: Storage;
   /** The cell's current value: dates and booleans are written back in the form it has. */
   oldValue: unknown;
+  /** Big integers in editors: the kind of big integers the column holds, if it holds any. */
+  big?: BigKind;
 }
 
 /**
@@ -602,23 +764,61 @@ export function parseEdit(
         value = null;
         break;
       }
-      const number = parseLocaleNumber(text, ctx.locale);
-      if (number !== number) return fail(msg('editNumber'));
-      if (spec.min !== null && number < spec.min) {
-        return fail(msg('editMin', { min: messageNumber(spec.min, ctx.locale) }));
+      const read = readLocaleNumber(text, ctx.locale);
+      if (!read) return fail(msg('editNumber'));
+      const number = read.number;
+      const big = ctx.big ?? null;
+      const exactPlace = big !== null || ctx.storage.kind === 'bigint';
+      if (read.whole === 'long') {
+        // More digits than are kept exact. Only a number written with an exponent, in a place
+        // that holds doubles, is meant as a double.
+        if (exactPlace) return fail(msg('editMaxDigits', { max: String(MAX_EXACT_DIGITS) }));
+        if (!read.scientific) return fail(msg('editInexact'));
       }
-      if (spec.max !== null && number > spec.max) {
-        return fail(msg('editMax', { max: messageNumber(spec.max, ctx.locale) }));
+      const whole = typeof read.whole === 'bigint' ? read.whole : null;
+      // Compared as exact whole numbers where possible: a bigint and a number compare exactly.
+      const v: number | bigint = whole !== null ? whole : number;
+      const min = spec.minExact ?? spec.min;
+      const max = spec.maxExact ?? spec.max;
+      if (min !== null && v < min) {
+        return fail(msg('editMin', { min: messageNumber(min, ctx.locale) }));
+      }
+      if (max !== null && v > max) {
+        return fail(msg('editMax', { max: messageNumber(max, ctx.locale) }));
       }
       if (spec.step !== null) {
-        const steps = (number - (spec.min ?? 0)) / spec.step;
-        if (Math.abs(steps - Math.round(steps)) > 1e-9 * Math.max(1, Math.abs(steps))) {
-          return fail(msg('editStep', { step: messageNumber(spec.step, ctx.locale) }));
+        const base = spec.minExact ?? (spec.min === null ? BigInt(0) : null);
+        if (whole !== null && base !== null && Number.isSafeInteger(spec.step)) {
+          if ((whole - base) % BigInt(spec.step) !== BigInt(0)) {
+            return fail(msg('editStep', { step: messageNumber(spec.step, ctx.locale) }));
+          }
+        } else {
+          const steps = (number - (spec.min ?? 0)) / spec.step;
+          if (Math.abs(steps - Math.round(steps)) > 1e-9 * Math.max(1, Math.abs(steps))) {
+            return fail(msg('editStep', { step: messageNumber(spec.step, ctx.locale) }));
+          }
         }
       }
-      // A BigInt array takes whole numbers exactly, beyond what a double can hold.
-      value =
-        ctx.storage.kind === 'bigint' && /^[+-]?\d{1,30}$/.test(text.trim()) ? text.trim() : number;
+      if (whole !== null && ctx.storage.kind === 'bigint') {
+        // A BigInt array takes whole numbers exactly, beyond what a double can hold.
+        value = whole;
+      } else if (whole !== null && big !== null) {
+        // A column of big integers keeps its kind: BigInt values, or strings of digits.
+        value = big === 'bigint' ? whole : whole.toString();
+      } else if (
+        whole !== null &&
+        !read.scientific &&
+        ctx.storage.kind !== 'int' &&
+        BigInt(number) !== whole
+      ) {
+        // Every digit was typed, a double would round them, and the place holds doubles.
+        return fail(INEXACT);
+      } else if (whole === null && big !== null && Math.abs(number) > Number.MAX_SAFE_INTEGER) {
+        // A fraction next to a whole part that large loses digits in a double.
+        return fail(INEXACT);
+      } else {
+        value = number;
+      }
       break;
     }
     case 'date': {
@@ -647,9 +847,15 @@ export function parseEdit(
     default: {
       const text = String(raw);
       if (spec.required && text.trim() === '') return fail(msg('editRequired'));
-      if (text.length > spec.maxLength)
+      if (text.length > spec.maxLength) {
         return fail(msg('editMaxLength', { max: String(spec.maxLength) }));
-      if (spec.pattern && text !== '' && !spec.pattern.test(text)) {
+      }
+      // The length rule above already keeps long text from a pattern; this is the backstop.
+      if (
+        spec.pattern &&
+        text !== '' &&
+        (text.length > MAX_PATTERN_INPUT || !spec.pattern.test(text))
+      ) {
         return fail(spec.patternMessage || msg('editPattern'));
       }
       value = text;

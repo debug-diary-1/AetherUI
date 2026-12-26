@@ -9,6 +9,7 @@ import {
 } from './internal/column-ops.js';
 import type { ColumnOpsHost } from './internal/column-ops.js';
 import type { ColumnGroupsLayer } from './internal/column-groups.js';
+import { AUTO_COLUMN_LIMIT, inferColumns } from './internal/auto-columns.js';
 import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
@@ -16,6 +17,8 @@ import type {
   CellRef,
   CellSelectedTest,
   Col,
+  DistinctOptions,
+  DistinctValues,
   FilterSpec,
   GridHost,
   GridLayer,
@@ -67,9 +70,11 @@ import type {
   AeGridColumnResizeEventDetail,
   AeGridCopyOptions,
   AeGridCopyResult,
+  AeGridCutResult,
   AeGridCsvExportOptions,
   AeGridData,
   AeGridEdit,
+  AeGridEmptyValues,
   AeGridFilterEventDetail,
   AeGridFilters,
   AeGridPasteEventDetail,
@@ -91,6 +96,7 @@ import type {
   AeGridRowInfo,
   AeGridSelectEventDetail,
   AeGridTree,
+  AeGridTreeIssues,
   AeGridSortEventDetail,
   AeGridSortItem,
   AeGridView,
@@ -116,6 +122,11 @@ function hasModifier(event: KeyboardEvent): boolean {
 
 type SelectionMode = 'none' | 'single' | 'multiple';
 type ViewChangeReason = AeGridViewChangeEventDetail['reason'];
+
+/** Whether `columns` holds anything: unset or an empty array means the data may describe them. */
+function hasOwnColumns(value: unknown): boolean {
+  return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
+}
 
 function clampSize(value: unknown, fallback: number, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -154,6 +165,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  *
  * @property {AeGridColumn[]} columns - Column definitions as JSON (also accepted as a JSON attribute)
  * @property {AeGridData} data - Row objects, or `{ columns, rowCount }` with one array per field
+ * @property {boolean} autoColumns - Generate columns from the data while `columns` is empty (default true; attribute `auto-columns="false"` turns it off)
  * @property {string} rowId - Field that identifies a row; default is the row's index in `data`
  * @property {number} rowHeight - Row height in CSS pixels, 16–400 (default 32)
  * @property {number} headerHeight - Header height in CSS pixels, 16–400 (default 36)
@@ -185,6 +197,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
  * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
+ * @property {'blank'|'sql'} emptyValues - What counts as no value in aggregates, group keys and sorting: `blank` (default) also `''`; `sql` only `null`/`undefined`, and the sum of no values is `null`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -203,9 +216,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridExportEventDetail>} ae-grid-export - An export finished
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
+ * @fires {CustomEvent<AeGridCutEventDetail>} ae-grid-cut - Cells were cut: copied, and the editable ones emptied or asked to be
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  * @fires {CustomEvent<AeGridPivotEventDetail>} ae-grid-pivot - A pivot was computed and is on display, or pivot mode ended
  * @fires {CustomEvent<AeGridStatusEventDetail>} ae-grid-status-change - With `statusBar`: the row counts or the numbers of the selected cells changed
+ * @fires {CustomEvent<AeGridTreeIssues>} ae-grid-tree-issues - Tree data: parent links were repaired (missing parent, own parent, loop), or the repairs changed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridDetailToggleEventDetail>} ae-grid-detail-toggle - The detail of a row was opened or closed
  * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
@@ -449,6 +464,15 @@ export class AeGrid extends LitElement {
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
+    // --- fixes: empty values
+    emptyValues: { type: String, attribute: 'empty-values', reflect: true, noAccessor: true },
+    // --- fixes: columns generated from the data
+    autoColumns: {
+      attribute: 'auto-columns',
+      noAccessor: true,
+      // On unless the attribute says otherwise, so that it can be turned off in markup.
+      converter: (value: string | null) => value === null || !/^(false|off|0|no)$/i.test(value),
+    },
   };
 
   declare loading: boolean;
@@ -462,6 +486,16 @@ export class AeGrid extends LitElement {
   declare statusBar: boolean;
 
   private _columnsInput: AeGridColumn[] = [];
+  // --- fixes: columns generated from the data
+  private _autoColumns = true;
+  /** The generated definitions in use, or null while `columns` holds the application's. */
+  private _autoDefs: AeGridColumn[] | null = null;
+  private _autoKey = '';
+  /** Whether data, `columns` or `autoColumns` changed since the generated columns were checked. */
+  private _autoDirty = false;
+  /** A view that was applied to generated columns; applied again when `columns` is assigned. */
+  private _autoView: unknown = undefined;
+  private _autoWarned = false;
   private _dataInput: AeGridData = [];
   private _rowId = '';
   private _rowHeight = DEFAULT_ROW_HEIGHT;
@@ -613,14 +647,35 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- properties
 
-  /** Column definitions as JSON. Invalid entries are ignored with a console warning. */
+  /**
+   * Column definitions as JSON. Invalid entries are ignored with a console warning. While none
+   * are assigned and `autoColumns` is on, reading gives the definitions generated from the data.
+   */
   get columns(): AeGridColumn[] {
-    return this._columnsInput;
+    this._syncAutoColumns();
+    return this._autoDefs ?? this._columnsInput;
   }
 
   set columns(value: AeGridColumn[]) {
     const old = this._columnsInput;
     this._columnsInput = value;
+    const own = hasOwnColumns(value);
+    // Generated columns stay on display until it is known that the data cannot replace them.
+    this._autoDirty = !own;
+    if (own || !this._autoDefs) {
+      this._autoDefs = null;
+      this._autoKey = '';
+      this._applyColumns(value);
+      if (own && this._autoView !== undefined) {
+        const view = this._autoView;
+        this._autoView = undefined;
+        this._applyViewInput(view);
+      }
+    }
+    this.requestUpdate('columns', old);
+  }
+
+  private _applyColumns(value: unknown): void {
     this._userColumns.setDefs(value);
     this._formatter.reset();
     this._contentVersion++;
@@ -632,7 +687,62 @@ export class AeGrid extends LitElement {
       this._pendingView = undefined;
       this._applyViewInput(view);
     }
-    this.requestUpdate('columns', old);
+  }
+
+  /**
+   * Generate columns from the data while `columns` is empty. Default `true`. The fields are the
+   * keys of the first 100 rows (or the field names of columnar data), in the order they first
+   * appear, at most 500; each column's type comes from the sampled values and its header is the
+   * field name. Generation stops as soon as `columns` is assigned.
+   */
+  get autoColumns(): boolean {
+    return this._autoColumns;
+  }
+
+  set autoColumns(value: boolean) {
+    const old = this._autoColumns;
+    this._autoColumns = value !== false;
+    if (value !== true && value !== false && value !== undefined && value !== null) {
+      warn('autoColumns must be a boolean; using true');
+    }
+    if (old === this._autoColumns) return;
+    this._autoDirty = true;
+    this.requestUpdate('autoColumns', old);
+  }
+
+  /** Bring the generated columns in line with the data, when there are no assigned columns. */
+  private _syncAutoColumns(): void {
+    if (!this._autoDirty) return;
+    this._autoDirty = false;
+    const own = hasOwnColumns(this._columnsInput);
+    if (own || !this._autoColumns) {
+      if (this._autoDefs) {
+        this._autoDefs = null;
+        this._autoKey = '';
+        this._autoView = undefined;
+        this._applyColumns(this._columnsInput);
+      }
+      if (!own && this._source.rowCount > 0 && !this._autoWarned) {
+        this._autoWarned = true;
+        warn(
+          'data has rows but there are no columns, so nothing is drawn: assign `columns`, or leave `autoColumns` on',
+        );
+      }
+      return;
+    }
+    const found = inferColumns(this._dataInput);
+    // Data without usable fields (no rows yet) teaches nothing: what is on display stays.
+    if (!found || found.key === this._autoKey) return;
+    this._autoKey = found.key;
+    this._autoDefs = found.defs;
+    const pending = this._pendingView;
+    this._applyColumns(found.defs);
+    if (pending !== undefined) this._autoView = pending;
+    if (found.more) {
+      warn(
+        `autoColumns: the data has more than ${AUTO_COLUMN_LIMIT} fields; columns were generated for the first ${AUTO_COLUMN_LIMIT}`,
+      );
+    }
   }
 
   /** Rows: an array of objects, or `{ columns, rowCount }` with one array or typed array per field. */
@@ -644,6 +754,7 @@ export class AeGrid extends LitElement {
     const old = this._dataInput;
     this._dataInput = value;
     this._setSource();
+    this._autoDirty = true;
     this.requestUpdate('data', old);
   }
 
@@ -742,6 +853,8 @@ export class AeGrid extends LitElement {
   }
 
   set view(value: AeGridView) {
+    this._syncAutoColumns();
+    this._autoView = undefined;
     if (this._userColumns.all.length === 0 && value !== null && value !== undefined) {
       // Columns may be assigned after the view; apply it once they are known.
       this._pendingView = value;
@@ -839,6 +952,32 @@ export class AeGrid extends LitElement {
     this.requestUpdate('readOnlyField', old);
   }
 
+  // --- fixes: empty values
+
+  private _emptyValues: AeGridEmptyValues = 'blank';
+
+  /**
+   * What counts as "no value" in aggregates, group keys and sorting. `blank` (default): `null`,
+   * `undefined`, `''` and `NaN`. `sql`: like a SQL database, only `null` and `undefined` are
+   * empty in a text column, so `''` is counted by `count` and `countDistinct`, can be the `min`,
+   * `max`, `first` or `last`, forms its own group and sorts as the smallest text; and the `sum`
+   * of no values is `null` instead of 0. Filters call `''` blank in both modes. It describes
+   * the data, so it is not part of `view`.
+   */
+  get emptyValues(): AeGridEmptyValues {
+    return this._emptyValues;
+  }
+
+  set emptyValues(value: AeGridEmptyValues) {
+    const old = this._emptyValues;
+    let next: AeGridEmptyValues = 'blank';
+    if (value === 'sql' || value === 'blank') next = value;
+    else if (value !== undefined && value !== null) warn('emptyValues must be "blank" or "sql"');
+    this._emptyValues = next;
+    if (next !== old) this._pipelineDirty = true;
+    this.requestUpdate('emptyValues', old);
+  }
+
   /** Number of selected rows. */
   get selectedCount(): number {
     return this._selection.count;
@@ -911,6 +1050,16 @@ export class AeGrid extends LitElement {
     this._pipelineDirty = true;
     this._viewFlag = { reason: 'group', source: 'api' };
     this.requestUpdate();
+  }
+
+  /**
+   * Tree data: the parent links the grid could not follow in the tree on display, or `null` when
+   * there are none (or the rows are not a tree). Such rows are shown as roots. Plain data:
+   * `{ missingParent, selfParent, cycle }`, each `{ count, rowIds }` with at most 100 row ids.
+   * `ae-grid-tree-issues` fires with the same object when it changes.
+   */
+  get treeIssues(): AeGridTreeIssues | null {
+    return this._grouping.treeIssues;
   }
 
   /** Expand every group. */
@@ -1592,6 +1741,31 @@ export class AeGrid extends LitElement {
     columnUi(this)?.autoSize(columnIds, 'api');
   }
 
+  /**
+   * Fit the visible unpinned columns to the width of the viewport: each keeps its share of their
+   * combined width, within its `minWidth` and `maxWidth`. The fitted widths are ordinary widths
+   * (`ae-grid-column-resize` fires for each column that changed, and they are in
+   * `view.columnWidths`). The grid keeps fitting when its size changes, until a width is set some
+   * other way (dragging, `setColumnWidth()`, `autoSizeColumns()`, a view, new columns). Needs a
+   * rendered grid.
+   */
+  sizeColumnsToFit(): void {
+    if (!this._renderer) return;
+    this._measure();
+    const changed = this._columns.fit();
+    if (changed.length === 0) return;
+    this._paint();
+    for (const { id, width } of changed) {
+      this._emit<AeGridColumnResizeEventDetail>('ae-grid-column-resize', {
+        columnId: id,
+        width,
+        source: 'api',
+      });
+    }
+    this._viewFlag = { reason: 'column-resize', source: 'api' };
+    this.requestUpdate();
+  }
+
   /** Return column order, widths, pins and visibility to what the column definitions say. */
   resetColumns(): void {
     resetColumnState(this._columnOps, 'api');
@@ -1679,6 +1853,20 @@ export class AeGrid extends LitElement {
       return this._ranges.copy(options);
     }
     return this._rangesReady().then((ranges) => ranges.copy(options));
+  }
+
+  /**
+   * Cut the selected ranges (or the active cell), as Ctrl/⌘+X does: copy them like `copy()`, then
+   * empty the cells the user may edit the way Delete does (each change is asked for with
+   * `ae-grid-cell-edit`; with `editMode="apply"` the grid writes them as one undo step). Cells
+   * that are read-only or must have a value are left and counted in the result. Nothing is
+   * cleared when the clipboard refused the copy. Fires `ae-grid-copy` and `ae-grid-cut`.
+   */
+  cut(options?: AeGridCopyOptions): Promise<AeGridCutResult> {
+    if (this._renderer && !this._pending && !this.isUpdatePending) {
+      return this._ranges.cut(options);
+    }
+    return this._rangesReady().then((ranges) => ranges.cut(options));
   }
 
   /**
@@ -1806,6 +1994,7 @@ export class AeGrid extends LitElement {
 
   /** Validate the requested sort and filters against the current columns. */
   private _resolveModels(): void {
+    this._syncAutoColumns();
     if (!this._modelsDirty) return;
     this._modelsDirty = false;
     // Pivot slice: a sort names displayed columns (generated ones in pivot mode); filters always
@@ -1888,6 +2077,31 @@ export class AeGrid extends LitElement {
     this._setSort(sort, 'user');
   }
 
+  /**
+   * Column menus slice: distinct values of a column over the rows that pass every filter but the
+   * column's own (and the quick filter), for the value list of its set filter.
+   */
+  private _distinct(
+    col: Col,
+    limit: number,
+    options?: DistinctOptions,
+  ): Promise<DistinctValues | null> {
+    this._resolveModels();
+    const filters: FilterSpec[] = [];
+    for (const id of Object.keys(this._filters)) {
+      const other = id === col.id ? undefined : this._userColumns.get(id);
+      if (other) filters.push({ col: other, filter: this._filters[id] });
+    }
+    const query: PipelineQuery = {
+      sort: [],
+      filters,
+      quickFilter: this._quickFilter,
+      quickFilterCols: this._quickFilter ? this._userColumns.all.filter((c) => c.filterable) : [],
+      locale: this._formatter.resolvedLocale,
+    };
+    return this._pipeline.distinct(col, limit, { ...options, query });
+  }
+
   private _runPipeline(): void {
     const sort: SortSpec[] = [];
     for (const item of this._sort) {
@@ -1908,6 +2122,7 @@ export class AeGrid extends LitElement {
         : [],
       locale: this._formatter.resolvedLocale,
     };
+    if (this._emptyValues === 'sql') query.sqlEmpty = true;
     // Grouping slice: layers add their part of the query.
     // Server-side rows slice: the server answers the query, so it must get the sort and the
     // filters as they were asked for. Layers that reshape the query for a local computation (a
@@ -2760,6 +2975,15 @@ export class AeGrid extends LitElement {
     if (width === this._viewportWidth && height === this._viewportHeight) return false;
     this._viewportWidth = width;
     this._viewportHeight = height;
+    // Column sizing: flex columns and a fit in force follow the viewport.
+    // Both models know it: the application's columns, and the generated ones of a pivot.
+    const shown = this._columns;
+    if (shown !== this._userColumns) this._userColumns.setAvailableWidth(width);
+    const sized = shown.setAvailableWidth(width);
+    if (sized.widths) {
+      this._viewFlag = { reason: 'column-resize', source: 'api' };
+      this.requestUpdate();
+    }
     return true;
   }
 
@@ -2918,10 +3142,10 @@ export class AeGrid extends LitElement {
         queueMicrotask(() => grid.requestUpdate());
       },
       // Server-side rows slice: a source that does not hold all rows asks for the values itself.
-      distinct: (col, limit) =>
+      distinct: (col, limit, options) =>
         grid._source.distinct
-          ? grid._source.distinct(col, limit)
-          : grid._pipeline.distinct(col, limit),
+          ? grid._source.distinct(col, limit, options)
+          : grid._distinct(col, limit, options),
       // range selection, clipboard and export slice
       get virtualTop() {
         return grid._scale.virtualTop;
@@ -3003,6 +3227,7 @@ export class AeGrid extends LitElement {
       // --- cell editing (it also uses `column` above)
       applyUserEdits: (edits) =>
         grid._editing && grid._editMode === 'apply' ? grid._editing.applyUser(edits) : null,
+      clearUserCells: () => (grid._editing ? grid._editing.clearForCut() : null),
       suspendKeys: (suspended) => {
         grid._keysSuspended = suspended;
       },

@@ -123,6 +123,7 @@ await grid.whenIdle();
 | --- | --- | --- | --- | --- |
 | `columns` | `columns` (JSON) | `AeGridColumn[]` | `[]` | See [Columns](#columns). At most 2,000 columns are used. |
 | `data` | – | `object[]` or `{ columns, rowCount? }` | `[]` | Never copied. Written only when you ask for it (see [Who writes the data](#who-writes-the-data)). Assign a new value to show data you changed yourself. |
+| `autoColumns` | `auto-columns` | `boolean` | `true` | While `columns` is empty, generate the columns from the data. See [Columns from the data](#columns-from-the-data). In markup, `auto-columns="false"` turns it off. |
 | `rowId` | `row-id` | `string` | `''` | Field holding a unique string or number per row. Without it the row's index in `data` is its id. |
 | `rowHeight` | `row-height` | `number` | `32` | CSS pixels, clamped to 16–400. This is the density control. |
 | `headerHeight` | `header-height` | `number` | `36` | CSS pixels, clamped to 16–400. |
@@ -154,6 +155,8 @@ await grid.whenIdle();
 | `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
 | `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
+| `treeIssues` (read-only) | – | `AeGridTreeIssues \| null` | `null` | Tree data: the parent links that were repaired (`{ missingParent, selfParent, cycle }`, each `{ count, rowIds }`), or `null`. See [Tree data](#tree-data). |
+| `emptyValues` | `empty-values` | `'blank' \| 'sql'` | `'blank'` | What counts as "no value" in aggregates, group keys and sorting. See [Empty values](#empty-values-blank-or-sql). Not part of `view`. |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -184,6 +187,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `setColumnVisible(columnId, visible)` | `void` | Shows or hides a column. The last visible column cannot be hidden. |
 | `setColumnPin(columnId, pin)` | `void` | `'left'`, `'right'` or `null` (unpin). |
 | `autoSizeColumns(columnIds?)` | `void` | Fits widths to the header text and the rows that are rendered right now, within each column's `minWidth`/`maxWidth` and at most 800 px. Without ids: every visible, resizable column. Needs a rendered grid. |
+| `sizeColumnsToFit()` | `void` | Fits the visible unpinned columns to the viewport width, in proportion to their widths and within `minWidth`/`maxWidth`, and keeps fitting when the grid is resized. See [Column sizing](#column-sizing). |
 | `resetColumns()` | `void` | Returns column order, widths, pins and visibility to the column definitions. |
 | `openColumnMenu(columnId)` | `void` | Opens the column's menu at its header and moves focus into it. Needs a rendered grid, like the next three. |
 | `openColumnFilter(columnId)` | `void` | Opens the column's filter panel. |
@@ -192,6 +196,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `selectAll()` | `void` | Selects every row of the current view (`selectionMode="multiple"`). |
 | `clearSelection()` | `void` | Deselects every row. |
 | `copy(options?)` | `Promise<AeGridCopyResult>` | Copies the selected ranges (or the active cell) to the clipboard. Resolves with `{ text, rowCount, columnCount, cellCount, written, truncated }`; `written` is `false` when the browser refused the clipboard, and `text` is complete either way. See [Copy](#copy). |
+| `cut(options?)` | `Promise<AeGridCutResult>` | Copies like `copy()`, then empties the editable cells the way Delete does. Resolves with the copy result plus `{ cleared, requested, readOnly, required }`. See [Cut](#cut). |
 | `paste(text, options?)` | `AeGridPasteEventDetail \| null` | Parses `text` and fires `ae-grid-paste`, as Ctrl/⌘+V does; returns the event's detail, or `null` when there is nothing to paste or nowhere to paste it. With `editMode="apply"` the changes are then written, and `detail.applied` says how many. See [Paste](#paste). |
 | `exportCsv(options?)` | `Promise<Blob>` | The current view or the selected ranges as CSV. See [Export](#export). |
 | `exportXlsx(options?)` | `Promise<Blob>` | The current view or the selected ranges as an XLSX workbook. See [Export](#export). |
@@ -223,6 +228,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `width` | `number` | `150` | CSS pixels, clamped to `minWidth`–`maxWidth`. |
 | `minWidth` | `number` | `48` | Never below 24. |
 | `maxWidth` | `number` | `2000` | Never above 4000. |
+| `flex` | `number` | – | Share of the viewport width the fixed-width columns leave over (positive, at most 1000). See [Column sizing](#column-sizing). |
 | `pin` | `'left' \| 'right'` | – | Freezes the column at the inline-start (`left`) or inline-end (`right`) edge. |
 | `align` | `'left' \| 'center' \| 'right' \| 'start' \| 'end'` | `'end'` for numbers, else `'start'` | Text alignment. |
 | `sortable` | `boolean` | `true` | `false`: the column is never sorted, by the user or by `sort`/`view`. |
@@ -237,6 +243,50 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
 | `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
 | `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
+
+### Column sizing
+
+A column has a fixed `width` (default 150) unless you say otherwise. Two things make columns follow the width of the grid:
+
+**`flex` on a column.** Flex columns divide the width that the other visible columns leave over in the viewport, in proportion to their `flex` values and within their `minWidth` and `maxWidth` (what one column cannot take goes to the others, as in CSS flex layout):
+
+```js
+grid.columns = [
+  { id: 'id', width: 80 },
+  { id: 'title', flex: 3 }, // three quarters of the rest
+  { id: 'owner', flex: 1, minWidth: 120 },
+];
+```
+
+- The widths follow the grid: a `ResizeObserver` on the viewport lays the columns out again when its width changes (also when a vertical scrollbar appears). Only the visible cells are touched, so it costs the same with a million rows.
+- When the leftover width is smaller than the minimums, flex columns stay at `minWidth` and the grid scrolls horizontally. Widths are whole pixels and add up to the viewport width exactly.
+- Hiding, showing, pinning or resizing another column changes the leftover and so the flexed widths.
+- **`flex` and `view.columnWidths`.** A flexing column has no width of its own, so it is left out of `view.columnWidths`: a saved view restores as flexible on a grid of any size. A width set for the column (dragging its edge, `setColumnWidth()`, `autoSizeColumns()`, or a view that has a width for it) replaces `flex` and is saved like any width; applying a view without a width for the column (`grid.view = {}`, `resetColumns()`) lets it flex again.
+
+**`grid.sizeColumnsToFit()`.** Fits the visible unpinned columns to the viewport once, and keeps them fitted: each column keeps its share of their combined width, within its limits; pinned columns keep their widths.
+
+- The fitted widths are ordinary widths: `ae-grid-column-resize` fires for each column that changed (`source: 'api'`) and they are in `view.columnWidths`, so a saved view restores them as they were.
+- While the fit is in force the grid repeats it when its size changes (same proportions, taken from the widths at the time of the call, so repeated resizing does not drift; `ae-grid-view-change` reports the new widths). It ends when a width is set some other way: dragging, `setColumnWidth()`, `autoSizeColumns()`, assigning `view` or `columns`. Call it again to fit again. The fit itself is not part of the view.
+- It sets a width on every unpinned column, so flex columns among them stop flexing. Use `flex` for a layout that is declared with the columns, and `sizeColumnsToFit()` for a one-off "fit to width" command.
+
+### Columns from the data
+
+When `columns` is unset or an empty array and `data` has rows, the grid makes the columns itself, so a grid that was only given data shows it:
+
+```js
+grid.data = await (await fetch('/api/orders')).json(); // no columns assigned
+grid.columns; // [{ id: 'id', field: 'id', header: 'id', type: 'number' }, …]
+```
+
+- **Fields**: for row objects, the own keys of the first 100 rows, in the order they first appear; for columnar data, the field names of `data.columns`. At most 500 columns are generated; when the data has more fields, the rest are left out and one `console.warn` says so.
+- **Type**: from the sampled values (the first 100). Only numbers or `BigInt`s (or a typed array): `number`. Only booleans: `boolean`. Only `Date` objects or ISO 8601 date strings (`2024-03-05`, `2024-03-05T10:30:00Z`): `date`. Anything else, a mix, or no value at all: `text`.
+- **Header**: the field name. `id` and `field` are the field name too.
+- **Left out**: fields whose sampled values are all objects or arrays (nothing is flattened), names containing a dot (a dotted `field` is a path), the empty name, names longer than 200 characters, and `__proto__`, `constructor` and `prototype`. Rows that are not objects are skipped. Field names are data: they are shown as text, never as markup.
+- **Reading**: `grid.columns` returns the generated definitions (plain JSON, available as soon as `data` is assigned), and everything else treats them like assigned columns: sorting, filtering, the column menu, `grid.view`, export. Assign `grid.columns = grid.columns.map(...)` to take them over and adjust them.
+- **When they change**: new data with the same field names and types keeps the definitions and the view (widths, order, sort); data with other fields generates new ones; data without rows keeps what is shown.
+- **Stopping**: generation stops as soon as a non-empty `columns` is assigned, and data and columns assigned in the same task never generate anything. A view assigned before any columns exist is applied to the generated columns, and again to your columns if they arrive later. `grid.autoColumns = false` (or `auto-columns="false"`) turns generation off; a grid that then has rows but no columns draws nothing and says so once with `console.warn`.
+
+Generated columns are a starting point: they have no formats, are not editable and carry no aggregates. Assign `columns` for anything beyond showing the data.
 
 ### Value types
 
@@ -305,6 +355,7 @@ Users sort from the header: click, or Enter/Space on a focused header, cycles as
 | `'number'` | `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `blank`, `notBlank` | `value`; `valueTo` for `between` (inclusive). Each is a number, a numeric string (`"12.5"`, `"1e3"`, `"1234567890123456789"`) or a `BigInt`. |
 | `'date'` | `equals`, `notEquals`, `before`, `after`, `between`, `blank`, `notBlank` | `value`, `valueTo`: ISO string or epoch milliseconds. A date without time (`YYYY-MM-DD`) means that whole UTC day. `between` is inclusive. |
 | `'set'` | – | `values: (string \| number \| boolean \| null)[]`; `null` matches empty cells. At most 10,000 values. |
+| `'compound'` | – | `join: 'and' \| 'or'` and `conditions`: two text, number or date filters (the shapes above, both of the same kind) on this one column. See [Two conditions on one column](#two-conditions-on-one-column). |
 
 ```js
 grid.filters = {
@@ -317,6 +368,38 @@ grid.filters = {}; // clear
 ```
 
 Empty cells fail every comparison except `blank`, `notEquals` and `notContains`. A filter kind can be used on any column type: text filters compare the value's text (dates as ISO 8601 UTC), number filters its numeric value. Regular expressions are deliberately not supported.
+
+#### Two conditions on one column
+
+A column can hold two conditions joined by AND or OR. The single-condition shape stays as it is; the compound wraps two of them:
+
+```js
+grid.filters = {
+  // 50 < total <= 200
+  total: {
+    kind: 'compound',
+    join: 'and',
+    conditions: [
+      { kind: 'number', op: 'gt', value: 50 },
+      { kind: 'number', op: 'lte', value: 200 },
+    ],
+  },
+  // starts with "A" or is blank
+  customer: {
+    kind: 'compound',
+    join: 'or',
+    conditions: [
+      { kind: 'text', op: 'startsWith', value: 'A' },
+      { kind: 'text', op: 'blank' },
+    ],
+  },
+};
+```
+
+- `conditions` holds text, number or date filters, both of the same `kind`; a set filter or another compound inside is not a valid filter. **At most two conditions** are used (more are dropped with a warning). A compound of one condition is that condition and is read back in the single shape. Anything else malformed (an unknown `join`, no conditions, mixed kinds, an invalid condition) is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot understand.
+- It is evaluated where filters are (in the Worker from 50,000 rows), and exactly for integers beyond 2^53 in both conditions.
+- It is plain JSON in `grid.filters` and `grid.view`, and round-trips through both.
+- In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel; the header's description reads the same.
 
 **Integers beyond 2^53.** A number filter compares exactly, as integers and not as rounded doubles, whenever the column (of `type: 'number'`) holds `BigInt` values, a `BigInt64Array`/`BigUint64Array`, or decimal strings of 16 or more digits, or when the operand itself is such an integer. This holds for `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte` and `between`:
 
@@ -359,15 +442,17 @@ Sort items are missing for columns with `sortable: false`, filter items for `fil
 
 "Filter…" in the menu, a click on the filter mark, F2 on a header cell (without the filter row), or `grid.openColumnFilter(columnId)`. The panel edits exactly the [filter JSON](#filtering) of that column, in one of two ways:
 
-- **Condition**, by column type: a text condition (contains, does not contain, equals, does not equal, starts with, ends with, is blank, is not blank, and "Match case"), a number condition (equals, does not equal, less/greater than, …or equal, between, blank), or a date condition (on, not on, before, after, between, blank). A `between` filter is applied once both bounds are filled in.
-- **Values**: a searchable list of the column's distinct values with their row counts, producing `{ kind: 'set', values }`. Counts are over all rows of `data`. Boolean columns only have this mode.
+- **Condition**, by column type: a text condition (contains, does not contain, equals, does not equal, starts with, ends with, is blank, is not blank, and "Match case"), a number condition (equals, does not equal, less/greater than, …or equal, between, blank), or a date condition (on, not on, before, after, between, blank). A `between` filter is applied once both bounds are filled in. Below it, "Second condition" adds a second condition of the same kind; once one is chosen, And / Or radios between the two say how they combine, and the filter becomes `{ kind: 'compound', join, conditions }`. Choosing "No second condition" returns to the single shape. A second condition that is still incomplete changes nothing.
+- **Values**: a searchable list of the column's distinct values with their row counts, producing `{ kind: 'set', values }`. Values and counts are those of the rows that pass the other columns' filters and the quick filter, as in a spreadsheet; the column's own filter does not narrow its own list. Boolean columns only have this mode.
 
 Changes apply as you make them (text fields after a 250 ms pause, or at once on Enter). "Clear" removes the filter.
 
 The values list is counted where sorting and filtering run, so from 50,000 rows on it is counted in the Worker and the page stays responsive. It shows at most the 1,000 most frequent values (ties in ascending value order) and renders only the options in view.
 
 - When all values are listed, every value starts checked, unchecking excludes a value, and checking everything again removes the filter. Unchecking everything keeps no rows.
-- When the column has more than 1,000 distinct values, the list says so ("Too many values: the 1,000 most frequent of 250,000 are listed. Only checked values are kept."). Because a set filter can only list what to keep, the list then starts unchecked and the filter keeps exactly the checked values; unchecking everything removes the filter. Values of an existing filter that are not among the listed ones are kept.
+- When the column has more than 1,000 distinct values, the list says so ("Too many values: the 1,000 most frequent of 250,000 are listed. Only checked values are kept."). Because a set filter can only list what to keep, the list then starts unchecked and the filter keeps exactly the checked values; unchecking everything removes the filter.
+- **Searching a cut list searches all values**, not only the listed ones. After a 200 ms pause in typing, the matches are looked up among every distinct value where the list was counted (the Worker for large data) and at most the 1,000 most frequent matches are shown; when more match, a note says how many ("1,000 of 6,000 matching values are listed; 5,000 more match. Type more to narrow the search."). Text is matched without regard to case; a number is matched by its digits as written without formatting (`1234.5`), a date by its ISO 8601 text (`2024-03-05`). Checking a search result adds it to the filter, "Select all search results" checks the listed matches, and a value chosen this way stays in the list when the search is cleared. (A list that is not cut is searched in place, by the text it shows.)
+- **Selected values are always listed.** The values of the column's filter are in the list whatever their rank among the most frequent, and also when no row passing the other filters holds them (count 0), as long as the column holds them at all. Values of the filter that the column does not hold are not listed; a cut list keeps them in the filter, a complete list drops them when the filter is next changed.
 
 Empty cells are listed as "(Blanks)" (`null` in the filter). Dates are listed as formatted text and filtered by their exact instant (epoch milliseconds in the filter).
 
@@ -384,7 +469,7 @@ A filtered column's header has the filter mark, the attribute `data-filtered`, a
 | date | date field | `{ kind: 'date', op: 'equals', value: 'YYYY-MM-DD' }` |
 | boolean | All / true / false / (Blanks) | `{ kind: 'set', values: [true] }`, `[false]` or `[null]` |
 
-An empty control means no filter. A control shows the column's current filter, also one set from code, and keeps its operator when you edit the value (a `startsWith` filter stays `startsWith`). A filter the control cannot express (a set of values on a text column, a blank check, …) is shown as a summary button that opens the filter panel.
+An empty control means no filter. A control always shows the column's current filter, and keeps its operator when you edit the value (a `startsWith` filter stays `startsWith`). That holds while the caret is in it too: when the column's filter is changed from outside the control (code assigning `filters` or `view`, the filter panel, the column menu), the control shows the new filter at once and text that was typed but not yet applied is dropped with its pending apply; the focus stays in the control. Its own typing never resets it: a filter the control applied itself, and changes to other columns' filters, leave the text alone. A filter the control cannot express (a set of values on a text column, a blank check, …) is shown as a summary button that opens the filter panel.
 
 The controls are not tab stops (the grid stays one tab stop). F2 on a header cell moves into its control; Enter applies at once; Escape discards unapplied typing and returns to the header cell; Alt+ArrowDown opens the filter panel. A press on a control makes its header the active cell.
 
@@ -541,6 +626,7 @@ Set `aggregate` on a column to show one value per group for it:
 | `first` / `last` | First / last non-empty value in display order (the grid's sort). `null` when there are none. | all |
 
 - **Empty cells are skipped by every function**: `null`, `undefined`, `''`, `NaN`, and in a number column anything that is not a number. They never count, never become 0 in an average, and never win `min`, `first` or `last`.
+- With [`emptyValues: 'sql'`](#empty-values-blank-or-sql) an empty string in a text column is a value, and `sum` of no values is `null`.
 - **Sums are exact.** `sum` is the mathematically exact sum of the stored doubles, rounded once (the method of Python's `math.fsum`), so it does not depend on row order or on the sort, and it is the same for a group, its parent and the grand total computed over the same rows: `0.1` ten times sums to `1`, and `1e16 + 1 − 1e16` to `1`. Plain left-to-right addition differs from this in the last digits when values are not exactly representable. `avg` is that sum divided by the count. A sum containing `Infinity` is `Infinity` (`null` when both infinities occur).
 - **Integers beyond 2^53.** In a number column that holds big integers (BigInt values, a `BigInt64Array`/`BigUint64Array`, or strings of 16 or more digits), `sum` is computed with BigInt and reported as a `bigint` while every value is an integer, and `min`, `max` and `countDistinct` compare exactly. `avg` of such a column is the exact sum converted to a double, divided by the count.
 - `min`, `max`, `first` and `last` report the cell's original value (for example your `Date` object or ISO string), and show it formatted like a cell.
@@ -560,6 +646,21 @@ grid.aggregates; // only the columns that differ from their definition
 - The same choice is made in the column menu's **Aggregate** submenu, and it is the `aggregates` key of [`view`](#view-state), so it is saved and restored with the view. A view without the key returns every column to its definition. Each change fires `ae-grid-view-change` with `reason: 'aggregate'`.
 - Values are validated like `aggregate` in a column: unknown column ids and function names, and `sum`/`avg` on a column that is not a number or boolean, are ignored with one console warning; `'none'` is read as `null`; at most 2,000 entries are read.
 - It applies to group rows, the total row and [tree roll-ups](#tree-data). In [pivot mode](#pivot) the values come from `pivot.values`.
+
+### Empty values: blank or SQL
+
+By default (`emptyValues: 'blank'`) an empty string is "no value", like `null`. A SQL database sees it differently: `''` is a value and only `NULL` is skipped, so `COUNT(name)`, `COUNT(DISTINCT name)` and `MIN(name)` over a column with some empty strings give other results than the grid's default, and `SUM` over no values is `NULL`, not 0. Set `grid.emptyValues = 'sql'` (attribute `empty-values="sql"`) when the grid has to agree with such a source:
+
+| | `'blank'` (default) | `'sql'` |
+| --- | --- | --- |
+| Empty in a text column | `null`, `undefined`, `''` | `null`, `undefined` |
+| `count`, `countDistinct` | skip `''` | count `''` (as one distinct value) |
+| `min`, `max`, `first`, `last` | never `''` | `''` can be the result (`''` is the smallest text) |
+| `sum` of no values | `0` | `null` (the cell is empty) |
+| Grouping by the column | `''` and `null` share the group `(empty)`, key `null` | `''` has its own group, key `''`, shown as `(empty text)`; `null` stays `(empty)` |
+| Sorting | `''` is placed with the empty values (`nulls`) | `''` sorts as the smallest text |
+
+The same in both modes: number, date and boolean columns (where `''`, like anything that is not a value of the type, is empty; `NaN` is empty in number columns), `avg` of no values (`null`), `count` of no values (`0`), filters (`blank` / `notBlank`, the set filter's blank entry and the quick filter treat `''` as blank) and what Delete writes. The option describes the data, not how it is looked at, so it is a property of the grid and not a key of `view`; changing it recomputes the view. Any other value is ignored with a warning and means `'blank'`.
 
 ### Grand total
 
@@ -626,6 +727,16 @@ grid.data = [
 
 - `parentField` holds the **row id** of the parent: the value of the `rowId` field, or without `rowId` the row's index in `data`. Ids are compared as text unless both fields are typed arrays of numbers, so `7` and `'7'` name the same row. Rows can be in any order.
 - A row whose parent value is empty, names no row, or names the row itself is a root. If the links form a cycle, the cycle is cut at one link and its rows stay visible; nothing is hidden and nothing loops. With duplicate ids the first row with an id is the parent.
+- **Repairs are reported.** A parent value that names no row, a row that names itself, and a loop are data problems, so the grid says what it repaired. `grid.treeIssues` is `null` while there is nothing to report and otherwise plain data:
+
+  ```js
+  grid.treeIssues;
+  // { missingParent: { count: 2, rowIds: ['orphan', 'orphan2'] },   rows whose parent id names no row
+  //   selfParent:    { count: 1, rowIds: ['narcissus'] },            rows that name themselves
+  //   cycle:         { count: 1, rowIds: ['c'] } }                   one row per loop: the one whose link was cut
+  ```
+
+  `count` is complete; `rowIds` holds the first rows in data order, at most 100 per kind. An empty parent value is a root and not an issue. `ae-grid-tree-issues` fires with the same object once per data and tree setting when something was repaired, again when an edit changes what is repaired, and with zero counts when the issues are gone; sorting, filtering and expanding do not repeat it. One `console.warn` gives the counts ("tree: 2 rows name a parent that was not found, 1 row names itself, 1 loop was cut. …"); each grid logs it once per distinct set of repairs, so refreshing the same data does not repeat it.
 - Every row is an ordinary data row with all its cells, selectable and reported by `getRow()` as before, plus `tree`:
 
 ```js
@@ -943,6 +1054,28 @@ button.addEventListener('click', async () => {
 });
 ```
 
+### Cut
+
+Ctrl/⌘+X, or `grid.cut()`, is a copy followed by a Delete of the same cells:
+
+1. The selected ranges (or the active cell) are copied exactly as Ctrl/⌘+C does, with `clipboardOptions`; `ae-grid-copy` fires.
+2. If the copy reached the clipboard, the cells are emptied through the same path as [Delete](#delete): every cell the user may edit is asked for with a cancelable `ae-grid-cell-edit` (`source: 'user'`), and with `editMode="apply"` the cells that were not refused are written as **one undo step**. With `editMode="request"` the grid writes nothing and your listeners apply the changes.
+3. `ae-grid-cut` fires and the outcome is announced, for example "Cut 4 cells; 5 cannot be edited and were left".
+
+Cells that are not emptied are untouched and counted: `readOnly` (the column is not editable, or the row or cell is read-only, or it is the row id) and `required` (the editor requires a value, or the cell is a checkbox, which has no empty state). In a grid without editable columns a cut is a copy and says that the cells cannot be edited.
+
+```js
+const result = await grid.cut();
+// { text, rowCount, columnCount, cellCount, written, truncated,   as for copy()
+//   cleared: 4,     cells the grid emptied (editMode="apply")
+//   requested: 4,   changes asked for that no listener canceled
+//   readOnly: 5, required: 0 }
+```
+
+- Nothing is cleared when the clipboard refused the copy (`written: false`), or when the selection changed while a large copy was being built: a cut never loses values that are not on the clipboard.
+- At most 100,000 cells are cut at once (the limit of Delete). A larger selection is refused as a whole, with an announcement: nothing is copied and nothing is cleared.
+- Inside a filter input, a popup or a cell editor, Ctrl/⌘+X cuts that control's own text.
+
 ### Paste
 
 Ctrl/⌘+V, or `grid.paste(text)`, reads tab-separated text (what spreadsheets put on the clipboard) and fires a cancelable `ae-grid-paste` event that lists what should change. Who writes the changes follows `editMode`, like for a committed editor (see [Who writes the data](#who-writes-the-data)):
@@ -1016,8 +1149,9 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 
 - With `values: 'raw'`, number columns become numeric cells, date columns date cells (serial numbers with a `yyyy-mm-dd` or `yyyy-mm-dd hh:mm:ss` format), boolean columns boolean cells, everything else text. Currency, percent and fixed-fraction number formats become the matching number format of the cell. A value that does not fit its column's type is written as text.
 - Dates are written as their UTC wall-clock time; a sheet has no time zones.
-- Text is stored as inline strings, which a spreadsheet never evaluates, so XLSX needs no formula guard. Characters XML cannot hold are removed and text is cut at 32,767 characters, the limit of a cell.
-- Integers beyond 2^53 are written as text so that no digit is lost; `NaN` and infinities are left empty.
+- Text is stored as inline strings, which a spreadsheet never evaluates, so XLSX needs no formula guard. Line breaks are kept as they are: LF as LF, and a carriage return (alone or in CR LF) as the `_x000D_` escape that spreadsheet programs read back as the character (a literal CR would be turned into LF by any XML reader); text that already looks like such an escape (`_x0041_`) is escaped so that it stays text. **What a sheet cannot store**: NUL and the other control characters below U+0020 except tab, LF and CR are removed, a lone surrogate becomes U+FFFD, and text is cut at 32,767 characters, the limit of a cell.
+- **One cell type per number column.** A number cell is a double, so a whole number beyond 2^53 (a `BigInt`, or a digit string of 16 or more digits) is written as text to keep every digit. When any value a number column writes is such a number, the whole column is written as text (the digits of every value, small ones too), so an id column never mixes number cells and text cells. The export decides this from the rows it is about to write (in slices, before the first row; columns stored in typed arrays of numbers are not read), so a filtered view of small ids stays numeric. Stray non-numeric text in a number column is written as text without changing the column. `NaN` and infinities are left empty.
+- **Outline levels.** With `groupRows: true` the rows carry outline levels (row grouping in the sheet): a group row has the depth of its group (0 for the outermost), the data rows under it one more, and with tree data each row has its tree depth. Group rows stand above their rows (`summaryBelow="0"`), so the sheet's outline buttons collapse the same rows the grid's group rows do. A sheet has at most 7 outline levels; deeper rows are written at level 7.
 - The header row is bold and frozen; column widths follow the grid.
 - **Limits**: a worksheet holds 1,048,576 rows including the header, so at most 1,048,575 data rows are written. Either format stops at 50,000,000 cells. When rows are left out, `truncated` is `true` in `ae-grid-export`, and it is announced and logged with `console.warn`.
 ### Group rows in ranges, copies and exports
@@ -1070,26 +1204,47 @@ grid.editMode = 'apply';
 
 | `editor` key | Type | Used by | Meaning |
 | --- | --- | --- | --- |
-| `kind` | `'text' \| 'number' \| 'date' \| 'boolean' \| 'select'` | – | The control. Default: the column's `type`. |
+| `kind` | `'text' \| 'textarea' \| 'number' \| 'date' \| 'boolean' \| 'select'` | – | The control. Default: the column's `type`. |
 | `options` | `{ value, label? }[]` | `select` | The choices, at most 1,000. `value` is a string, number, boolean or `null`; `label` defaults to the value as text. A `select` editor without usable options falls back to the column's type. |
 | `required` | `boolean` | all but `boolean` | An empty value is rejected. Default `false`. |
-| `min`, `max` | `number`; for dates an ISO 8601 string or epoch milliseconds | `number`, `date` | Inclusive bounds. If `min` is greater than `max`, `min` is ignored. |
+| `min`, `max` | `number`, or a string of digits / BigInt for whole numbers beyond 2^53; for dates an ISO 8601 string or epoch milliseconds | `number`, `date` | Inclusive bounds. If `min` is greater than `max`, `min` is ignored. |
 | `step` | `number` > 0 | `number` | The value must be `min` (or 0) plus a whole multiple of `step`. |
-| `maxLength` | `number` | `text` | Longest accepted text, 1–100,000. Default 10,000; at most 256 when `pattern` is set. |
+| `maxLength` | `number` | `text`, `textarea` | Longest accepted text, 1–100,000. Default 10,000; at most 256 when `pattern` is set. |
+| `rows` | `number` | `textarea` | Lines of text the editor shows, 1–20. Default 3. Longer text scrolls inside the editor. |
 | `pattern` | `string` | `text` | Regular expression source that the whole text must match (empty text is checked by `required` only). See below for what is refused. |
 | `patternMessage` | `string` | `text` | Message shown and announced when `pattern` does not match. |
 
 | `kind` | Control | Value produced |
 | --- | --- | --- |
 | `text` | text input | The text as typed: a string, `''` when emptied. |
-| `number` | text input (`inputmode="decimal"`) | A number; `null` when emptied. |
+| `number` | text input (`inputmode="decimal"`) | A number; `null` when emptied. In a column that holds big integers: the same kind of value the column holds, with every digit (see [Big integers](#big-integers-in-editors)). |
 | `date` | `<input type="date">` | The chosen calendar day (UTC), in the form the cell had: epoch milliseconds if the old value was a number, a `Date` if it was a `Date`, otherwise the string `YYYY-MM-DD`; `null` when emptied. A time of day in the old value is dropped. |
 | `boolean` | checkbox | `true` or `false`; `1` or `0` if the old value was a number; `'true'` or `'false'` if it was one of those strings. |
+| `textarea` | `<textarea>` | Text on several lines, with `\n` between the lines. `required` and `maxLength` apply; `pattern` does not. The editor is `rows` lines tall and as wide as the column; it opens below the cell, or upward where there is no room below. The cell itself shows the text on one line, as every cell does. |
 | `select` | `<select>` | The chosen option's `value` in its own type. Unless `required`, an empty choice is offered, which produces `null`. |
 
 Numbers are read as they are written in the grid's `locale`: its decimal separator (a `.` is also accepted where it cannot be a grouping separator), grouping separators in their proper places, the locale's digits, a leading sign, an exponent (`1e3`) and a trailing percent sign (`12%` is `0.12`). With `locale="de-DE"`, `1.234,5` is 1234.5 and `1.5` is rejected; with `en-US` it is the other way round. Nothing is guessed. The editor shows the stored number with every digit, the locale's decimal separator and no grouping, whatever the column's `format`.
 
-A `pattern` is checked on the main thread, so a pattern that could take too long to match is ignored with a warning: one with backreferences, with a repeated group that contains a repetition of variable length or an alternation (`(a+)+`, `(a|ab)*`), or with so many optional and repeated parts that they combine in more than about a million ways (four open-ended repetitions such as `\w+`, or more than twenty optional parts). The check is conservative and also refuses some harmless patterns; everyday ones such as `[A-Z]{2}-\d{4}` or `\S+@\S+\.\S+` pass. Text checked against a pattern is limited to 256 characters.
+#### Big integers in editors
+
+A number column whose values are whole numbers beyond 2^53 (BigInt values, strings of 16 or more digits such as `"1234567890123456789"`, or a `BigInt64Array` / `BigUint64Array`) is edited without loss:
+
+- The editor shows every digit, and what is typed is read as digits, never through a double. Whole numbers of up to 30 digits are kept exact; more are refused (`Enter at most 30 digits`).
+- The value written, and reported as `newValue`, has **the kind the column holds**: a string of digits stays a string of digits, a BigInt stays a BigInt, a BigInt array gets a BigInt. This also holds for a small number typed there (`42` becomes `"42"` or `42n`). The kind is taken from the cell's own value, else from the first big integer among at most 256 sampled rows (the rows around the cell and the first rows of the data).
+- `min`, `max` and a whole-number `step` are compared exactly. Give bounds beyond 2^53 as a string of digits or a BigInt.
+- Nothing is rounded silently. A whole number that the place cannot hold exactly is refused with `This whole number is too large to be stored exactly here`: a number typed digit by digit into a column of ordinary numbers or a floating-point typed array when a double cannot represent it (`9007199254740993`; `9007199254740992` and `1e21` are fine), and a fraction next to a whole part beyond 2^53 in a big-integer column.
+- [Paste](#paste) and `applyEdits()` follow the same rule: in a big-integer column a whole number given as BigInt, digits or a safe integer is stored in the column's kind, and a JavaScript number beyond 2^53 (which was rounded before the grid saw it) is rejected (`invalid`, `invalid-value`). `applyEdits()` into a floating-point typed array rejects a BigInt or digit string the array cannot hold exactly.
+
+Fractions are doubles as everywhere in JavaScript; exactness is about whole numbers.
+
+A `pattern` is checked on the main thread, so the grid screens it first and ignores, with a console warning, a pattern that could take too long to match. The editor then validates without it. Refused are:
+
+- a pattern longer than 256 characters, or one that does not compile with the `u` flag. Unicode mode is required because the same text can mean something else without it (`\u{1,}` would be "u, once or more", a stray `{` would be literal). Identity escapes such as `\-` outside a character class are therefore errors: write `-`;
+- a quantified group (`(…)*`, `(…)+`, `(…){n}`, `(…){n,m}`; not `(…)?`) whose content has, at any depth, a repetition of variable length in any spelling (`*`, `+`, `?`, `{n,}`, `{n,m}`, lazy or not) or an alternation: `(a+)+`, `(\w{1,})+`, `([a-z]{0,10000000})+`, `(a|ab)*`, `(a?){20}`;
+- backreferences (`\1`, `\k<name>`), lookaheads and lookbehinds;
+- a pattern with so many optional and repeated parts that they combine in more than about a million ways (four open-ended repetitions such as `\w+`, or more than twenty optional parts).
+
+The screen is conservative and also refuses some harmless patterns. Everyday ones pass: `[A-Z]{2}-\d{4}`, `\S+@\S+\.\S+`, `\d{5}(-\d{4})?`, `\p{Lu}\p{Ll}+`, named groups, and a repeated group whose content has one fixed length, such as the thousands groups in `\d{1,3}(,\d{3})*`. As a backstop that does not depend on the screen, text checked against a pattern is limited to 256 characters (`maxLength` is cut to that while a pattern is set), and longer text is refused with `Must be at most 256 characters` before the pattern is tried, in the editor and for pasted cells alike.
 
 Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignored or clamped with one console warning each.
 
@@ -1104,6 +1259,7 @@ Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignore
 | Delete | Clear the cell, or every cell of the selected ranges, without opening an editor (see [Delete](#delete)) |
 | Double click | Edit |
 | Enter in the editor | Commit and move one row down (Shift+Enter: up) |
+| Shift+Enter or Alt+Enter in a `textarea` editor | A new line. Enter alone commits and moves one row down; ArrowUp and ArrowDown move the caret |
 | Tab / Shift+Tab in the editor | Commit and edit the next / previous editable cell, continuing in the next / previous row (read-only cells and up to 100 fully read-only rows are skipped). From the last editable cell the editor closes and focus stays on the cell, so the next Tab leaves the grid. |
 | Escape | Discard the change |
 | Focus leaves the editor (click elsewhere, `blur`) | Commit. Focus is not taken back. |
@@ -1150,7 +1306,7 @@ const { applied, rejected } = grid.applyEdits([
 ]);
 ```
 
-`applyEdits()` writes each value as given (`undefined` as `null`), as described in the table above, in both edit modes, whatever the column's `editable`, read-only fields and editor rules say: it is your code's write. It dispatches no `ae-grid-cell-edit`, so calling it from that event's listener cannot loop. Edits whose value equals the current one (or are both empty) are skipped. `applied` is the number of cells that changed. `rejected` lists up to 1,000 edits that were not written, each `{ rowId, columnId, reason }` with `reason` one of `unknown-row`, `unknown-column`, `not-writable` (see above) and `invalid-value` (the value cannot be stored there, for example text in a typed array). One call takes at most 100,000 edits and is one undo step. It works once the grid has rendered. Before the grid has rendered for the first time (`await grid.whenIdle()` after adding it to the document) `applyEdits()`, `undo()` and `redo()` change nothing.
+`applyEdits()` writes each value as given (`undefined` as `null`; in a column of big integers in the kind the column holds, see [Big integers](#big-integers-in-editors)), as described in the table above, in both edit modes, whatever the column's `editable`, read-only fields and editor rules say: it is your code's write. It dispatches no `ae-grid-cell-edit`, so calling it from that event's listener cannot loop. Edits whose value equals the current one (or are both empty) are skipped. `applied` is the number of cells that changed. `rejected` lists up to 1,000 edits that were not written, each `{ rowId, columnId, reason }` with `reason` one of `unknown-row`, `unknown-column`, `not-writable` (see above) and `invalid-value` (the value cannot be stored there, for example text in a typed array). One call takes at most 100,000 edits and is one undo step. It works once the grid has rendered. Before the grid has rendered for the first time (`await grid.whenIdle()` after adding it to the document) `applyEdits()`, `undo()` and `redo()` change nothing.
 
 Called before the grid has rendered for the first time (right after `data` was assigned, for example), `applyEdits()` cannot reach the data yet: the call is queued and carried out with the first render, in order, each call as its own undo step. Such a call returns `{ applied: 0, rejected: [] }`; `await grid.whenIdle()` first if you need the result.
 
@@ -1470,6 +1626,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+Arrow keys, Shift+Home/End, Shift+PageUp/PageDown | Extend a cell range from the active cell (add Ctrl/⌘ to go to the edge) |
 | Escape | Clear the cell ranges (an open popup, editor or cell tooltip takes Escape first) |
 | Ctrl/⌘+C | Copy the ranges, or the active cell |
+| Ctrl/⌘+X | Cut: copy the ranges (or the active cell), then empty the cells that can be edited. See [Cut](#cut). |
 | Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`; written by the grid with `editMode="apply"`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
 | ArrowRight on a group row | Expand the group; when it is expanded, move to its first child row |
@@ -1523,9 +1680,11 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-status-change` | `{ rowCount, filteredRowCount, selectedCount, range }` | With `statusBar`: the row counts or the numbers of the selected cells changed (`range` is `null` without selected cells). |
 | `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
 | `ae-grid-expand` | `{ rowIndex, path, expanded, rowCount, source }` | A group was expanded or collapsed (`rowIndex`: its display position, `path`: its key path), or all groups were (`rowIndex` `-1`, `path` `null`). `rowCount` is the number of rows on display afterwards. |
+| `ae-grid-tree-issues` | `{ missingParent, selfParent, cycle }`, each `{ count, rowIds }` | Tree data: parent links were repaired, or the repairs changed (see [Tree data](#tree-data)). `rowIds` holds at most 100 ids per kind. |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
 | `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges, or the number of cells in them, changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or column layout cut or dropped a range or changed its `cellCount`. |
 | `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |
+| `ae-grid-cut` | `{ rowCount, columnCount, cellCount, written, truncated, cleared, requested, readOnly, required, source }` | A cut finished: what was copied (as in `ae-grid-copy`, which fires too) and what became of the cells. See [Cut](#cut). |
 | `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** With `editMode="request"` the grid does not apply the changes; with `"apply"` it writes them after the event unless a listener called `preventDefault()`, and adds `applied` (see [Paste](#paste)). |
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
@@ -1687,7 +1846,7 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - While the Worker is busy the grid has `aria-busy="true"`, and after 150 ms a [busy indicator](#busy-indicator) shows.
 - Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again is immediate.
 - Text filters and the quick filter decide once per distinct value for columns with repeated values. The quick filter does not look at columns whose text cannot contain a word (a letter in a number, say), searches the numbers and dates of a column as one text, and stops at the first column that contains the word.
-- Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting; an exact number filter on such a column is evaluated on the main thread (in slices when it runs for the Worker).
+- Number columns containing integers beyond 2^53 are read in slices and ranked exactly in the Worker (from 50,000 rows), so sorting or grouping a million unique ids does not block the page; an exact number filter on such a column is evaluated on the main thread, in slices when it runs for the Worker.
 - Grouping and aggregation run in the same place as sorting (the Worker from 50,000 rows). The result comes back as typed arrays describing the group tree, so hundreds of thousands of groups cost a few megabytes, not objects. Expanding or collapsing costs one step per visible group and no work per data row; the DOM stays at the visible rows.
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
@@ -1718,7 +1877,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-A fill handle for cell ranges, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+A fill handle for cell ranges, reordering inside the column chooser list, more than two conditions per column filter, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

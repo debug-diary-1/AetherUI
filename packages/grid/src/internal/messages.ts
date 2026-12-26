@@ -101,6 +101,21 @@ export const DEFAULT_MESSAGES = {
   filterTooMany:
     'Too many values: the {listed} most frequent of {distinct} are listed. Only checked values are kept.',
   filterBlanks: '(Blanks)',
+  // Two conditions on one column
+  filterNoSecond: 'No second condition',
+  filterSecondCondition: 'Second condition',
+  filterCombine: 'Combine conditions',
+  filterAnd: 'And',
+  filterOr: 'Or',
+  /** Between the descriptions of the two conditions of a filter. */
+  filterJoinAnd: ' and ',
+  filterJoinOr: ' or ',
+  // Searching all values of a column whose list was cut
+  filterSearchAll: 'Search all values',
+  filterSearchMorePartial:
+    '{listed} matching values are listed and more match. Type more to narrow the search.',
+  filterSearchMore:
+    '{listed} of {distinct} matching values are listed; {more} more match. Type more to narrow the search.',
   /** Server-side rows: the server sent a part of the values and no total. */
   filterTooManyPartial: 'Too many values: {listed} are listed. Only checked values are kept.',
   filterAll: 'All',
@@ -148,6 +163,8 @@ export const DEFAULT_MESSAGES = {
   // ---- grouping
   total: 'Total',
   groupEmpty: '(empty)',
+  /** `emptyValues: 'sql'`: the group of rows whose text is empty (not missing). */
+  groupEmptyText: '(empty text)',
   groupLabel: '{column}: {value}',
   groupCount: '({count})',
   aggregateLabel: '{column} {aggregate}: ',
@@ -187,6 +204,8 @@ export const DEFAULT_MESSAGES = {
   editNotStored: 'The value could not be stored',
   editCannotStore: 'This value cannot be stored',
   editNumber: 'Enter a number',
+  editInexact: 'This whole number is too large to be stored exactly here',
+  editMaxDigits: 'Enter at most {max} digits',
   editWholeNumber: 'Enter a whole number',
   editDate: 'Enter a date',
   editMin: 'Must be at least {min}',

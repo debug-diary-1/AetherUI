@@ -14,6 +14,7 @@ import { announce } from './announce.js';
 import type {
   CellRef,
   Col,
+  DistinctOptions,
   DistinctValues,
   GridHost,
   GridLayer,
@@ -179,7 +180,7 @@ class RemoteStore implements RowSource {
   seenEnd = 0;
   readonly size: number;
   readonly view: RowView;
-  distinct?: (col: Col, limit: number) => Promise<DistinctValues | null>;
+  distinct?: (col: Col, limit: number, options?: DistinctOptions) => Promise<DistinctValues | null>;
 
   constructor(
     readonly config: Config,
@@ -649,7 +650,11 @@ export function remoteLayer(): RemoteLayer {
     entry.resolve(result);
   }
 
-  function requestValues(col: Col, limit: number): Promise<DistinctValues | null> {
+  function requestValues(
+    col: Col,
+    limit: number,
+    options?: DistinctOptions,
+  ): Promise<DistinctValues | null> {
     const h = host;
     const s = store;
     if (!h || !s) return Promise.resolve(null);
@@ -668,6 +673,9 @@ export function remoteLayer(): RemoteLayer {
         filters: copy(s.state.filters),
         quickFilter: s.state.quickFilter,
       };
+      // A search over all values of a list that was cut: the server has them, the grid does not.
+      const search = options?.search;
+      if (typeof search === 'string' && search !== '') detail.search = search.slice(0, 200);
       h.emit('ae-grid-filter-values-request', detail);
     });
   }
@@ -872,7 +880,14 @@ export function remoteLayer(): RemoteLayer {
       const { col, limit } = entry;
       const given = response.values as unknown[];
       const counts = Array.isArray(response.counts) ? (response.counts as unknown[]) : [];
-      const result: DistinctValues = { values: [], counts: [], first: [], blanks: 0, distinct: 0 };
+      const result: DistinctValues = {
+        values: [],
+        counts: [],
+        first: [],
+        blanks: 0,
+        distinct: 0,
+        more: 0,
+      };
       const seen = new Set<string | number>();
       if (labels.length > MAX_LABELS) labels.length = 0;
       const extra = given.length > limit || response.truncated === true;
@@ -894,6 +909,7 @@ export function remoteLayer(): RemoteLayer {
       }
       // More values than were listed, and how many is not known.
       result.distinct = extra ? Infinity : result.values.length;
+      result.more = extra ? Infinity : 0;
       settleValues(requestId, result);
       return true;
     },

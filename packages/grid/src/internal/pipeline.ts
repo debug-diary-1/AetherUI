@@ -1,6 +1,7 @@
-import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
+import type { AeGridCompoundFilter, AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type {
   Col,
+  DistinctOptions,
   DistinctValues,
   GroupQuery,
   PipelineQuery,
@@ -11,6 +12,7 @@ import type {
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
 import type {
+  CoreDistinctOptions,
   CoreFilter,
   CoreGroupRequest,
   CoreGroups,
@@ -23,6 +25,12 @@ import type {
 import { IndexView } from './row-view.js';
 import { defaultEditor } from './edit-spec.js';
 import { warn } from './warn.js';
+
+/** A distinct-values request: what the panel asks for, plus the filters that decide which rows count. */
+export interface DistinctRequest extends DistinctOptions {
+  /** Filters and quick filter of the view without the column's own filter; no sort, no groups. */
+  query?: PipelineQuery;
+}
 
 /** From this many rows on, filtering and sorting run in a Worker instead of on the main thread. */
 export const WORKER_ROW_THRESHOLD = 50_000;
@@ -52,8 +60,13 @@ function keyId(col: Col): string {
     : `${PATH_KEY}${JSON.stringify(delimiter)}|${col.field}`;
 }
 
+/**
+ * Id of the key column a number column with integers beyond 2^53 is ordered and compared by: its
+ * exact values (the `big|` column, see `bigKeyId`). The core ranks them itself, off the main
+ * thread; there is no separate rank column any more.
+ */
 function exactKeyId(col: Col): string {
-  return `exact|${col.field}`;
+  return `big|${col.field}`;
 }
 
 function maskKeyId(col: Col): string {
@@ -119,9 +132,17 @@ export function toStringKey(value: unknown): string | null {
   }
 }
 
+/**
+ * Empty values: the text key of a cell. '' stays '' (the core treats it as empty or as a value,
+ * as the request says), so switching `emptyValues` needs no new keys.
+ */
+function textKey(value: unknown): string | null {
+  return value === '' ? '' : toStringKey(value);
+}
+
 /** The key of one cell value, as `keyColumn` computes it for a whole column. */
 function keyValue(type: (typeof KEY_TYPES)[number], value: unknown): number | string | null {
-  if (type === 'text') return toStringKey(value);
+  if (type === 'text') return textKey(value);
   if (type === 'number') return toNumber(value);
   return type === 'date' ? toEpoch(value) : toBooleanKey(value);
 }
@@ -209,6 +230,43 @@ function exactOperand(value: unknown): number | bigint {
   return big !== null ? big : toNumber(value);
 }
 
+function isNumberCondition(filter: AeGridFilter): filter is AeGridNumberFilter {
+  return filter.kind === 'number';
+}
+
+/**
+ * The exact test of one number condition on a value that is a bigint, a number, or NaN for an
+ * empty cell. Comparing a bigint with a number by `<`, `>`, `==` is exact; `===` is never true.
+ */
+function exactTest(filter: AeGridNumberFilter): (v: number | bigint) => boolean {
+  const op = filter.op;
+  const a = exactOperand(filter.value);
+  const b = exactOperand(filter.valueTo);
+  return (v) => {
+    if (v !== v) return op === 'notEquals' || op === 'blank';
+    switch (op) {
+      case 'equals':
+        return v == a;
+      case 'notEquals':
+        return v != a;
+      case 'lt':
+        return v < a;
+      case 'lte':
+        return v <= a;
+      case 'gt':
+        return v > a;
+      case 'gte':
+        return v >= a;
+      case 'between':
+        return v >= a && v <= b;
+      case 'blank':
+        return false;
+      default:
+        return true;
+    }
+  };
+}
+
 /** Whether a number filter operand is an integer that a double cannot hold. */
 function isBigOperand(value: unknown): boolean {
   return typeof value === 'string' || typeof value === 'bigint';
@@ -264,15 +322,13 @@ export class Pipeline {
   private local: PipelineCore = pipelineCore();
   private localCols = new Set<string>();
   private keys = new Map<string, KeyColumn>();
-  /** Per exact key column: the rank of each distinct value, to name a value in a request. */
-  private exactRanks = new Map<string, Map<number | bigint, number>>();
   /** Number columns holding integers beyond 2^53, which sort by exact rank instead of by double. */
   private bigFields = new Set<string>();
   private scanned = new Set<string>();
   /** Exact number filters in effect, by mask key: the filter, a signature of its operands, and the field read. */
   private masks = new Map<
     string,
-    { filter: AeGridNumberFilter; signature: string; field: string }
+    { filter: AeGridNumberFilter | AeGridCompoundFilter; signature: string; field: string }
   >();
   /** Cell editing: how often the keys behind an id were changed by edits; a hand-over under way starts over. */
   private edits = new Map<string, number>();
@@ -298,7 +354,12 @@ export class Pipeline {
   private distinctSeq = 0;
   private distinctWaiting = new Map<
     number,
-    { col: Col; limit: number; resolve: (result: DistinctValues | null) => void }
+    {
+      col: Col;
+      limit: number;
+      options: DistinctRequest | undefined;
+      resolve: (result: DistinctValues | null) => void;
+    }
   >();
   /** Key columns the last query read. */
   private lastNeeded = new Set<string>();
@@ -306,7 +367,6 @@ export class Pipeline {
   setSource(source: RowSource): void {
     this.source = source;
     this.keys.clear();
-    this.exactRanks.clear();
     this.bigFields.clear();
     this.scanned.clear();
     this.masks.clear();
@@ -326,7 +386,6 @@ export class Pipeline {
   /** Cell editing: forget every copy of a key column; it is extracted again when next needed. */
   private dropKey(id: string): void {
     this.keys.delete(id);
-    this.exactRanks.delete(id);
     if (this.localCols.delete(id)) this.local.drop(id);
     if (this.workerCols.delete(id)) this.worker?.postMessage({ t: 'drop', id });
     this.edited(id);
@@ -366,7 +425,7 @@ export class Pipeline {
     }
     // Exact ranks depend on every value of the column, exact values and exact filter masks are
     // read from the rows on the main thread: all three are rebuilt on demand.
-    const derived = [exactKeyId(col), bigKeyId(col)];
+    const derived = [bigKeyId(col)];
     for (const [id, mask] of this.masks) if (mask.field === col.field) derived.push(id);
     // Aggregates slice: so are the paths of a tree read from this field.
     for (const id of this.lastNeeded) {
@@ -460,7 +519,7 @@ export class Pipeline {
         key: { kind: 's', type: 'text', data },
         pending: n > 0,
         fill: (from, to) => {
-          for (let i = from; i < to; i++) data[i] = toStringKey(source.value(i, col));
+          for (let i = from; i < to; i++) data[i] = textKey(source.value(i, col));
         },
       };
     }
@@ -543,10 +602,13 @@ export class Pipeline {
    */
   private maskJob(id: string, col: Col): KeyJob {
     const source = this.source as RowSource;
-    const filter = (this.masks.get(id) as { filter: AeGridNumberFilter }).filter;
-    const op = filter.op;
-    const a = exactOperand(filter.value);
-    const b = exactOperand(filter.valueTo);
+    const filter = (this.masks.get(id) as { filter: AeGridNumberFilter | AeGridCompoundFilter })
+      .filter;
+    const tests =
+      filter.kind === 'compound'
+        ? filter.conditions.map((part) => exactTest(part as AeGridNumberFilter))
+        : [exactTest(filter)];
+    const all = filter.kind !== 'compound' || filter.join === 'and';
     const data = new Uint8Array(source.rowCount);
     return {
       key: { kind: 'n', type: 'number', data },
@@ -555,36 +617,12 @@ export class Pipeline {
         for (let i = from; i < to; i++) {
           const raw = source.value(i, col);
           const big = toBigInt(raw);
-          // Comparing a bigint with a number by `<`, `>`, `==` is exact; `===` is never true.
           const v = big !== null ? big : toNumber(raw);
-          let pass: boolean;
-          if (v !== v) {
-            pass = op === 'notEquals';
-          } else {
-            switch (op) {
-              case 'equals':
-                pass = v == a;
-                break;
-              case 'notEquals':
-                pass = v != a;
-                break;
-              case 'lt':
-                pass = v < a;
-                break;
-              case 'lte':
-                pass = v <= a;
-                break;
-              case 'gt':
-                pass = v > a;
-                break;
-              case 'gte':
-                pass = v >= a;
-                break;
-              case 'between':
-                pass = v >= a && v <= b;
-                break;
-              default:
-                pass = true;
+          let pass = all;
+          for (let k = 0; k < tests.length; k++) {
+            if (tests[k](v) !== all) {
+              pass = !all;
+              break;
             }
           }
           data[i] = pass ? 1 : 0;
@@ -593,81 +631,18 @@ export class Pipeline {
     };
   }
 
-  /**
-   * Exact sort keys for a number column that holds integers beyond 2^53: the rank of each value
-   * among the column's distinct values, compared as bigint and number without rounding.
-   */
-  private exactKeyColumn(col: Col): KeyColumn {
-    const id = exactKeyId(col);
-    let key = this.keys.get(id);
-    if (key) return key;
-    const source = this.source as RowSource;
-    const n = source.rowCount;
-    const values: Array<number | bigint | null> = [];
-    const ranks = new Map<number | bigint, number>();
-    const distinct: Array<number | bigint> = [];
-    for (let i = 0; i < n; i++) {
-      const raw = source.value(i, col);
-      const big = toBigInt(raw);
-      const number = big === null ? toNumber(raw) : NaN;
-      const value = big !== null ? big : number === number ? number : null;
-      values[i] = value;
-      if (value !== null && !ranks.has(value)) {
-        ranks.set(value, 0);
-        distinct.push(value);
-      }
-    }
-    distinct.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    let rank = 0;
-    for (let j = 0; j < distinct.length; j++) {
-      // 1 and 1n are different map keys but the same number: they share a rank.
-      if (j > 0 && distinct[j - 1] < distinct[j]) rank++;
-      ranks.set(distinct[j], rank);
-    }
-    const data = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const value = values[i];
-      data[i] = value === null ? NaN : (ranks.get(value) as number);
-    }
-    key = { kind: 'n', type: 'number', data };
-    this.keys.set(id, key);
-    this.exactRanks.set(id, ranks);
-    return key;
-  }
-
-  /**
-   * The exact sort key (see `exactKeyColumn`) of a group key of a big-integer column; undefined
-   * when no row holds that value.
-   */
-  private exactRank(col: Col, key: string | number | boolean): number | undefined {
-    this.exactKeyColumn(col);
-    const ranks = this.exactRanks.get(exactKeyId(col));
-    if (!ranks || typeof key === 'boolean') return undefined;
-    // 1 and 1n share a rank but are different map keys: try the value in both forms.
-    const big =
-      typeof key === 'string' ? toBigInt(key) : Number.isInteger(key) ? BigInt(key) : null;
-    const number = big !== null ? Number(big) : Number(key);
-    return (big !== null ? ranks.get(big) : undefined) ?? ranks.get(number);
-  }
-
   /** Start producing the key column behind an id. */
   private jobFor(id: string, col: Col): KeyJob {
     const done = this.keys.get(id);
     if (done) return { key: done, pending: false, fill: () => {} };
     if (id === maskKeyId(col)) return this.maskJob(id, col);
-    if (id === exactKeyId(col)) {
-      return { key: this.exactKeyColumn(col), pending: false, fill: () => {} };
-    }
-    // Grouping slice: the exact values of a big-integer column, for sums.
-    if (id === bigKeyId(col)) {
-      return { key: this.bigKeyColumn(col), pending: false, fill: () => {} };
-    }
+    // The exact values of a big-integer column: for sums, and for the core to rank.
+    if (id === bigKeyId(col)) return this.bigJob(col);
     return this.keyJob(col);
   }
 
   private columnFor(id: string, col: Col): KeyColumn {
     if (id === bigKeyId(col)) return this.bigKeyColumn(col);
-    if (id === exactKeyId(col)) return this.exactKeyColumn(col);
     if (id !== maskKeyId(col)) return this.keyColumn(col);
     let key = this.keys.get(id);
     if (!key) {
@@ -680,9 +655,14 @@ export class Pipeline {
   }
 
   /** Route a number filter that needs exact comparison through a mask column. */
-  private exactFilter(col: Col, filter: AeGridNumberFilter): CoreFilter {
+  private exactFilter(col: Col, filter: AeGridNumberFilter | AeGridCompoundFilter): CoreFilter {
     const id = maskKeyId(col);
-    const signature = `${filter.op}|${String(filter.value)}|${String(filter.valueTo)}`;
+    const one = (part: AeGridNumberFilter) =>
+      `${part.op}|${String(part.value)}|${String(part.valueTo)}`;
+    const signature =
+      filter.kind === 'compound'
+        ? `${filter.join}:${filter.conditions.map((part) => one(part as AeGridNumberFilter)).join(':')}`
+        : one(filter);
     if (this.masks.get(id)?.signature !== signature) {
       // Other operands: whatever was computed or handed over for this column is void.
       this.masks.set(id, { filter, signature, field: col.field });
@@ -696,26 +676,46 @@ export class Pipeline {
 
   // ---------------------------------------------------------------- grouping slice
 
-  /** The exact values of a number column that holds big integers, so the core can sum them as BigInt. */
+  /**
+   * The exact values of a number column that holds big integers (bigint, number or null per
+   * row), so the core can sum them as BigInt and rank them for sorting, grouping, min, max and
+   * distinct counts. A BigInt array is used as it is; anything else is read a range of rows at
+   * a time, so a large column never blocks the main thread on its way to the Worker.
+   */
+  private bigJob(col: Col): KeyJob {
+    const source = this.source as RowSource;
+    const stored = source.column?.(col.field);
+    if (isBigArray(stored)) {
+      return {
+        key: { kind: 'b', type: 'number', data: stored as ArrayLike<unknown> },
+        pending: false,
+        fill: () => {},
+      };
+    }
+    // Filled front to back, so the array never has holes.
+    const data: Array<bigint | number | null> = [];
+    return {
+      key: { kind: 'b', type: 'number', data },
+      pending: source.rowCount > 0,
+      fill: (from, to) => {
+        for (let i = from; i < to; i++) {
+          const raw = source.value(i, col);
+          const big = toBigInt(raw);
+          const number = big === null ? toNumber(raw) : NaN;
+          data[i] = big !== null ? big : number === number ? number : null;
+        }
+      },
+    };
+  }
+
+  /** The exact values of a big-integer column, computed in one go and kept (small data). */
   private bigKeyColumn(col: Col): KeyColumn {
     const id = bigKeyId(col);
     let key = this.keys.get(id);
     if (key) return key;
-    const source = this.source as RowSource;
-    const stored = source.column?.(col.field);
-    if (isBigArray(stored)) {
-      key = { kind: 'b', type: 'number', data: stored as ArrayLike<unknown> };
-    } else {
-      const n = source.rowCount;
-      const data: Array<bigint | number | null> = Array.from({ length: n });
-      for (let i = 0; i < n; i++) {
-        const raw = source.value(i, col);
-        const big = toBigInt(raw);
-        const number = big === null ? toNumber(raw) : NaN;
-        data[i] = big !== null ? big : number === number ? number : null;
-      }
-      key = { kind: 'b', type: 'number', data };
-    }
+    const job = this.bigJob(col);
+    if (job.pending) job.fill(0, (this.source as RowSource).rowCount);
+    key = job.key;
     this.keys.set(id, key);
     return key;
   }
@@ -742,6 +742,7 @@ export class Pipeline {
         else if (spec.fn === 'min' || spec.fn === 'max' || spec.fn === 'countDistinct') {
           id = exactKeyId(spec.col);
         }
+        // (`exactKeyId` and `bigKeyId` name the same column: the core ranks the exact values.)
       }
       needed.set(id, spec.col);
       return { col: id, fn: spec.fn, collation: spec.col.collation };
@@ -857,8 +858,12 @@ export class Pipeline {
         if (!col) return undefined;
         if (key === null) return null;
         if (col.type === 'text') return typeof key === 'string' ? key : String(key);
-        // The key column of such a column holds exact ranks (integers beyond 2^53).
-        if (col.type === 'number' && this.isBig(col)) return this.exactRank(col, key);
+        // Such a column is held with its exact values (integers beyond 2^53), which the core
+        // ranks itself: the key goes there as it is named (digits, or a number) and the core
+        // compares it exactly.
+        if (col.type === 'number' && this.isBig(col)) {
+          return typeof key === 'boolean' ? undefined : key;
+        }
         if (typeof key === 'boolean') return key ? 1 : 0;
         const number = Number(key);
         return number === number ? number : undefined;
@@ -882,6 +887,7 @@ export class Pipeline {
     rowCount: number,
     group: GroupQuery | undefined,
     pivot?: PivotQuery,
+    sqlEmpty?: boolean,
   ): RowView {
     const index = result.index ?? null;
     const view = new IndexView(index, rowCount);
@@ -896,6 +902,7 @@ export class Pipeline {
         source: this.source,
         index,
         rowCount: view.rowCount,
+        sqlEmpty: !!sqlEmpty,
       };
     }
     return view;
@@ -916,7 +923,31 @@ export class Pipeline {
     for (const spec of query.filters) {
       const { col, filter: input } = spec;
       let filter: CoreFilter | null;
-      if (
+      if (input.kind === 'compound') {
+        const numbers = col.type === 'number' && input.conditions.every(isNumberCondition);
+        const exact =
+          numbers &&
+          (input.conditions as AeGridNumberFilter[]).some(
+            (part) =>
+              part.op !== 'blank' &&
+              part.op !== 'notBlank' &&
+              (isBigOperand(part.value) || isBigOperand(part.valueTo) || this.isBig(col)),
+          );
+        if (exact) {
+          // One mask for the whole compound: both conditions are compared exactly, row by row.
+          filter = this.exactFilter(col, input);
+        } else {
+          const parts: CoreFilter[] = [];
+          for (const part of input.conditions) {
+            const core = coreFilter(col, part, col.type !== 'text');
+            if (core) parts.push(core);
+          }
+          filter =
+            parts.length === input.conditions.length
+              ? { col: keyId(col), kind: input.join === 'and' ? 'all' : 'any', op: '', parts }
+              : null;
+        }
+      } else if (
         input.kind === 'number' &&
         col.type === 'number' &&
         input.op !== 'blank' &&
@@ -966,6 +997,8 @@ export class Pipeline {
       sort,
       locale: query.locale,
     };
+    // Empty values: '' is a value (see `PipelineQuery.sqlEmpty`).
+    if (query.sqlEmpty) request.sqlEmpty = true;
     // Pivot slice: pivoting takes precedence over tree data and grouping.
     if (query.pivot) request.pivot = this.buildPivot(query.pivot, needed);
     // Grouping slice
@@ -985,7 +1018,7 @@ export class Pipeline {
       this.local.setColumn(id, this.columnFor(id, col));
       this.localCols.add(id);
     }
-    return this.wrap(this.local.run(request), request.rowCount, group, pivot);
+    return this.wrap(this.local.run(request), request.rowCount, group, pivot, request.sqlEmpty);
   }
 
   private ensureWorker(): Worker | null {
@@ -1027,7 +1060,9 @@ export class Pipeline {
       const waiting = this.distinctWaiting.get(message.d);
       if (!waiting) return;
       this.distinctWaiting.delete(message.d);
-      waiting.resolve(message.res ?? this.distinctLocal(waiting.col, waiting.limit));
+      waiting.resolve(
+        message.res ?? this.distinctLocal(waiting.col, waiting.limit, waiting.options),
+      );
       return;
     }
     const flight = this.inFlight;
@@ -1039,7 +1074,15 @@ export class Pipeline {
     this.inFlight = null;
     const settle = this.settle;
     this.settle = null;
-    settle?.(this.wrap(message, flight.request.rowCount, flight.group, flight.pivot));
+    settle?.(
+      this.wrap(
+        message,
+        flight.request.rowCount,
+        flight.group,
+        flight.pivot,
+        flight.request.sqlEmpty,
+      ),
+    );
   }
 
   /** The Worker is unusable (blocked by CSP, crashed, ...): finish the pending request here. */
@@ -1060,7 +1103,9 @@ export class Pipeline {
     }
     const waiting = [...this.distinctWaiting.values()];
     this.distinctWaiting.clear();
-    for (const entry of waiting) entry.resolve(this.distinctLocal(entry.col, entry.limit));
+    for (const entry of waiting) {
+      entry.resolve(this.distinctLocal(entry.col, entry.limit, entry.options));
+    }
   }
 
   // ---- column menus slice: distinct values for the set filter
@@ -1072,37 +1117,66 @@ export class Pipeline {
     for (const entry of waiting) entry.resolve(null);
   }
 
-  private distinctLocal(col: Col, limit: number): DistinctValues | null {
+  /**
+   * What the core is told for a distinct-values request: the search text, the values to keep,
+   * and the other filters as a request of their own (with the key columns it reads).
+   */
+  private distinctOptions(options: DistinctRequest | undefined): {
+    core: CoreDistinctOptions | undefined;
+    needed: Map<string, Col>;
+  } {
+    const needed = new Map<string, Col>();
+    if (!options) return { core: undefined, needed };
+    const core: CoreDistinctOptions = {};
+    if (options.search) core.search = options.search.toLowerCase();
+    if (options.keep && options.keep.length > 0) core.keep = options.keep;
+    const query = options.query;
+    if (query && (query.filters.length > 0 || query.quickFilter.trim())) {
+      // The same filters the view runs with, so nothing that is handed over for them changes.
+      const built = this.build(query);
+      if (built.none) built.request.none = true;
+      core.req = built.request;
+      for (const [id, col] of built.needed) needed.set(id, col);
+    }
+    return { core, needed };
+  }
+
+  private distinctLocal(col: Col, limit: number, options?: DistinctRequest): DistinctValues | null {
     const source = this.source;
     if (!source) return null;
     const id = keyId(col);
-    if (!this.localCols.has(id)) {
-      this.local.setColumn(id, this.keyColumn(col));
-      this.localCols.add(id);
+    const { core, needed } = this.distinctOptions(options);
+    needed.set(id, col);
+    for (const [key, keyCol] of needed) {
+      if (this.localCols.has(key)) continue;
+      this.local.setColumn(key, this.columnFor(key, keyCol));
+      this.localCols.add(key);
     }
-    return this.local.distinct(id, source.rowCount, limit);
+    return this.local.distinct(id, source.rowCount, limit, core);
   }
 
   /**
-   * Distinct values of a column over all source rows with their row counts, the `limit` most
-   * frequent first. Counted in the Worker for large data, like filtering and sorting. Resolves to
-   * null when the source was replaced before the answer arrived.
+   * Distinct values of a column with their row counts, the `limit` most frequent first. With
+   * `options.query` only rows passing its filters and quick filter are counted (the caller
+   * leaves the column's own filter out); `options.search` and `options.keep` are described on
+   * `DistinctOptions`. Counted in the Worker for large data, like filtering and sorting. Resolves
+   * to null when the source was replaced before the answer arrived.
    */
-  distinct(col: Col, limit: number): Promise<DistinctValues | null> {
+  distinct(col: Col, limit: number, options?: DistinctRequest): Promise<DistinctValues | null> {
     const source = this.source;
     if (!source) return Promise.resolve(null);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
-    if (!worker) return Promise.resolve(this.distinctLocal(col, limit));
+    if (!worker) return Promise.resolve(this.distinctLocal(col, limit, options));
     const id = ++this.distinctSeq;
     const result = new Promise<DistinctValues | null>((resolve) => {
-      this.distinctWaiting.set(id, { col, limit, resolve });
+      this.distinctWaiting.set(id, { col, limit, options, resolve });
     });
-    void this.sendDistinct(worker, id, col, source.rowCount, limit);
+    void this.sendDistinct(worker, id, col, source.rowCount, limit, options);
     return result;
   }
 
   /**
-   * Hand the column over like a filter or sort would (in slices, sharing a hand-over that is
+   * Hand the columns over like a filter or sort would (in slices, sharing a hand-over that is
    * already under way), then ask the Worker to count. A request that was answered meanwhile
    * (the source was replaced, or the Worker failed and the count was done here) is left alone.
    */
@@ -1112,13 +1186,26 @@ export class Pipeline {
     col: Col,
     rowCount: number,
     limit: number,
+    options: DistinctRequest | undefined,
   ): Promise<void> {
     const key = keyId(col);
     try {
-      const complete = await this.handOver(worker, key, col);
-      if (!this.distinctWaiting.has(id)) return;
-      if (!complete || this.worker !== worker) throw new Error('a column could not be handed over');
-      worker.postMessage({ t: 'distinct', id, col: key, n: rowCount, limit });
+      // Number columns the other filters read are looked through in slices first (see `run`).
+      const pending = options && options.query ? this.unscanned(options.query) : [];
+      if (pending.length > 0) {
+        await this.scan(pending);
+        if (!this.distinctWaiting.has(id)) return;
+      }
+      const { core, needed } = this.distinctOptions(options);
+      needed.set(key, col);
+      for (const [neededKey, neededCol] of needed) {
+        const complete = await this.handOver(worker, neededKey, neededCol);
+        if (!this.distinctWaiting.has(id)) return;
+        if (!complete || this.worker !== worker) {
+          throw new Error('a column could not be handed over');
+        }
+      }
+      worker.postMessage({ t: 'distinct', id, col: key, n: rowCount, limit, o: core });
     } catch (error) {
       if (this.distinctWaiting.has(id)) this.onWorkerFailure(String(error));
     }
@@ -1151,7 +1238,10 @@ export class Pipeline {
       this.epoch === epoch && this.worker === worker && this.masks.get(id) === mask;
     let job = this.jobFor(id, col);
     let key = job.key;
-    const text = key.kind === 's';
+    // Text, and big integers kept in a plain array, are posted a slice at a time: their
+    // structured clone is the expensive part. (`text` reads "goes over in parts".)
+    const text = key.kind === 's' || (key.kind === 'b' && Array.isArray(key.data));
+    const part = key.kind === 'b' ? 'b' : undefined;
     const n = (this.source as RowSource).rowCount;
     // Cell editing: cells of the column written while it is on its way make the rows already
     // sent stale, so the hand-over starts over with the keys as they are then.
@@ -1168,8 +1258,8 @@ export class Pipeline {
         const before = performance.now();
         if (job.pending) job.fill(at, to);
         if (text) {
-          const rows = (key.data as Array<string | null>).slice(at, to);
-          worker.postMessage({ t: 'part', id, n, at, rows });
+          const rows = (key.data as Array<unknown>).slice(at, to);
+          worker.postMessage({ t: 'part', id, n, at, rows, k: part });
         }
         at = to;
         const now = performance.now();
@@ -1190,7 +1280,7 @@ export class Pipeline {
       }
       if (keyId(col) === id && col.type === 'number') this.scanned.add(id);
     }
-    if (n === 0 && text) worker.postMessage({ t: 'part', id, n, at: 0, rows: [] });
+    if (n === 0 && text) worker.postMessage({ t: 'part', id, n, at: 0, rows: [], k: part });
     // Structured clone copies the keys; the caller's buffers are never transferred away.
     if (!text) worker.postMessage({ t: 'col', id, col: key });
     this.workerCols.add(id);
@@ -1217,7 +1307,15 @@ export class Pipeline {
       found.set(id, col);
     };
     for (const item of query.sort) add(item.col);
-    for (const spec of query.filters) if (spec.filter.kind === 'number') add(spec.col);
+    for (const spec of query.filters) {
+      const filter = spec.filter;
+      if (
+        filter.kind === 'number' ||
+        (filter.kind === 'compound' && filter.conditions.some(isNumberCondition))
+      ) {
+        add(spec.col);
+      }
+    }
     if (query.group && !query.tree) {
       for (const level of query.group.levels) add(level.col);
       for (const spec of query.group.aggregates) add(spec.col);

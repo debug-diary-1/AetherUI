@@ -17,19 +17,22 @@ import type {
   GridLayer,
   LaidCol,
   RowSource,
+  UserClearResult,
   UserEdit,
   UserEditRejection,
 } from './contracts.js';
-import { ROW_DATA } from './contracts.js';
+import { MAX_CLEAR_CELLS, ROW_DATA } from './contracts.js';
 import {
   formatEditNumber,
   parseEdit,
   sameValue,
   storageOf,
+  toBigKind,
   toIsoDay,
   toStorable,
 } from './edit-spec.js';
-import type { EditorSpec, Parsed, Storage } from './edit-spec.js';
+import type { BigKind, EditorSpec, Parsed, Storage } from './edit-spec.js';
+import { toBigInt } from './format.js';
 import { warn } from './warn.js';
 
 /** Undo steps kept; the oldest are dropped. */
@@ -39,13 +42,14 @@ const MAX_HISTORY_CELLS = 200_000;
 /** Edits one `applyEdits()` call may carry. */
 const MAX_BULK_EDITS = 100_000;
 /** Delete clears at most this many cells at once; a larger selection is left alone. */
-const MAX_CLEAR_CELLS = 100_000;
 /** `applyEdits()` calls made before the grid rendered wait for it; at most this many. */
 const MAX_QUEUED_CALLS = 100;
 const MAX_REJECTED = 1000;
 /** Rows Tab looks through for the next editable cell before it gives up. */
 const MAX_ROW_SCAN = 100;
 const MAX_NUMBER_TEXT = 64;
+/** Big integers in editors: rows looked at to learn what kind of big integers a column holds. */
+const BIG_SAMPLE_ROWS = 256;
 
 /** What the element calls for its public editing methods. */
 export interface EditingLayer extends GridLayer {
@@ -55,13 +59,15 @@ export interface EditingLayer extends GridLayer {
    * editor, as one undo step. Nothing is dispatched: the caller has asked already.
    */
   applyUser(edits: readonly UserEdit[]): { applied: number; rejected: UserEditRejection[] };
+  /** Cut: empty the selected cells the way Delete does, without announcing (see `GridHost.clearUserCells`). */
+  clearForCut(): UserClearResult | null;
   undo(fromKeyboard: boolean): boolean;
   redo(fromKeyboard: boolean): boolean;
   start(rowIndex: unknown, columnId: unknown): boolean;
   stop(cancel: boolean): boolean;
 }
 
-type Control = HTMLInputElement | HTMLSelectElement;
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 /** State of a control: text, checked, or the index of the chosen option (-1 for the blank one). */
 type Raw = string | boolean | number;
 type Move = 'none' | 'cell' | 'down' | 'up' | 'next' | 'prev';
@@ -158,7 +164,11 @@ export function editingLayer(): EditingLayer {
   box.setAttribute('part', 'editor');
   const input = document.createElement('input');
   const select = document.createElement('select');
-  for (const control of [input, select]) {
+  // Multi-line editor.
+  const area = document.createElement('textarea');
+  area.setAttribute('aria-multiline', 'true');
+  area.autocomplete = 'off';
+  for (const control of [input, select, area]) {
     control.className = 'editor-input';
     control.setAttribute('part', 'editor-input');
   }
@@ -225,6 +235,47 @@ export function editingLayer(): EditingLayer {
     return !!h && gridEditable(h) && !col.special && !canEdit(h, source, col);
   }
 
+  // ---------------------------------------------------------------- big integers in editors
+
+  /** Per data source: the kind of big integers each number field was found to hold. */
+  let bigKinds = new Map<string, BigKind>();
+  let bigKindsSource: RowSource | null = null;
+
+  function kindOfValue(value: unknown): BigKind {
+    if (typeof value === 'bigint') return 'bigint';
+    return typeof value === 'string' && toBigInt(value) !== null ? 'string' : null;
+  }
+
+  /**
+   * What kind of big integers a number column holds in row objects or a plain array: the kind
+   * of the cell's own value, else of the first big integer among a bounded sample of rows (the
+   * rows around the cell, then the first rows). Typed arrays are described by `storageOf`.
+   */
+  function bigKind(h: GridHost, col: Col, source: number): BigKind {
+    if (col.type !== 'number' || col.editor.kind !== 'number') return null;
+    if (ArrayBuffer.isView(h.source.column?.(col.field))) return null;
+    const own = kindOfValue(h.source.value(source, col));
+    if (own) return own;
+    if (bigKindsSource !== h.source) {
+      bigKindsSource = h.source;
+      bigKinds = new Map();
+    }
+    let kind = bigKinds.get(col.field);
+    if (kind !== undefined) return kind;
+    kind = null;
+    const count = h.source.rowCount;
+    const half = BIG_SAMPLE_ROWS / 2;
+    const near = Math.max(0, Math.min(source - half / 2, count - half));
+    for (let k = 0; k < BIG_SAMPLE_ROWS && kind === null; k++) {
+      const row = k < half ? near + k : k - half;
+      if (row >= count) continue;
+      kind = kindOfValue(h.source.value(row, col));
+    }
+    if (bigKinds.size > 200) bigKinds.clear();
+    bigKinds.set(col.field, kind);
+    return kind;
+  }
+
   // ---------------------------------------------------------------- validation feedback
 
   function clearInvalid(): void {
@@ -258,6 +309,7 @@ export function editingLayer(): EditingLayer {
 
   function readRaw(e: EditState): Raw {
     if (e.control === select) return select.selectedIndex - (selectBlank ? 1 : 0);
+    if (e.control === area) return area.value;
     return input.type === 'checkbox' ? input.checked : input.value;
   }
 
@@ -304,16 +356,45 @@ export function editingLayer(): EditingLayer {
       return;
     }
     input.maxLength = spec.maxLength;
-    input.value =
-      value === null || value === undefined
-        ? ''
-        : value instanceof Date
-          ? value.getTime() === value.getTime()
-            ? value.toISOString()
-            : ''
-          : typeof value === 'object'
-            ? ''
-            : String(value);
+    input.value = editText(value);
+  }
+
+  /** A value as the text a text editor starts with. */
+  function editText(value: unknown): string {
+    return value === null || value === undefined
+      ? ''
+      : value instanceof Date
+        ? value.getTime() === value.getTime()
+          ? value.toISOString()
+          : ''
+        : typeof value === 'object'
+          ? ''
+          : String(value);
+  }
+
+  /** Multi-line editor: the textarea of a `textarea` editor. */
+  function setUpArea(spec: EditorSpec, value: unknown): void {
+    area.rows = spec.rows;
+    area.maxLength = spec.maxLength;
+    area.value = editText(value);
+    area.scrollTop = 0;
+  }
+
+  /**
+   * Multi-line editor: the box is taller than its cell. It hangs below the cell, or stands on the
+   * cell's bottom edge when there is no room below in the grid.
+   */
+  function placeBox(h: GridHost, e: EditState): void {
+    const multiline = e.control === area;
+    box.classList.toggle('multiline', multiline);
+    box.classList.remove('up');
+    if (!multiline) return;
+    const frame = h.element.getBoundingClientRect();
+    const rect = box.getBoundingClientRect();
+    const cell = e.cell.getBoundingClientRect();
+    const over = rect.bottom - frame.bottom;
+    // Upward only when that side has the room.
+    if (over > 0 && cell.bottom - rect.height >= frame.top) box.classList.add('up');
   }
 
   /** Replace the value with what was typed on the cell (a printable key, or Backspace for nothing). */
@@ -326,6 +407,8 @@ export function editingLayer(): EditingLayer {
         : -1;
       if (found >= 0) select.selectedIndex = found + (selectBlank ? 1 : 0);
       else if (!seed && selectBlank) select.selectedIndex = 0;
+    } else if (e.control === area) {
+      area.value = seed.slice(0, area.maxLength > 0 ? area.maxLength : undefined);
     } else if (input.type === 'text') {
       input.value = seed.slice(0, input.maxLength > 0 ? input.maxLength : undefined);
     } else if (input.type === 'date' && !seed) {
@@ -368,8 +451,10 @@ export function editingLayer(): EditingLayer {
 
     const col = laid.col;
     const value = h.source.value(source, col);
-    const control: Control = col.editor.kind === 'select' ? select : input;
+    const control: Control =
+      col.editor.kind === 'select' ? select : col.editor.kind === 'textarea' ? area : input;
     if (control === select) setUpSelect(col.editor, value);
+    else if (control === area) setUpArea(col.editor, value);
     else setUpInput(h, col.editor, value);
     control.setAttribute('aria-label', col.header || col.id);
     if (col.editor.required && col.editor.kind !== 'boolean') {
@@ -395,11 +480,12 @@ export function editingLayer(): EditingLayer {
     edit = e;
     cell.appendChild(box);
     h.suspendKeys(true);
+    placeBox(h, e);
     placeMessage(h, e);
     control.focus({ preventScroll: true });
-    if (control === input && input.type === 'text') {
-      if (mode === 'all') input.select();
-      else input.setSelectionRange(input.value.length, input.value.length);
+    if (control === area || (control === input && input.type === 'text')) {
+      if (mode === 'all') control.select();
+      else control.setSelectionRange(control.value.length, control.value.length);
     }
     return true;
   }
@@ -444,6 +530,7 @@ export function editingLayer(): EditingLayer {
       storage: storageOf(h.source.column?.(e.col.field)),
       oldValue: old,
       msg: h.msg,
+      big: bigKind(h, e.col, e.source),
     });
     if (!parsed.ok) {
       showInvalid(e, parsed.message, raw);
@@ -628,7 +715,11 @@ export function editingLayer(): EditingLayer {
       if (!list) touched.set(item.col, (list = []));
       list.push(item.source);
     }
-    for (const [col, sources] of touched) h.cellsChanged(col, sources);
+    for (const [col, sources] of touched) {
+      // What was learnt about the column from a sample of its rows may no longer hold.
+      bigKinds.delete(col.field);
+      h.cellsChanged(col, sources);
+    }
     return done;
   }
 
@@ -774,7 +865,9 @@ export function editingLayer(): EditingLayer {
       }
       let storage = storages.get(col.field);
       if (!storage) storages.set(col.field, (storage = storageOf(h.source.column?.(col.field))));
-      const stored = toStorable(raw.value, storage, h.msg);
+      let stored = toStorable(raw.value, storage, h.msg);
+      // Big integers: a column of BigInt values or digit strings keeps its kind and its digits.
+      if (stored.ok) stored = toBigKind(stored.value, bigKind(h, col, source));
       if (!stored.ok) {
         reject(rowId, columnId, 'invalid-value');
         continue;
@@ -815,7 +908,12 @@ export function editingLayer(): EditingLayer {
         return at < 0 ? undefined : at;
       }
       case 'number':
-        return empty ? '' : typeof value === 'number' ? formatEditNumber(value, locale(h)) : text;
+        if (empty) return '';
+        if (typeof value === 'number') return formatEditNumber(value, locale(h));
+        // Big integers: the digits themselves, not the text they were read from (which may be
+        // grouped in another locale's way).
+        if (typeof value === 'bigint') return value.toString();
+        return typeof value === 'string' && /^[+-]?\d{1,64}$/.test(value) ? value : text;
       case 'date':
         return empty ? '' : toIsoDay(value);
       default:
@@ -837,6 +935,7 @@ export function editingLayer(): EditingLayer {
       storage: storageOf(h.source.column?.(col.field)),
       oldValue: h.source.value(source, col),
       msg: h.msg,
+      big: bigKind(h, col, source),
     });
   }
 
@@ -908,30 +1007,38 @@ export function editingLayer(): EditingLayer {
   }
 
   /**
-   * Delete: empty the selected cells the user may edit, as edits. Each cell is asked for with
+   * Empty the selected cells the user may edit, as edits. Each cell is asked for with
    * `ae-grid-cell-edit` like a committed editor; in `apply` mode the cells that were not refused
    * are written as one undo step. Checkbox cells keep their value: they have no empty state.
+   * Null when too many cells are selected.
    */
-  function clearCells(h: GridHost, active: CellRef): boolean {
-    if (!gridEditable(h)) return false;
+  function clearSelected(
+    h: GridHost,
+    active: CellRef,
+  ): (UserClearResult & { invalid: number }) | null {
     const cells = selectedCells(h, active);
-    if (!cells) {
-      announce(h.msg('editTooManyToClear', { max: MAX_CLEAR_CELLS }));
-      return true;
-    }
+    if (!cells) return null;
     const data = h.source;
     const applies = props(h).editMode === 'apply';
     const items: Item[] = [];
-    let refused = 0;
+    const done = { cleared: 0, requested: 0, readOnly: 0, required: 0, invalid: 0 };
     for (const [row, col] of cells) {
       if (h.source !== data) break;
       const source = h.view.kindAt(row) === ROW_DATA ? h.view.sourceAt(row) : -1;
       if (source < 0 || col.special || !h.source.isLoaded(source)) continue;
-      if (!canEdit(h, source, col) || col.editor.kind === 'boolean') continue;
+      if (!canEdit(h, source, col)) {
+        done.readOnly++;
+        continue;
+      }
+      if (col.editor.kind === 'boolean') {
+        done.required++;
+        continue;
+      }
       const old = h.source.value(source, col);
       const parsed = validated(h, source, col, null, '');
       if (!parsed.ok) {
-        refused++;
+        done.required++;
+        done.invalid++;
         continue;
       }
       if (sameValue(old, parsed.value)) continue;
@@ -944,24 +1051,50 @@ export function editingLayer(): EditingLayer {
         source: 'user',
       };
       if (!h.emit('ae-grid-cell-edit', detail, true)) continue;
+      done.requested++;
       items.push({ source, col, value: parsed.value });
     }
-    let cleared = 0;
     if (applies && h.source === data && items.length > 0) {
       syncHistory(h);
-      const done = write(h, items);
-      record(done);
-      cleared = done.length;
+      const written = write(h, items);
+      record(written);
+      done.cleared = written.length;
     }
-    if (applies || refused > 0) {
-      const cells = h.msg('nCells', { count: cleared });
+    return done;
+  }
+
+  /** Delete: empty the selected cells (see `clearSelected`) and say what happened. */
+  function clearCells(h: GridHost, active: CellRef): boolean {
+    if (!gridEditable(h)) return false;
+    const done = clearSelected(h, active);
+    if (!done) {
+      announce(h.msg('editTooManyToClear', { max: MAX_CLEAR_CELLS }));
+      return true;
+    }
+    if (props(h).editMode === 'apply' || done.invalid > 0) {
+      const cells = h.msg('nCells', { count: done.cleared });
       announce(
-        refused > 0
-          ? h.msg('editClearedRefused', { cells, count: refused })
+        done.invalid > 0
+          ? h.msg('editClearedRefused', { cells, count: done.invalid })
           : h.msg('editCleared', { cells }),
       );
     }
     return true;
+  }
+
+  /** Cut: the same clearing as Delete, counted for the caller, which announces it. */
+  function clearForCut(): UserClearResult | null {
+    const h = host;
+    const active = h ? h.active : null;
+    if (!h || !active || active.row < 0) return null;
+    const done = clearSelected(h, active);
+    if (!done) return null;
+    return {
+      cleared: done.cleared,
+      requested: done.requested,
+      readOnly: done.readOnly,
+      required: done.required,
+    };
   }
 
   // ---------------------------------------------------------------- input
@@ -980,6 +1113,18 @@ export function editingLayer(): EditingLayer {
     if (event.key === 'Escape') {
       consume(event);
       cancel();
+    } else if (event.key === 'Enter' && e.control === area && (event.shiftKey || event.altKey)) {
+      // Multi-line editor: Shift+Enter is the textarea's own line break; Alt+Enter has no
+      // default action there, so the line break is put in here.
+      reveal(h, e);
+      if (event.shiftKey && !modified) return;
+      consume(event);
+      const start = area.selectionStart;
+      const end = area.selectionEnd;
+      if (area.maxLength < 0 || area.value.length - (end - start) < area.maxLength) {
+        area.setRangeText('\n', start, end, 'end');
+        edited();
+      }
     } else if (event.key === 'Enter' && !modified) {
       consume(event);
       finish(event.shiftKey ? 'up' : 'down');
@@ -1197,9 +1342,10 @@ export function editingLayer(): EditingLayer {
       if (cell !== e.cell || box.parentNode !== cell) {
         // The renderer rebound the element the editor was in: move the editor to the cell's
         // current element and give it back its focus and selection.
-        const text = e.control === input && input.type === 'text';
-        const start = text ? input.selectionStart : null;
-        const end = text ? input.selectionEnd : null;
+        const text = e.control === area || (e.control === input && input.type === 'text');
+        const typed = e.control === area ? area : input;
+        const start = text ? typed.selectionStart : null;
+        const end = text ? typed.selectionEnd : null;
         moving = true;
         try {
           cell.appendChild(box);
@@ -1209,7 +1355,7 @@ export function editingLayer(): EditingLayer {
         e.cell = cell;
         if (e.wantsFocus) {
           e.control.focus({ preventScroll: true });
-          if (start !== null && end !== null) input.setSelectionRange(start, end);
+          if (start !== null && end !== null) typed.setSelectionRange(start, end);
         }
       }
       if (moved) reveal(h, e);
@@ -1222,6 +1368,7 @@ export function editingLayer(): EditingLayer {
 
     apply,
     applyUser,
+    clearForCut,
     undo: (fromKeyboard) => replay('undo', fromKeyboard),
     redo: (fromKeyboard) => replay('redo', fromKeyboard),
     start: (rowIndex, columnId) => begin(rowIndex, columnId, 'all'),

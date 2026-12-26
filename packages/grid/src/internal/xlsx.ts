@@ -4,7 +4,8 @@
  * headers, dates and number formats). No DOM, so it also runs outside a browser.
  */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
-import { cellValue, formattedText, isNumericText } from './cell-io.js';
+import { cellValue, formattedText, isNumericText, walkChunked } from './cell-io.js';
+import type { Slicer } from './chunked.js';
 import type { Col } from './contracts.js';
 import { toEpoch } from './format.js';
 
@@ -233,11 +234,19 @@ const MS_PER_DAY = 86400000;
 const EPOCH_SERIAL = 25569;
 const PIECE = 131072;
 
+/** Deepest outline level a worksheet row can have. */
+export const XLSX_MAX_OUTLINE = 7;
+
 const XML_UNSAFE =
   // oxlint-disable-next-line no-control-regex
-  /[&<>\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|_x[0-9A-Fa-f]{4}_|^\s|\s$/;
+  /[&<>\u0000-\u0008\u000b-\u001f\ufffe\uffff]|_x[0-9A-Fa-f]{4}_|^\s|\s$/;
 
-/** Text for a `<t>` element: escaped, without characters XML cannot hold, at most 32,767 long. */
+/**
+ * Text for a `<t>` element: escaped, without characters XML cannot hold, at most 32,767 long.
+ * A carriage return is written as `_x000D_`, the escape spreadsheets read back as the character
+ * (an XML parser turns a literal CR or CR LF into LF); text that already looks like such an
+ * escape gets its underscore escaped, so it stays text.
+ */
 function xmlText(input: string): string {
   const text = input.length > MAX_CELL_CHARS ? input.slice(0, MAX_CELL_CHARS) : input;
   if (!XML_UNSAFE.test(text)) return text;
@@ -245,8 +254,8 @@ function xmlText(input: string): string {
     text
       // oxlint-disable-next-line no-control-regex
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
-      // Spreadsheets read _xHHHH_ as an escaped character; escape the underscore to keep the text.
       .replace(/_x([0-9A-Fa-f]{4})_/g, '_x005F_x$1_')
+      .replace(/\r/g, '_x000D_')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -297,6 +306,28 @@ export interface XlsxWriterOptions {
   raw: boolean;
   compress: boolean;
   locale: string | undefined;
+  /**
+   * Deepest outline level of the rows (0: none). Above 0 every row carries the level the
+   * snapshot's `outline` gives it, and the sheet says that summary rows stand above their rows.
+   */
+  outline?: number;
+}
+
+/**
+ * Whether a value of a number column is a whole number that a number cell (a double) cannot hold
+ * digit for digit.
+ */
+function tooBigForNumberCell(value: unknown): boolean {
+  if (typeof value === 'bigint') {
+    return value > 9007199254740991n || value < -9007199254740991n;
+  }
+  return (
+    typeof value === 'string' &&
+    value.length > 15 &&
+    isNumericText(value) &&
+    !/[.e]/i.test(value) &&
+    value.replace(/[^\d]/g, '').length > 15
+  );
 }
 
 /** Number format code of a column, or null for the General format. */
@@ -367,6 +398,7 @@ export class XlsxWriter implements RowSink {
   private queued = 0;
   private rowNumber = 0;
   private headed = false;
+  private readonly outline: number;
   /** Whether a row was refused because the sheet or the archive is full. */
   full = false;
 
@@ -374,6 +406,7 @@ export class XlsxWriter implements RowSink {
     private readonly snapshot: CellSnapshot,
     private readonly options: XlsxWriterOptions,
   ) {
+    this.outline = Math.max(0, Math.min(XLSX_MAX_OUTLINE, Math.floor(options.outline ?? 0)));
     // Styles: 0 default, 1 header, then one per distinct number format.
     const codes: string[] = [];
     let widest = 0;
@@ -449,10 +482,62 @@ export class XlsxWriter implements RowSink {
       (options.headers ? 1 : 0) +
       (first && snapshot.groupLines ? snapshot.groupLines(first).length : 0);
     this.xml = `${XML}<worksheet xmlns="${NS}">${
+      // Group rows stand above the rows they summarize.
+      this.outline > 0 ? '<sheetPr><outlinePr summaryBelow="0"/></sheetPr>' : ''
+    }${
       frozen
         ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${frozen}" topLeftCell="A${frozen + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
         : ''
+    }${
+      this.outline > 0
+        ? `<sheetFormatPr defaultRowHeight="15" outlineLevelRow="${this.outline}"/>`
+        : ''
     }${widths ? `<cols>${widths}</cols>` : ''}<sheetData>`;
+  }
+
+  /**
+   * Decide which number columns are written as text, before the first row is written: a column
+   * with a whole number that a number cell cannot hold exactly (beyond 2^53) is text in every
+   * row, so one column never mixes number cells and text cells. Reads the rows in slices; columns
+   * stored in a typed array of numbers are not read at all.
+   */
+  async prepare(slicer: Slicer, maxRows = Infinity): Promise<void> {
+    if (!this.options.raw) return;
+    const { snapshot, styles } = this;
+    const open = new Map<Block, Col[]>();
+    let left = 0;
+    for (const block of snapshot.blocks) {
+      const cols = block.cols.filter((col) => {
+        if ((styles.get(col) as ColumnStyle).kind !== 'n') return false;
+        const stored = snapshot.source.column ? snapshot.source.column(col.field) : undefined;
+        // Numbers in a typed array are doubles or small integers; so are their aggregates.
+        return !(
+          ArrayBuffer.isView(stored) &&
+          !(stored instanceof BigInt64Array) &&
+          !(stored instanceof BigUint64Array)
+        );
+      });
+      open.set(block, cols);
+      left += cols.length;
+    }
+    if (left === 0) return;
+    const sink: RowSink = {
+      row: (sourceIndex, block) => {
+        const cols = open.get(block) as Col[];
+        for (let c = cols.length - 1; c >= 0; c--) {
+          const col = cols[c];
+          const style = styles.get(col) as ColumnStyle;
+          if (style.kind === 'n' && !tooBigForNumberCell(cellValue(snapshot, sourceIndex, col))) {
+            continue;
+          }
+          if (style.kind === 'n') styles.set(col, { kind: 's', style: '' });
+          cols.splice(c, 1);
+          left--;
+        }
+        return left > 0;
+      },
+    };
+    await walkChunked(snapshot, sink, slicer, maxRows);
   }
 
   private flush(force: boolean): void {
@@ -480,7 +565,7 @@ export class XlsxWriter implements RowSink {
     }
   }
 
-  row(sourceIndex: number, block: Block): boolean {
+  row(sourceIndex: number, block: Block, viewIndex = -1): boolean {
     if (!this.headed) this.header(block);
     if (this.rowNumber >= XLSX_MAX_ROWS || this.sheet.length + this.queued > ZIP_LIMIT) {
       this.full = true;
@@ -489,7 +574,11 @@ export class XlsxWriter implements RowSink {
     const { snapshot, names } = this;
     const raw = this.options.raw;
     const r = ++this.rowNumber;
-    let xml = `<row r="${r}">`;
+    let level = 0;
+    if (this.outline > 0 && snapshot.outline) {
+      level = Math.min(this.outline, Math.max(0, snapshot.outline(viewIndex, sourceIndex) | 0));
+    }
+    let xml = level > 0 ? `<row r="${r}" outlineLevel="${level}">` : `<row r="${r}">`;
     const cols = block.cols;
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c];
@@ -506,10 +595,9 @@ export class XlsxWriter implements RowSink {
         if (typeof value === 'number') number = value;
         else if (typeof value === 'bigint') {
           // Beyond 2^53 a number cell would lose digits; such integers are written as text.
-          if (value >= -9007199254740991n && value <= 9007199254740991n) number = Number(value);
+          if (!tooBigForNumberCell(value)) number = Number(value);
         } else if (typeof value === 'string' && isNumericText(value)) {
-          if (value.replace(/[^\d]/g, '').length <= 15 || /[.e]/i.test(value))
-            number = Number(value);
+          if (!tooBigForNumberCell(value)) number = Number(value);
         }
         if (number !== null) {
           if (Number.isFinite(number)) xml += `<c r="${ref}"${style.style}><v>${number}</v></c>`;
@@ -527,15 +615,15 @@ export class XlsxWriter implements RowSink {
         xml += `<c r="${ref}" t="b"><v>${value ? 1 : 0}</v></c>`;
         continue;
       }
-      xml += stringCell(
-        ref,
-        typeof value === 'string'
-          ? value
-          : typeof value === 'bigint'
-            ? String(value)
-            : snapshot.format(value, col),
-        '',
-      );
+      let text: string;
+      if (typeof value === 'string') text = value;
+      else if (typeof value === 'bigint') text = String(value);
+      else if (typeof value === 'number' && col.type === 'number') {
+        // A number in a column written as text: its digits, as a number cell would hold them.
+        if (!Number.isFinite(value)) continue;
+        text = String(value);
+      } else text = snapshot.format(value, col);
+      xml += stringCell(ref, text, '');
     }
     this.xml += `${xml}</row>`;
     this.flush(false);

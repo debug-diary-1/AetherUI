@@ -3,18 +3,22 @@
  * filter JSON (`AeGridFilter`); there is no second model. A column can be filtered by a condition
  * that fits its type (text, number or date) or by a set of its distinct values.
  */
-import type { AeGridFilter } from '../types.js';
+import type { AeGridCondition, AeGridFilter } from '../types.js';
 import { defaultMsg, type MessageKey, type Msg } from './messages.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
-import type { Col, DistinctValues } from './contracts.js';
+import type { Col, DistinctOptions, DistinctValues } from './contracts.js';
 import { toEpoch, toNumber } from './format.js';
 import { h } from './popup.js';
 
 /** Most distinct values a set filter lists. */
 export const MAX_SET_FILTER_VALUES = 1000;
 const INPUT_DELAY = 250;
+/** Pause in typing before a search over all values of a cut list is sent. */
+const SEARCH_DELAY = 200;
 const MAX_LABEL = 200;
+/** Numbers the radio groups of the panels, so each has its own name. */
+let joinCount = 0;
 
 /** An operator, the message that labels it in the panel, and the one that describes it in use. */
 type Op = readonly [op: string, label: MessageKey, phrase: MessageKey];
@@ -104,6 +108,11 @@ export function describeFilter(filter: AeGridFilter, msg: Msg = defaultMsg): str
   // What the grid keeps for a filter it could not understand; it matches no rows.
   if (filter.kind === 'invalid') return msg('filterIsInvalid');
   if (filter.kind === 'set') return msg('filterIsValues', { count: filter.values.length });
+  if (filter.kind === 'compound') {
+    return filter.conditions
+      .map((part) => describeFilter(part, msg))
+      .join(msg(filter.join === 'and' ? 'filterJoinAnd' : 'filterJoinOr'));
+  }
   const op = opsOf(filter.kind).find((entry) => entry[0] === filter.op);
   if (!op) return filter.op;
   // Operands are shown as they are stored, not as formatted numbers.
@@ -140,15 +149,19 @@ interface ValueItem extends CheckItem {
 
 export interface FilterPanelOptions {
   col: Col;
+  /** Localisation slice: the grid's messages. */
+  msg: Msg;
   current: AeGridFilter | undefined;
   /** Set the column's filter, or remove it with null. */
   apply(filter: AeGridFilter | null): void;
-  distinct(): Promise<DistinctValues | null>;
+  /**
+   * The column's values with their row counts: the most frequent ones (and those in `keep`), or
+   * with `search` the ones containing that text, looked for among all values.
+   */
+  distinct(request?: DistinctOptions): Promise<DistinctValues | null>;
   /** Formatted text of the column's cell in a source row. */
   labelOf(sourceIndex: number): string;
   locale: string | undefined;
-  /** Localisation slice: the grid's messages. */
-  msg: Msg;
   close(): void;
   /** The panel changed size. */
   resized(): void;
@@ -204,98 +217,158 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   let resetCondition = () => {};
   if (kind) {
     const ops = opsOf(kind);
-    const op = h('select', 'popup-input', { part: 'popup-input' });
-    for (const [value, label] of ops) {
-      const option = h('option', '', { value }, msg(label));
-      op.appendChild(option);
-    }
-    const inputType = kind === 'text' ? 'text' : kind;
-    const attributes: Record<string, string> = { part: 'popup-input', type: inputType };
-    if (kind === 'number') attributes.step = 'any';
-    const from = h('input', 'popup-input', attributes);
-    const to = h('input', 'popup-input', attributes);
-    const fromField = field(msg('filterValue'), from);
-    const toField = field(msg('filterTo'), to);
-    const matchCase = h('input', '', { type: 'checkbox' });
-    const caseField = h('label', 'popup-check');
-    caseField.append(matchCase, h('span', '', undefined, msg('filterMatchCase')));
-    condition.append(field(msg('filterCondition'), op), fromField, toField);
-    if (kind === 'text') condition.appendChild(caseField);
-
-    const sync = () => {
-      const unary = op.value === 'blank' || op.value === 'notBlank';
-      fromField.hidden = unary;
-      toField.hidden = op.value !== 'between';
-      caseField.hidden = unary;
-      fromField.firstElementChild!.textContent = msg(
-        op.value === 'between' ? 'filterFrom' : 'filterValue',
-      );
-    };
-    resetCondition = () => {
-      const filter = current && current.kind === kind ? current : undefined;
-      op.value = filter ? filter.op : ops[0][0];
-      const show = (value: string | number | bigint | undefined) =>
-        value === undefined
-          ? ''
-          : kind === 'date'
-            ? dateInputValue(value as string | number)
-            : String(value);
-      from.value = show(filter?.value);
-      to.value = show(filter && 'valueTo' in filter ? filter.valueTo : undefined);
-      matchCase.checked = !!(filter && filter.kind === 'text' && filter.caseSensitive);
-      sync();
-    };
-
-    /** The filter the controls describe; null to remove it; undefined while incomplete. */
-    const read = (): AeGridFilter | null | undefined => {
-      const name = op.value;
-      if (name === 'blank' || name === 'notBlank') return { kind, op: name } as AeGridFilter;
-      // An empty field removes the filter; text the browser cannot read as a number or a date
-      // (a lone minus sign, half a date) is still being typed and changes nothing yet.
-      if (from.value === '') return from.validity.badInput ? undefined : null;
-      if (kind === 'text') {
-        const filter: AeGridFilter = { kind, op: name as 'contains', value: from.value };
-        if (matchCase.checked) filter.caseSensitive = true;
-        return filter;
-      }
-      if (kind === 'number') {
-        const a = numberOperand(from.value);
-        if (a === null) return undefined;
-        if (name !== 'between') return { kind, op: name as 'equals', value: a };
-        const b = numberOperand(to.value);
-        if (b === null) return undefined;
-        const [low, high] = orderOperands(a, b);
-        return { kind, op: 'between', value: low, valueTo: high };
-      }
-      if (name !== 'between') return { kind, op: name as 'equals', value: from.value };
-      if (to.value === '') return undefined;
-      const [a, b] = from.value <= to.value ? [from.value, to.value] : [to.value, from.value];
-      return { kind, op: 'between', value: a, valueTo: b };
-    };
+    /** The filter both rows describe; null to remove it; undefined while incomplete. */
+    let readAll: () => AeGridFilter | null | undefined = () => undefined;
     const commit = () => {
-      const filter = read();
+      const filter = readAll();
       if (filter !== undefined) apply(filter);
     };
-    op.addEventListener('change', () => {
-      sync();
-      options.resized();
-      flush();
-      commit();
+    /**
+     * One condition: operator, operand(s) and, for text, "Match case". The second row starts
+     * with "No second condition" and only then shows nothing else.
+     */
+    const conditionRow = (second: boolean) => {
+      const row = h('div', 'filter-condition-row');
+      const op = h('select', 'popup-input', { part: 'popup-input' });
+      if (second) op.appendChild(h('option', '', { value: '' }, msg('filterNoSecond')));
+      for (const [value, label] of ops) op.appendChild(h('option', '', { value }, msg(label)));
+      const inputType = kind === 'text' ? 'text' : kind;
+      const attributes: Record<string, string> = { part: 'popup-input', type: inputType };
+      if (kind === 'number') attributes.step = 'any';
+      const from = h('input', 'popup-input', attributes);
+      const to = h('input', 'popup-input', attributes);
+      const fromField = field(msg('filterValue'), from);
+      const toField = field(msg('filterTo'), to);
+      const matchCase = h('input', '', { type: 'checkbox' });
+      const caseField = h('label', 'popup-check');
+      caseField.append(matchCase, h('span', '', undefined, msg('filterMatchCase')));
+      const fields = kind === 'text' ? [fromField, toField, caseField] : [fromField, toField];
+      row.appendChild(field(msg(second ? 'filterSecondCondition' : 'filterCondition'), op));
+      if (!second) row.append(...fields);
+
+      const sync = () => {
+        // The second row has its fields only while it has a condition.
+        if (second) {
+          if (op.value === '') for (const el of fields) el.remove();
+          else if (!fromField.isConnected) row.append(...fields);
+        }
+        const unary = op.value === '' || op.value === 'blank' || op.value === 'notBlank';
+        fromField.hidden = unary;
+        toField.hidden = op.value !== 'between';
+        caseField.hidden = unary;
+        fromField.firstElementChild!.textContent = msg(
+          op.value === 'between' ? 'filterFrom' : 'filterValue',
+        );
+      };
+      const reset = (filter: AeGridCondition | undefined) => {
+        op.value = filter ? filter.op : second ? '' : ops[0][0];
+        const show = (value: string | number | bigint | undefined) =>
+          value === undefined
+            ? ''
+            : kind === 'date'
+              ? dateInputValue(value as string | number)
+              : String(value);
+        from.value = show(filter?.value);
+        to.value = show(filter && 'valueTo' in filter ? filter.valueTo : undefined);
+        matchCase.checked = !!(filter && filter.kind === 'text' && filter.caseSensitive);
+        sync();
+      };
+      /** The condition the controls describe; null for none; undefined while incomplete. */
+      const read = (): AeGridCondition | null | undefined => {
+        const name = op.value;
+        if (name === '') return null;
+        if (name === 'blank' || name === 'notBlank') return { kind, op: name } as AeGridCondition;
+        // An empty field means no condition; text the browser cannot read as a number or a date
+        // (a lone minus sign, half a date) is still being typed and changes nothing yet.
+        if (from.value === '') return from.validity.badInput || second ? undefined : null;
+        if (kind === 'text') {
+          const filter: AeGridCondition = { kind, op: name as 'contains', value: from.value };
+          if (matchCase.checked) filter.caseSensitive = true;
+          return filter;
+        }
+        if (kind === 'number') {
+          const a = numberOperand(from.value);
+          if (a === null) return undefined;
+          if (name !== 'between') return { kind, op: name as 'equals', value: a };
+          const b = numberOperand(to.value);
+          if (b === null) return undefined;
+          const [low, high] = orderOperands(a, b);
+          return { kind, op: 'between', value: low, valueTo: high };
+        }
+        if (name !== 'between') return { kind, op: name as 'equals', value: from.value };
+        if (to.value === '') return undefined;
+        const [a, b] = from.value <= to.value ? [from.value, to.value] : [to.value, from.value];
+        return { kind, op: 'between', value: a, valueTo: b };
+      };
+      op.addEventListener('change', () => {
+        sync();
+        syncJoin();
+        options.resized();
+        flush();
+        commit();
+      });
+      for (const input of [from, to]) {
+        input.addEventListener('input', () => later(commit));
+        input.addEventListener('change', () => {
+          flush();
+          commit();
+        });
+        input.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          flush();
+          commit();
+        });
+      }
+      matchCase.addEventListener('change', commit);
+      return { el: row, op, reset, read };
+    };
+
+    const first = conditionRow(false);
+    const second = conditionRow(true);
+    // AND / OR between the two conditions, shown once there is a second one.
+    const joinName = `ae-grid-filter-join-${++joinCount}`;
+    const join = h('div', 'filter-join', {
+      role: 'radiogroup',
+      'aria-label': msg('filterCombine'),
     });
-    for (const input of [from, to]) {
-      input.addEventListener('input', () => later(commit));
-      input.addEventListener('change', () => {
-        flush();
-        commit();
-      });
-      input.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        flush();
-        commit();
-      });
-    }
-    matchCase.addEventListener('change', commit);
+    const radios = (['and', 'or'] as const).map((value) => {
+      const radio = h('input', '', { type: 'radio', name: joinName, value });
+      const label = h('label', 'popup-check');
+      label.append(
+        radio,
+        h('span', '', undefined, msg(value === 'and' ? 'filterAnd' : 'filterOr')),
+      );
+      join.appendChild(label);
+      radio.addEventListener('change', commit);
+      return radio;
+    });
+    const syncJoin = () => {
+      join.hidden = second.op.value === '';
+    };
+    condition.append(first.el, join, second.el);
+
+    readAll = () => {
+      const a = first.read();
+      const b = second.read();
+      if (a === undefined || b === undefined) return undefined;
+      if (a === null || b === null) return a ?? b;
+      return { kind: 'compound', join: radios[1].checked ? 'or' : 'and', conditions: [a, b] };
+    };
+    resetCondition = () => {
+      const parts: AeGridCondition[] =
+        current && current.kind === 'compound'
+          ? current.conditions.filter((part) => part.kind === kind)
+          : current && current.kind === kind
+            ? [current as AeGridCondition]
+            : [];
+      first.reset(parts[0]);
+      second.reset(parts[1]);
+      const or = !!current && current.kind === 'compound' && current.join === 'or';
+      radios[0].checked = !or;
+      radios[1].checked = or;
+      syncJoin();
+    };
     resetCondition();
   }
 
@@ -312,13 +385,70 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const selectAllField = h('label', 'popup-check');
   selectAllField.append(selectAll, selectAllLabel);
   const note = h('div', 'popup-note', { part: 'popup-note' }, msg('filterLoadingValues'));
+  /** The list without a search: the most frequent values and the selected ones. */
   let all: ValueItem[] = [];
+  /** The items of `all` by key, so that a search result and the list share one item per value. */
+  const byKey = new Map<string | number | null, ValueItem>();
   let visible: ValueItem[] = [];
-  /** Values of the current filter that the list does not show (only when the list is cut). */
+  /** Values of the current filter that no listed item stands for (only when the list is cut). */
   let extras: Array<string | number | boolean | null> = [];
   let truncated = false;
   let loaded = false;
   let loading = false;
+  /** What the note says about the list without a search. */
+  let listNote = '';
+  /** Searches over all values (a cut list only): the latest request, and its delay. */
+  let searchSeq = 0;
+  let searchTimer = 0;
+  const format = new Intl.NumberFormat(options.locale);
+  const collator = new Intl.Collator(options.locale, { numeric: true });
+
+  const sortItems = (items: ValueItem[]) => {
+    items.sort((a, b) => {
+      // (Blanks) first.
+      if (a.key === null || b.key === null) return a.key === null ? (b.key === null ? 0 : -1) : 1;
+      if (col.type !== 'text') return (a.key as number) - (b.key as number);
+      return collator.compare(a.label, b.label) || (a.label < b.label ? -1 : 1);
+    });
+  };
+  /** Items for the values of an answer; a value that is already listed keeps its item. */
+  const itemsOf = (result: DistinctValues): ValueItem[] => {
+    const items: ValueItem[] = [];
+    const extraKeys = new Set(extras.map((value) => setKey(col, value)));
+    for (let i = 0; i < result.values.length; i++) {
+      const key = result.values[i];
+      const known = byKey.get(key);
+      if (known) {
+        items.push(known);
+        continue;
+      }
+      const text = col.type === 'text' ? String(key) : options.labelOf(result.first[i]);
+      items.push({
+        key,
+        value: col.type === 'boolean' ? key === 1 : key,
+        label: (text || String(key)).slice(0, MAX_LABEL),
+        // Server-side rows: a negative count is "not known" and shows nothing.
+        detail: result.counts[i] >= 0 ? format.format(result.counts[i]) : '',
+        checked: extraKeys.has(key),
+      });
+    }
+    sortItems(items);
+    return items;
+  };
+  /** A value chosen from search results joins the list, so it is still there without the search. */
+  const adopt = (items: readonly ValueItem[]) => {
+    let added = false;
+    for (const item of items) {
+      if (byKey.has(item.key)) continue;
+      byKey.set(item.key, item);
+      all.push(item);
+      added = true;
+    }
+    if (!added) return;
+    sortItems(all);
+    const listed = new Set(all.map((item) => item.key));
+    extras = extras.filter((value) => !listed.has(setKey(col, value)));
+  };
 
   const syncSelectAll = () => {
     const checked = visible.filter((item) => item.checked).length;
@@ -336,20 +466,69 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     const list = [...checked, ...extras];
     apply(list.length ? { kind: 'set', values: list } : null);
   };
-  const list = createCheckList<ValueItem>(msg('filterValuesLabel'), (items, checked) => {
+  const toggle = (items: readonly ValueItem[], checked: boolean) => {
     for (const item of items) item.checked = checked;
+    adopt(items);
     syncSelectAll();
     commitValues();
-  });
+  };
+  const list = createCheckList<ValueItem>(msg('filterValuesLabel'), toggle);
   values.append(search, selectAllField, list.el, note);
 
-  const showVisible = () => {
-    const needle = search.value.trim().toLowerCase();
-    visible = needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
-    selectAllLabel.textContent = msg(needle ? 'filterSelectAllResults' : 'filterSelectAll');
+  const show = (items: ValueItem[], text: string, searching: boolean) => {
+    visible = items;
+    selectAllLabel.textContent = msg(searching ? 'filterSelectAllResults' : 'filterSelectAll');
+    note.textContent = text;
+    note.hidden = !text;
     list.setItems(visible);
     syncSelectAll();
     options.resized();
+  };
+  /** A cut list cannot be searched here: ask for the matches among all values. */
+  const searchAll = (needle: string) => {
+    const seq = ++searchSeq;
+    values.setAttribute('aria-busy', 'true');
+    void options.distinct({ search: needle }).then((result) => {
+      if (seq !== searchSeq) return;
+      values.removeAttribute('aria-busy');
+      if (!result) {
+        show([], msg('filterValuesGone'), true);
+        return;
+      }
+      const found = itemsOf(result);
+      const blank = byKey.get(null);
+      if (blank && blank.label.toLowerCase().includes(needle)) found.unshift(blank);
+      show(
+        found,
+        result.more > 0
+          ? !Number.isFinite(result.distinct)
+            ? // Server-side rows: the server sent a part of the matches and no total.
+              msg('filterSearchMorePartial', { listed: format.format(result.values.length) })
+            : msg('filterSearchMore', {
+                listed: format.format(result.values.length),
+                distinct: format.format(result.distinct),
+                more: format.format(result.more),
+              })
+          : '',
+        true,
+      );
+    });
+  };
+  const showVisible = () => {
+    const needle = search.value.trim().toLowerCase();
+    clearTimeout(searchTimer);
+    if (truncated && needle) {
+      searchTimer = window.setTimeout(() => searchAll(needle), SEARCH_DELAY);
+      return;
+    }
+    // Whatever search is under way no longer matters.
+    searchSeq++;
+    values.removeAttribute('aria-busy');
+    show(
+      needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all,
+      listNote,
+      needle !== '',
+    );
   };
   const resetChecks = () => {
     const filter = current && current.kind === 'set' ? current : undefined;
@@ -361,15 +540,22 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       return;
     }
     const keys = new Set(filter.values.map((value) => setKey(col, value)));
-    const listed = new Set(all.map((item) => item.key));
     for (const item of all) item.checked = keys.has(item.key);
-    if (truncated) extras = filter.values.filter((value) => !listed.has(setKey(col, value)));
+    if (truncated) extras = filter.values.filter((value) => !byKey.has(setKey(col, value)));
   };
   const load = () => {
     if (loaded || loading) return;
     loading = true;
     values.setAttribute('aria-busy', 'true');
-    void options.distinct().then((result) => {
+    // The values of the column's filter are listed whatever their rank.
+    const keep: Array<string | number> = [];
+    if (current && current.kind === 'set') {
+      for (const value of current.values.slice(0, MAX_SET_FILTER_VALUES)) {
+        const key = setKey(col, value);
+        if (key !== null) keep.push(key);
+      }
+    }
+    void options.distinct({ keep }).then((result) => {
       loading = false;
       values.removeAttribute('aria-busy');
       if (!result) {
@@ -377,26 +563,10 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         return;
       }
       loaded = true;
-      const format = new Intl.NumberFormat(options.locale);
-      const items: ValueItem[] = [];
-      for (let i = 0; i < result.values.length; i++) {
-        const key = result.values[i];
-        const text = col.type === 'text' ? String(key) : options.labelOf(result.first[i]);
-        items.push({
-          key,
-          value: col.type === 'boolean' ? key === 1 : key,
-          label: (text || String(key)).slice(0, MAX_LABEL),
-          // Server-side rows slice: a negative count is "not known" and shows nothing.
-          detail: result.counts[i] >= 0 ? format.format(result.counts[i]) : '',
-          checked: false,
-        });
-      }
-      if (col.type === 'text') {
-        const collator = new Intl.Collator(options.locale, { numeric: true });
-        items.sort((a, b) => collator.compare(a.label, b.label) || (a.label < b.label ? -1 : 1));
-      } else {
-        items.sort((a, b) => (a.key as number) - (b.key as number));
-      }
+      byKey.clear();
+      extras = [];
+      const items = itemsOf(result);
+      // Server-side rows: a negative number of blanks is "some, how many is not known".
       if (result.blanks !== 0) {
         items.unshift({
           key: null,
@@ -407,17 +577,21 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         });
       }
       all = items;
-      truncated = result.distinct > result.values.length;
-      note.textContent = !truncated
-        ? ''
-        : Number.isFinite(result.distinct)
+      for (const item of items) byKey.set(item.key, item);
+      truncated = result.more > 0;
+      listNote = truncated
+        ? Number.isFinite(result.distinct)
           ? msg('filterTooMany', {
-              listed: format.format(result.values.length),
+              listed: format.format(result.distinct - result.more),
               distinct: format.format(result.distinct),
             })
-          : // Server-side rows slice: the server sent a part of the values and no total.
-            msg('filterTooManyPartial', { listed: format.format(result.values.length) });
-      note.hidden = !truncated;
+          : // Server-side rows: the server sent a part of the values and no total.
+            msg('filterTooManyPartial', { listed: format.format(result.values.length) })
+        : '';
+      if (truncated) {
+        search.placeholder = msg('filterSearchAll');
+        search.setAttribute('aria-label', msg('filterSearchAll'));
+      }
       resetChecks();
       showVisible();
     });
@@ -426,6 +600,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   selectAll.addEventListener('change', () => {
     const checked = selectAll.checked;
     for (const item of visible) item.checked = checked;
+    adopt(visible);
     list.refresh();
     syncSelectAll();
     commitValues();

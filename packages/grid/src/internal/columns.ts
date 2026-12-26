@@ -13,6 +13,8 @@ const DEFAULT_WIDTH = 150;
 const DEFAULT_MIN_WIDTH = 48;
 const DEFAULT_MAX_WIDTH = 2000;
 const MAX_TEXT = 200;
+/** Largest `flex` share of a column. */
+const MAX_FLEX = 1000;
 export const SELECT_COLUMN_ID = 'ae-grid:select';
 const SELECT_COLUMN_WIDTH = 44;
 /** Master/detail slice: the column the grid adds for the detail toggles. */
@@ -98,6 +100,15 @@ function normalizeColumn(input: unknown, position: number): Col | null {
       warn(`column "${id}": width must be a number of pixels; using ${width}`);
     }
   }
+  let flex = 0;
+  if (raw.flex !== undefined && raw.flex !== null) {
+    if (finite(raw.flex) && raw.flex > 0) {
+      flex = Math.min(raw.flex, MAX_FLEX);
+      if (flex !== raw.flex) warn(`column "${id}": flex was limited to ${MAX_FLEX}`);
+    } else if (raw.flex !== 0) {
+      warn(`column "${id}": flex must be a positive number; the column keeps its width`);
+    }
+  }
   let pin: 'left' | 'right' | null = null;
   if (raw.pin !== undefined && raw.pin !== null) {
     if (raw.pin === 'left' || raw.pin === 'right') pin = raw.pin;
@@ -154,6 +165,7 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     width,
     minWidth,
     maxWidth,
+    flex,
     pin,
     align,
     sortable: bool(raw.sortable, true, `"${id}".sortable`),
@@ -241,6 +253,66 @@ function stringList(value: unknown, what: string): string[] | null {
   return value.filter((entry): entry is string => typeof entry === 'string').slice(0, MAX_COLUMNS);
 }
 
+/**
+ * Divide `total` pixels among items in proportion to their weights, within each item's limits:
+ * what an item cannot take (or must take) is settled first and the rest is divided again, as CSS
+ * flex layout does. Whole pixels; when the limits allow, the sizes add up to `total` exactly.
+ */
+export function distribute(
+  total: number,
+  items: ReadonlyArray<{ weight: number; min: number; max: number }>,
+): number[] {
+  const out = items.map((item) => item.min);
+  let open = items.map((_, index) => index);
+  let left = total;
+  while (open.length > 0) {
+    let weight = 0;
+    for (const i of open) weight += items[i].weight;
+    const share = (i: number) =>
+      Math.max(0, weight > 0 ? (left * items[i].weight) / weight : left / open.length);
+    let violation = 0;
+    const raws = open.map(share);
+    const sized = open.map((i, k) => {
+      const size = clamp(raws[k], items[i].min, items[i].max);
+      violation += size - raws[k];
+      return size;
+    });
+    if (violation === 0) {
+      // Whole pixels: round down and hand the pixels left over to the first columns.
+      let spare = Math.round(left);
+      open.forEach((i, k) => {
+        out[i] = Math.floor(sized[k]);
+        spare -= out[i];
+      });
+      for (const i of open) {
+        if (spare <= 0) break;
+        if (out[i] < items[i].max) {
+          out[i]++;
+          spare--;
+        }
+      }
+      break;
+    }
+    // Too little room: settle the items at their minimum. Too much: those at their maximum.
+    const next: number[] = [];
+    open.forEach((i, k) => {
+      if (violation > 0 ? sized[k] > raws[k] : sized[k] < raws[k]) {
+        out[i] = sized[k];
+        left -= sized[k];
+      } else next.push(i);
+    });
+    // Rounding can leave a violation that settles nothing; then the sizes stand as they are.
+    if (next.length === open.length) {
+      open.forEach((i, k) => {
+        out[i] = Math.round(sized[k]);
+      });
+      break;
+    }
+    open = next;
+  }
+  return out;
+}
+
 /** The column part of a view, always complete. */
 export interface ColumnState {
   columnOrder: string[];
@@ -276,6 +348,15 @@ export class ColumnModel {
   private aggregateBase = new Map<string, AeGridAggregate | null>();
   private aggregateInput: unknown = undefined;
   private aggregateChoice = new Map<string, AeGridAggregate | null>();
+  // --- column sizing
+  /** Width of the viewport the columns are laid out in; 0 until it is measured. */
+  private available = 0;
+  /** Widths of the columns that flex, as of the last layout. */
+  private flexWidths = new Map<string, number>();
+  /** Whether the last layout had a column that flexes. */
+  private flexing = false;
+  /** `fit()` is in force: the weight of each fitted column, kept so repeated fits do not drift. */
+  private fitWeights: Map<string, number> | null = null;
 
   /** Replace the definitions. State for ids that still exist is kept. */
   setDefs(input: unknown): void {
@@ -301,6 +382,7 @@ export class ColumnModel {
     }
     this.defs = defs;
     this.defsById = byId;
+    this.fitWeights = null;
     for (const map of [this.widths, this.pins, this.hiddenState]) {
       for (const id of map.keys()) if (!byId.has(id)) map.delete(id);
     }
@@ -476,7 +558,65 @@ export class ColumnModel {
 
   widthOf(col: Col): number {
     const width = this.widths.get(col.id);
-    return width === undefined ? col.width : clamp(width, col.minWidth, col.maxWidth);
+    if (width !== undefined) return clamp(width, col.minWidth, col.maxWidth);
+    // A flex column without a width of its own has the width the last layout gave it.
+    return (col.flex ? this.flexWidths.get(col.id) : undefined) ?? col.width;
+  }
+
+  /** Whether a column takes a share of the leftover width instead of having a width. */
+  private flexes(col: Col): boolean {
+    return !!col.flex && !col.special && !this.widths.has(col.id);
+  }
+
+  /**
+   * The viewport has this width now. Flex columns are laid out again, and a fit that is in force
+   * is repeated. Returns what changed: the layout, and (a repeated fit) widths that are part of
+   * the view.
+   */
+  setAvailableWidth(width: number): { layout: boolean; widths: boolean } {
+    if (width === this.available) return { layout: false, widths: false };
+    this.available = width;
+    const fitted = this.fitWeights ? this.applyFit().length > 0 : false;
+    if (this.flexing && !fitted) this.invalidate();
+    return { layout: this.flexing || fitted, widths: fitted };
+  }
+
+  /**
+   * Fit the visible unpinned columns to the viewport, in proportion to their current widths and
+   * within their limits, and keep fitting them when the viewport changes, until a width is set
+   * some other way. Returns the columns whose width changed.
+   */
+  fit(): Array<{ id: string; width: number }> {
+    const weights = new Map<string, number>();
+    for (const laid of this.layout.center) {
+      if (!laid.col.special) weights.set(laid.col.id, laid.width);
+    }
+    this.fitWeights = weights;
+    return this.applyFit();
+  }
+
+  private applyFit(): Array<{ id: string; width: number }> {
+    const weights = this.fitWeights;
+    const layout = this.layout;
+    const cols = layout.center.filter((laid) => !laid.col.special);
+    const room = this.available - layout.leftWidth - layout.rightWidth;
+    if (!weights || cols.length === 0 || !(this.available > 0)) return [];
+    const sizes = distribute(
+      room,
+      cols.map((laid) => ({
+        weight: weights.get(laid.col.id) ?? laid.width,
+        min: laid.col.minWidth,
+        max: laid.col.maxWidth,
+      })),
+    );
+    const changed: Array<{ id: string; width: number }> = [];
+    cols.forEach((laid, i) => {
+      if (sizes[i] === laid.width && this.widths.has(laid.col.id)) return;
+      this.widths.set(laid.col.id, sizes[i]);
+      if (sizes[i] !== laid.width) changed.push({ id: laid.col.id, width: sizes[i] });
+    });
+    this.invalidate();
+    return changed;
   }
 
   private pinOf(col: Col): 'left' | 'right' | null {
@@ -493,8 +633,11 @@ export class ColumnModel {
     const col = this.defsById.get(id);
     if (!col || !finite(width)) return null;
     const next = clamp(Math.round(width), col.minWidth, col.maxWidth);
-    if (next === this.widthOf(col)) return null;
+    // A flex column that happens to have this width has no width of its own yet.
+    if (next === this.widthOf(col) && !this.flexes(col)) return null;
     this.widths.set(id, next);
+    // A width chosen for one column ends a fit that was in force.
+    this.fitWeights = null;
     this.invalidate();
     return next;
   }
@@ -518,6 +661,22 @@ export class ColumnModel {
     for (const col of shown) {
       const pin = this.pinOf(col);
       (pin === 'left' ? left : pin === 'right' ? right : center).push(col);
+    }
+    // Column sizing: flex columns share what the other visible columns leave of the viewport.
+    this.flexWidths.clear();
+    const visible = [...left, ...center, ...right];
+    const flex = visible.filter((col) => this.flexes(col));
+    this.flexing = flex.length > 0;
+    if (flex.length > 0 && this.available > 0) {
+      let fixed = 0;
+      for (const col of visible) {
+        if (!this.flexes(col)) fixed += col.special ? col.width : this.widthOf(col);
+      }
+      const sizes = distribute(
+        this.available - fixed,
+        flex.map((col) => ({ weight: col.flex as number, min: col.minWidth, max: col.maxWidth })),
+      );
+      flex.forEach((col, i) => this.flexWidths.set(col.id, sizes[i]));
     }
     const cols: LaidCol[] = [];
     const byId = new Map<string, LaidCol>();
@@ -558,7 +717,8 @@ export class ColumnModel {
     const pinned = { left: [] as string[], right: [] as string[] };
     const hidden: string[] = [];
     for (const col of ordered) {
-      columnWidths[col.id] = this.widthOf(col);
+      // A flexing column has no width of its own: what it measures now depends on the viewport.
+      if (!this.flexes(col)) columnWidths[col.id] = this.widthOf(col);
       const pin = this.pinOf(col);
       if (pin) pinned[pin].push(col.id);
       if (this.hiddenOf(col)) hidden.push(col.id);
@@ -585,6 +745,7 @@ export class ColumnModel {
 
     const order = stringList(state.columnOrder, 'view.columnOrder');
     this.order = order ? order.filter(known) : null;
+    this.fitWeights = null;
 
     this.widths.clear();
     const widths = state.columnWidths;
