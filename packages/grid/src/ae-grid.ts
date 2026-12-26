@@ -435,8 +435,8 @@ export class AeGrid extends LitElement {
   /** Number of ARIA header rows: more than 1 while a layer shows rows above the column headers. */
   private _headerRows = 1;
   // Aggregates slice: the row pinned to the bottom of the viewport and the height it covers.
-  private _pinnedRow = -1;
-  private _bottomInset = 0;
+  private _bandRow = -1;
+  private _bandRowName: string | null = null;
 
   /** The columns on display: the application's, or the generated columns of a pivot. */
   private get _columns(): ColumnModel {
@@ -1148,13 +1148,30 @@ export class AeGrid extends LitElement {
       if (band.name === name) return index;
       index += band.rows;
     }
-    index += this._view.rowCount;
+    // The scrolling rows; a view row shown in a band is numbered where its band is.
+    const hosted = this._hostedRow;
+    index += this._view.rowCount - (hosted >= 0 ? 1 : 0);
     for (const band of this._bands) {
       if (band.edge !== 'bottom') continue;
       if (band.name === name) return index;
-      index += band.rows;
+      index += band.rows + (hosted >= 0 && band.name === this._bandRowName ? 1 : 0);
     }
     return index;
+  }
+
+  /**
+   * The view row that is shown in a band instead of among the scrolling rows (`GridHost.
+   * setBandRow`): only ever the last row of the view. -1 when there is none.
+   */
+  private get _hostedRow(): number {
+    const row = this._bandRow;
+    return row >= 0 && row === this._view.rowCount - 1 && this._bandRowName !== null ? row : -1;
+  }
+
+  /** The band element the hosted row is shown in. */
+  private get _hostedBand(): HTMLElement | null {
+    const name = this._bandRowName;
+    return this._hostedRow >= 0 ? (this._bands.find((b) => b.name === name)?.el ?? null) : null;
   }
 
   // ---------------------------------------------------------------- end pinned rows slice
@@ -2041,9 +2058,13 @@ export class AeGrid extends LitElement {
     // Master/detail slice: of a row with an open detail, it is the cells that must be in view.
     const bottom = top + Math.min(this._metrics.height(viewIndex), this._rowHeight);
     const viewTop = this._scale.virtualTop;
-    // Aggregates slice: a row pinned to the bottom covers the last rows of the viewport.
-    const inset = viewIndex === this._pinnedRow ? 0 : this._bottomInset;
-    const height = Math.max(this._metrics.height(viewIndex), this._bodyHeight - inset);
+    // A row shown in a band is always in view; going to it means going to the end of the rows.
+    // The bands' heights are off `_bodyHeight` already.
+    if (viewIndex === this._hostedRow) {
+      if (viewIndex > 0) this._revealRow(viewIndex - 1);
+      return;
+    }
+    const height = Math.max(this._metrics.height(viewIndex), this._bodyHeight);
     if (top < viewTop) this._applyScrollTop(this._scale.moveTo(top));
     else if (bottom > viewTop + height) this._applyScrollTop(this._scale.moveTo(bottom - height));
   }
@@ -2545,7 +2566,7 @@ export class AeGrid extends LitElement {
       this._shapedMetrics = shaped;
       this._metricsTick++;
     }
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     const before = this._metrics;
@@ -2555,7 +2576,11 @@ export class AeGrid extends LitElement {
     } else if (before.variable || before.count !== count || before.height(0) !== this._rowHeight) {
       this._metrics = new FixedRowMetrics(count, this._rowHeight);
     }
-    let physical = this._scale.resize(this._metrics.total, this._bodyHeight);
+    // A row shown in a band has no place among the scrolling rows: it is the last one, so the
+    // scrolling area simply ends before it.
+    const hosted = this._hostedRow;
+    const scrolled = this._metrics.total - (hosted >= 0 ? this._metrics.height(hosted) : 0);
+    let physical = this._scale.resize(scrolled, this._bodyHeight);
     // Rows above the viewport changed height (a detail opened or closed), or rows were added at
     // the end of a server-side result: the row at the top of the viewport stays where it is. The
     // scale alone would keep a position that was assigned from outside proportional instead.
@@ -2582,7 +2607,11 @@ export class AeGrid extends LitElement {
     this._body.style.height = `${this._scale.bodyHeight}px`;
     // Pinned rows slice: a band below the rows stays at the lower edge when the rows are few, and
     // the overlays (no rows, loading) cover the scrolling area only.
-    this._body.style.minHeight = this._bandBottom > 0 ? `${this._bodyHeight}px` : '';
+    // The total row alone follows the last row instead, as the last row of the view that it is.
+    const held = this._bands.some(
+      (band) => band.edge === 'bottom' && band.height > 0 && band.name !== this._bandRowName,
+    );
+    this._body.style.minHeight = held ? `${this._bodyHeight}px` : '';
     this._base.style.setProperty('--_bt', `${this._bandTop}px`);
     this._base.style.setProperty('--_bb', `${this._bandBottom}px`);
     this.setAttribute(
@@ -2727,14 +2756,21 @@ export class AeGrid extends LitElement {
         queueMicrotask(() => grid.requestUpdate());
       },
       // Aggregates slice
-      setPinnedRow: (viewIndex, inset) => {
+      setBandRow: (name, viewIndex) => {
         const row = Number.isInteger(viewIndex) && viewIndex >= 0 ? viewIndex : -1;
-        const covered = row >= 0 && Number.isFinite(inset) ? Math.max(0, inset) : 0;
-        if (row === grid._pinnedRow && covered === grid._bottomInset) return;
-        grid._pinnedRow = row;
-        grid._bottomInset = covered;
+        const band = row >= 0 ? name : null;
+        if (row === grid._bandRow && band === grid._bandRowName) return;
+        grid._bandRow = row;
+        grid._bandRowName = band;
         queueMicrotask(() => grid.requestUpdate());
       },
+      get bandRow() {
+        return grid._hostedRow;
+      },
+      get bandRowHost() {
+        return grid._hostedBand;
+      },
+      viewIndexOf: (row) => renderer.viewIndexOf(row),
       // Grouping slice (it also uses `format` above)
       viewChanged: (reason, source) => {
         grid._viewFlag = { reason, source };
@@ -2824,7 +2860,13 @@ export class AeGrid extends LitElement {
         this._selectionMode === 'multiple' && !this._pivoting.shown
           ? this._computeHeaderCheck()
           : null,
-      pinnedRow: this._pinnedRow,
+      bandRow: this._hostedRow,
+      bandRowHost: this._hostedBand,
+      bandRowIndex:
+        this._hostedRow >= 0
+          ? this._bandRowIndex(this._bandRowName as string) +
+            (this._bands.find((b) => b.name === this._bandRowName)?.rows ?? 0)
+          : 0,
       cellSelected: this._cellSelected ?? undefined,
       cellReadOnly: this._cellReadOnly,
     };

@@ -193,6 +193,11 @@ export function rangesLayer(): GridLayer & RangesApi {
   let emitted = '[]|0';
   let testOn = false;
   const overlays: Array<{ el: HTMLElement; style: string; cls: string }> = [];
+  /**
+   * The part of a range over the row that is shown in a band (the total row): that row is not
+   * among the scrolling rows, so its part of the rectangle is drawn in its band. By range.
+   */
+  const tails: Array<{ el: HTMLElement; style: string; cls: string } | undefined> = [];
   let copyAbort: AbortController | null = null;
   let drag: {
     range: StoredRange | null;
@@ -394,7 +399,10 @@ export function rangesLayer(): GridLayer & RangesApi {
     const h = host as GridHost;
     const bounds = resolved;
     while (overlays.length > bounds.length) (overlays.pop() as { el: HTMLElement }).el.remove();
+    while (tails.length > bounds.length) tails.pop()?.el.remove();
     if (bounds.length === 0) return;
+    const tailRow = h.bandRow;
+    const tailHost = tailRow >= 0 ? h.bandRowHost : null;
     const layout = h.layout;
     const cols = layout.cols;
     const metrics = h.metrics;
@@ -419,8 +427,11 @@ export function rangesLayer(): GridLayer & RangesApi {
       const b = bounds[i];
       // Rows: only the part near the viewport is drawn. A range of a million rows is far taller
       // than any element can be.
+      // The row shown in a band is the last one: the rectangle among the rows ends before it.
+      const split = tailHost !== null && b.bottom === tailRow;
+      const last = split ? b.bottom - 1 : b.bottom;
       const top = metrics.top(b.top);
-      const bottom = metrics.top(b.bottom) + metrics.height(b.bottom);
+      const bottom = last < b.top ? top : metrics.top(last) + metrics.height(last);
       const y0 = Math.max(top, viewTop);
       const y1 = Math.min(bottom, viewBottom);
       // Columns: pinned parts follow the scroll position, the unpinned part is cut at the pinned edges.
@@ -461,9 +472,33 @@ export function rangesLayer(): GridLayer & RangesApi {
         style = `top:${y0 - h.scrollOffset}px;inset-inline-start:${x0}px;width:${x1 - x0}px;height:${y1 - y0}px`;
         if (cutStart) cls += ' cut-start';
         if (cutEnd) cls += ' cut-end';
+        if (split) cls += ' cut-bottom';
       }
       if (style !== overlay.style) overlay.el.style.cssText = overlay.style = style;
       if (cls !== overlay.cls) overlay.el.className = overlay.cls = cls;
+      let tail = tails[i];
+      if (!split || !(x1 > x0)) {
+        if (tail) {
+          tail.el.remove();
+          tails[i] = undefined;
+        }
+        continue;
+      }
+      if (!tail) {
+        const el = document.createElement('div');
+        el.setAttribute('part', 'range');
+        el.setAttribute('role', 'presentation');
+        el.setAttribute('aria-hidden', 'true');
+        tail = tails[i] = { el, style: '', cls: '' };
+      }
+      if (tail.el.parentNode !== tailHost) (tailHost as HTMLElement).appendChild(tail.el);
+      const tailStyle = `top:0;inset-inline-start:${x0}px;width:${x1 - x0}px;height:${metrics.height(tailRow)}px`;
+      let tailCls = 'range';
+      if (cutStart) tailCls += ' cut-start';
+      if (cutEnd) tailCls += ' cut-end';
+      if (b.top < tailRow) tailCls += ' cut-top';
+      if (tailStyle !== tail.style) tail.el.style.cssText = tail.style = tailStyle;
+      if (tailCls !== tail.cls) tail.el.className = tail.cls = tailCls;
     }
   }
 
@@ -591,7 +626,14 @@ export function rangesLayer(): GridLayer & RangesApi {
     const [first, last] = dataColumns(layout);
     if (rows === 0 || last < first) return null;
     const rect = h.body.getBoundingClientRect();
-    const row = h.metrics.indexAt(y - rect.top + h.scrollOffset);
+    let row = h.metrics.indexAt(y - rect.top + h.scrollOffset);
+    // The row shown in a band (the total row) is where its band is, not after the last row.
+    const tailRow = h.bandRow;
+    const tailHost = tailRow >= 0 ? h.bandRowHost : null;
+    if (tailHost) {
+      row = y >= tailHost.getBoundingClientRect().top ? tailRow : Math.min(row, tailRow - 1);
+      if (row < 0) row = tailRow;
+    }
     // Distance from the inline start of the body, then from the inline start of the viewport.
     const inline = rtl() ? rect.right - x : x - rect.left;
     const inView = inline - h.scrollX;

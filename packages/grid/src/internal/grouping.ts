@@ -49,6 +49,9 @@ export const MAX_TOGGLED = 2000;
 const MAX_KEY_TEXT = 500;
 /** Narrowest the label of a group row gets when aggregates follow it. */
 const MIN_LEAD_WIDTH = 160;
+/** The band the total row is shown in: below the scrolling rows and below the rows pinned there. */
+const TOTAL_BAND = 'total';
+const TOTAL_BAND_ORDER = 100;
 /** Aggregates slice: what a value keeps of a column it shares with the label, and the label's least. */
 const SHARED_VALUE_WIDTH = 120;
 const MIN_SHARED_LEAD = 40;
@@ -266,8 +269,8 @@ export function groupingLayer(): GroupingLayer {
   /** Cells that carry the indentation and toggle of a tree row. */
   const treeCells = new Set<HTMLElement>();
   let swallowClick = false;
-  /** Aggregates slice: what stands in the flow of the body in front of the pinned total row. */
-  let pinSpacer: HTMLElement | null = null;
+  /** The band below the scrolling rows that shows the total row; made when a total is first shown. */
+  let totalBand: HTMLElement | null = null;
   /** The element that carries this layer's listeners while connected. */
   let listening: HTMLElement | null = null;
   /** The click that ends a press on a tree toggle must not select the row. */
@@ -762,17 +765,27 @@ export function groupingLayer(): GroupingLayer {
     return node >= 0 && node < viewTop.length ? viewTop[node] : -1;
   }
 
-  /** Tell the grid which row is pinned, so it stays rendered and reveals rows clear of it. */
+  /**
+   * Show the total row in its band below the scrolling rows (and below the rows pinned there),
+   * so it stays in view. The band holds the place; the row stays a row of the view.
+   */
   function syncPinned(d: GroupData | null): number {
     const h = host;
     const pin = pinnedIndex(d);
-    if (h) h.setPinnedRow(pin, pin < 0 ? 0 : h.metrics.height(pin));
+    if (!h) return pin;
+    if (pin >= 0 && !totalBand) totalBand = h.band('bottom', TOTAL_BAND, TOTAL_BAND_ORDER);
+    if (totalBand) {
+      // An empty row group would be an ARIA error.
+      totalBand.hidden = pin < 0;
+      h.setBand(TOTAL_BAND, pin < 0 ? 0 : h.metrics.height(pin), 0);
+    }
+    h.setBandRow(TOTAL_BAND, pin);
     return pin;
   }
 
   function undecorate(row: HTMLElement): void {
     for (const name of ROW_ATTRIBUTES) row.removeAttribute(name);
-    row.classList.remove('group-row', 'total-row', 'pinned-total');
+    row.classList.remove('group-row', 'total-row');
     row.setAttribute('part', 'row');
     row.style.removeProperty('--_level');
     applied.delete(row);
@@ -798,18 +811,20 @@ export function groupingLayer(): GroupingLayer {
     }
     const treeColumn = d && d.tree ? treeColumnId() : undefined;
     const treeSeen = new Set<HTMLElement>();
-    const pin = syncPinned(d);
-    let pinSeen = false;
+    syncPinned(d);
     const rollSeen = new Set<HTMLElement>();
     if (!d) {
       for (const row of decorated) undecorate(row);
       decorated.clear();
     } else {
       const view = h.view;
-      for (const child of h.body.children) {
+      // The scrolling rows, and the total row in its band.
+      const rendered = totalBand ? [...h.body.children, ...totalBand.children] : h.body.children;
+      for (const child of rendered) {
         if (child.getAttribute('role') !== 'row') continue;
         const row = child as HTMLElement;
-        const i = Number(row.getAttribute('aria-rowindex')) - h.rowIndexBase; // pinned rows slice
+        const i = h.viewIndexOf(row);
+        if (i < 0) continue;
         let signature = 'data';
         let kind = ROW_DATA;
         if (showTotal && i === dataEnd) {
@@ -854,22 +869,6 @@ export function groupingLayer(): GroupingLayer {
             signature = `data|${d.depth}|${locOffset}|${d.count[g]}`;
           }
         }
-        if (i === pin) {
-          // Pinned to the bottom edge by CSS (sticky). Its place in the flow, after the spacer,
-          // is where the row would be anyway, so at the end of the rows it sits exactly there.
-          signature += '|pin';
-          pinSeen = true;
-          const limit = (parseFloat(h.body.style.height) || 0) - h.metrics.height(i);
-          const top = Math.max(0, Math.min(limit, h.metrics.top(i) - h.scrollOffset));
-          if (!pinSpacer) {
-            pinSpacer = document.createElement('div');
-            pinSpacer.className = 'pin-spacer';
-            pinSpacer.setAttribute('role', 'presentation');
-          }
-          if (h.body.firstChild !== pinSpacer) h.body.insertBefore(pinSpacer, h.body.firstChild);
-          const height = `${top}px`;
-          if (pinSpacer.style.height !== height) pinSpacer.style.height = height;
-        }
         if (kind === ROW_TOTAL) signature += '|total';
         if (applied.get(row) === signature) continue;
         applied.set(row, signature);
@@ -877,7 +876,6 @@ export function groupingLayer(): GroupingLayer {
         const parts = signature.split('|');
         row.classList.toggle('group-row', kind === ROW_GROUP);
         row.classList.toggle('total-row', kind === ROW_TOTAL);
-        row.classList.toggle('pinned-total', i === pin);
         row.setAttribute(
           'part',
           kind === ROW_GROUP ? 'row group-row' : kind === ROW_TOTAL ? 'row total-row' : 'row',
@@ -905,16 +903,12 @@ export function groupingLayer(): GroupingLayer {
       if (rollSeen.has(cell)) continue;
       cell.removeAttribute('data-rollup');
       const rowEl = cell.parentElement as HTMLElement;
-      const at = Number(rowEl.getAttribute('aria-rowindex')) - h.rowIndexBase;
+      const at = h.viewIndexOf(rowEl);
       const laid = h.layout.byId.get(cell.getAttribute('data-column-id') ?? '');
       const source = h.view.sourceAt(at);
       if (laid && source >= 0 && !cell.firstElementChild) {
         cell.textContent = h.text(source, laid.col);
       }
-    }
-    if (!pinSeen && pinSpacer) {
-      pinSpacer.remove();
-      pinSpacer = null;
     }
     // Cells that are no longer the tree cell of a rendered tree row lose their marks.
     for (const cell of treeCells) {
@@ -954,8 +948,7 @@ export function groupingLayer(): GroupingLayer {
     for (const target of event.composedPath()) {
       if (target === body) break;
       if (target instanceof HTMLElement && target.getAttribute('role') === 'row') {
-        // Pinned rows slice: rows pinned above the body come first in the row numbering.
-        return Number(target.getAttribute('aria-rowindex')) - (host?.rowIndexBase ?? 2);
+        return host ? host.viewIndexOf(target) : -1;
       }
     }
     return -1;

@@ -272,7 +272,8 @@ export const gridStyles = css`
   }
 
   /* Range selection slice: one rectangle per range, drawn over the rows. */
-  .body.range-select {
+  .body.range-select,
+  .body.range-select ~ .bands-bottom .row.band-hosted {
     -webkit-user-select: none;
     user-select: none;
   }
@@ -294,6 +295,15 @@ export const gridStyles = css`
 
   .range.cut-end {
     border-inline-end-color: transparent;
+  }
+
+  /* The range goes on over the total row, which is shown in its band below the rows. */
+  .range.cut-bottom {
+    border-bottom-color: transparent;
+  }
+
+  .range.cut-top {
+    border-top-color: transparent;
   }
 
   /* ---- grouping slice: group rows, the grand-total row, aggregates ---- */
@@ -482,20 +492,13 @@ export const gridStyles = css`
     font-weight: var(--ae-grid-rollup-font-weight, 600);
   }
 
-  /* ---- aggregates slice: the total row stays at the bottom edge of the viewport. It is the one
-     row in the flow, after a spacer as tall as the rows before it, and sticky from there. ---- */
+  /* ---- the total row stays in view: it is the last row of the view, shown in a band below the
+     scrolling rows (and below the rows pinned there) instead of among them. ---- */
 
-  .pin-spacer {
-    pointer-events: none;
-  }
-
-  .row.pinned-total {
-    position: sticky;
+  .row.band-hosted {
+    position: relative;
     top: auto;
-    bottom: 0;
     inset-inline-start: auto;
-    z-index: 3;
-    transform: none !important;
     box-shadow: 0 -1px 0 var(--ae-grid-row-border-color, var(--_border));
   }
 
@@ -1155,6 +1158,7 @@ export const gridStyles = css`
   }
 
   .band {
+    position: relative;
     min-width: 100%;
   }
 

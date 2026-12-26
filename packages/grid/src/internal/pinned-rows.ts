@@ -349,11 +349,14 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
   /** Move from a place in the row order (header, top band, body, bottom band) one row up or down. */
   function step(
     h: GridHost,
-    from: { band: Band; at: number } | 'header' | 'body',
+    from: { band: Band; at: number } | 'header' | 'body' | 'tail',
     down: boolean,
     colId: string,
   ): boolean {
-    const count = h.view.rowCount;
+    // The order of the rows on screen: header, top band, the scrolling rows, bottom band, and
+    // last the view row that is shown in a band of its own (the total), when there is one.
+    const tail = h.bandRow;
+    const count = h.view.rowCount - (tail >= 0 ? 1 : 0);
     const top = bands.top.rows;
     const bottom = bands.bottom.rows;
     const toBody = (row: number): boolean => {
@@ -371,15 +374,20 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
       if (down && bottom.length > 0) return focusBandCell(h, bottom[0], colId);
       return false;
     }
+    if (from === 'tail') {
+      if (down || bottom.length === 0) return false;
+      return focusBandCell(h, bottom[bottom.length - 1], colId);
+    }
     const rows = from.band.rows;
     const next = from.at + (down ? 1 : -1);
     if (next >= 0 && next < rows.length) return focusBandCell(h, rows[next], colId);
     if (from.band.edge === 'top') {
       if (!down) return toBody(-1);
       if (count > 0) return toBody(0);
-      return bottom.length > 0 ? focusBandCell(h, bottom[0], colId) : true;
+      if (bottom.length > 0) return focusBandCell(h, bottom[0], colId);
+      return tail >= 0 ? toBody(tail) : true;
     }
-    if (down) return true;
+    if (down) return tail >= 0 ? toBody(tail) : true;
     if (count > 0) return toBody(count - 1);
     return top.length > 0 ? focusBandCell(h, top[top.length - 1], colId) : toBody(-1);
   }
@@ -515,8 +523,12 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
       const down = event.key === 'ArrowDown';
       const colId = active.col.col.id;
-      if (active.row === -1) return step(h, 'header', down, colId);
-      const edge = down ? active.row === h.view.rowCount - 1 : active.row === 0;
+      if (active.row < 0) return active.row === -1 ? step(h, 'header', down, colId) : false;
+      // The total row sits below the bottom band, so the band is between it and the other rows.
+      const tail = h.bandRow;
+      if (active.row === tail) return step(h, 'tail', down, colId);
+      const last = h.view.rowCount - 1 - (tail >= 0 ? 1 : 0);
+      const edge = down ? active.row === last : active.row === 0;
       return edge ? step(h, 'body', down, colId) : false;
     },
 

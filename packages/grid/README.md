@@ -468,7 +468,7 @@ grid.aggregates; // only the columns that differ from their definition
 
 ### Grand total
 
-`grid.grandTotal = true` adds one row after all others (`getRowKind(grid.rowCount - 1) === 'total'`) with the number of filtered rows and every column's aggregate over them. It works with and without `group`. It is the last row of the view (Ctrl+End reaches it; `aria-rowindex` is its place in the row order) and it **stays visible at the bottom edge of the viewport** while the rows scroll behind it; when the rows do not fill the viewport it sits directly under the last row. The keyboard never leaves the focused row behind it. Like group rows it is written to a copy or an export only with `groupRows: true`.
+`grid.grandTotal = true` adds one row after all others (`getRowKind(grid.rowCount - 1) === 'total'`) with the number of filtered rows and every column's aggregate over them. It works with and without `group`. It is the last row of the view (Ctrl+End reaches it; `aria-rowindex` is its place in the row order) and it **stays visible at the bottom edge of the viewport** while the other rows scroll above it; when the rows do not fill the viewport it sits directly under the last row. With [pinned rows](#pinned-rows) at the bottom, the total row is the last thing in the grid: the pinned bottom rows sit between the scrolling rows and it, are numbered before it (`aria-rowindex`), and ArrowDown walks last row → pinned bottom rows → total row. A cell range that includes it is drawn over it where it is shown. Like group rows it is written to a copy or an export only with `groupRows: true`.
 
 ### Expanding and collapsing
 
@@ -1195,7 +1195,8 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
          │     └─ [part="editor"]             only in the cell being edited
          │        ├─ [part="editor-input"]    <input> or <select>, aria-label, aria-invalid
          │        └─ [part="editor-message"]  validation message, hidden while valid
-         └─ [part="range"]      one per cell range, aria-hidden, drawn over the rows
+         └─ [part="range"]      one per cell range, aria-hidden, drawn over the rows (a range that
+                                includes the grand-total row has a second one over that row)
 ```
 
 While rows are grouped the host's role is `treegrid`, and rows carry the tree attributes:
@@ -1218,7 +1219,8 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 
 - `aria-level` is 1 for the outermost groups; `aria-posinset`/`aria-setsize` give a group's position among its siblings and a row's position in its group.
 - An aggregate's text is preceded by a visually hidden name (`Total sum: `), so `textContent` of a `group-value` is, for example, `Total sum: $56,184.94`.
-- A row's position in the view is `aria-rowindex - 2` (the header row is 1). `data-row-id` is the row's id.
+- `aria-rowindex` numbers the rows in reading order: the header rows (one, or more in pivot mode), the rows pinned at the top, the rows of the view, the rows pinned at the bottom, and last the grand-total row when there is one. So a row's position in the view is `aria-rowindex - 2` only in a grid without extra header rows and without rows pinned at the top, and never for the total row (`grid.rowCount - 1`). `data-row-id` is the row's id; `grid.getCellElement(index, columnId)` goes from a view index to the element.
+- The grand-total row is a row of the view that is shown below the scrolling rows: its element is in a `role="rowgroup"` after the body (`[data-band="total"]`, after `[part="pinned-bottom"]`), not in `[part="body"]`. Find it with `[part~="total-row"]`.
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Elements are recycled and positioned with transforms, so DOM order is not visual order; use the indices.
 - With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels, while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.

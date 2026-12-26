@@ -47,6 +47,8 @@ interface RowRec {
   cells: Map<string, CellRec>;
   /** The single cell of a non-data row. */
   full: HTMLElement | null;
+  /** `aria-rowindex` written on the element. */
+  aria: number;
   /** Server-side rows slice: the row is a placeholder for a row that is not loaded. */
   busy: boolean;
   /** Master/detail slice: height written on the element, 0 while it has the height of the style sheet. */
@@ -74,6 +76,7 @@ export class Renderer {
   private freeCells: CellRec[] = [];
   private header: RowRec;
   private cellOf = new WeakMap<Element, CellRec>();
+  private rowOf = new WeakMap<Element, RowRec>();
   private painters = new Map<number, RowPainter>();
   private activeEl: HTMLElement | null = null;
   private headerContent = -1;
@@ -117,9 +120,10 @@ export class Renderer {
     spacer.setAttribute('role', 'presentation');
     spacer.style.order = String(SPACER_ORDER);
     el.appendChild(spacer);
-    return {
+    const row: RowRec = {
       el,
       spacer,
+      aria: 0,
       viewIndex: -2,
       source: -1,
       kind: ROW_DATA,
@@ -135,6 +139,8 @@ export class Renderer {
       busy: false,
       tall: 0,
     };
+    this.rowOf.set(el, row);
+    return row;
   }
 
   private createCell(owner: RowRec, laid: LaidCol): CellRec {
@@ -359,12 +365,26 @@ export class Renderer {
     if (!row) {
       row = this.freeRows.pop() ?? this.createRow();
       this.rows.set(viewIndex, row);
-      if (!row.el.parentNode) this.bodyEl.appendChild(row.el);
     }
-    const y = state.metrics.top(viewIndex) - state.scrollOffset;
-    if (row.y !== y) {
-      row.el.style.transform = `translateY(${y}px)`;
-      row.y = y;
+    // The one view row that is shown in a band (the total) lives there; every other row in the body.
+    const hosted = viewIndex === state.bandRow && !!state.bandRowHost;
+    const parent = hosted ? (state.bandRowHost as HTMLElement) : this.bodyEl;
+    if (row.el.parentNode !== parent) {
+      parent.appendChild(row.el);
+      row.el.classList.toggle('band-hosted', hosted);
+    }
+    if (hosted) {
+      // In the flow of its band: no offset of its own.
+      if (row.y === row.y) {
+        row.el.style.transform = '';
+        row.y = NaN;
+      }
+    } else {
+      const y = state.metrics.top(viewIndex) - state.scrollOffset;
+      if (row.y !== y) {
+        row.el.style.transform = `translateY(${y}px)`;
+        row.y = y;
+      }
     }
     // Master/detail slice: with rows of different heights each row gets its own.
     const tall = state.metrics.variable ? state.metrics.height(viewIndex) : 0;
@@ -374,10 +394,12 @@ export class Renderer {
     }
     const kind = state.view.kindAt(viewIndex);
     const moved = row.viewIndex !== viewIndex;
-    if (moved) {
-      row.el.setAttribute('aria-rowindex', String(viewIndex + this.rowBase));
-      row.el.classList.toggle('alt', (viewIndex & 1) === 1);
+    const aria = hosted && state.bandRowIndex ? state.bandRowIndex : viewIndex + this.rowBase;
+    if (row.aria !== aria) {
+      row.el.setAttribute('aria-rowindex', String(aria));
+      row.aria = aria;
     }
+    if (moved) row.el.classList.toggle('alt', (viewIndex & 1) === 1);
     if (kind !== ROW_DATA) {
       // Rows of other kinds are owned by their painter.
       const painter = this.painters.get(kind);
@@ -490,12 +512,8 @@ export class Renderer {
     this.rightWidth = layout.rightWidth;
     // Pinned rows slice: rows pinned above the body come first in the row numbering.
     const rowBase = state.rowIndexBase ?? 2;
-    if (rowBase !== this.rowBase) {
-      this.rowBase = rowBase;
-      for (const [viewIndex, row] of this.rows) {
-        row.el.setAttribute('aria-rowindex', String(viewIndex + rowBase));
-      }
-    }
+    // Rows are numbered when they are bound (`bindRow`), which every rendered row is below.
+    this.rowBase = rowBase;
     const [c0, c1] = centerRange(
       layout,
       state.scrollX,
@@ -515,8 +533,8 @@ export class Renderer {
       );
     }
     const active = state.activeRow;
-    // Aggregates slice: a row pinned to the bottom of the viewport is rendered wherever the window is.
-    const pinned = state.pinnedRow ?? -1;
+    // A row shown in a band (the total) is rendered wherever the window is.
+    const pinned = state.bandRow ?? -1;
     for (const [viewIndex, row] of this.rows) {
       const inWindow = viewIndex >= first && viewIndex <= last;
       if (viewIndex >= count || (!inWindow && viewIndex !== active && viewIndex !== pinned)) {
@@ -608,6 +626,12 @@ export class Renderer {
   }
 
   /** Element of a rendered cell; `row` is a view index or -1 for the header. */
+  /** The view index of a rendered body row element, or -1. */
+  viewIndexOf(el: Element): number {
+    const row = this.rowOf.get(el);
+    return row && row.viewIndex >= 0 && this.rows.get(row.viewIndex) === row ? row.viewIndex : -1;
+  }
+
   cellElement(row: number, colId: string): HTMLElement | null {
     if (row < -1) return this.headerCellAt?.(row, colId) ?? null;
     const rec = row === -1 ? this.header : this.rows.get(row);

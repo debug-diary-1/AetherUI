@@ -24,9 +24,15 @@ export const root = (grid: AeGrid) => grid.shadowRoot as ShadowRoot;
 export const viewport = (grid: AeGrid) =>
   root(grid).querySelector('[part="viewport"]') as HTMLElement;
 
-/** Rendered body rows in visual order. */
+/**
+ * Where rows of the view are rendered: the body, and the band below it that shows the total row
+ * (the last row of the view, kept in sight there).
+ */
+export const VIEW_ROWS = ':is([part="body"], [data-band="total"])';
+
+/** Rendered rows of the view in visual order. */
 export function rows(grid: AeGrid): HTMLElement[] {
-  return [...root(grid).querySelectorAll<HTMLElement>('[part="body"] [role="row"]')].sort(
+  return [...root(grid).querySelectorAll<HTMLElement>(`${VIEW_ROWS} [role="row"]`)].sort(
     (a, b) => Number(a.getAttribute('aria-rowindex')) - Number(b.getAttribute('aria-rowindex')),
   );
 }
@@ -34,7 +40,7 @@ export function rows(grid: AeGrid): HTMLElement[] {
 /** Rendered row for a view index (0-based), if it is in the DOM. */
 export function row(grid: AeGrid, index: number): HTMLElement | null {
   return root(grid).querySelector<HTMLElement>(
-    `[part="body"] [role="row"][aria-rowindex="${index + 2}"]`,
+    `${VIEW_ROWS} [role="row"][aria-rowindex="${index + 2}"]`,
   );
 }
 

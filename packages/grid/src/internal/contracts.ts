@@ -391,10 +391,14 @@ export interface RenderState {
   /** Cell editing: whether a data cell carries `aria-readonly="true"`; null when no layer set it. */
   readonly cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null;
   /**
-   * Aggregates slice: view index of a row that stays rendered wherever the window is (the total
-   * row pinned to the bottom of the viewport), or -1.
+   * View index of the row that is shown in a band instead of among the scrolling rows (the total
+   * row, see `GridHost.setBandRow`), or -1. It stays rendered wherever the window is.
    */
-  readonly pinnedRow?: number;
+  readonly bandRow?: number;
+  /** The band element `bandRow` is shown in. */
+  readonly bandRowHost?: HTMLElement | null;
+  /** `aria-rowindex` of `bandRow`: it follows the rows of the bands above it. */
+  readonly bandRowIndex?: number;
 }
 
 /** Range selection slice: membership test for `aria-selected` on cells. */
@@ -550,11 +554,23 @@ export interface GridHost {
 
   // ---- aggregates slice
   /**
-   * Keep the row at this view index rendered wherever the window is, and keep the rows the grid
-   * reveals clear of the bottom `inset` pixels of the viewport, which that row covers. Pass -1 and
-   * 0 to stop. The layer positions the row itself.
+   * Show the last row of the view in a bottom band instead of among the scrolling rows, so that
+   * it stays in view (the grand total). It remains a row of the view in every other respect: the
+   * renderer draws it, it can be the active cell, and ranges, copies and exports include it. The
+   * band (see `band()`; give it the row's height with `setBand(name, height, 0)`) decides where
+   * it sits among the other bands, and with that its `aria-rowindex`. `viewIndex` must be the
+   * last index of the view; pass -1 to stop.
    */
-  setPinnedRow(viewIndex: number, inset: number): void;
+  setBandRow(name: string, viewIndex: number): void;
+  /** The view row shown in a band (`setBandRow`), or -1. */
+  readonly bandRow: number;
+  /** The band element that row is shown in, or null. Positioned, so layers can draw over the row. */
+  readonly bandRowHost: HTMLElement | null;
+  /**
+   * The view index of a rendered row element, or -1. THE way from a row in the DOM to its place
+   * in the view: `aria-rowindex` minus `rowIndexBase` is right for the scrolling rows only.
+   */
+  viewIndexOf(row: Element): number;
 
   // ---- grouping slice
   /** A layer's part of the view changed; `ae-grid-view-change` follows. */
@@ -605,9 +621,10 @@ export interface GridHost {
    */
   band(edge: 'top' | 'bottom', name: string, order: number): HTMLElement;
   /**
-   * Say how tall a band is and how many rows it holds. The grid takes the height off the
-   * scrolling area, counts the rows in `aria-rowcount`, and moves `rowIndexBase` by the rows of
-   * top bands. May be called from `afterPaint`; the grid paints again when something changed.
+   * Say how tall a band is and how many rows of its own it holds (a view row shown in it with
+   * `setBandRow` is not one of them). The grid takes the height off the scrolling area, counts
+   * the rows in `aria-rowcount`, and moves `rowIndexBase` by the rows of top bands. This is the
+   * one place the space above and below the scrolling rows is accounted for. May be called from `afterPaint`; the grid paints again when something changed.
    */
   setBand(name: string, height: number, rows: number): void;
   /** `aria-rowindex` of the first row of a band. */

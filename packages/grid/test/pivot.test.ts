@@ -6,7 +6,7 @@ import type {
   AeGridPivotEventDetail,
   AeGridViewChangeEventDetail,
 } from '../src/index';
-import { cells, focused, mount, press, root, viewport } from './helpers';
+import { VIEW_ROWS, cells, focused, mount, press, root, viewport } from './helpers';
 
 type Rec = Record<string, unknown>;
 type Fn = 'sum' | 'avg' | 'min' | 'max' | 'count' | 'countDistinct';
@@ -131,7 +131,7 @@ const headerRows = (grid: AeGrid) => [
 /** Rendered row of a pivot for a view index: its ARIA index follows all header rows. */
 function prow(grid: AeGrid, index: number): HTMLElement | null {
   return root(grid).querySelector<HTMLElement>(
-    `[part="body"] [role="row"][aria-rowindex="${index + 1 + headerRows(grid).length}"]`,
+    `${VIEW_ROWS} [role="row"][aria-rowindex="${index + 1 + headerRows(grid).length}"]`,
   );
 }
 

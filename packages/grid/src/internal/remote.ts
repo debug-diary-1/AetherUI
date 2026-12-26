@@ -690,7 +690,7 @@ export function remoteLayer(): RemoteLayer {
     for (const target of event.composedPath()) {
       if (target === h.body) break;
       if (target instanceof HTMLElement && target.getAttribute('role') === 'row') {
-        return Number(target.getAttribute('aria-rowindex')) - h.rowIndexBase;
+        return h.viewIndexOf(target);
       }
     }
     return -1;

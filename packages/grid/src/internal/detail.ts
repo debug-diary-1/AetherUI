@@ -346,7 +346,7 @@ export function detailLayer(): DetailLayer {
   function rowIndexOfElement(h: GridHost, el: Element | null): number {
     const rowEl = el?.closest('[role="row"]');
     if (!rowEl || rowEl.parentElement !== h.body) return -1;
-    return Number(rowEl.getAttribute('aria-rowindex')) - h.rowIndexBase;
+    return h.viewIndexOf(rowEl);
   }
 
   /** View index of a row by id, -1 when it is not displayed. */
@@ -573,7 +573,7 @@ export function detailLayer(): DetailLayer {
     for (const child of h.body.children) {
       if (child.getAttribute('role') !== 'row') continue;
       const rowEl = child as HTMLElement;
-      const row = Number(rowEl.getAttribute('aria-rowindex')) - h.rowIndexBase;
+      const row = h.viewIndexOf(rowEl);
       const master = masterAt(h, row);
       const cell = master ? h.cellElement(row, DETAIL_COLUMN_ID) : null;
       const info = master && cell ? resolved?.byId.get(master.id) : undefined;

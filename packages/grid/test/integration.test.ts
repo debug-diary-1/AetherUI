@@ -1498,8 +1498,20 @@ describe('ae-grid integration: ranges, copy and export over group rows', () => {
     // A range is a rectangle of rows and columns: group and total rows in it count as rows.
     expect(changes[changes.length - 1].cellCount).to.equal(5 * 2);
     expect(focused(grid)).to.deep.equal([first + 2, 2]);
-    // One rectangle from the top of the first row to the bottom of the total row.
-    const box = shownRanges(grid)[0].getBoundingClientRect();
+    // One rectangle from the top of the first row to the bottom of the total row. It is drawn
+    // in two parts that meet: the total row is shown in its band below the scrolling rows.
+    const parts = shownRanges(grid).map((el) => el.getBoundingClientRect());
+    expect(parts.length).to.equal(2);
+    parts.sort((a, b) => a.top - b.top);
+    expect(Math.abs(parts[0].bottom - parts[1].top)).to.be.below(2);
+    expect(Math.abs(parts[0].left - parts[1].left)).to.be.below(2);
+    expect(Math.abs(parts[0].right - parts[1].right)).to.be.below(2);
+    const box = {
+      top: parts[0].top,
+      bottom: parts[1].bottom,
+      left: parts[0].left,
+      right: parts[0].right,
+    };
     const top = (row(grid, first) as Element).getBoundingClientRect();
     const bottom = (row(grid, last) as Element).getBoundingClientRect();
     const left = (cell(grid, first, 2) as Element).getBoundingClientRect();
@@ -1706,7 +1718,9 @@ describe('ae-grid integration: ranges, copy and export over group rows', () => {
     ]);
     expect(changes.length).to.equal(2);
     expect(changes[1]).to.deep.include({ cellCount: (shorter - 2) * 5, source: 'api' });
-    expect(shownRanges(grid).length).to.equal(1);
+    // One range; it reaches the total row, whose part of the rectangle is drawn in its band.
+    expect(shownRanges(grid).length).to.equal(2);
+    expect(shownRanges(grid).filter((el) => el.closest('[part="body"]')).length).to.equal(1);
 
     grid.collapseAll();
     await grid.whenIdle();
@@ -3625,5 +3639,201 @@ describe('ae-grid integration: copy and export of a pivot over one million rows'
     grid.scrollToRow(3000);
     await grid.whenIdle();
     bounded();
+  });
+});
+
+describe('ae-grid integration: the total row and the pinned rows share the bands', () => {
+  const pinnedRowsOf = (grid: AeGrid, edge: 'top' | 'bottom') => [
+    ...root(grid).querySelectorAll<HTMLElement>(`[part="pinned-${edge}"] [role="row"]`),
+  ];
+  const totalRow = (grid: AeGrid) =>
+    root(grid).querySelector<HTMLElement>('[data-band="total"] [role="row"]');
+  const box = (el: Element | null) => (el as HTMLElement).getBoundingClientRect();
+  const indexOf = (el: Element | null | undefined) => Number(el?.getAttribute('aria-rowindex'));
+  /** Where focus is: the `aria-rowindex` of the focused cell's row and the cell's column. */
+  const focusAt = (grid: AeGrid): [number, string] => {
+    const el = root(grid).activeElement;
+    return [indexOf(el?.parentElement), el?.getAttribute('data-column-id') ?? ''];
+  };
+  /** Lower edge of what the viewport shows (a horizontal scroll bar is not part of it). */
+  const edgeOf = (grid: AeGrid) => box(viewport(grid)).top + viewport(grid).clientHeight;
+
+  it('stacks the pinned bottom rows and the total row, numbers them in reading order and reaches them by keyboard', async () => {
+    const data = sales(400);
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data,
+        rowId: 'id',
+        // A view replaces the whole view state, the total row included: it says both.
+        view: { pinned: { left: ['id'], right: [] }, grandTotal: true },
+        pinnedRows: { top: [3], bottom: [{ region: 'Target', amount: 12.5 }, 7] },
+      },
+      { width: 420, height: 400 },
+    );
+    expect(grid.view.pinned).to.deep.equal({ left: ['id'], right: [] });
+    // The total is a row of the view; the pinned rows are not.
+    expect(grid.rowCount).to.equal(401);
+    expect(grid.getRowKind(400)).to.equal('total');
+    // Reading order: header 1, pinned top 2, the rows 3 to 402, pinned bottom 403 and 404, total 405.
+    const check = (where: string) => {
+      expect(grid.getAttribute('aria-rowcount'), where).to.equal('405');
+      const numbers = [...root(grid).querySelectorAll('[role="row"]')].map(indexOf);
+      expect(new Set(numbers).size, `${where}: no row number twice`).to.equal(numbers.length);
+      expect(Math.min(...numbers), where).to.equal(1);
+      expect(Math.max(...numbers), where).to.equal(405);
+      expect(pinnedRowsOf(grid, 'top').map(indexOf), where).to.deep.equal([2]);
+      expect(pinnedRowsOf(grid, 'bottom').map(indexOf), where).to.deep.equal([403, 404]);
+      expect(root(grid).querySelectorAll('[part~="total-row"]').length, where).to.equal(1);
+      expect(indexOf(totalRow(grid)), where).to.equal(405);
+      // Stacked without gaps down to the lower edge, the total last.
+      const [first, second] = pinnedRowsOf(grid, 'bottom').map(box);
+      const total = box(totalRow(grid));
+      expect(Math.abs(first.bottom - second.top), where).to.be.below(1.5);
+      expect(Math.abs(second.bottom - total.top), where).to.be.below(1.5);
+      expect(Math.abs(total.bottom - edgeOf(grid)), where).to.be.below(1.5);
+      expect(total.height, where).to.be.above(20);
+      // No scrolling row shows through below the first pinned bottom row.
+      for (const el of root(grid).querySelectorAll('[part="body"] [role="row"]')) {
+        const number = indexOf(el);
+        expect(number >= 3 && number <= 402, `${where}: body row ${number}`).to.equal(true);
+      }
+      // The pinned column stays at the inline start in every band.
+      const start = box(viewport(grid)).left;
+      for (const el of [...pinnedRowsOf(grid, 'bottom'), ...pinnedRowsOf(grid, 'top')]) {
+        const id = el.querySelector('[data-column-id="id"]');
+        expect(Math.abs(box(id).left - start), `${where}: pinned id cell`).to.be.below(1.5);
+      }
+      // The total's sum is under its column whenever that column is in view.
+      const value = totalRow(grid)?.querySelector('.group-value[data-column-id="amount"]');
+      const head = grid.getCellElement(-1, 'amount');
+      if (value && head) {
+        expect(Math.abs(box(value).right - box(head).right), `${where}: sum`).to.be.below(1.5);
+      }
+    };
+    check('at the start');
+    grid.scrollToRow(200);
+    await grid.whenIdle();
+    check('in the middle');
+    viewport(grid).scrollLeft = 10_000;
+    await grid.whenIdle();
+    check('scrolled sideways');
+    expect(viewport(grid).scrollLeft).to.be.above(100);
+    expect(grid.getCellElement(-1, 'amount') !== null).to.equal(true);
+    grid.scrollToRow(399);
+    await grid.whenIdle();
+    check('at the end');
+    // The last scrolling row ends where the pinned bottom rows begin.
+    const lastRow = (grid.getCellElement(399, 'id') as HTMLElement).parentElement;
+    expect(indexOf(lastRow)).to.equal(402);
+    expect(Math.abs(box(lastRow).bottom - box(pinnedRowsOf(grid, 'bottom')[0]).top)).to.be.below(
+      1.5,
+    );
+    const sum = data.reduce((total, entry) => total + (entry.amount ?? 0), 0);
+    expect((grid.getRow(400) as { aggregates: Record<string, number> }).aggregates.amount).to.equal(
+      sum,
+    );
+
+    // Keyboard: ArrowDown walks the rows in reading order and ArrowUp walks back.
+    grid.focusCell(399, 'region');
+    await grid.whenIdle();
+    expect(focusAt(grid)).to.deep.equal([402, 'region']);
+    const walk: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      press(grid, 'ArrowDown');
+      await grid.whenIdle();
+      walk.push(focusAt(grid)[0]);
+    }
+    // The fourth press has nowhere to go.
+    expect(walk).to.deep.equal([403, 404, 405, 405]);
+    expect(grid.activeCell).to.deep.include({ rowIndex: 400 });
+    const back: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      press(grid, 'ArrowUp');
+      await grid.whenIdle();
+      back.push(focusAt(grid)[0]);
+    }
+    expect(back).to.deep.equal([404, 403, 402]);
+    expect(grid.activeCell).to.deep.include({ rowIndex: 399, columnId: 'region' });
+    // Ctrl+End goes to the last row of the view, which is the total row.
+    press(grid, 'End', { ctrlKey: true });
+    await grid.whenIdle();
+    expect(focusAt(grid)[0]).to.equal(405);
+    check('after the keys');
+    await expect(grid).to.be.accessible();
+  });
+
+  it('draws a range over the total row in its band, copies it, and gives the space back without a total', async () => {
+    const data = sales(400);
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data,
+        rowId: 'id',
+        grandTotal: true,
+        pinnedRows: { bottom: [7] },
+      },
+      { width: 900, height: 400 },
+    );
+    grid.scrollToRow(399);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 398, endRow: 400, startColumn: 'region', endColumn: 'amount' }];
+    await grid.whenIdle();
+    const parts = [...root(grid).querySelectorAll<HTMLElement>('[part="range"]')].filter(
+      (el) => el.style.display !== 'none',
+    );
+    expect(parts.length).to.equal(2);
+    const inBody = parts.find((el) => el.closest('[part="body"]')) as HTMLElement;
+    const inBand = parts.find((el) => el.closest('[data-band="total"]')) as HTMLElement;
+    expect(inBody !== undefined && inBand !== undefined).to.equal(true);
+    // The part among the rows covers rows 398 and 399 and stops at the pinned row.
+    const rowBox = (index: number) =>
+      box((grid.getCellElement(index, 'region') as HTMLElement).parentElement);
+    expect(Math.abs(box(inBody).top - rowBox(398).top)).to.be.below(1.5);
+    expect(Math.abs(box(inBody).bottom - rowBox(399).bottom)).to.be.below(1.5);
+    // The part over the total row is where the total row is, under the same columns.
+    const total = box(totalRow(grid));
+    expect(Math.abs(box(inBand).top - total.top)).to.be.below(1.5);
+    expect(Math.abs(box(inBand).bottom - total.bottom)).to.be.below(1.5);
+    expect(Math.abs(box(inBand).left - box(inBody).left)).to.be.below(1.5);
+    expect(Math.abs(box(inBand).right - box(inBody).right)).to.be.below(1.5);
+    expect(Math.abs(box(inBand).left - box(grid.getCellElement(-1, 'region')).left)).to.be.below(
+      1.5,
+    );
+    // The pinned row between them is not part of the range.
+    const pinned = box(pinnedRowsOf(grid, 'bottom')[0]);
+    expect(box(inBody).bottom).to.be.at.most(pinned.top + 1.5);
+    expect(box(inBand).top).to.be.at.least(pinned.bottom - 1.5);
+    const copy = (await grid.copy({ values: 'raw', groupRows: true })) as AeGridCopyResult;
+    expect(copy.rowCount).to.equal(3);
+    const lines = copy.text.split('\n');
+    const sum = data.reduce((all, entry) => all + (entry.amount ?? 0), 0);
+    expect(lines[2].split('\t').pop()).to.equal(String(sum));
+
+    // A range of the total row alone has only the part in the band.
+    grid.ranges = [{ startRow: 400, endRow: 400, startColumn: 'region', endColumn: 'amount' }];
+    await grid.whenIdle();
+    const shown = [...root(grid).querySelectorAll<HTMLElement>('[part="range"]')].filter(
+      (el) => el.style.display !== 'none',
+    );
+    expect(shown.length).to.equal(1);
+    expect(shown[0].closest('[data-band="total"]') !== null).to.equal(true);
+
+    // Without the total the band is gone and the pinned row is the last thing in the grid.
+    grid.ranges = [{ startRow: 398, endRow: 399, startColumn: 'region', endColumn: 'amount' }];
+    grid.grandTotal = false;
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(400);
+    expect(totalRow(grid) === null).to.equal(true);
+    expect(root(grid).querySelectorAll('[data-band="total"] [part="range"]').length).to.equal(0);
+    expect(grid.getAttribute('aria-rowcount')).to.equal('402');
+    expect(indexOf(pinnedRowsOf(grid, 'bottom')[0])).to.equal(402);
+    expect(Math.abs(box(pinnedRowsOf(grid, 'bottom')[0]).bottom - edgeOf(grid))).to.be.below(1.5);
+    grid.scrollToRow(399);
+    await grid.whenIdle();
+    expect(Math.abs(rowBox(399).bottom - box(pinnedRowsOf(grid, 'bottom')[0]).top)).to.be.below(
+      1.5,
+    );
+    await expect(grid).to.be.accessible();
   });
 });
