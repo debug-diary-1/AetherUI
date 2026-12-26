@@ -4594,6 +4594,9 @@ export class AeGrid extends LitElement {
       },
       // Quick slice
       isRowSelected: (sourceIndex) => grid._isSelected(sourceIndex),
+      rowsMoved: (moved) => {
+        if (!grid._rowId) grid._detail.rowsMoved(moved);
+      },
       // Cell spanning, PDF and notes-in-exports slice
       get spans() {
         return grid._spans;

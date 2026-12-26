@@ -167,9 +167,11 @@ export interface DetailLayer extends GridLayer {
   /** Read details of the server again: one row's, or all that are kept. */
   refresh(rowId?: unknown): void;
   /**
-   * The grid moved rows inside the data (`moved`: source index before to source index after)
-   * and has its new source. Rows with ids of their own are found by them; where a row's id is
-   * its index, the open details go with their rows to the new indices.
+   * The grid has a new source in which rows of the old one are at other indices (`moved`: source
+   * index before to source index after, -1 for a row that left): it moved a row, or rows came or
+   * went by a drop. Rows with ids of their own are found by them; where a row's id is its index,
+   * the open details go with their rows to the new indices, and the detail of a row that left
+   * is closed.
    */
   rowsMoved(moved: (sourceIndex: number) => number): void;
 }
@@ -935,6 +937,11 @@ export function detailLayer(): DetailLayer {
           const drawnNow = live.get(id);
           if (drawnNow) destroy(id, drawnNow);
           if (config && config.remote) loader.release(id);
+        }
+        if (typeof to === 'number' && to < 0) {
+          // Its row left the data.
+          closed.push(id);
+          continue;
         }
         entry.source = null;
         entry.index = -1;

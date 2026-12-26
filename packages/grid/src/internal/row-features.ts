@@ -19,7 +19,7 @@ import { matchConditional } from './conditional.js';
 import { describe, warn } from './warn.js';
 import type { CellRef, Col, GridHost, GridLayer } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
-import { chain } from './row-transfer.js';
+import { isOver } from './row-transfer.js';
 
 const DRAG_THRESHOLD = 4;
 /** Distance from the top or bottom edge of the body at which a row drag scrolls. */
@@ -309,8 +309,7 @@ export function rowFeaturesLayer(): GridLayer {
   function pointerInside(): boolean {
     const h = host as GridHost;
     if (!drag || h.overlay.hasAttribute('data-row-transfer')) return false;
-    for (const node of chain(drag.x, drag.y)) if (node === h.element) return true;
-    return false;
+    return isOver(h.element, drag.x, drag.y);
   }
 
   /** Where the pointer says the row should go: a slot between rows, from the row metrics. */

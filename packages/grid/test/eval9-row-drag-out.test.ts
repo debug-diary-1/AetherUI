@@ -393,6 +393,175 @@ for (const height of [200, 330]) {
   });
 }
 
+describe('ae-grid rows dragged in a grid that is inside another tree', () => {
+  /** A grid inside a shadow tree of an element of the page, with room around it. */
+  async function shadowed(mode: 'open' | 'closed'): Promise<AeGrid> {
+    const outer = document.createElement('div');
+    outer.style.cssText = 'margin:48px 0 64px 60px;width:420px';
+    const tree = outer.attachShadow({ mode });
+    const grid = document.createElement('ae-grid') as AeGrid;
+    grid.style.cssText = 'display:block;width:420px;height:230px';
+    grid.setAttribute('aria-label', 'Stock');
+    tree.appendChild(grid);
+    document.body.appendChild(outer);
+    Object.assign(grid, {
+      columns,
+      data: items('a', 300),
+      rowId: 'id',
+      rowDrag: true,
+      editMode: 'apply',
+    });
+    await grid.whenIdle();
+    cleanups.push(() => outer.remove());
+    return grid;
+  }
+  const cleanups: Array<() => void> = [];
+  afterEach(() => {
+    for (const clean of cleanups.splice(0)) clean();
+  });
+
+  for (const mode of ['open', 'closed'] as const) {
+    it(`moves a row inside a grid in ${mode === 'open' ? 'an open' : 'a closed'} shadow tree, and nothing on a release outside it`, async () => {
+      const a = await shadowed(mode);
+      const log = watch(a);
+      let from = centre(handle(a, 1));
+      const target = (a.getCellElement(3, 'name') as HTMLElement).getBoundingClientRect();
+      await mouseDown(from[0], from[1]);
+      await glide(from, [from[0] + 30, Math.round(target.top + 4)], 5);
+      expect(lineShown(a)).to.equal(true);
+      await mouseUp();
+      await a.whenIdle();
+      expect(log.moves.length).to.equal(1);
+      expect(log.moves[0]).to.deep.include({ rowId: 'a1', fromIndex: 1, toIndex: 2 });
+      expect(ids(a).slice(0, 4)).to.deep.equal(['a0', 'a2', 'a1', 'a3']);
+      // At the edge it scrolls; outside it does not, and a release there moves nothing.
+      from = centre(handle(a, 0));
+      const body = viewport(a).getBoundingClientRect();
+      const box = a.getBoundingClientRect();
+      await mouseDown(from[0], from[1]);
+      await glide(from, [from[0], Math.round(body.bottom - 8)], 4);
+      expect(await scrolled(a)).to.be.greaterThan(0);
+      await glide(
+        [from[0], Math.round(body.bottom - 8)],
+        [from[0], Math.round(box.bottom + 30)],
+        3,
+      );
+      const left = viewport(a).scrollTop;
+      await pause(300);
+      expect(viewport(a).scrollTop).to.equal(left);
+      expect(lineShown(a)).to.equal(false);
+      await mouseUp();
+      await a.whenIdle();
+      expect(log.moves.length).to.equal(1);
+      expect(ids(a).slice(0, 4)).to.deep.equal(['a0', 'a2', 'a1', 'a3']);
+      expect(viewport(a).scrollTop).to.equal(0);
+      expect(log.ends.map((end) => end.dropped)).to.deep.equal([false, false]);
+    });
+  }
+
+  it('moves a row inside the nested grid of a detail, and leaves both grids alone on a release over the outer one', async () => {
+    const outer = await mount(
+      {
+        columns,
+        data: items('o', 6).map((row) => ({ ...row, parts: items(`${row.id}-`, 6) })),
+        rowId: 'id',
+        detail: { field: 'parts', columns, rowId: 'id', height: 240 },
+      },
+      { width: 520, height: 420 },
+    );
+    outer.setDetailExpanded('o1', true);
+    await outer.whenIdle();
+    const nested = outer.getDetailElement('o1') as AeGrid;
+    nested.rowDrag = true;
+    nested.editMode = 'apply';
+    await nested.whenIdle();
+    const log = watch(nested);
+    const order = () => (nested.data as Item[]).map((row) => row.id);
+    let from = centre(handle(nested, 0));
+    const target = (nested.getCellElement(2, 'name') as HTMLElement).getBoundingClientRect();
+    await mouseDown(from[0], from[1]);
+    await glide(from, [from[0] + 30, Math.round(target.top + 4)], 5);
+    expect(lineShown(nested)).to.equal(true);
+    await mouseUp();
+    await nested.whenIdle();
+    expect(log.moves.length).to.equal(1);
+    expect(order().slice(0, 3)).to.deep.equal(['o1-1', 'o1-0', 'o1-2']);
+    // Out of the nested grid, onto a row of the outer one, which takes no rows.
+    from = centre(handle(nested, 0));
+    const away = (outer.getCellElement(0, 'name') as HTMLElement).getBoundingClientRect();
+    const outerRows = ids(outer);
+    await mouseDown(from[0], from[1]);
+    await glide(from, [Math.round(away.left + 20), Math.round(away.top + 10)], 6);
+    expect(lineShown(nested)).to.equal(false);
+    await mouseUp();
+    await nested.whenIdle();
+    await outer.whenIdle();
+    expect(log.moves.length).to.equal(1);
+    expect(order().slice(0, 3)).to.deep.equal(['o1-1', 'o1-0', 'o1-2']);
+    expect(ids(outer)).to.deep.equal(outerRows);
+    expect(log.ends.map((end) => [end.dropped, end.target])).to.deep.equal([
+      [false, null],
+      [false, null],
+    ]);
+  });
+
+  it('gives a drop zone with a shadow tree the rows, and reads from its host that it moved them', async () => {
+    const { a, b } = await pair(200);
+    b.remove();
+    const zone = document.createElement('div');
+    zone.style.cssText = 'margin-left:60px;width:420px;height:70px';
+    zone.setAttribute('data-ae-grid-drop', 'Basket');
+    zone.setAttribute('data-ae-grid-drop-effect', 'move');
+    const inner = document.createElement('p');
+    inner.textContent = 'Drop rows here';
+    inner.style.cssText = 'margin:0;height:70px;background:#ddd';
+    zone.attachShadow({ mode: 'open' }).appendChild(inner);
+    document.body.appendChild(zone);
+    cleanups.push(() => zone.remove());
+    const seen: string[] = [];
+    let got = '';
+    zone.addEventListener('dragover', (event) => {
+      if (seen[seen.length - 1] !== 'dragover') seen.push('dragover');
+      event.preventDefault();
+    });
+    zone.addEventListener('drop', (event) => {
+      seen.push('drop');
+      got = (event.dataTransfer as DataTransfer).getData('application/json');
+    });
+    const log = watch(a);
+    const from = centre(handle(a, 1));
+    const to = centre(zone);
+    await mouseDown(from[0], from[1]);
+    const tops: number[] = [];
+    for (let i = 1; i <= 20; i++) {
+      await mouseTo(from[0] + ((to[0] - from[0]) * i) / 20, from[1] + ((to[1] - from[1]) * i) / 20);
+      await pause(16);
+      tops.push(viewport(a).scrollTop);
+    }
+    await pause(300);
+    // Over the element that takes the rows the grid does not scroll, as over another grid.
+    expect(Math.max(...tops, viewport(a).scrollTop)).to.equal(0);
+    expect(lineShown(a)).to.equal(false);
+    await mouseUp();
+    await a.whenIdle();
+    expect(seen).to.deep.equal(['dragover', 'drop']);
+    expect((JSON.parse(got) as { rowIds: string[] }).rowIds).to.deep.equal(['a1']);
+    expect(log.ends).to.deep.equal([
+      {
+        rowIds: ['a1'],
+        rowCount: 1,
+        dropped: true,
+        effect: 'move',
+        target: 'element',
+        source: 'user',
+      },
+    ]);
+    expect(log.moves.length).to.equal(0);
+    expect(ids(a)).to.deep.equal(original.filter((id) => id !== 'a1'));
+    expect(viewport(a).scrollTop).to.equal(0);
+  });
+});
+
 describe('ae-grid rows dragged out of a grid by touch', () => {
   for (const height of [200, 330]) {
     it(`a finger lifted outside the grid, or taken away by the system, moves nothing (${height} px)`, async () => {

@@ -117,17 +117,20 @@ const isRow = (value: unknown): value is Row =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * The element under a point and its ancestors, through shadow roots: from the innermost element
- * there is (a grid inside the detail of another grid is found before the outer one) outwards.
+ * Whether a point of the page is over an element: what is under the point, as the tree the
+ * element is in sees it, is the element or inside it. Asked in the element's own tree, so it
+ * holds for an element in a shadow tree, open or closed, and for a grid inside the detail of
+ * another grid; something of the page that lies over the element is not the element.
  */
-export function* chain(x: number, y: number): Generator<Element> {
+export function isOver(el: HTMLElement, x: number, y: number): boolean {
+  const root = el.getRootNode() as Partial<DocumentOrShadowRoot>;
+  const hit = typeof root.elementFromPoint === 'function' ? root.elementFromPoint(x, y) : null;
+  return !!hit && (hit === el || el.contains(hit));
+}
+
+/** The element under a point and its ancestors, through shadow roots. */
+function* chain(x: number, y: number): Generator<Element> {
   let node: Node | null = document.elementFromPoint(x, y);
-  // `elementFromPoint` of a document answers with the host of a shadow tree.
-  for (let el = node as Element | null; el && el.shadowRoot;) {
-    const inner: Element | null = el.shadowRoot.elementFromPoint(x, y);
-    if (!inner || inner === el || !el.shadowRoot.contains(inner)) break;
-    node = el = inner;
-  }
   while (node) {
     if (node instanceof Element) yield node;
     node = node.parentNode ?? (node instanceof ShadowRoot ? node.host : null);
@@ -156,6 +159,7 @@ export function rowTransferLayer(): RowTransferLayer {
     const active = h.active;
     if (!active || active.row < 0) {
       g.data = next;
+      h.rowsMoved(moved);
       return;
     }
     const was = active.row;
@@ -165,6 +169,7 @@ export function rowTransferLayer(): RowTransferLayer {
     const focused = cell !== null && (h.overlay.getRootNode() as ShadowRoot).activeElement === cell;
     h.setActive(-1, colId, false, false);
     g.data = next;
+    h.rowsMoved(moved);
     const to = source >= 0 ? moved(source) : -1;
     void g.whenIdle().then(() => {
       if (host !== h || h.view.rowCount === 0) return;
@@ -554,23 +559,25 @@ export function rowTransferLayer(): RowTransferLayer {
     if (!w || !w.carried) return;
     let next: DropSite | null = null;
     let element: Element | null = null;
-    let own = false;
-    for (const node of chain(w.x, w.y)) {
-      if (node === h.element) {
-        own = true;
-        break;
+    // Over the grid the rows come from they are offered to nothing else, wherever that grid is
+    // (inside the detail of another grid, the walk from the document would find the outer one).
+    const own = isOver(h.element, w.x, w.y);
+    if (!own) {
+      for (const node of chain(w.x, w.y)) {
+        if (node === h.element) {
+          element = null;
+          break;
+        }
+        const found = sites.get(node as HTMLElement);
+        if (found) {
+          if (found.accepts()) next = found;
+          // A grid that takes no rows is not offered them as an element either.
+          break;
+        }
+        element ??= node;
       }
-      const found = sites.get(node as HTMLElement);
-      if (found) {
-        if (found.accepts()) next = found;
-        // A grid that takes no rows is not offered them as an element either, and nothing
-        // inside a grid is.
-        element = null;
-        break;
-      }
-      element ??= node;
     }
-    if (own) element = null;
+    if (next) element = null;
     if (w.site && w.site !== next) w.site.mark(null);
     w.site = next;
     if (next) w.slot = next.mark(w.y);
