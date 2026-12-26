@@ -11240,6 +11240,227 @@
     }
   },
   {
+    "id": "grid-formula-text-functions",
+    "prompt": "Show each customer in capitals, the e-mail address in lower case and a short code made of the region and the order number.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "email",
+              "header": "E-mail"
+            },
+            {
+              "id": "name",
+              "header": "Name",
+              "type": "text",
+              "formula": "UPPER(TRIM([customer]))"
+            },
+            {
+              "id": "mail",
+              "header": "Address",
+              "type": "text",
+              "formula": "LOWER([email])"
+            },
+            {
+              "id": "code",
+              "header": "Code",
+              "type": "text",
+              "formula": "CONCAT(UPPER(LEFT([region], 2)), \"-\", [id])"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": " Acme Ltd",
+              "region": "north",
+              "email": "Orders@Acme.example"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "region": "south",
+              "email": "BUY@borealis.example"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt ",
+              "region": "west",
+              "email": "sales@Cobalt.example"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-formula-row-work",
+    "prompt": "In a single row, join a long text sixteen times and change its case five times over.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "t"
+            },
+            {
+              "id": "long",
+              "type": "text",
+              "formula": "CONCAT([t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t])"
+            },
+            {
+              "id": "deep",
+              "formula": "LEN(UPPER(LOWER(UPPER(LOWER(UPPER([long]))))))"
+            }
+          ],
+          "data": [
+            {
+              "t": {
+                "$text": {
+                  "count": 2000,
+                  "value": "x"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[2].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-case-work",
+    "prompt": "Show a long note in capitals in three columns, for five thousand rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "note"
+            },
+            {
+              "id": "a",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "b",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "c",
+              "type": "text",
+              "formula": "UPPER([note])"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 5000,
+              "value": {
+                "note": {
+                  "$text": {
+                    "count": 400,
+                    "value": "x"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[3].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "grid-formula-case-within-budget",
+    "prompt": "Show a short note in capitals in three columns, for five thousand rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "note"
+            },
+            {
+              "id": "a",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "b",
+              "type": "text",
+              "formula": "UPPER([note])"
+            },
+            {
+              "id": "c",
+              "type": "text",
+              "formula": "UPPER([note])"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 5000,
+              "value": {
+                "note": {
+                  "$text": {
+                    "count": 40,
+                    "value": "x"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
     "id": "reject-grid-view-pinned-row-object",
     "prompt": "Pin a row object with a remote logo through the view.",
     "document": {

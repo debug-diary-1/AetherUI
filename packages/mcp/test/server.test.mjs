@@ -285,6 +285,7 @@ test('returns the grid contract with schemas, limits and a valid example documen
       maxColumns: 64,
       maxDepth: 16,
       maxWork: 100000000,
+      maxRowWork: 2097152,
       assumedRows: 5000,
       assumedTextLength: 64,
     });
@@ -471,6 +472,19 @@ test('applies the grid schemas and limits through MCP validation', async () => {
           { id: 'f', formula: Array(100).fill('[long]').join('+') },
         ],
         data: Array.from({ length: 100 }, () => ({ t: `${'1'.repeat(1999)}x` })),
+      }),
+      'limit-exceeded $.root.props.columns[2].formula',
+    ],
+    // One row is enough when one row is more than the grid computes: five changes of case
+    // over 32,000 characters.
+    [
+      grid({
+        columns: [
+          { id: 't' },
+          { id: 'long', type: 'text', formula: `CONCAT(${Array(16).fill('[t]').join(',')})` },
+          { id: 'f', formula: 'LEN(UPPER(LOWER(UPPER(LOWER(UPPER([long]))))))' },
+        ],
+        data: [{ t: 'x'.repeat(2000) }],
       }),
       'limit-exceeded $.root.props.columns[2].formula',
     ],

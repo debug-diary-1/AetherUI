@@ -452,8 +452,9 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
     });
 
     it('bounds what the formulas of a document cost over all its rows', () => {
-      // Per row and column: [t] 1, LOWER 1 + 1 + 2000, UPPER 1 + 2002 + 2000, LEN 1 + 4003 +
-      // 2000, and the 8 of the result: 6012. Ten columns: 60,120 steps a row.
+      // The grid's estimate (formula-cost.ts), for R rows of 2,000 characters: [t] R steps;
+      // LOWER R + R + 16 * 2000R; UPPER R + 32,002R + 32,000R; LEN R + 64,003R + 2000R, and the
+      // 8R its results hold: 66,012R a column, 660,120R for ten. The tenth goes over.
       const costly = (rows: number) => ({
         columns: [
           { id: 't' },
@@ -461,8 +462,8 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         ],
         data: list(rows, () => ({ t: 'x'.repeat(2000) })),
       });
-      cap('work', 1663, costly, 'columns[1].formula');
-      // The same formulas over short text cost a thousandth of that.
+      cap('work', 151, costly, 'columns[10].formula');
+      // The same formulas over short text cost a hundredth of that.
       expect(
         rejection(grid({ ...base, ...costly(5000), data: list(5000, () => ({ t: 'abc' })) })),
       ).to.equal('');
@@ -471,9 +472,73 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         ...costly(1),
         data: { columns: { t: list(rows, () => 'x'.repeat(2000)) } },
       });
-      cap('work, columnar', 1663, columnar, 'columns[1].formula');
-      // Text joined end to end and read again is what costs most: two rows are too many.
-      const joined = (rows: number) => ({
+      cap('work, columnar', 151, columnar, 'columns[10].formula');
+      // Text written in the formula is read like text of the rows: one step, the 16 * 900 of
+      // UPPER, the 900 LEN reads and the 8 it gives make 15,311R a column with their calls.
+      const written = (rows: number) => ({
+        columns: [
+          { id: 't' },
+          ...list(64, (index) => ({
+            id: `c${index}`,
+            formula: `LEN(UPPER("${'x'.repeat(900)}"))`,
+          })),
+        ],
+        data: list(rows, () => ({ t: 'abc' })),
+      });
+      cap('work on text of the formula', 102, written, 'columns[64].formula');
+      // A number in a text column is as long as it is written: 18 characters here, not 8.
+      // CONCAT of fifty: R + 50 * (R + 18R) and the 900R it gives, 1,851R a column; with
+      // numbers of 8 digits 851R. Twenty columns over 5,000 rows.
+      const numbers = (value: number) =>
+        rejection(
+          grid({
+            ...base,
+            columns: [
+              { id: 't' },
+              ...list(20, (index) => ({
+                id: `c${index}`,
+                formula: `CONCAT(${list(50, () => '[t]').join(',')})`,
+              })),
+            ],
+            data: list(5000, () => ({ t: value })),
+          }),
+        );
+      expect(numbers(12345678)).to.equal('');
+      expect(numbers(0.1234567890123456)).to.equal(`limit-exceeded ${at('columns[11].formula')}`);
+    });
+
+    it('bounds what one row of a formula costs, as the grid does', () => {
+      // One row: [long] is 32,000 characters. Every UPPER reads them at 16 steps each, so
+      // four of them and LEN take 4 * 512,001 + 1 + 32,001 = 2,080,006 steps, and five
+      // 2,592,007: over the 2,097,152 the grid computes for one row. All rows together stay
+      // far below the budget of a document.
+      const nested = (count: number) => ({
+        columns: [
+          { id: 't' },
+          { id: 'long', type: 'text', formula: `CONCAT(${list(16, () => '[t]').join(',')})` },
+          { id: 'deep', formula: `LEN(${'UPPER('.repeat(count)}[long]${')'.repeat(count)})` },
+        ],
+        data: [{ t: 'x'.repeat(2000) }],
+      });
+      cap('case changes in one row', 4, nested, 'columns[2].formula');
+      // A formula gives numbers unless its column says text, and a number is read as 8
+      // characters: without the type, [long] is cheap to read however often.
+      const untyped = nested(40);
+      expect(
+        rejection(
+          grid({ ...base, ...untyped, columns: untyped.columns.map(({ type: _type, ...c }) => c) }),
+        ),
+      ).to.equal('');
+      // The message names the bound that was passed.
+      const result = validateAgentUi(grid({ ...base, ...nested(5) }));
+      expect(result.ok ? '' : result.issues[0].message).to.match(
+        /^One row of a calculated column takes at most 2,097,152 steps .* about 2,592,007 /,
+      );
+    });
+
+    it('measures a document without rows for the rows an application may assign', () => {
+      // It is measured for the 5,000 rows a document could carry, with text 64 characters long.
+      const joined = {
         columns: [
           { id: 't' },
           { id: 'long', type: 'text', formula: `CONCAT(${list(16, () => '[t]').join(',')})` },
@@ -482,14 +547,13 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
             formula: `LEN(${'UPPER('.repeat(40)}[long]${')'.repeat(40)})`,
           })),
         ],
-        data: list(rows, () => ({ t: 'x'.repeat(2000) })),
-      });
-      cap('work on joined text', 1, joined, 'columns[2].formula');
-
-      // A document without rows gets them from the application. It is measured for the 5,000
-      // rows a document could carry, with text 64 characters long.
-      expect(rejection(grid({ ariaLabel: 'Later', ...joined(0) }))).to.equal(
+      };
+      const result = validateAgentUi(grid({ ariaLabel: 'Later', ...joined }));
+      expect(result.ok ? [] : result.issues.map((issue) => `${issue.code} ${issue.path}`)).to.eql([
         `limit-exceeded ${at('columns[2].formula')}`,
+      ]);
+      expect(result.ok ? '' : result.issues[0].message).to.match(
+        /at most 100,000,000 steps over all its rows .* for 5,000 rows the application may assign/,
       );
       const later = (count: number, typed: boolean) =>
         rejection(
@@ -504,8 +568,10 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         );
       expect(later(64, true)).to.equal('');
       expect(later(64, false)).to.equal('');
-      // [price] 1, [qty] 1, * 1 + 2 + 128, 1.2 1, * 1 + 132 + 16, the result 8: 290 a row and
-      // column when the columns may hold text, 66 when they hold numbers.
+      // A sum of [a], R being 5,000 rows. When [a] may hold text of 64 characters: the first
+      // "+" is R + 65R + 65R, every further one R + 8R + 65R more, and the result holds 8R:
+      // 287R a column for four parts, 361R for five. Sixty-four columns of four fit; of five,
+      // the fifty-sixth goes over. When [a] holds numbers, five parts are 81R a column.
       const wide = (parts: number, typed: boolean) =>
         rejection(
           grid({
@@ -519,8 +585,13 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
             ],
           }),
         );
-      expect(wide(5, false)).to.equal(`limit-exceeded ${at('columns[1].formula')}`);
+      expect(wide(4, false)).to.equal('');
+      expect(wide(5, false)).to.equal(`limit-exceeded ${at('columns[56].formula')}`);
       expect(wide(5, true)).to.equal('');
+      // Arithmetic on numbers has room: 16 values and their 15 operators in each of the 64
+      // columns over 5,000 rows fit (279R a column), 18 values do not (315R).
+      expect(wide(16, true)).to.equal('');
+      expect(wide(18, true)).to.equal(`limit-exceeded ${at('columns[64].formula')}`);
     });
 
     it('refuses what is not a formula, unknown names and circles', () => {

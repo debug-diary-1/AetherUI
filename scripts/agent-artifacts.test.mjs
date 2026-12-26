@@ -650,9 +650,31 @@ test("third-wave limits for agent documents are the grid's, or lower where a doc
     maxColumns: 64,
     maxDepth: 16,
     maxWork: 100_000_000,
+    maxRowWork: 2_097_152,
     assumedRows: 5000,
     assumedTextLength: 64,
   });
+  // What a formula costs is estimated by one text in two packages: the grid's, carried word
+  // for word by the validator, which holds documents against the bounds named in it.
+  const cost = await source('formula-cost.ts');
+  assert.equal(
+    cost,
+    await readFile(new URL('../packages/agent/src/formula-cost.ts', import.meta.url), 'utf8'),
+    'packages/grid/src/internal/formula-cost.ts and packages/agent/src/formula-cost.ts differ',
+  );
+  assert.equal(limits.maxFormulaWork, constant(cost, 'DOCUMENT_FORMULA_STEPS'));
+  assert.equal(limits.maxFormulaRowWork, constant(cost, 'GRID_FORMULA_ROW_STEPS'));
+  // The budget of a document is below every bound of the grid: each column counts its steps
+  // and the text it holds, so a document within its budget is within the grid's work and text.
+  assert.ok(limits.maxFormulaWork < constant(cost, 'GRID_FORMULA_STEPS'));
+  assert.ok(limits.maxFormulaWork < constant(cost, 'GRID_FORMULA_TEXT'));
+  // The validator sorts the functions into the kinds of the estimate as the grid does.
+  const kinds = (text) =>
+    ['SAME_LENGTH', 'CASES', 'PICKS', 'DATES'].map(
+      (name) => text.match(new RegExp(`^const ${name} = new Set\\(.*$`, 'm'))?.[0],
+    );
+  assert.deepEqual(kinds(check), kinds(await source('formula.ts')));
+  assert.ok(kinds(check).every((line) => typeof line === 'string'));
   const formula = grid.properties.find((property) => property.name === 'columns').schema.items
     .properties.formula;
   assert.equal(formula['x-formula'], true);
@@ -1147,6 +1169,7 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
         maxColumns: 4,
         maxDepth: 2,
         maxWork: 1000,
+        maxRowWork: 100,
         assumedRows: 10,
         assumedTextLength: 8,
       },

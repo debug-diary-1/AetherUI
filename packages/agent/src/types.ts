@@ -225,15 +225,17 @@ export interface AgentUiColumnRules {
    * Calculated columns: `key` holds a formula that names other columns in brackets. A formula
    * must be readable, name columns of the document, and not lead back to its own column. At
    * most `maxColumns` columns are calculated and at most `maxDepth` build on one another.
-   * `maxWork` bounds what they cost over all rows of the document: per row, every value,
-   * operator and call of every formula plus the length of the text it reads. A document that
-   * carries no rows is measured for `assumedRows` rows whose text is `assumedTextLength` long.
+   * `maxWork` bounds the steps they cost over all rows of the document, and `maxRowWork` the
+   * steps one row of one column may take, both by the component's own estimate of what a
+   * formula costs (`formula-cost.ts`, the same file in the grid). A document that carries no
+   * rows is measured for `assumedRows` rows whose text is `assumedTextLength` long.
    */
   readonly formulas?: {
     readonly key: string;
     readonly maxColumns: number;
     readonly maxDepth: number;
     readonly maxWork: number;
+    readonly maxRowWork: number;
     readonly assumedRows: number;
     readonly assumedTextLength: number;
   };

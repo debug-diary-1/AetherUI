@@ -27,11 +27,11 @@ export const validatorOnlyRules = [
   },
   {
     id: 'formulas',
-    rule: 'Text marked "x-formula" is a formula of the grid\'s formula language (numbers, text in quotes, column ids in brackets, + - * / and comparisons, AND, OR, NOT and its listed functions): at most 500 values, operators and calls, nested at most 48 deep, 50 arguments to a function. Its column ids are columns of the same grid; calculated columns do not refer to each other in a circle, build on one another at most 16 deep, and number at most 64.',
+    rule: 'Text marked "x-formula" is a formula of the grid\'s formula language (numbers, text in quotes, column ids in brackets, + - * / and comparisons, AND, OR, NOT and its listed functions): at most 500 values, operators and calls, nested at most 48 deep, 50 arguments to a function. Its column ids are columns of the same grid; calculated columns do not refer to each other in a circle, build on one another at most 16 deep, and number at most 64. By the estimate the grid makes of what a formula costs, all of them take at most 100,000,000 steps over the rows of the document and one row of one column at most 2,097,152.',
     matches: (issue) =>
       /\.formula$/.test(issue.path) &&
       ['invalid-property', 'limit-exceeded', 'unknown-reference'].includes(issue.code) &&
-      /^(?:No column has the id |The formula |A formula has at most |[A-Z]+ has too few or too many arguments|A function has too few|Calculated columns refer |At most \d+ calculated columns |A document has at most \d+ calculated columns)/.test(
+      /^(?:No column has the id |The formula |A formula has at most |[A-Z]+ has too few or too many arguments|A function has too few|Calculated columns refer |At most \d+ calculated columns |A document has at most \d+ calculated columns|The calculated columns of a document |One row of a calculated column )/.test(
         issue.message,
       ),
   },
