@@ -11,6 +11,7 @@ import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridColumn, AeGridFindEventDetail } from '../src/index';
 import { SCHEMES, accessibleNode, contrast, resetScheme, scan, useScheme } from './accessibility';
 import { mount, people, peopleColumns, press, root, viewport } from './helpers';
+import { keyPress, mouseClick, pause, touchEnd, touchStart } from './input';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -471,6 +472,228 @@ describe('ae-grid evaluation fixes: the searchable dropdown', () => {
     press(grid, 'Escape');
     press(grid, 'Enter');
     expect(data[0].tags).to.deep.equal(['DK', 'CH', 'SE']);
+  });
+});
+
+/**
+ * Choosing with the pointer. The keyboard tests above cannot tell whether a choice can still be
+ * pressed: the names, the selected marking and the filter pass all changed what an option
+ * element is, and a press goes through the browser's hit test, the focus and the click that
+ * follows. These go through the browser's input, as a person's press does.
+ */
+describe('ae-grid evaluation fixes: the searchable dropdown with the pointer', () => {
+  const CURRENCIES = [
+    { value: 'Norway', description: 'NOK', group: 'Nordic', tone: 'info' },
+    { value: 'Sweden', description: 'SEK', group: 'Nordic', tone: 'info' },
+    { value: 'Germany', description: 'EUR', group: 'Central', tone: 'positive' },
+    { value: 'Austria', description: 'EUR', group: 'Central', tone: 'positive' },
+  ];
+  interface Task {
+    id: string;
+    plain: string;
+    country: string;
+    tags: string[];
+  }
+  const tasks = (): Task[] => [
+    { id: 'a', plain: 'Norway', country: 'Norway', tags: [] },
+    { id: 'b', plain: 'Germany', country: 'Germany', tags: ['red'] },
+    { id: 'c', plain: 'Sweden', country: 'Sweden', tags: [] },
+  ];
+  const mountTasks = (data: Task[]) =>
+    mount(
+      {
+        columns: [
+          { id: 'id', header: 'ID', width: 60 },
+          {
+            id: 'plain',
+            header: 'Plain',
+            width: 130,
+            editable: true,
+            editor: { kind: 'richSelect', required: true, options: CURRENCIES.map((c) => c.value) },
+          },
+          {
+            id: 'country',
+            header: 'Country',
+            width: 130,
+            editable: true,
+            editor: { kind: 'richSelect', required: true, options: CURRENCIES as never },
+          },
+          {
+            id: 'tags',
+            header: 'Tags',
+            width: 200,
+            editable: true,
+            editor: { kind: 'richSelect', multiple: true, options: ['red', 'green', 'blue'] },
+          },
+        ] as AeGridColumn[],
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+      },
+      { width: 700, height: 420 },
+    );
+  const editing = (grid: AeGrid) => root(grid).querySelector('[part="editor"]') !== null;
+  /** Type into the editor with real key presses, replacing what it holds. */
+  async function retype(text: string): Promise<void> {
+    await keyPress('Control+a');
+    for (const key of text) await keyPress(key);
+  }
+  const optionNamed = (grid: AeGrid, label: string) =>
+    options(grid).find(
+      (option) => option.querySelector('.editor-option-label')?.textContent === label,
+    ) as HTMLElement;
+  /** A real press of the mouse button in the middle of an element, or `inset` from its start. */
+  async function pressOn(element: HTMLElement, inset?: number): Promise<void> {
+    const rect = element.getBoundingClientRect();
+    await mouseClick(rect.left + (inset ?? rect.width / 2), rect.top + rect.height / 2);
+  }
+
+  it('takes the choice that is pressed after a typed search', async () => {
+    const data = tasks();
+    const grid = await mountTasks(data);
+    grid.startEditing(1, 'plain');
+    await retype('aus');
+    expect(labels(grid)).to.deep.equal(['Austria']);
+    await pressOn(optionNamed(grid, 'Austria'));
+    await grid.whenIdle();
+    expect(data.map((row) => row.plain)).to.deep.equal(['Norway', 'Austria', 'Sweden']);
+    expect(editing(grid)).to.equal(false);
+  });
+
+  it('takes a pressed choice that has a description and a group, wherever it is pressed', async () => {
+    const data = tasks();
+    const grid = await mountTasks(data);
+    // In the middle, which is the second text.
+    grid.startEditing(1, 'country');
+    await retype('aus');
+    expect(labels(grid)).to.deep.equal(['Austria']);
+    const middle = optionNamed(grid, 'Austria');
+    const rect = middle.getBoundingClientRect();
+    const hit = root(grid).elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    expect(hit?.className).to.equal('editor-option-description');
+    await pressOn(middle);
+    await grid.whenIdle();
+    expect(data.map((row) => row.country)).to.deep.equal(['Norway', 'Austria', 'Sweden']);
+    expect(editing(grid)).to.equal(false);
+    // On the label, in a list that was opened and not searched.
+    grid.startEditing(2, 'country');
+    await keyPress('Alt+ArrowDown');
+    expect(labels(grid).length).to.equal(4);
+    await pressOn(optionNamed(grid, 'Norway').querySelector('.editor-option-label') as HTMLElement);
+    await grid.whenIdle();
+    expect(data.map((row) => row.country)).to.deep.equal(['Norway', 'Austria', 'Norway']);
+    expect(editing(grid)).to.equal(false);
+  });
+
+  it('adds and removes pressed choices of several values, and keeps the list open', async () => {
+    const data = tasks();
+    const grid = await mountTasks(data);
+    grid.startEditing(1, 'tags');
+    await retype('gr');
+    expect(labels(grid)).to.deep.equal(['green']);
+    await pressOn(optionNamed(grid, 'green'));
+    // Still editing, the search is over, and the list shows what is chosen.
+    expect(editing(grid)).to.equal(true);
+    expect(input(grid).value).to.equal('');
+    expect(root(grid).activeElement ?? document.activeElement).to.equal(input(grid));
+    expect(labels(grid)).to.deep.equal(['red', 'green', 'blue']);
+    expect(await selectedLabels(grid)).to.deep.equal(['red', 'green']);
+    await pressOn(optionNamed(grid, 'blue'));
+    await pressOn(optionNamed(grid, 'red'));
+    expect(await selectedLabels(grid)).to.deep.equal(['green', 'blue']);
+    expect(data[1].tags).to.deep.equal(['red']);
+    // A press elsewhere commits.
+    await pressOn(grid.getCellElement(0, 'id') as HTMLElement);
+    await grid.whenIdle();
+    expect(editing(grid)).to.equal(false);
+    expect(data[1].tags).to.deep.equal(['green', 'blue']);
+  });
+
+  it('takes the choice that is pressed while a long search is still running, and after it', async () => {
+    const long = (i: number) => `Choice ${i} ${'lorem ipsum dolor '.repeat(14)}Marker${i}X end`;
+    const choices: Array<{ value: number; label: string }> = [];
+    for (let i = 0; i < 3000; i++) choices.push({ value: i, label: long(i) });
+    const data = [
+      { id: 'a', pick: null as number | null },
+      { id: 'b', pick: null as number | null },
+    ];
+    const grid = await mount(
+      {
+        columns: [
+          { id: 'id', header: 'ID', width: 60 },
+          {
+            id: 'pick',
+            header: 'Pick',
+            width: 300,
+            editable: true,
+            editor: { kind: 'richSelect', options: choices as never },
+          },
+        ] as AeGridColumn[],
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+      },
+      { width: 700, height: 420 },
+    );
+    // After: the pass went on in later tasks and is over when the button goes down.
+    grid.startEditing(0, 'pick');
+    const real = performance.now;
+    let clock = 0;
+    performance.now = () => (clock += 20);
+    try {
+      type(grid, 'marker12');
+      expect(listbox(grid).getAttribute('aria-busy')).to.equal('true');
+      await grid.whenIdle();
+    } finally {
+      performance.now = real;
+    }
+    expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('111');
+    await pressOn(options(grid)[1], 30);
+    await grid.whenIdle();
+    // Marker12X, then Marker120X.
+    expect(data[0].pick).to.equal(120);
+    expect(editing(grid)).to.equal(false);
+
+    // While: the list still shows the choices of the search before, and the one that is
+    // pressed is the one that is taken. (The events of a press, dispatched here: a press
+    // through the browser arrives when the pass is long over.)
+    grid.startEditing(1, 'pick');
+    type(grid, 'marker29');
+    expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('111');
+    performance.now = () => (clock += 20);
+    try {
+      type(grid, 'marker12');
+      expect(listbox(grid).getAttribute('aria-busy')).to.equal('true');
+      const shown = options(grid)[1];
+      expect(shown.querySelector('.editor-option-label')?.textContent).to.equal(
+        long(290).slice(0, 200),
+      );
+      for (const name of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+        const Kind = name.startsWith('pointer') ? PointerEvent : MouseEvent;
+        shown.dispatchEvent(new Kind(name, { bubbles: true, composed: true, cancelable: true }));
+      }
+      await grid.whenIdle();
+    } finally {
+      performance.now = real;
+    }
+    expect(data[1].pick).to.equal(290);
+    expect(editing(grid)).to.equal(false);
+  });
+
+  it('takes the choice that is tapped', async () => {
+    const data = tasks();
+    const grid = await mountTasks(data);
+    grid.startEditing(1, 'country');
+    type(grid, 'aus');
+    expect(labels(grid)).to.deep.equal(['Austria']);
+    const rect = optionNamed(grid, 'Austria').getBoundingClientRect();
+    await touchStart(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    await pause(40);
+    await touchEnd();
+    for (let i = 0; i < 100 && editing(grid); i++) await pause(10);
+    await grid.whenIdle();
+    expect(data.map((row) => row.country)).to.deep.equal(['Norway', 'Austria', 'Sweden']);
+    expect(editing(grid)).to.equal(false);
   });
 });
 
