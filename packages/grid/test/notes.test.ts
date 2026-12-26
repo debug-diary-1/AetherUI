@@ -663,6 +663,44 @@ describe('ae-grid notes', () => {
       expect((await grid.copy()).text).to.equal(copied.text);
     });
 
+    it('shares cells with find marks and the context menu', async () => {
+      const data = people(40);
+      const grid = await mount({ columns, data, rowId: 'id', cellSelection: 'range' });
+      const row = data.findIndex((entry) => entry.city === 'Oslo');
+      grid.notes = [{ rowId: data[row].id, columnId: 'city', text: 'Head office' }];
+      grid.focusCell(row, 'id');
+      grid.openFind();
+      const field = root(grid).querySelector('[part~="find-input"]') as HTMLInputElement;
+      field.value = 'oslo';
+      field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      await grid.whenIdle();
+      // The match is the cell with the note: marks, marker and description live side by side.
+      expect(grid.activeCell?.rowIndex).to.equal(row);
+      const target = cellAt(grid, row, 'city');
+      expect(target.querySelector('[part~="find-current"]')?.textContent).to.equal('Oslo');
+      expect(target.querySelector('[part="note-marker"]')).to.not.equal(null);
+      expect(target.getAttribute('aria-description')).to.equal('Note: Head office');
+      expect(target.textContent).to.equal('Oslo');
+      // The menu opens on it with the find bar still there, and shows the note.
+      await openMenu(grid, row, 'city');
+      expect(root(grid).querySelector('[part~="find-bar"]')).to.not.equal(null);
+      await expect(grid).to.be.accessible();
+      choose(grid, 'Show note');
+      await grid.whenIdle();
+      expect(target.contains(note(grid))).to.equal(true);
+      await expect(grid).to.be.accessible();
+      // Escape from the cell: the note first, then the find bar; the marks go with the bar.
+      expect(root(grid).activeElement === target).to.equal(true);
+      press(grid, 'Escape');
+      expect(note(grid)).to.equal(null);
+      expect(root(grid).querySelector('[part~="find-bar"]')).to.not.equal(null);
+      press(grid, 'Escape');
+      expect(root(grid).querySelector('[part~="find-bar"]')).to.equal(null);
+      expect(target.querySelector('mark')).to.equal(null);
+      expect(target.querySelector('[part="note-marker"]')).to.not.equal(null);
+      expect(target.textContent).to.equal('Oslo');
+    });
+
     it('works again after the grid was removed and put back, and fires once', async () => {
       const grid = await mount({ columns, data: people(30), rowId: 'id', editMode: 'apply' });
       grid.notes = notesFor();
