@@ -136,6 +136,9 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       import { validateAgentUi } from '@aetherui-kit/agent';
       assert.equal(typeof createAetherUiMcpServer, 'function');
       assert.equal(validateAgentUi({version: '1', root: {component: 'ae-alert'}}).ok, true);
+      const grid = (props) => ({version: '1', root: {component: 'ae-grid', props}});
+      assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], data: [{name: 'Ada'}]})).ok, true);
+      assert.equal(validateAgentUi(grid({columns: [{id: 'name', cellRenderer: 'x => x'}]})).ok, false);
     `,
     ],
     { cwd: directory, stdio: 'pipe' },
@@ -174,6 +177,43 @@ test('the README agent example renders a registered alert', async (t) => {
   await expect(page.getByRole('navigation')).toHaveText('Host navigation');
   await expect(page.locator('ae-alert')).toHaveText('Saved.');
   assert.equal(await page.locator('ae-alert').evaluate((element) => !!element.shadowRoot), true);
+});
+
+test('the agent README grid example renders a validated grid from packed tarballs', async (t) => {
+  const readme = await readFile(join(root, 'packages/agent/README.md'), 'utf8');
+  const example = readme.match(/## Data grids[\s\S]*?```ts\n([\s\S]*?)```/)?.[1];
+  assert.ok(example, 'missing agent README grid example');
+  const page = await consumer(
+    t,
+    `const showSale = (rowId: number) => { (window as any).shownSale = rowId; };
+    ${example}
+    import { validateAgentUi } from '@aetherui-kit/agent';
+    (window as any).oversized = validateAgentUi({
+      version: '1',
+      root: {
+        component: 'ae-grid',
+        props: { columns: [{ id: 'n' }], data: Array.from({ length: 5001 }, (_, n) => ({ n })) },
+      },
+    });`,
+  );
+  const grid = page.getByRole('grid', { name: 'Sales by region' });
+  await expect(grid).toHaveAttribute('aria-rowcount', '3');
+  await expect(grid.getByRole('columnheader')).toHaveText([/^Order/, /^Region/, /^Amount/]);
+  // Sorted by amount, largest first; currency formatting comes from the column description.
+  const first = page.locator('ae-grid [role="row"][aria-rowindex="2"] [role="gridcell"]');
+  await expect(first).toHaveText(['1001', 'North', '$18,400.00']);
+  await first.nth(1).click();
+  await expect.poll(() => page.evaluate(() => window.shownSale)).toBe(1001);
+  assert.deepEqual(await page.evaluate(() => window.oversized), {
+    ok: false,
+    issues: [
+      {
+        path: '$.root.props.data',
+        code: 'limit-exceeded',
+        message: 'List must have at most 5000 items.',
+      },
+    ],
+  });
 });
 
 test('core registration remains usable when two independent bundles load all components', async (t) => {

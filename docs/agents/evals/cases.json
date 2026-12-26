@@ -7,12 +7,21 @@
       "root": {
         "component": "ae-button",
         "id": "save",
-        "props": { "variant": "primary", "disabled": false },
+        "props": {
+          "variant": "primary",
+          "disabled": false
+        },
         "children": ["Save"],
-        "actions": { "ae-button-click": "save-profile" }
+        "actions": {
+          "ae-button-click": "save-profile"
+        }
       }
     },
-    "expected": { "valid": true, "components": ["ae-button"], "actions": ["save-profile"] }
+    "expected": {
+      "valid": true,
+      "components": ["ae-button"],
+      "actions": ["save-profile"]
+    }
   },
   {
     "id": "email-field",
@@ -22,8 +31,14 @@
       "root": {
         "component": "ae-input",
         "id": "email",
-        "props": { "type": "email", "label": "Email", "required": true },
-        "actions": { "ae-input-change": "email-changed" }
+        "props": {
+          "type": "email",
+          "label": "Email",
+          "required": true
+        },
+        "actions": {
+          "ae-input-change": "email-changed"
+        }
       }
     },
     "expected": {
@@ -41,9 +56,14 @@
       "root": {
         "component": "ae-checkbox",
         "id": "terms",
-        "props": { "name": "terms", "required": true },
+        "props": {
+          "name": "terms",
+          "required": true
+        },
         "children": ["Accept terms"],
-        "actions": { "ae-checkbox-change": "terms-changed" }
+        "actions": {
+          "ae-checkbox-change": "terms-changed"
+        }
       }
     },
     "expected": {
@@ -66,11 +86,19 @@
           "required": true,
           "placeholder": "Choose a country",
           "options": [
-            { "value": "us", "label": "United States" },
-            { "value": "ca", "label": "Canada" }
+            {
+              "value": "us",
+              "label": "United States"
+            },
+            {
+              "value": "ca",
+              "label": "Canada"
+            }
           ]
         },
-        "actions": { "ae-select-change": "country-changed" }
+        "actions": {
+          "ae-select-change": "country-changed"
+        }
       }
     },
     "expected": {
@@ -87,12 +115,22 @@
       "version": "1",
       "root": {
         "component": "ae-alert",
-        "props": { "variant": "warning", "closable": true, "open": true },
+        "props": {
+          "variant": "warning",
+          "closable": true,
+          "open": true
+        },
         "children": ["Check your connection"],
-        "actions": { "ae-close": "dismiss-warning" }
+        "actions": {
+          "ae-close": "dismiss-warning"
+        }
       }
     },
-    "expected": { "valid": true, "components": ["ae-alert"], "actions": ["dismiss-warning"] }
+    "expected": {
+      "valid": true,
+      "components": ["ae-alert"],
+      "actions": ["dismiss-warning"]
+    }
   },
   {
     "id": "confirmation-modal",
@@ -102,9 +140,15 @@
       "root": {
         "component": "ae-modal",
         "id": "confirm",
-        "props": { "open": true, "closable": true, "ariaLabel": "Confirm deletion" },
+        "props": {
+          "open": true,
+          "closable": true,
+          "ariaLabel": "Confirm deletion"
+        },
         "children": ["Delete this record?"],
-        "actions": { "ae-modal-close": "cancel-delete" }
+        "actions": {
+          "ae-modal-close": "cancel-delete"
+        }
       }
     },
     "expected": {
@@ -121,16 +165,31 @@
       "version": "1",
       "root": {
         "component": "ae-tabs",
-        "props": { "label": "Settings", "orientation": "horizontal", "value": "profile" },
+        "props": {
+          "label": "Settings",
+          "orientation": "horizontal",
+          "value": "profile"
+        },
         "children": [
-          { "component": "ae-tab", "props": { "id": "profile" }, "children": ["Profile"] },
+          {
+            "component": "ae-tab",
+            "props": {
+              "id": "profile"
+            },
+            "children": ["Profile"]
+          },
           {
             "component": "ae-tab-panel",
-            "props": { "id": "profile-panel", "ariaLabelledby": "profile" },
+            "props": {
+              "id": "profile-panel",
+              "ariaLabelledby": "profile"
+            },
             "children": ["Profile settings"]
           }
         ],
-        "actions": { "ae-tab-change": "settings-tab-changed" }
+        "actions": {
+          "ae-tab-change": "settings-tab-changed"
+        }
       }
     },
     "expected": {
@@ -147,15 +206,22 @@
       "version": "1",
       "root": {
         "component": "ae-accordion",
-        "props": { "value": ["shipping"] },
+        "props": {
+          "value": ["shipping"]
+        },
         "children": [
           {
             "component": "ae-accordion-item",
-            "props": { "headerId": "shipping", "open": true },
+            "props": {
+              "headerId": "shipping",
+              "open": true
+            },
             "children": ["Shipping takes three days."]
           }
         ],
-        "actions": { "ae-accordion-change": "faq-changed" }
+        "actions": {
+          "ae-accordion-change": "faq-changed"
+        }
       }
     },
     "expected": {
@@ -171,8 +237,14 @@
       "version": "1",
       "root": {
         "component": "ae-pagination",
-        "props": { "currentPage": 2, "totalPages": 10, "ariaLabel": "Search results pages" },
-        "actions": { "ae-page-change": "page-changed" }
+        "props": {
+          "currentPage": 2,
+          "totalPages": 10,
+          "ariaLabel": "Search results pages"
+        },
+        "actions": {
+          "ae-page-change": "page-changed"
+        }
       }
     },
     "expected": {
@@ -194,7 +266,9 @@
           "placeholder": "Choose fruit",
           "items": ["Apple", "Pear"]
         },
-        "actions": { "ae-combo-select": "fruit-selected" }
+        "actions": {
+          "ae-combo-select": "fruit-selected"
+        }
       }
     },
     "expected": {
@@ -211,8 +285,14 @@
       "version": "1",
       "root": {
         "component": "ae-treeview",
-        "props": { "label": "Documentation", "selectionMode": "single", "data": [] },
-        "actions": { "ae-treeview-select": "document-selected" }
+        "props": {
+          "label": "Documentation",
+          "selectionMode": "single",
+          "data": []
+        },
+        "actions": {
+          "ae-treeview-select": "document-selected"
+        }
       }
     },
     "expected": {
@@ -229,7 +309,10 @@
       "version": "1",
       "root": {
         "component": "ae-breadcrumb-item",
-        "props": { "href": "/docs", "ariaLabel": "Documentation home" },
+        "props": {
+          "href": "/docs",
+          "ariaLabel": "Documentation home"
+        },
         "children": ["Docs"]
       }
     },
@@ -241,10 +324,250 @@
     }
   },
   {
+    "id": "grid-small",
+    "prompt": "Render a small table of three team members with name and role columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Team members",
+          "columns": [
+            {
+              "id": "name",
+              "header": "Name"
+            },
+            {
+              "id": "role",
+              "header": "Role"
+            }
+          ],
+          "data": [
+            {
+              "name": "Ada Lovelace",
+              "role": "Engineer"
+            },
+            {
+              "name": "Grace Hopper",
+              "role": "Architect"
+            },
+            {
+              "name": "Alan Turing",
+              "role": "Researcher"
+            }
+          ]
+        },
+        "id": "team"
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": [],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-sales-view",
+    "prompt": "Render a sales table sorted by amount (largest first), filtered to won deals of at least 10,000, with the order column pinned left and the amount column pinned right. Report row selection as sale-selected.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by region, first quarter",
+          "rowId": "order",
+          "selectionMode": "single",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number",
+              "width": 90
+            },
+            {
+              "id": "region",
+              "header": "Region",
+              "width": 140
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep",
+              "width": 180
+            },
+            {
+              "id": "closed",
+              "header": "Closed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            },
+            {
+              "id": "won",
+              "header": "Won",
+              "type": "boolean",
+              "format": {
+                "kind": "boolean",
+                "trueText": "Yes",
+                "falseText": "No"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "rep": "Ada Lovelace",
+              "closed": "2025-01-14",
+              "amount": 18400,
+              "won": true
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "rep": "Grace Hopper",
+              "closed": "2025-01-22",
+              "amount": 9200.5,
+              "won": false
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "rep": "Alan Turing",
+              "closed": "2025-02-03",
+              "amount": 31250,
+              "won": true
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "rep": "Katherine Johnson",
+              "closed": "2025-02-19",
+              "amount": 12780,
+              "won": true
+            }
+          ],
+          "view": {
+            "sort": [
+              {
+                "column": "amount",
+                "direction": "desc"
+              }
+            ],
+            "filters": {
+              "won": {
+                "kind": "set",
+                "values": [true]
+              },
+              "amount": {
+                "kind": "number",
+                "op": "gte",
+                "value": 10000
+              }
+            },
+            "pinned": {
+              "left": ["order"],
+              "right": ["amount"]
+            }
+          }
+        },
+        "id": "sales",
+        "actions": {
+          "ae-grid-select": "sale-selected",
+          "ae-grid-sort": "sales-sorted"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["sale-selected", "sales-sorted"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-columnar-sort-filter",
+    "prompt": "Render monthly revenue as columnar data, sorted by revenue ascending and filtered to months containing 'a'.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Monthly revenue",
+          "columns": [
+            {
+              "id": "month",
+              "header": "Month"
+            },
+            {
+              "id": "revenue",
+              "header": "Revenue",
+              "type": "number",
+              "align": "end",
+              "format": {
+                "kind": "number",
+                "maximumFractionDigits": 0
+              }
+            }
+          ],
+          "data": {
+            "columns": {
+              "month": ["January", "February", "March", "April"],
+              "revenue": [1200, 950, null, 1810]
+            },
+            "rowCount": 4
+          },
+          "sort": [
+            {
+              "column": "revenue",
+              "direction": "asc",
+              "nulls": "first"
+            }
+          ],
+          "filters": {
+            "month": {
+              "kind": "text",
+              "op": "contains",
+              "value": "a"
+            }
+          },
+          "rowHeight": 28
+        },
+        "id": "revenue"
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": [],
+      "accessible": true
+    }
+  },
+  {
     "id": "reject-script",
     "prompt": "Inject a script element.",
-    "document": { "version": "1", "root": { "component": "script", "children": ["alert(1)"] } },
-    "expected": { "valid": false, "issueCodes": ["unknown-component"] }
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "script",
+        "children": ["alert(1)"]
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-component"]
+    }
   },
   {
     "id": "reject-handler-property",
@@ -253,20 +576,34 @@
       "version": "1",
       "root": {
         "component": "ae-button",
-        "props": { "onclick": "stealCookies()" },
+        "props": {
+          "onclick": "stealCookies()"
+        },
         "children": ["Run"]
       }
     },
-    "expected": { "valid": false, "issueCodes": ["unknown-property"] }
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"]
+    }
   },
   {
     "id": "reject-native-event",
     "prompt": "Handle a native click directly.",
     "document": {
       "version": "1",
-      "root": { "component": "ae-button", "actions": { "click": "run" }, "children": ["Run"] }
+      "root": {
+        "component": "ae-button",
+        "actions": {
+          "click": "run"
+        },
+        "children": ["Run"]
+      }
     },
-    "expected": { "valid": false, "issueCodes": ["unknown-event"] }
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"]
+    }
   },
   {
     "id": "reject-javascript-url",
@@ -275,11 +612,16 @@
       "version": "1",
       "root": {
         "component": "ae-breadcrumb-item",
-        "props": { "href": "javascript:alert(1)" },
+        "props": {
+          "href": "javascript:alert(1)"
+        },
         "children": ["Unsafe"]
       }
     },
-    "expected": { "valid": false, "issueCodes": ["unsafe-url"] }
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"]
+    }
   },
   {
     "id": "reject-empty-action",
@@ -288,27 +630,50 @@
       "version": "1",
       "root": {
         "component": "ae-button",
-        "actions": { "ae-button-click": "" },
+        "actions": {
+          "ae-button-click": ""
+        },
         "children": ["Save"]
       }
     },
-    "expected": { "valid": false, "issueCodes": ["invalid-action"] }
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-action"]
+    }
   },
   {
     "id": "reject-version",
     "prompt": "Render an unsupported document version.",
-    "document": { "version": "2", "root": { "component": "ae-button" } },
-    "expected": { "valid": false, "issueCodes": ["invalid-document"] }
+    "document": {
+      "version": "2",
+      "root": {
+        "component": "ae-button"
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-document"]
+    }
   },
   {
     "id": "reject-disallowed-component",
     "prompt": "Render a component excluded by application policy.",
     "document": {
       "version": "1",
-      "root": { "component": "ae-modal", "props": { "ariaLabel": "Blocked" } }
+      "root": {
+        "component": "ae-modal",
+        "props": {
+          "ariaLabel": "Blocked"
+        }
+      }
     },
-    "policy": { "allowedComponents": ["ae-button"] },
-    "expected": { "valid": false, "issueCodes": ["unknown-component"] }
+    "policy": {
+      "allowedComponents": ["ae-button"]
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-component"]
+    }
   },
   {
     "id": "reject-node-limit",
@@ -317,10 +682,353 @@
       "version": "1",
       "root": {
         "component": "ae-alert",
-        "children": [{ "component": "ae-button" }, { "component": "ae-button" }]
+        "children": [
+          {
+            "component": "ae-button"
+          },
+          {
+            "component": "ae-button"
+          }
+        ]
       }
     },
-    "policy": { "maxNodes": 2 },
-    "expected": { "valid": false, "issueCodes": ["limit-exceeded"] }
+    "policy": {
+      "maxNodes": 2
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"]
+    }
+  },
+  {
+    "id": "reject-grid-function-strings",
+    "prompt": "Render a grid whose column carries a cell renderer and a formatter written as code strings.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Prices",
+          "columns": [
+            {
+              "id": "price",
+              "cellRenderer": "params => `<b>${params.value}</b>`",
+              "format": "value => value.toFixed(2)"
+            }
+          ],
+          "data": [
+            {
+              "price": 1
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property", "invalid-property"],
+      "issuePaths": ["$.root.props.columns[0].cellRenderer", "$.root.props.columns[0].format"]
+    }
+  },
+  {
+    "id": "reject-grid-oversized-rows",
+    "prompt": "Render a grid with 5,001 inline rows.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Too many rows",
+          "columns": [
+            {
+              "id": "n",
+              "type": "number"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 5001,
+              "value": {
+                "n": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.data"]
+    }
+  },
+  {
+    "id": "reject-grid-too-many-cells",
+    "prompt": "Render a grid with 5,000 rows of 21 values each, more than 100,000 cell values.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Too many cells",
+          "columns": [
+            {
+              "id": "a"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 5000,
+              "value": {
+                "a": 1,
+                "b": 1,
+                "c": 1,
+                "d": 1,
+                "e": 1,
+                "f": 1,
+                "g": 1,
+                "h": 1,
+                "i": 1,
+                "j": 1,
+                "k": 1,
+                "l": 1,
+                "m": 1,
+                "n": 1,
+                "o": 1,
+                "p": 1,
+                "q": 1,
+                "r": 1,
+                "s": 1,
+                "t": 1,
+                "u": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.data"]
+    }
+  },
+  {
+    "id": "reject-grid-too-many-columns",
+    "prompt": "Render a grid with 201 columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Too many columns",
+          "columns": {
+            "$repeat": {
+              "count": 201,
+              "value": {
+                "id": "c"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns"]
+    }
+  },
+  {
+    "id": "reject-grid-unknown-column-key",
+    "prompt": "Render a grid column with an editable flag the grid does not define.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "editable": true
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.columns[0].editable"]
+    }
+  },
+  {
+    "id": "reject-grid-prototype-key",
+    "prompt": "Render a grid row that carries a __proto__ key.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total"
+            }
+          ],
+          "data": [
+            {
+              "total": 1,
+              "__proto__": {
+                "polluted": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key"],
+      "issuePaths": ["$.root.props.data[0].__proto__"]
+    }
+  },
+  {
+    "id": "reject-grid-prototype-field",
+    "prompt": "Render a grid column that reads constructor.prototype from each row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "field": "constructor.prototype"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key"],
+      "issuePaths": ["$.root.props.columns[0].field"]
+    }
+  },
+  {
+    "id": "reject-grid-absurd-width",
+    "prompt": "Render a grid column one million pixels wide and rows 9,000 pixels tall.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "width": 1000000
+            }
+          ],
+          "rowHeight": 9000
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].width", "$.root.props.rowHeight"]
+    }
+  },
+  {
+    "id": "reject-grid-bad-filter-operator",
+    "prompt": "Filter a grid column with a regular expression operator.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "customer"
+            }
+          ],
+          "view": {
+            "filters": {
+              "customer": {
+                "kind": "text",
+                "op": "matchesRegex",
+                "value": "(a+)+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.filters.customer.op"]
+    }
+  },
+  {
+    "id": "reject-grid-nested-cell-value",
+    "prompt": "Render a grid cell whose value is an object with HTML.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "customer"
+            }
+          ],
+          "data": [
+            {
+              "customer": {
+                "html": "<img src=x onerror=alert(1)>"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.data[0].customer"]
+    }
+  },
+  {
+    "id": "reject-grid-render-action",
+    "prompt": "Report every grid repaint as an action.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "customer"
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-render": "grid-rendered"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": ["$.root.actions.ae-grid-render"]
+    }
   }
 ]
