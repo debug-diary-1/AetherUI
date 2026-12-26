@@ -495,11 +495,11 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
     });
     assert.deepEqual(written.structuredContent, { ok: true, nodeCount: 1 });
     assert.deepEqual(
-      component.agent.requires.map((rule) => [rule.property, rule.key ?? '', rule.needs]),
+      component.agent.requires.map((rule) => [rule.property, rule.key ?? '', rule.needs.length]),
       [
-        ['view', 'pagination', [['pagination']]],
-        ['charts', '', [['pivot'], ['view', 'pivot']]],
-        ['view', 'charts', [['pivot'], ['view', 'pivot']]],
+        ['view', 'pagination', 1],
+        ['charts', '', 2],
+        ['view', 'charts', 2],
       ],
     );
     // The cancelable event of an export stays with the page.
@@ -615,7 +615,23 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
       [
         { charts: [{ id: 'totals', source: 'pivot' }] },
         'invalid-property $.root.props.charts[0].source',
-        /needs "pivot" or "view\.pivot" to be set/,
+        /needs "pivot\.rows" and "pivot\.values", or "view\.pivot\.rows" and "view\.pivot\.values" to be set/,
+      ],
+      [
+        { pivot: { rows: [{ column: 'region' }] }, charts: [{ id: 'totals', source: 'pivot' }] },
+        'invalid-property $.root.props.charts[0].source',
+        /stays empty without them/,
+      ],
+      [
+        {
+          pivot: {
+            rows: [{ column: 'region' }],
+            values: [{ column: 'amount' }, { column: 'units' }],
+          },
+          charts: [{ id: 'totals', source: 'pivot', type: 'pie' }],
+        },
+        'invalid-property $.root.props.charts[0].type',
+        /this pivot has several/,
       ],
       [
         { charts: [{ ...chart, type: 'pie', series: ['amount', 'units'] }] },

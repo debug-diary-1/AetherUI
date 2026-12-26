@@ -46,7 +46,7 @@ export const validatorOnlyRules = [
   },
   {
     id: 'charts',
-    rule: 'A grid chart draws one value per series and category: its `series` (for a chart with `source: "pivot"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: "count"`), and a number or date column as the `category` of a scatter chart; a chart with `source: "pivot"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list. `axis: "time"` needs a `category` that names a date column, and `filterByCategory: true` a `category`.',
+    rule: 'A grid chart draws one value per series and category: its `series` (for a chart with `source: "pivot"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: "count"`), and a number or date column as the `category` of a scatter chart; a chart with `source: "pivot"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list; one with `source: "pivot"` that names none needs a pivot with one value and no `columns`. `axis: "time"` needs a `category` that names a date column, and `filterByCategory: true` a `category`.',
     matches: (issue) =>
       /\.charts(?:\[\d+\])?(?:\.[A-Za-z]+(?:\[\d+\])?)?$/.test(issue.path) &&
       ['invalid-property', 'limit-exceeded'].includes(issue.code) &&

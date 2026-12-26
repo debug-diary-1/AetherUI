@@ -1860,27 +1860,28 @@ test('what the grid would ignore without a word is refused in the contract and t
     ['column', 'line', 'area'],
   );
 
-  // What needs something else to be set.
+  // What needs something else to be set. A chart of the pivot needs row groups and values,
+  // both in the pivot that is on display.
+  const pivotShown = [
+    [
+      ['pivot', 'rows'],
+      ['pivot', 'values'],
+    ],
+    [
+      ['view', 'pivot', 'rows'],
+      ['view', 'pivot', 'values'],
+    ],
+  ];
   assert.deepEqual(
     grid.agent.requires.map(({ property, key, where, needs }) => ({ property, key, where, needs })),
     [
-      { property: 'view', key: 'pagination', where: undefined, needs: [['pagination']] },
-      {
-        property: 'charts',
-        key: undefined,
-        where: { source: 'pivot' },
-        needs: [['pivot'], ['view', 'pivot']],
-      },
-      {
-        property: 'view',
-        key: 'charts',
-        where: { source: 'pivot' },
-        needs: [['pivot'], ['view', 'pivot']],
-      },
+      { property: 'view', key: 'pagination', where: undefined, needs: [[['pagination']]] },
+      { property: 'charts', key: undefined, where: { source: 'pivot' }, needs: pivotShown },
+      { property: 'view', key: 'charts', where: { source: 'pivot' }, needs: pivotShown },
     ],
   );
   assert.deepEqual(grid.agent.requires, gridContract.requires);
-  const on = { not: { enum: [false, null] } };
+  const on = { not: { anyOf: [{ enum: [false, null] }, { type: 'array', maxItems: 0 }] } };
   assert.deepEqual(props.allOf[0], {
     anyOf: [
       {
@@ -1895,9 +1896,37 @@ test('what the grid would ignore without a word is refused in the contract and t
     ],
   });
   assert.equal(props.allOf.length, 3);
+  assert.deepEqual(props.allOf[1].anyOf[2], {
+    allOf: [
+      {
+        required: ['view'],
+        properties: {
+          view: {
+            type: 'object',
+            required: ['pivot'],
+            properties: {
+              pivot: { type: 'object', required: ['rows'], properties: { rows: on } },
+            },
+          },
+        },
+      },
+      {
+        required: ['view'],
+        properties: {
+          view: {
+            type: 'object',
+            required: ['pivot'],
+            properties: {
+              pivot: { type: 'object', required: ['values'], properties: { values: on } },
+            },
+          },
+        },
+      },
+    ],
+  });
   const { default: Ajv2020 } = await import('ajv/dist/2020.js');
   const accepts = new Ajv2020({ strict: false }).compile(published);
-  const pivotOn = { rows: [{ column: 'a' }] };
+  const pivotOn = { rows: [{ column: 'a' }], values: [{ column: 'a' }] };
   for (const [written, expected] of [
     [{ columns: [{ id: 'a', rowSpan: true, colSpan: 2 }] }, false],
     [{ columns: [{ id: 'a', rowSpan: { blanks: true }, colSpan: { field: 'n' } }] }, false],
@@ -1920,6 +1949,9 @@ test('what the grid would ignore without a word is refused in the contract and t
       false,
     ],
     [{ pivot: null, charts: [{ id: 'p', source: 'pivot' }] }, false],
+    [{ pivot: {}, charts: [{ id: 'p', source: 'pivot' }] }, false],
+    [{ pivot: { rows: pivotOn.rows }, charts: [{ id: 'p', source: 'pivot' }] }, false],
+    [{ pivot: { ...pivotOn, values: [] }, charts: [{ id: 'p', source: 'pivot' }] }, false],
     [{ pivot: pivotOn, charts: [{ id: 'p', source: 'pivot' }] }, true],
     [{ view: { pivot: pivotOn, charts: [{ id: 'p', source: 'pivot' }] } }, true],
     [{ view: { charts: [{ id: 'p', source: 'pivot' }] } }, false],
@@ -1968,15 +2000,17 @@ test('what the grid would ignore without a word is refused in the contract and t
     requires,
   });
   assert.doesNotThrow(() =>
-    checkAgentContract(contract([{ property: 'a', key: 'a', needs: [['b']], reason }]), 'x.mjs'),
+    checkAgentContract(contract([{ property: 'a', key: 'a', needs: [[['b']]], reason }]), 'x.mjs'),
   );
   for (const requires of [
-    [{ property: 'c', needs: [['b']], reason }],
+    [{ property: 'c', needs: [[['b']]], reason }],
     [{ property: 'a', needs: [], reason }],
-    [{ property: 'a', needs: [['c']], reason }],
-    [{ property: 'a', needs: [['b', 'x', 'y']], reason }],
-    [{ property: 'a', needs: [['b']] }],
-    [{ property: 'a', where: {}, needs: [['b']], reason }],
+    [{ property: 'a', needs: [[['c']]], reason }],
+    [{ property: 'a', needs: [['b']], reason }],
+    [{ property: 'a', needs: [[]], reason }],
+    [{ property: 'a', needs: [[['b', 'x', 'y', 'z']]], reason }],
+    [{ property: 'a', needs: [[['b']]] }],
+    [{ property: 'a', where: {}, needs: [[['b']]], reason }],
   ]) {
     assert.throws(
       () => checkAgentContract(contract(requires), 'x.mjs'),

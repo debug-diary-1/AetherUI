@@ -9881,7 +9881,9 @@ export const componentCatalog = [
         "key": "pagination",
         "needs": [
           [
-            "pagination"
+            [
+              "pagination"
+            ]
           ]
         ],
         "reason": "the page of a view is read only while the grid shows pages. Add `pagination: true` (or its settings), or leave \"pagination\" out of the view."
@@ -9893,14 +9895,29 @@ export const componentCatalog = [
         },
         "needs": [
           [
-            "pivot"
+            [
+              "pivot",
+              "rows"
+            ],
+            [
+              "pivot",
+              "values"
+            ]
           ],
           [
-            "view",
-            "pivot"
+            [
+              "view",
+              "pivot",
+              "rows"
+            ],
+            [
+              "view",
+              "pivot",
+              "values"
+            ]
           ]
         ],
-        "reason": "a chart with this source draws the pivot on display and stays empty without one. Set `pivot` (or `view.pivot`), or chart the rows by leaving \"source\" out."
+        "reason": "a chart with this source draws the pivot on display, one category for each of its row groups and one series for each of its values, and stays empty without them. Set `pivot: { rows, values }` (or `view.pivot`), or chart the rows by leaving \"source\" out."
       },
       {
         "property": "view",
@@ -9910,14 +9927,29 @@ export const componentCatalog = [
         },
         "needs": [
           [
-            "pivot"
+            [
+              "pivot",
+              "rows"
+            ],
+            [
+              "pivot",
+              "values"
+            ]
           ],
           [
-            "view",
-            "pivot"
+            [
+              "view",
+              "pivot",
+              "rows"
+            ],
+            [
+              "view",
+              "pivot",
+              "values"
+            ]
           ]
         ],
-        "reason": "a chart with this source draws the pivot on display and stays empty without one. Set `pivot` (or `view.pivot`), or chart the rows by leaving \"source\" out."
+        "reason": "a chart with this source draws the pivot on display, one category for each of its row groups and one series for each of its values, and stays empty without them. Set `pivot: { rows, values }` (or `view.pivot`), or chart the rows by leaving \"source\" out."
       }
     ],
     "assignLast": [

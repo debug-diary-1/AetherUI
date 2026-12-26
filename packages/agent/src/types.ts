@@ -209,14 +209,15 @@ export interface AgentUiComponentContract {
   /**
    * What does nothing unless something else is set. `property` (with `key`, that key of it)
    * is the part in question; with `where`, it is a list and only an item with these values
-   * counts. One of the paths in `needs` (a property, or a property and a key of it) must then
-   * be set, to something other than `false` or `null`. Refused as `invalid-property`.
+   * counts. `needs` lists groups of paths (a property, then keys inside it): in one of the
+   * groups every path must then be set, to something other than `false`, `null` or an empty
+   * list. Refused as `invalid-property`.
    */
   requires?: readonly {
     readonly property: string;
     readonly key?: string;
     readonly where?: { readonly [key: string]: string | number | boolean };
-    readonly needs: readonly (readonly string[])[];
+    readonly needs: readonly (readonly (readonly string[])[])[];
     readonly reason: string;
   }[];
   /**

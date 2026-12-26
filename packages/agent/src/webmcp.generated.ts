@@ -28,7 +28,7 @@ export const agentUiSchema = {
     },
     {
       "id": "charts",
-      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list. `axis: \"time\"` needs a `category` that names a date column, and `filterByCategory: true` a `category`."
+      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list; one with `source: \"pivot\"` that names none needs a pivot with one value and no `columns`. `axis: \"time\"` needs a `category` that names a date column, and `filterByCategory: true` a `category`."
     },
     {
       "id": "merged-cells",
@@ -11752,9 +11752,17 @@ export const agentUiSchema = {
               "properties": {
                 "pagination": {
                   "not": {
-                    "enum": [
-                      false,
-                      null
+                    "anyOf": [
+                      {
+                        "enum": [
+                          false,
+                          null
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "maxItems": 0
+                      }
                     ]
                   }
                 }
@@ -11788,42 +11796,152 @@ export const agentUiSchema = {
               }
             },
             {
-              "required": [
-                "pivot"
-              ],
-              "properties": {
-                "pivot": {
-                  "not": {
-                    "enum": [
-                      false,
-                      null
-                    ]
-                  }
-                }
-              }
-            },
-            {
-              "required": [
-                "view"
-              ],
-              "properties": {
-                "view": {
-                  "type": "object",
+              "allOf": [
+                {
                   "required": [
                     "pivot"
                   ],
                   "properties": {
                     "pivot": {
-                      "not": {
-                        "enum": [
-                          false,
-                          null
-                        ]
+                      "type": "object",
+                      "required": [
+                        "rows"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "type": "object",
+                      "required": [
+                        "values"
+                      ],
+                      "properties": {
+                        "values": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
                       }
                     }
                   }
                 }
-              }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "rows"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "values"
+                          ],
+                          "properties": {
+                            "values": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           ]
         },
@@ -11861,42 +11979,152 @@ export const agentUiSchema = {
               }
             },
             {
-              "required": [
-                "pivot"
-              ],
-              "properties": {
-                "pivot": {
-                  "not": {
-                    "enum": [
-                      false,
-                      null
-                    ]
-                  }
-                }
-              }
-            },
-            {
-              "required": [
-                "view"
-              ],
-              "properties": {
-                "view": {
-                  "type": "object",
+              "allOf": [
+                {
                   "required": [
                     "pivot"
                   ],
                   "properties": {
                     "pivot": {
-                      "not": {
-                        "enum": [
-                          false,
-                          null
-                        ]
+                      "type": "object",
+                      "required": [
+                        "rows"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "type": "object",
+                      "required": [
+                        "values"
+                      ],
+                      "properties": {
+                        "values": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
                       }
                     }
                   }
                 }
-              }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "rows"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "values"
+                          ],
+                          "properties": {
+                            "values": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           ]
         }
@@ -14166,8 +14394,8 @@ export const componentGuide = [
       "Pages: `pagination: true` shows the rows a page at a time (100 a page), or `pagination: { pageSize, page, pageSizes, pager, keepGroups }`: `pageSize` from 1 to 1,000,000 or `\"auto\"` (as many rows as fit), `page` counted from 1, `pageSizes` at most 20 sizes for the pager's list or `false` for none, `pager: false` hides the grid's own pager, `keepGroups: true` keeps a group and its rows on one page. The page on display is part of the view: `view.pagination: { page, pageSize }`. The grid reads it only while `pagination` is on, so a view with `pagination` in a document without `pagination` (or with `pagination: false`) is rejected (`invalid-property`). A view puts the grid on its own page, so next to `view` the page is written there and `pagination.page` is rejected (`conflicting-properties`). There are no `page`, `pageSize` or `pageInfo` properties and no `view.page`: they are rejected with a pointer to `pagination`.",
       "Merged cells: `rowSpan: true` on a column merges consecutive rows with equal values into one cell; `rowSpan: { by, within, blanks }` reads another field (`by`), requires at most 8 more fields to be equal (`within`) and merges empty cells too (`blanks`). `colSpan: 2` lets every cell of the column cover the next column as well (1 to 2,000); `colSpan: { field }` reads the number from the row, and `colSpan: { rules: [{ when, span, field }] }` (at most 20 rules) applies the first rule whose `when`, a condition like the one of `conditional`, matches. A cell covers rows or columns, never both: a column has `rowSpan` or `colSpan`, and one with both is rejected (`conflicting-properties`; `rowSpan: false` and `colSpan: 1` are off and do not count).",
       "What merged cells cost: for every row the grid compares one value per column with `rowSpan` and one per `within` field, and tests every `colSpan` rule and `field` of all columns (a number above 1 counts as one). It spends at most 262,144 such checks on the rows of one merged cell: up to 32 checks a row a merged cell covers 8,192 rows, up to 64 it covers 4,096, and so on by halves; a longer run of equal values would be cut into several cells. A document is therefore rejected (`limit-exceeded`) when it has more rows than one merged cell would cover; when the application assigns the rows, when a row costs more than 32 checks. The columns have at most 4,096 `colSpan` rules and fields in all (`limit-exceeded`), beyond which the grid would ignore the `colSpan` of the remaining columns.",
-      "Charts: `charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live, axis, filterByCategory }]` (at most 8) draws charts of the rows next to the grid; `charting: true` also lets the user create and change charts. Every chart needs an `id` (1 to 64 characters, unique). `type` is `column`, `bar`, `line`, `area`, `pie`, `donut` or `scatter`; `category` names the column whose values are the categories; `series` names at most 50 number columns (any column with `aggregate: \"count\"`), each once. `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `none`) combines the rows of a category, `stack` is `none`, `stacked` or `percent`, `order` is `data`, `category`, `value` or `valueAsc`, `placement` is `below`, `side` or `dialog`, `rows: { start, end }` charts a part of the view rows. A scatter chart reads x from a number or date `category`, or from its first series. `source: \"pivot\"` charts the pivot on display: its `series` are generated `pivot:` column ids, or left out for the totals; without `pivot` (or `view.pivot`) in the document there is nothing to chart and it is rejected (`invalid-property`).",
-      "A chart is rejected when the grid would draw something else than it says. A `pie` or `donut` draws one series: name one (more than one that `hiddenSeries` does not list is `invalid-property`). `axis: \"time\"` puts the dates of a date column on a time scale: it needs `type` `column`, `line` or `area` and a `category` that names a column with `type: \"date\"`; a `scatter` chart over a date column has calendar ticks without it. `filterByCategory: true` lets a click on a value (or Enter on it) filter the grid to that category, reported by `ae-grid-filter` with `source: \"user\"`; it needs a `category` and is not for `scatter`, `aggregate: \"none\"`, `rows` or `source: \"pivot\"`. Keys that do not go together are `conflicting-properties`.",
+      "Charts: `charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live, axis, filterByCategory }]` (at most 8) draws charts of the rows next to the grid; `charting: true` also lets the user create and change charts. Every chart needs an `id` (1 to 64 characters, unique). `type` is `column`, `bar`, `line`, `area`, `pie`, `donut` or `scatter`; `category` names the column whose values are the categories; `series` names at most 50 number columns (any column with `aggregate: \"count\"`), each once. `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `none`) combines the rows of a category, `stack` is `none`, `stacked` or `percent`, `order` is `data`, `category`, `value` or `valueAsc`, `placement` is `below`, `side` or `dialog`, `rows: { start, end }` charts a part of the view rows. A scatter chart reads x from a number or date `category`, or from its first series. `source: \"pivot\"` charts the pivot on display: its `series` are generated `pivot:` column ids, or left out for the totals; it needs a pivot with `rows` and `values` in the document (`pivot` or `view.pivot`), without which there is nothing to chart, and is rejected otherwise (`invalid-property`).",
+      "A chart is rejected when the grid would draw something else than it says. A `pie` or `donut` draws one series: name one (more than one that `hiddenSeries` does not list is `invalid-property`; so is a pie of the pivot that names none while the pivot has several values or any `columns`). `axis: \"time\"` puts the dates of a date column on a time scale: it needs `type` `column`, `line` or `area` and a `category` that names a column with `type: \"date\"`; a `scatter` chart over a date column has calendar ticks without it. `filterByCategory: true` lets a click on a value (or Enter on it) filter the grid to that category, reported by `ae-grid-filter` with `source: \"user\"`; it needs a `category` and is not for `scatter`, `aggregate: \"none\"`, `rows` or `source: \"pivot\"`. Keys that do not go together are `conflicting-properties`.",
       "A chart draws one value per series and category: `series` times `maxCategories` (1 to 2,000, 100 when left out) is at most 5,000 for one chart, where the grid would otherwise cut the categories (`limit-exceeded`). A chart of more than 250 values is drawn as one line or shape per series without value labels, and its table (`table: true`) is shown a page at a time. The charts are part of the view (`view.charts`); a chart the user creates or changes is reported by `ae-grid-view-change`.",
       "`rowDrop: true` lets the user drop rows on the grid that are dragged from another grid of the page (with `rowDrag: true` there); with `editMode: \"apply\"` the grid adds copies of them to its own copy of `data`. With `fillHandle`, a double click on the handle fills down to the end of the data beside the selection; `fillDoubleClick: false` turns that off. `clipboardOptions.notes` and `clipboardOptions.spans` choose whether copied cells carry their notes and merged cells."
     ]

@@ -17696,5 +17696,302 @@
       "issuePaths": ["$.root.props.columns[0].rowSpan"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "grid-chart-pivot-pie-one-value",
+    "prompt": "Pivot the amount by region and show the shares of the regions as a pie.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "sum"
+              }
+            ]
+          },
+          "charts": [
+            {
+              "id": "shares",
+              "type": "pie",
+              "source": "pivot"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-pivot-chart-without-values",
+    "prompt": "Group a pivot by region and chart it.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ]
+          },
+          "charts": [
+            {
+              "id": "totals",
+              "type": "bar",
+              "source": "pivot"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].source"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-pivot-pie-several-values",
+    "prompt": "Pivot amount and units by region and show the pivot as a pie.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "placed",
+              "header": "Placed",
+              "type": "date",
+              "format": {
+                "kind": "date",
+                "dateStyle": "medium"
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "placed": "2025-01-03",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "placed": "2025-01-17",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "placed": "2025-02-02",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "placed": "2025-03-09",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pivot": {
+            "rows": [
+              {
+                "column": "region"
+              }
+            ],
+            "values": [
+              {
+                "column": "amount",
+                "aggregate": "sum"
+              },
+              {
+                "column": "units",
+                "aggregate": "sum"
+              }
+            ]
+          },
+          "charts": [
+            {
+              "id": "totals",
+              "type": "pie",
+              "source": "pivot"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.charts[0].type"],
+      "issueCount": 1
+    }
   }
 ]

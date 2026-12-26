@@ -26,7 +26,7 @@
     },
     {
       "id": "charts",
-      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list. `axis: \"time\"` needs a `category` that names a date column, and `filterByCategory: true` a `category`."
+      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list; one with `source: \"pivot\"` that names none needs a pivot with one value and no `columns`. `axis: \"time\"` needs a `category` that names a date column, and `filterByCategory: true` a `category`."
     },
     {
       "id": "merged-cells",
@@ -11750,9 +11750,17 @@
               "properties": {
                 "pagination": {
                   "not": {
-                    "enum": [
-                      false,
-                      null
+                    "anyOf": [
+                      {
+                        "enum": [
+                          false,
+                          null
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "maxItems": 0
+                      }
                     ]
                   }
                 }
@@ -11786,42 +11794,152 @@
               }
             },
             {
-              "required": [
-                "pivot"
-              ],
-              "properties": {
-                "pivot": {
-                  "not": {
-                    "enum": [
-                      false,
-                      null
-                    ]
-                  }
-                }
-              }
-            },
-            {
-              "required": [
-                "view"
-              ],
-              "properties": {
-                "view": {
-                  "type": "object",
+              "allOf": [
+                {
                   "required": [
                     "pivot"
                   ],
                   "properties": {
                     "pivot": {
-                      "not": {
-                        "enum": [
-                          false,
-                          null
-                        ]
+                      "type": "object",
+                      "required": [
+                        "rows"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "type": "object",
+                      "required": [
+                        "values"
+                      ],
+                      "properties": {
+                        "values": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
                       }
                     }
                   }
                 }
-              }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "rows"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "values"
+                          ],
+                          "properties": {
+                            "values": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           ]
         },
@@ -11859,42 +11977,152 @@
               }
             },
             {
-              "required": [
-                "pivot"
-              ],
-              "properties": {
-                "pivot": {
-                  "not": {
-                    "enum": [
-                      false,
-                      null
-                    ]
-                  }
-                }
-              }
-            },
-            {
-              "required": [
-                "view"
-              ],
-              "properties": {
-                "view": {
-                  "type": "object",
+              "allOf": [
+                {
                   "required": [
                     "pivot"
                   ],
                   "properties": {
                     "pivot": {
-                      "not": {
-                        "enum": [
-                          false,
-                          null
-                        ]
+                      "type": "object",
+                      "required": [
+                        "rows"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "type": "object",
+                      "required": [
+                        "values"
+                      ],
+                      "properties": {
+                        "values": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  false,
+                                  null
+                                ]
+                              },
+                              {
+                                "type": "array",
+                                "maxItems": 0
+                              }
+                            ]
+                          }
+                        }
                       }
                     }
                   }
                 }
-              }
+              ]
+            },
+            {
+              "allOf": [
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "rows"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "type": "object",
+                      "required": [
+                        "pivot"
+                      ],
+                      "properties": {
+                        "pivot": {
+                          "type": "object",
+                          "required": [
+                            "values"
+                          ],
+                          "properties": {
+                            "values": {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      false,
+                                      null
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 0
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           ]
         }

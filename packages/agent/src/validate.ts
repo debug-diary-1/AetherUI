@@ -487,19 +487,26 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
         if (index < 0) continue;
         at = segment(`${at}[${index}]`, where[0][0]);
       }
-      const met = rule.needs.some(([first, second]) => {
+      // `props` holds the checked copies. A property that was given and refused is not in
+      // it: that is reported already, and is not reported a second time as missing.
+      const isSet = ([first, ...rest]: readonly string[]): boolean => {
         if (!given.has(first)) return false;
-        const outer: unknown = props[first];
-        const needed: unknown =
-          second === undefined
-            ? outer
-            : isPlainObject(outer) && Object.hasOwn(outer, second)
-              ? outer[second]
-              : undefined;
-        return needed !== undefined && needed !== false && needed !== null;
-      });
-      if (met) continue;
-      const needs = rule.needs.map((parts) => `"${parts.join('.')}"`).join(' or ');
+        if (!Object.hasOwn(props, first)) return true;
+        let needed: unknown = props[first];
+        for (const part of rest) {
+          needed = isPlainObject(needed) && Object.hasOwn(needed, part) ? needed[part] : undefined;
+        }
+        return (
+          needed !== undefined &&
+          needed !== false &&
+          needed !== null &&
+          !(Array.isArray(needed) && needed.length === 0)
+        );
+      };
+      if (rule.needs.some((group) => group.every(isSet))) continue;
+      const needs = rule.needs
+        .map((group) => group.map((parts) => `"${parts.join('.')}"`).join(' and '))
+        .join(', or ');
       const what = rule.where
         ? `${Object.entries(rule.where)
             .map(([key, wanted]) => `${key}: ${JSON.stringify(wanted)}`)

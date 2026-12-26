@@ -111,6 +111,10 @@ test('what a grid would ignore or cut is refused by the schema file and the vali
     [{ columns, charts: [chart(), ofPivot] }, false],
     [{ columns, view: { charts: [ofPivot] } }, false],
     [{ columns, pivot: null, charts: [ofPivot] }, false],
+    [{ columns, pivot: {}, charts: [ofPivot] }, false],
+    [{ columns, pivot: { rows: pivot.rows }, charts: [ofPivot] }, false],
+    [{ columns, pivot: { values: pivot.values }, charts: [ofPivot] }, false],
+    [{ columns, pivot: { rows: [], values: pivot.values }, charts: [ofPivot] }, false],
     [{ columns, pivot, charts: [ofPivot] }, true],
     [{ columns, pivot, view: { charts: [ofPivot] } }, true],
     [{ columns, view: { pivot, charts: [ofPivot] } }, true],
@@ -146,6 +150,14 @@ test('what a grid would ignore or cut is refused by the schema file and the vali
     Array.from({ length: count }, (_, index) => ({ id: `w${index}`, colSpan: 2 }));
   for (const [props, id] of [
     [{ columns, charts: [chart({ type: 'pie', series: ['amount', 'units'] })] }, 'charts'],
+    [
+      {
+        columns,
+        pivot: { rows: pivot.rows, values: [...pivot.values, { column: 'units' }] },
+        charts: [{ ...ofPivot, type: 'donut' }],
+      },
+      'charts',
+    ],
     [{ columns, charts: [chart({ axis: 'time' })] }, 'charts'],
     [{ columns, charts: [{ id: 'c', series: ['amount'], axis: 'time' }] }, 'charts'],
     [{ columns, charts: [{ id: 'c', series: ['amount'], filterByCategory: true }] }, 'charts'],

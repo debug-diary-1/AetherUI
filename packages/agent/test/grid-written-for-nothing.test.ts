@@ -113,7 +113,7 @@ describe('@aetherui-kit/agent with <ae-grid>: a document gets what it wrote', ()
       const ofPivot = { id: 'totals', source: 'pivot' };
       expect(refused({ charts: [ofPivot] })).to.equal(`invalid-property ${at('charts[0].source')}`);
       expect(said({ charts: [ofPivot] })).to.contain(
-        'source: "pivot" in "charts" needs "pivot" or "view.pivot" to be set',
+        'source: "pivot" in "charts" needs "pivot.rows" and "pivot.values", or "view.pivot.rows" and "view.pivot.values" to be set',
       );
       expect(refused({ charts: [chart(), ofPivot] })).to.equal(
         `invalid-property ${at('charts[1].source')}`,
@@ -124,12 +124,31 @@ describe('@aetherui-kit/agent with <ae-grid>: a document gets what it wrote', ()
       expect(refused({ pivot: null, charts: [ofPivot] })).to.equal(
         `invalid-property ${at('charts[0].source')}`,
       );
+      // A pivot without row groups has no categories, one without values no series.
+      const missing = `invalid-property ${at('charts[0].source')}`;
+      expect(refused({ pivot: {}, charts: [ofPivot] })).to.equal(missing);
+      expect(refused({ pivot: { rows: pivot.rows }, charts: [ofPivot] })).to.equal(missing);
+      expect(refused({ pivot: { values: pivot.values }, charts: [ofPivot] })).to.equal(missing);
+      expect(refused({ pivot: { ...pivot, rows: [] }, charts: [ofPivot] })).to.equal(missing);
       expect(refused({ pivot, charts: [ofPivot] })).to.equal('');
       expect(refused({ view: { pivot, charts: [ofPivot] } })).to.equal('');
       expect(refused({ pivot, view: { charts: [ofPivot] } })).to.equal('');
-      // The grid: an empty chart without the pivot, the totals of the groups with it.
-      const empty = await (await direct({ charts: [ofPivot] })).getChartData('totals');
-      expect(empty?.categories ?? []).to.deep.equal([]);
+      // A pivot that is refused itself is not reported a second time as missing.
+      expect(refused({ pivot: 'by region', charts: [ofPivot] })).to.equal(
+        `invalid-property ${at('pivot')}`,
+      );
+      // The grid: an empty chart without the pivot or one of its halves, the totals with both.
+      for (const props of [{}, { pivot: {} }, { pivot: { rows: pivot.rows } }]) {
+        const empty = await (await direct({ ...props, charts: [ofPivot] })).getChartData('totals');
+        expect(
+          (empty?.categories.length ?? 0) * (empty?.series.length ?? 0),
+          JSON.stringify(props),
+        ).to.equal(0);
+      }
+      const noRows = await (
+        await direct({ pivot: { values: pivot.values }, charts: [ofPivot] })
+      ).getChartData('totals');
+      expect(noRows?.categories ?? []).to.deep.equal([]);
       const { element } = await render(grid({ ...base, pivot, charts: [ofPivot] }));
       const drawn = await element.getChartData('totals');
       expect(drawn?.categories).to.deep.equal(['North', 'South', 'West']);
@@ -273,6 +292,23 @@ describe('@aetherui-kit/agent with <ae-grid>: a document gets what it wrote', ()
         `invalid-property ${at('charts[0].series[1]')}`,
       );
       expect(one(pie({ type: 'column' }))).to.equal('');
+      // A pie of the pivot that names no series gets the pivot's: one, or it is refused.
+      const several = { rows: pivot.rows, values: [...pivot.values, { column: 'units' }] };
+      const pivotPie = { id: 'totals', source: 'pivot', type: 'pie' };
+      expect(refused({ pivot, charts: [pivotPie] })).to.equal('');
+      expect(refused({ pivot: several, charts: [pivotPie] })).to.equal(
+        `invalid-property ${at('charts[0].type')}`,
+      );
+      expect(
+        refused({
+          view: { pivot: { ...pivot, columns: [{ column: 'day' }] }, charts: [pivotPie] },
+        }),
+      ).to.equal(`invalid-property ${at('view.charts[0].type')}`);
+      expect(refused({ pivot: several, charts: [{ ...pivotPie, type: 'bar' }] })).to.equal('');
+      const ofSeveral = await (
+        await direct({ pivot: several, charts: [pivotPie] })
+      ).getChartData('totals');
+      expect(ofSeveral?.series.map((series) => series.hidden)).to.deep.equal([false, true]);
       // The grid: the second series is there and not drawn.
       const model = await (await direct({ charts: [pie()] })).getChartData('by-region');
       expect(model?.series.map((series) => [series.id, series.hidden])).to.deep.equal([
@@ -346,6 +382,66 @@ describe('@aetherui-kit/agent with <ae-grid>: a document gets what it wrote', ()
         'unknown-event $.root.actions.ae-grid-export-start',
       );
       expect(mapped('ae-grid-export')).to.equal('');
+    });
+  });
+
+  describe('rules between properties', () => {
+    it('reads what a document holds once and decides on its own copy', () => {
+      // A chart whose source answers "pivot" the first time and nothing after: the rule that
+      // a chart of the pivot needs a pivot must see what the schema check saw.
+      let reads = 0;
+      const shifting = {
+        id: 'totals',
+        get source() {
+          reads += 1;
+          return reads === 1 ? 'pivot' : undefined;
+        },
+      };
+      expect(rejection(grid({ ...base, charts: [shifting] }))).to.equal(
+        `invalid-property ${at('charts[0].source')}`,
+      );
+      expect(reads).to.equal(1);
+
+      const calls: string[] = [];
+      const watched = new Proxy(
+        { id: 'totals', source: 'pivot' },
+        {
+          get(target, key, receiver) {
+            calls.push(String(key));
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        },
+      );
+      expect(rejection(grid({ ...base, charts: [watched] }))).to.equal(
+        `invalid-property ${at('charts[0].source')}`,
+      );
+      expect(calls.filter((key) => key === 'source')).to.have.length(1);
+
+      // A view that throws when its page is read twice.
+      let pages = 0;
+      const view = {
+        get pagination() {
+          pages += 1;
+          if (pages > 1) throw new Error('read twice');
+          return { page: 2 };
+        },
+      };
+      expect(rejection(grid({ ...base, view }))).to.equal(
+        `invalid-property ${at('view.pagination')}`,
+      );
+      expect(pages).to.equal(1);
+    });
+
+    it('does not walk a list that is refused for its length', () => {
+      const many = Array.from({ length: 100_000 }, (_, index) => ({
+        id: `c${index}`,
+        source: 'pivot',
+      }));
+      const result = validateAgentUi(grid({ ...base, charts: many }));
+      expect(result.ok).to.equal(false);
+      expect(
+        result.ok ? [] : result.issues.map((issue) => `${issue.code} ${issue.path}`),
+      ).to.deep.equal([`limit-exceeded ${at('charts')}`]);
     });
   });
 

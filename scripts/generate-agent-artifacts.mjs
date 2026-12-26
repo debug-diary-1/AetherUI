@@ -385,14 +385,11 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
   );
   // What does nothing unless something else is set: the document is without the part in
   // question, or has one of the things it needs (set to something other than false or null).
-  const at = ([first, second], schema) => ({
+  const at = ([first, ...rest], schema) => ({
     required: [first],
-    properties: {
-      [first]: second
-        ? { type: 'object', required: [second], properties: { [second]: schema } }
-        : schema,
-    },
+    properties: { [first]: rest.length > 0 ? { type: 'object', ...at(rest, schema) } : schema },
   });
+  const set = { not: { anyOf: [{ enum: [false, null] }, { type: 'array', maxItems: 0 }] } };
   const requires = (agent?.requires ?? []).map(({ property, key, where, needs }) => ({
     anyOf: [
       {
@@ -412,7 +409,9 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
             : {},
         ),
       },
-      ...needs.map((path) => at(path, { not: { enum: [false, null] } })),
+      ...needs.map((group) =>
+        group.length === 1 ? at(group[0], set) : { allOf: group.map((path) => at(path, set)) },
+      ),
     ],
   }));
   return {

@@ -453,7 +453,7 @@ export function checkAgentContract(contract, file) {
       typeof name === 'string' && Object.hasOwn(contract.properties ?? {}, name);
     const path = (parts) =>
       Array.isArray(parts) &&
-      [1, 2].includes(parts.length) &&
+      [1, 2, 3].includes(parts.length) &&
       known(parts[0]) &&
       parts.every((part) => typeof part === 'string' && part !== '');
     const valid =
@@ -473,11 +473,13 @@ export function checkAgentContract(contract, file) {
           isReasons({ reason: entry.reason }) &&
           Array.isArray(entry.needs) &&
           entry.needs.length > 0 &&
-          entry.needs.every(path),
+          entry.needs.every(
+            (group) => Array.isArray(group) && group.length > 0 && group.every(path),
+          ),
       );
     if (!valid)
       fail(
-        'requires must be a list of { property, key?, where?, needs, reason } where needs lists paths of one or two names that start at a property of the contract',
+        'requires must be a list of { property, key?, where?, needs, reason } where needs lists groups of paths, each of one to three names that start at a property of the contract',
       );
   }
   if (contract.hostOnly !== undefined) {

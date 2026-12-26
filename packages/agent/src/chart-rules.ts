@@ -83,6 +83,22 @@ export function checkChartRules(
           );
         }
       }
+      if (pivot && series.length === 0 && (kind === 'pie' || kind === 'donut')) {
+        // Left to the component, the series are the pivot's: one for each value, and with
+        // pivot columns one for each of their groups as well.
+        const onDisplay = own(props, 'pivot') ?? own(own(props, 'view'), 'pivot');
+        const several = (key: string, most: number): boolean => {
+          const list = own(onDisplay, key);
+          return Array.isArray(list) && list.length > most;
+        };
+        if (several('values', 1) || several('columns', 0)) {
+          report(
+            `${where}.type`,
+            'invalid-property',
+            `A ${kind} chart draws one series, and this pivot has several (one for each value, and for each group of its columns): the first would be drawn and the others left out. Name the one to draw in "series", or use another type.`,
+          );
+        }
+      }
       if (pivot) {
         for (const key of ['series', 'hiddenSeries']) {
           const other = names(key).findIndex((id) => !generated(id));
