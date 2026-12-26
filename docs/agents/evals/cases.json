@@ -11410,54 +11410,53 @@
     }
   },
   {
-    "id": "grid-formula-case-within-budget",
-    "prompt": "Show a short note in capitals in three columns, for five thousand rows.",
+    "id": "grid-formula-case-rows-assigned-later",
+    "prompt": "Show the note of each order in capitals and in lower case; the application supplies the rows.",
     "document": {
       "version": "1",
       "root": {
         "component": "ae-grid",
         "props": {
           "ariaLabel": "Orders",
+          "rowId": "id",
           "columns": [
             {
-              "id": "note"
+              "id": "id",
+              "header": "Order"
             },
             {
-              "id": "a",
+              "id": "note",
+              "header": "Note"
+            },
+            {
+              "id": "loud",
+              "header": "In capitals",
               "type": "text",
               "formula": "UPPER([note])"
             },
             {
-              "id": "b",
+              "id": "quiet",
+              "header": "In lower case",
               "type": "text",
-              "formula": "UPPER([note])"
+              "formula": "LOWER([note])"
             },
             {
-              "id": "c",
-              "type": "text",
-              "formula": "UPPER([note])"
+              "id": "length",
+              "header": "Length",
+              "formula": "LEN(TRIM([note]))"
             }
-          ],
-          "data": {
-            "$repeat": {
-              "count": 5000,
-              "value": {
-                "note": {
-                  "$text": {
-                    "count": 40,
-                    "value": "x"
-                  }
-                }
-              }
-            }
-          }
+          ]
+        },
+        "actions": {
+          "ae-grid-formula-issues": "orders-formula-issues"
         }
       }
     },
     "expected": {
       "valid": true,
       "components": ["ae-grid"],
-      "accessible": true
+      "accessible": true,
+      "actions": ["orders-formula-issues"]
     }
   },
   {
