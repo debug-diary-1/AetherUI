@@ -283,6 +283,8 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
       expression.value = toExpression(tree, lookup) ?? '';
       expression.removeAttribute('aria-invalid');
     }
+    // A field narrower than its text scrolls it: the tooltip has the expression, or the hint.
+    expression.title = expression.value || msg('advExpressionHint');
     if (expression.getAttribute('aria-invalid') !== 'true') {
       const text = tree ? summarize(tree, lookup, msg) : marker;
       summary.textContent = text;

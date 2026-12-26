@@ -2917,6 +2917,32 @@ export const gridStyles = css`
     );
   }
 
+  /*
+   * Narrow (the parts do not fit on one line): the field has the first line, and the summary
+   * wraps beside the buttons so that it is read whole; only past three lines it is cut, and
+   * then its tooltip has all of it. Without container queries the summary stays one cut line.
+   */
+  .chrome-bar {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 34rem) {
+    .adv-expression {
+      flex-basis: 100%;
+    }
+
+    .adv-summary {
+      display: -webkit-box;
+      flex-basis: 6rem;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
+    }
+  }
+
   .adv-summary.adv-bar-error,
   .adv-error {
     color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));

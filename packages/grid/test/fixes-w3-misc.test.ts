@@ -330,7 +330,7 @@ describe('ae-grid fixes: the id index is built in slices, not inside the first l
   const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   it('the first applyEdits() by row id reads no more ids than it needs; the rest is read in later tasks', async () => {
-    const count = 1500;
+    const count = 4000;
     const { rows, state } = counted(count, 0.02, (i) => `r${i}`);
     const grid = await mount({ columns, data: rows, rowId: 'id', editMode: 'apply' });
     const before = state.reads;
@@ -679,12 +679,18 @@ describe('ae-grid fixes: the advanced filter bar in a narrow grid', () => {
       for (const button of narrow.buttons) {
         expect(button.scrollWidth, button.textContent as string).to.be.at.most(button.clientWidth);
       }
-      // The summary is one line under the field. Text that does not fit is cut and is the tooltip.
+      // The summary is under the field and is read whole: it wraps, nothing of it is cut.
       const [inputRect, summaryRect] = narrow.rects;
       expect(summaryRect.top).to.be.at.least(inputRect.bottom - 0.5);
       expect(narrow.summary.textContent).to.contain('Norway');
-      expect(narrow.summary.scrollWidth).to.be.greaterThan(narrow.summary.clientWidth);
+      expect(narrow.summary.textContent).to.contain('blank');
+      expect(summaryRect.height, 'more than one line').to.be.greaterThan(24);
+      expect(narrow.summary.scrollWidth).to.be.at.most(narrow.summary.clientWidth);
+      expect(narrow.summary.scrollHeight).to.be.at.most(narrow.summary.clientHeight + 1);
       expect(narrow.summary.title).to.equal(narrow.summary.textContent);
+      // The field scrolls a text that is wider than it is; its tooltip has the expression.
+      expect(narrow.input.value).to.contain('Norway');
+      expect(narrow.input.title).to.equal(narrow.input.value);
       // In reading order: the field starts at the inline start of the bar.
       const barRect = narrow.bar.getBoundingClientRect();
       if (dir === 'ltr') expect(inputRect.left - barRect.left).to.be.below(12);
@@ -709,6 +715,35 @@ describe('ae-grid fixes: the advanced filter bar in a narrow grid', () => {
       narrow.input.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
+
+      narrow.input.blur();
+
+      // A filter too long for three lines: the summary is cut there, and the tooltip has all.
+      grid.advancedFilter = {
+        op: 'or',
+        conditions: Array.from({ length: 12 }, (_, i) => ({
+          column: 'country',
+          kind: 'text' as const,
+          op: 'contains' as const,
+          value: `a rather long value number ${i}`,
+        })),
+      };
+      await frames(grid);
+      const long = measured(grid);
+      expect(long.summary.textContent).to.contain('number 11');
+      expect(long.summary.scrollHeight).to.be.greaterThan(long.summary.clientHeight + 1);
+      expect(long.summary.title).to.equal(long.summary.textContent);
+      expect(long.input.title).to.equal(long.input.value);
+      expect(long.overlaps).to.equal(0);
+      expect(long.outside).to.equal(0);
+      expect(long.headerTop).to.be.at.least(long.cell.bottom - 0.5);
+      grid.advancedFilter = null;
+      await frames(grid);
+      // No filter: the field shows its hint, which is its tooltip too.
+      expect(long.input.value).to.equal('');
+      expect(long.input.title).to.equal(long.input.placeholder);
+      grid.advancedFilter = filter;
+      await frames(grid);
 
       // Wide again: one line of the height it always had, the rows right under it.
       grid.style.width = '900px';

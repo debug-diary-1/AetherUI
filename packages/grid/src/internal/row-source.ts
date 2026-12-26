@@ -67,6 +67,11 @@ const MAX_ROW_SCANS = 3;
  * this a lookup that reads every id takes well under a millisecond, and nothing is prepared.
  */
 const PREPARE_ROWS = 20_000;
+/**
+ * Rows up to which it is built ahead. The table takes 16 to 32 bytes per row, and above this
+ * that much memory is not taken before a lookup asks for it.
+ */
+const PREPARE_MAX_ROWS = 2_000_000;
 /** How long the build waits for an idle moment before it starts anyway, in milliseconds. */
 const PREPARE_WAIT_MS = 1000;
 
@@ -337,8 +342,8 @@ abstract class MemorySource implements RowSource {
   }
 
   prepare(): void {
-    if (!this.idField || this.rowCount < PREPARE_ROWS || this.indexed >= this.rowCount) return;
-    if (this.build || this.waiting) return;
+    if (!this.idField || this.rowCount < PREPARE_ROWS || this.rowCount > PREPARE_MAX_ROWS) return;
+    if (this.build || this.waiting || this.indexed >= this.rowCount) return;
     this.waiting = whenPageIdle(() => {
       this.waiting = null;
       if (this.index()) this.startBuild();
