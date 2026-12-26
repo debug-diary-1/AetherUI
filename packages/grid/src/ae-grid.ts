@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'lit';
 import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
+import type { SideBarLayer } from './internal/side-bar.js';
 import { columnUi } from './internal/column-menu.js';
 import {
   moveColumnTo,
@@ -78,6 +79,7 @@ import type {
   AeGridRowFilter,
   AeGridRowId,
   AeGridRowInfo,
+  AeGridSideBar,
   AeGridSelectEventDetail,
   AeGridTree,
   AeGridSortEventDetail,
@@ -171,6 +173,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridAdvancedFilter} advancedFilter - A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
  * @property {boolean} advancedFilterBar - Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
  * @property {AeGridRowFilter} rowFilter - Rows kept or left out by id: `{ ids, mode }`, the data form of a callback filter
+ * @property {boolean | AeGridSideBar} sideBar - A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -193,6 +196,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
+ * @fires {CustomEvent<AeGridAggregateChangeEventDetail>} ae-grid-aggregate-change - The Values zone of the Columns tool panel set or removed the aggregate of a column
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -259,6 +263,17 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart advanced-filter-summary - The advanced filter in words, or the error of a typed expression
  * @csspart advanced-filter-popup - The advanced filter builder dialog (also has `popup`)
  * @csspart advanced-filter-builder - Content of the advanced filter builder
+ * @csspart side-bar - The side bar: its tabs and the open tool panel
+ * @csspart side-tabs - The tab list of the side bar
+ * @csspart side-tab - A tab of the side bar
+ * @csspart side-panel - The open tool panel of the side bar
+ * @csspart side-panel-content - Content of a tool panel
+ * @csspart side-tree - The tree of columns in the Columns tool panel
+ * @csspart side-zone - A zone of the Columns tool panel (row groups, values, pivot columns)
+ * @csspart side-chip - A column listed in a zone
+ * @csspart side-sections - The list of sections of the Filters tool panel
+ * @csspart side-section - One column's section of the Filters tool panel
+ * @csspart side-section-head - The button that opens or closes a section
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -329,6 +344,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-tooltip-fg - Text color of the cell tooltip
  * @cssproperty --ae-grid-range-handle-color - Knob color of the range handles shown after touch input
  * @cssproperty --ae-grid-busy-color - Color of the busy indicator
+ * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
+ * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
  *
  * @example
  * ```html
@@ -399,6 +418,8 @@ export class AeGrid extends LitElement {
     advancedFilter: { attribute: false, noAccessor: true },
     advancedFilterBar: { type: Boolean, attribute: 'advanced-filter-bar', noAccessor: true },
     rowFilter: { attribute: false, noAccessor: true },
+    // Side bar slice
+    sideBar: { type: Boolean, attribute: 'side-bar', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -1043,6 +1064,31 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end advanced filter slice
+
+  // ---------------------------------------------------------------- side bar slice
+
+  /** The side bar layer (internal/side-bar.ts). */
+  private get _sideBar(): SideBarLayer {
+    return this._layers.find((layer) => layer.name === 'side-bar') as SideBarLayer;
+  }
+
+  /**
+   * A collapsible side bar beside the rows with tool panels: `true` (both panels, at the inline
+   * end, closed), or `{ panels: ['columns', 'filters'], open: 'columns' | 'filters' | null,
+   * position: 'start' | 'end' }`. `false` (default) removes it. Reading gives `false` or the
+   * settings with the panel that is open now. Which panel is open is part of `view`.
+   */
+  get sideBar(): AeGridSideBar | boolean {
+    return this._sideBar.get();
+  }
+
+  set sideBar(value: AeGridSideBar | boolean) {
+    const old = this._sideBar.get();
+    this._sideBar.set(value);
+    this.requestUpdate('sideBar', old);
+  }
+
+  // ---------------------------------------------------------------- end side bar slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {

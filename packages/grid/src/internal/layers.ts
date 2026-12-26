@@ -7,6 +7,7 @@ import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
 import { rowFeaturesLayer } from './row-features.js';
+import { sideBarLayer } from './side-bar.js';
 import { touchLayer } from './touch.js';
 
 /**
@@ -75,4 +76,5 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   touchLayer, // long-press cell ranges and range handles for touch
   busyLayer, // the visible busy indicator while the pipeline works
   advancedFilterLayer, // advanced filter (builder, bar), row filter by id; claims no key or press
+  sideBarLayer, // side bar with the Columns and Filters tool panels; claims no key or press
 ];
