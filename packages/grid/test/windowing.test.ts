@@ -56,9 +56,10 @@ describe('ae-grid windowing', () => {
     const middle = Number(texts(visibleRows(grid)[0])[0]);
     expect(middle).to.be.within(4_990_000, 5_010_000);
 
-    // A small scroll (one row, like a wheel notch) moves exactly one row, not a scaled jump.
+    // A wheel notch (one row) moves exactly one row, not a scaled jump.
     const before = visibleRows(grid)[0].getBoundingClientRect().top;
     const firstBefore = Number(visibleRows(grid)[0].getAttribute('aria-rowindex'));
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: 32, bubbles: true }));
     await scrollTo(grid, el.scrollTop + 32);
     const same = root(grid).querySelector(`[role="row"][aria-rowindex="${firstBefore}"]`);
     expect(Math.round(before - (same as HTMLElement).getBoundingClientRect().top)).to.equal(32);
@@ -70,6 +71,111 @@ describe('ae-grid windowing', () => {
 
     await scrollTo(grid, 0);
     expect(texts(visibleRows(grid)[0])[0]).to.equal('0');
+  });
+
+  describe('a page that assigns scrollTop itself', () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    /** Assign positions one per animation frame, as a scripted sweep does. Nothing else is called. */
+    async function sweep(el: HTMLElement, positions: number[]): Promise<void> {
+      for (const top of positions) {
+        await frame();
+        el.scrollTop = top;
+      }
+      // Longer than any timer the grid might use to move the position on its own.
+      await pause(450);
+    }
+
+    /** Eased steps from `from` to `to`: big jumps first, then steps smaller than the viewport. */
+    function eased(from: number, to: number): number[] {
+      const out: number[] = [];
+      for (let k = 1; k <= 12; k++) out.push(Math.round(from + (to - from) * (1 - 0.5 ** k)));
+      out.push(to + (to > from ? -150 : 150), to + (to > from ? -40 : 40), to);
+      return out;
+    }
+
+    for (const count of [1_000_000, 10_000_000]) {
+      it(`shows the last and the first row after sweeping ${count} rows to the ends`, async () => {
+        const grid = await mount(columnar(count, 2));
+        const el = grid.scrollElement as HTMLElement;
+        const max = el.scrollHeight - el.clientHeight;
+
+        await sweep(el, eased(0, max));
+        expect(el.scrollTop, 'the grid left the position alone').to.equal(max);
+        const last = lastVisible(grid);
+        expect(texts(last)[0]).to.equal(String(count - 1));
+        // The last row is fully visible: it ends at the bottom edge of the viewport.
+        const bottom = el.getBoundingClientRect().top + el.clientHeight;
+        expect(Math.round(last.getBoundingClientRect().bottom)).to.equal(Math.round(bottom));
+
+        // Assigning more than the maximum, as `scrollTop = scrollHeight` does, is the same.
+        await sweep(el, [max - 5000, el.scrollHeight]);
+        expect(el.scrollTop).to.equal(max);
+        expect(texts(lastVisible(grid))[0]).to.equal(String(count - 1));
+
+        await sweep(el, eased(max, 0));
+        expect(el.scrollTop).to.equal(0);
+        expect(texts(visibleRows(grid)[0])[0]).to.equal('0');
+        expect(visibleRows(grid)[0].getBoundingClientRect().top).to.equal(
+          el.getBoundingClientRect().top + 36,
+        );
+      });
+    }
+
+    it('maps a position in between to the proportional row of one million rows', async () => {
+      const grid = await mount(columnar(1_000_000, 2));
+      const el = grid.scrollElement as HTMLElement;
+      const max = el.scrollHeight - el.clientHeight;
+      for (const share of [0.5, 0.25, 0.9, 0.001, 0.999]) {
+        const target = Math.round(max * share);
+        // Arrive in small steps, the way the end of a sweep does.
+        await sweep(el, [target - 9000, target - 300, target - 100, target]);
+        expect(el.scrollTop).to.equal(target);
+        const first = Number(texts(visibleRows(grid)[0])[0]);
+        const expected = (target / max) * (1_000_000 - el.clientHeight / 32);
+        expect(first).to.be.within(Math.floor(expected) - 5, Math.ceil(expected) + 5);
+      }
+    });
+
+    it('paints the rows of a position assigned in an animation frame within that frame', async () => {
+      const grid = await mount(columnar(1_000_000, 2));
+      const el = grid.scrollElement as HTMLElement;
+      const stale: number[] = [];
+      let top = 0;
+      for (let step = 0; step < 12; step++) {
+        await frame();
+        top += 40_000;
+        el.scrollTop = top;
+        // A task queued here runs after this frame was produced and before the next one starts.
+        await new Promise<void>((resolve) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => resolve();
+          channel.port2.postMessage(0);
+        });
+        const expected = Math.floor((top / (el.scrollHeight - el.clientHeight)) * 999_988);
+        const shown = visibleRows(grid).map((r) => Number(texts(r)[0]));
+        if (step > 0 && !shown.some((value) => Math.abs(value - expected) < 20)) stale.push(step);
+      }
+      expect(stale, 'frames that showed rows of an earlier position').to.deep.equal([]);
+    });
+
+    it('keeps wheel scrolling pixel-exact after the page positioned the grid', async () => {
+      const grid = await mount(columnar(1_000_000, 2));
+      const el = grid.scrollElement as HTMLElement;
+      await sweep(el, [4_000_000]);
+      const first = visibleRows(grid)[0];
+      const index = first.getAttribute('aria-rowindex');
+      const before = first.getBoundingClientRect().top;
+      for (let notch = 0; notch < 3; notch++) {
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: 32, bubbles: true }));
+        el.scrollTop += 32;
+        await frame();
+        await frame();
+      }
+      const same = root(grid).querySelector(`[role="row"][aria-rowindex="${index}"]`);
+      expect(Math.round(before - (same as HTMLElement).getBoundingClientRect().top)).to.equal(96);
+    });
   });
 
   it('renders only the visible columns of a 400-column grid', async () => {

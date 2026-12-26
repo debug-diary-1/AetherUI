@@ -89,12 +89,13 @@ One scroll container (`.viewport`) holds a canvas with a sticky header and the b
 
 ### Scroll scaling (`viewport.ts`)
 
-`ScrollScale.virtualTop` is the truth: the exact top of the viewport in unscaled pixels. The DOM `scrollTop` is a projection. Below `MAX_BODY_HEIGHT` (8,000,000 px) they are equal. Above it:
+`ScrollScale.virtualTop` is the exact top of the viewport in unscaled pixels; rows are drawn from it. Below `MAX_BODY_HEIGHT` (8,000,000 px) it equals the DOM `scrollTop`. Above it, how a position came about decides which of the two is the truth:
 
-- a small scroll delta (at most one viewport: wheel, touch, native keys) moves `virtualTop` by the same number of pixels;
-- a larger jump (scrollbar drag) maps `scrollTop` proportionally onto the virtual range;
-- programmatic moves (`moveTo`) set `virtualTop` exactly, project it, and absorb the browser's rounding into `offset`;
-- when 1:1 scrolling hits a physical edge early, or scrolling has been idle for 160 ms, the projection is re-anchored.
+- **A position the grid did not create and no gesture explains** (`scrollTop` assignment, `scrollTo`, scrollbar drag, scrollbar buttons): `scrollTop` is the truth and `virtualTop` is its proportional image (`place()`): 0 is row 0, the DOM maximum (within 1 px) is the last row. The grid never writes `scrollTop` in answer to such a position, and a size change keeps it (`resize()` maps it again instead of re-projecting).
+- **A wheel or touch gesture** (a `wheel`/`touch*` event on the viewport within the last 400 ms, `GESTURE_WINDOW`; touch momentum extends it) that moved at most one viewport: `virtualTop` moves by the same number of pixels, so content scrolls 1:1 and `scrollTop` drifts from the proportional position. When such a gesture reaches a physical end before the virtual one, and 160 ms after it stopped, `scrollTop` is re-anchored to `project(virtualTop)`; the rows do not move.
+- **The grid's own moves** (`moveTo`: keyboard, `scrollToRow`, reveal) set `virtualTop` exactly, project it, and absorb the browser's rounding into `offset`.
+
+The scroll handler (`_onScroll`) runs on scroll events and once more in an animation-frame callback that every scroll event re-registers. Registered that late, the callback runs after the page's own frame callbacks, so a position a page assigns inside `requestAnimationFrame` is painted in the same frame (from the second frame of such a loop on; the first is only known through its scroll event).
 
 Rows are positioned at `metrics.top(i) - offset`. `RowMetrics` is the only place that knows row heights; `FixedRowMetrics` is the current implementation, and a variable-height model (prefix sums or a Fenwick tree) can replace it without touching the renderer.
 
