@@ -5,6 +5,7 @@
 import { expect } from '@open-wc/testing';
 import type {
   AeGrid,
+  AeGridFindEventDetail,
   AeGridExportEventDetail,
   AeGridExportStartEventDetail,
   AeGridFilterValuesRequestEventDetail,
@@ -1498,5 +1499,361 @@ describe('ae-grid fourth-round fixes', () => {
         files.restore();
       }
     });
+  });
+
+  describe('counting find matches without formatting what cannot match', () => {
+    /** The next `ae-grid-find` that reports a finished search for a query. */
+    function counted(grid: AeGrid, query: string): Promise<AeGridFindEventDetail> {
+      return new Promise((resolve) => {
+        const listener = (event: Event) => {
+          const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
+          if (detail.searching || detail.query !== query) return;
+          grid.removeEventListener('ae-grid-find', listener);
+          resolve(detail);
+        };
+        grid.addEventListener('ae-grid-find', listener);
+      });
+    }
+    async function count(grid: AeGrid, query: string, more: object = {}): Promise<number> {
+      const done = counted(grid, query);
+      grid.find = { query, ...more };
+      return (await done).matchCount;
+    }
+
+    /** Stand in for the two formatters of `Intl`: count the values they are asked to format. */
+    function formats(): { dates: number; numbers: number; restore(): void } {
+      const tally = { dates: 0, numbers: 0, restore: () => {} };
+      const wrap = (proto: object, key: 'dates' | 'numbers') => {
+        const real = Object.getOwnPropertyDescriptor(proto, 'format') as PropertyDescriptor;
+        Object.defineProperty(proto, 'format', {
+          configurable: true,
+          get(this: unknown) {
+            const format = (real.get as () => (value: unknown) => string).call(this);
+            return (value: unknown) => {
+              tally[key]++;
+              return format(value);
+            };
+          },
+        });
+        return () => Object.defineProperty(proto, 'format', real);
+      };
+      const dates = wrap(Intl.DateTimeFormat.prototype, 'dates');
+      const numbers = wrap(Intl.NumberFormat.prototype, 'numbers');
+      tally.restore = () => {
+        dates();
+        numbers();
+      };
+      return tally;
+    }
+
+    const ROWS = 30_000;
+    const CITIES = ['Newark', 'Nassau', 'Marlow', 'Sundsvall', 'Jamestown'];
+    const big = () => {
+      const start = Date.UTC(2019, 0, 1);
+      return {
+        rowCount: ROWS,
+        columns: {
+          id: Float64Array.from({ length: ROWS }, (_, i) => 1_000_000 + i * 7),
+          when: Float64Array.from({ length: ROWS }, (_, i) => start + i * 1_000_003),
+          // Six thousand prices, and nine in ten of the tolls are nothing.
+          price: Float64Array.from({ length: ROWS }, (_, i) => 2.5 + ((i * 7919) % 6000) / 100),
+          toll: Float64Array.from({ length: ROWS }, (_, i) => (i % 10 === 0 ? 5.76 : 0)),
+          city: Array.from({ length: ROWS }, (_, i) => CITIES[i % CITIES.length]),
+        },
+      };
+    };
+    const money = { kind: 'currency' as const, currency: 'USD' };
+    const bigColumns = [
+      { id: 'id', type: 'number' as const, format: { kind: 'number' as const } },
+      {
+        id: 'when',
+        type: 'date' as const,
+        format: {
+          kind: 'date' as const,
+          dateStyle: 'medium' as const,
+          timeStyle: 'short' as const,
+          timeZone: 'America/New_York',
+        },
+      },
+      { id: 'price', type: 'number' as const, format: money },
+      { id: 'toll', type: 'number' as const, format: money },
+      { id: 'share', formula: '[toll] / [price]', format: { kind: 'percent' as const } },
+      { id: 'per', formula: '[price] * 3', format: money, cell: { kind: 'badge' as const } },
+      { id: 'city' },
+    ];
+
+    it('formats no date and no number for a word that none of them shows', async function () {
+      this.timeout(30_000);
+      const grid = await mount({ columns: bigColumns, data: big(), locale: 'en-US' });
+      // (The first search of a date format looks at what its dates are made of.)
+      expect(await count(grid, 'Sundsvall')).to.equal(ROWS / 5);
+      const tally = formats();
+      try {
+        // "Nassau" is made of letters that months and days have, and is in none of them.
+        expect(await count(grid, 'Nassau')).to.equal(ROWS / 5);
+        expect(await count(grid, 'nassau x')).to.equal(0);
+      } finally {
+        tally.restore();
+      }
+      // Only the cells on the screen were formatted (they are painted with their marks).
+      expect(tally.dates).to.be.at.most(300);
+      expect(tally.numbers).to.be.at.most(1500);
+    });
+
+    it('formats a price once, however many rows have it, and no number for an id of five digits', async function () {
+      this.timeout(30_000);
+      const grid = await mount({ columns: bigColumns, data: big(), locale: 'en-US' });
+      expect(await count(grid, 'Sundsvall')).to.equal(ROWS / 5);
+      const tally = formats();
+      let cents = 0;
+      let longId = 0;
+      try {
+        // A text that prices have: every price is looked at, each one once.
+        cents = await count(grid, '.77', { columns: ['price', 'toll'] });
+        const afterPrices = tally.numbers;
+        expect(afterPrices).to.be.at.most(6000 + 1500);
+        // Five digits in a row are in no number that is written "1,098,765" or "$98.76".
+        longId = await count(grid, '98765');
+        expect(tally.numbers - afterPrices).to.be.at.most(1500);
+        expect(tally.dates).to.be.at.most(300);
+      } finally {
+        tally.restore();
+      }
+      const data = big();
+      const prices = [...data.columns.price].filter((value) => value.toFixed(2).endsWith('.77'));
+      expect(cents).to.equal(prices.length);
+      expect(longId).to.equal(0);
+    });
+
+    // What the grid shows is the measure: every query is counted over the text of the cells.
+    const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    function shown(grid: AeGrid): string[] {
+      const texts: string[] = [];
+      for (const line of rows(grid)) {
+        for (const cell of line.querySelectorAll('[role="gridcell"]')) {
+          texts.push(cell.textContent ?? '');
+        }
+      }
+      return texts;
+    }
+    function reference(texts: string[], query: string, matchCase: boolean): number {
+      if (matchCase) return texts.filter((text) => text.includes(query)).length;
+      const test = new RegExp(escape(query), 'iu');
+      return texts.filter((text) => test.test(text)).length;
+    }
+
+    /** Queries made from the texts themselves, and their near misses. */
+    function queriesFrom(texts: string[], random: () => number): string[] {
+      const queries = new Set<string>();
+      const all = texts.join('\n');
+      for (const char of new Set(all)) if (char !== '\n') queries.add(char);
+      const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+      const filled = texts.filter((text) => text.length > 0);
+      for (let i = 0; i < 90; i++) {
+        const chars = [...pick(filled)];
+        const length = 2 + Math.floor(random() * 5);
+        const start = Math.floor(random() * Math.max(1, chars.length - length + 1));
+        const piece = chars.slice(start, start + length).join('');
+        if (piece.includes('\n') || piece === '') continue;
+        queries.add(piece);
+        // A near miss: one character of it is another one of the texts.
+        const other = [...piece];
+        other[Math.floor(random() * other.length)] = pick([...pick(filled)]);
+        queries.add(other.join(''));
+      }
+      for (const word of all.match(/[\p{L}\p{M}]+/gu) ?? []) {
+        if (queries.size > 260) break;
+        queries.add(word);
+        queries.add(word.slice(1));
+        queries.add(`${word}${word.slice(-1)}`);
+      }
+      for (const run of all.match(/\p{Nd}+/gu) ?? []) {
+        if (queries.size > 330) break;
+        queries.add(run);
+        queries.add(`${run}${run.slice(-1)}`);
+      }
+      for (const fixed of [
+        'zzzz',
+        'Nassau',
+        '98765',
+        '1234567',
+        'mar',
+        'AM',
+        'pm',
+        '00',
+        '-0',
+        'e+',
+        'NaN',
+      ]) {
+        queries.add(fixed);
+      }
+      return [...queries].filter((query) => query !== '');
+    }
+
+    function mulberry(seed: number): () => number {
+      let a = seed;
+      return () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const COUNT = 260;
+    function varied(random: () => number) {
+      const base = Date.UTC(2021, 0, 1);
+      const odd = [
+        null,
+        'not a date',
+        '',
+        -62_200_000_000_000, // before year 1
+        -62_135_596_800_000, // the first day of year 1
+        253_402_300_799_000, // the last day of 9999
+        300_000_000_000_000, // a year of five digits
+        8.64e15,
+        9e15, // no date at all
+        Number.NaN,
+        '2024-02-29T23:30:00Z',
+        new Date(Date.UTC(2020, 11, 31, 12)),
+        new Date(Number.NaN),
+        true,
+      ];
+      const numbers = [
+        0,
+        -0,
+        0.5,
+        -0.004,
+        1234,
+        9999,
+        98765,
+        1234567.891,
+        -42,
+        1e21,
+        1e-7,
+        2 ** 53,
+      ];
+      return Array.from({ length: COUNT }, (_, i) => {
+        const moment = base + Math.floor(random() * 3 * 365 * 86_400_000);
+        return {
+          id: i + 1,
+          at: i % 9 === 8 ? odd[(i >> 3) % odd.length] : moment,
+          day: i % 11 === 10 ? odd[(i >> 2) % odd.length] : new Date(moment).toISOString(),
+          zoned: moment,
+          plain: i % 7 === 6 ? odd[i % odd.length] : moment,
+          amount:
+            i % 6 === 5
+              ? [null, 'n/a', Number.NaN, Number.POSITIVE_INFINITY, '12abc', 10n ** 20n][i % 6]
+              : i % 4 === 0
+                ? numbers[(i >> 2) % numbers.length]
+                : Math.round((random() - 0.3) * 10 ** Math.floor(random() * 9) * 100) / 100,
+          count: Math.floor(random() * 2_000_000),
+          rate: random() < 0.1 ? 0 : Math.round(random() * 1000) / 1000,
+          label: ['Marlow', 'Sunday roast', 'PM shift', 'Jan', '2021', ''][i % 6],
+        };
+      });
+    }
+    const variedColumns = (zone: string) => [
+      { id: 'id', type: 'number' as const },
+      {
+        id: 'at',
+        type: 'date' as const,
+        format: {
+          kind: 'date' as const,
+          dateStyle: 'full' as const,
+          timeStyle: 'short' as const,
+          timeZone: zone,
+        },
+      },
+      { id: 'day', type: 'date' as const },
+      {
+        id: 'zoned',
+        type: 'date' as const,
+        format: {
+          kind: 'date' as const,
+          dateStyle: 'short' as const,
+          timeStyle: 'long' as const,
+          timeZone: zone,
+        },
+      },
+      {
+        id: 'plain',
+        format: {
+          kind: 'date' as const,
+          dateStyle: 'medium' as const,
+          timeStyle: 'medium' as const,
+          timeZone: 'UTC',
+        },
+      },
+      {
+        id: 'amount',
+        type: 'number' as const,
+        format: { kind: 'currency' as const, currency: 'EUR' },
+      },
+      {
+        id: 'count',
+        type: 'number' as const,
+        format: { kind: 'number' as const, useGrouping: false },
+      },
+      {
+        id: 'grouped',
+        formula: 'IF([count] > 1500000, "over", IF([rate] = 0, [count] / [rate], [count] * 7))',
+        format: { kind: 'number' as const, maximumFractionDigits: 6 },
+      },
+      {
+        id: 'rate',
+        type: 'number' as const,
+        format: { kind: 'percent' as const, maximumFractionDigits: 1 },
+      },
+      {
+        id: 'compact',
+        formula: '[count] * 1000',
+        format: { kind: 'number' as const, notation: 'compact' as const },
+        cell: { kind: 'badge' as const },
+      },
+      { id: 'label' },
+    ];
+
+    for (const [locale, zone] of [
+      ['en-US', 'America/New_York'],
+      ['de-DE', 'Asia/Kolkata'],
+      ['es-ES', 'America/Santiago'],
+      ['ja-JP', 'Asia/Tokyo'],
+      ['zh-TW', 'Asia/Taipei'],
+      ['ar-EG', 'Africa/Cairo'],
+      ['th-TH', 'Asia/Bangkok'],
+      ['en-IN', 'Asia/Kathmandu'],
+    ]) {
+      it(`counts what the cells show for queries made of their texts (${locale}, ${zone})`, async function () {
+        this.timeout(120_000);
+        const random = mulberry(locale.length * 7919 + zone.length);
+        const grid = await mount(
+          {
+            columns: variedColumns(zone),
+            data: varied(random),
+            rowId: 'id',
+            locale,
+            rowHeight: 28,
+          },
+          { width: 1900, height: 28 * (COUNT + 3) },
+        );
+        await grid.whenIdle();
+        const texts = shown(grid);
+        expect(texts.length).to.equal(COUNT * 11);
+        const queries = queriesFrom(texts, random);
+        expect(queries.length).to.be.greaterThan(150);
+        const wrong: string[] = [];
+        for (const [index, query] of queries.entries()) {
+          const matchCase = index % 5 === 4;
+          const got = await count(grid, query, { matchCase });
+          const want = Math.min(10_000, reference(texts, query, matchCase));
+          if (got !== want)
+            wrong.push(
+              `${JSON.stringify(query)}${matchCase ? ' (case)' : ''}: ${got}, not ${want}`,
+            );
+        }
+        expect(wrong.slice(0, 12)).to.deep.equal([]);
+      });
+    }
   });
 });

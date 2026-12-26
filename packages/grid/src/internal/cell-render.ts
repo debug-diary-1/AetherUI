@@ -92,6 +92,27 @@ export interface CellsPart {
   label(sourceIndex: number, col: Col, text: string): string;
 }
 
+/**
+ * Whether the text of a cell is all it shows: no renderer, or one whose widget shows the
+ * formatted value (the `default` branch of `label()` below: badge, progress, custom). The text
+ * of such a cell depends on its value alone, which lets find remember it per value.
+ */
+export function showsItsText(col: Col): boolean {
+  const spec = col.cell;
+  if (!spec) return true;
+  switch (spec.kind) {
+    case 'link':
+    case 'rating':
+    case 'boolean':
+    case 'image':
+    case 'sparkline':
+    case 'button':
+      return false;
+    default:
+      return true;
+  }
+}
+
 export function createCells(): CellsPart {
   let host: GridHost | null = null;
   let custom = false;

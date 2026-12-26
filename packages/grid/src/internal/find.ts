@@ -10,8 +10,10 @@
  */
 import type { AeGridFind, AeGridFindEventDetail, AeGridResolvedRange } from '../types.js';
 import { announce } from './announce.js';
+import { showsItsText } from './cell-render.js';
 import { Slicer } from './chunked.js';
 import type { CellRef, Col, GridHost, RowSource, RowView } from './contracts.js';
+import { toEpoch } from './format.js';
 import { h as make, openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { warn } from './warn.js';
@@ -177,13 +179,26 @@ interface Scan {
   abort: AbortController;
 }
 
-/** Values whose match is remembered per column, at most; and when remembering is given up. */
+/**
+ * Values whose match is remembered per column, at most; and the number of lookups after which
+ * remembering is looked at again: it is given up when the memory is full and few lookups find
+ * their value in it (a column of a million different values).
+ */
 const MEMO_MAX = 65_536;
 const MEMO_TRIAL = 4096;
 
-/** Numbers that between them show every character a formatted number can have. */
+/**
+ * Numbers that between them show every character a formatted number can have, and the longest
+ * runs of digits it can have: whole numbers of four to twenty-two digits (where a locale starts
+ * to group, and what a format without grouping writes), and more decimals than a format keeps.
+ */
 const NUMBER_SAMPLES = [
   0,
+  1234.5,
+  9999,
+  12345.678,
+  123456,
+  0.12345678901234568,
   1234567890.125,
   -1234567890.125,
   9876543210,
@@ -212,7 +227,50 @@ function numbersCanMatch(h: GridHost, col: Col, spec: Spec): boolean {
     }
   }
   let alphabet = '';
-  for (const sample of NUMBER_SAMPLES) alphabet += h.format(sample, col);
+  for (const sample of NUMBER_SAMPLES) alphabet += `${h.format(sample, col)}\n`;
+  return withinAlphabet(alphabet, spec) && digitRunsFit(alphabet, spec, NUMBER_RUN_TRUSTED);
+}
+
+/**
+ * The longest run of digits the samples show is the longest any number of the column shows,
+ * when it is at most this long: digits are then grouped (a whole number without grouping has
+ * as many digits as it is large, and the samples go up to twenty-two), and the decimals are
+ * cut where the format cuts them.
+ */
+const NUMBER_RUN_TRUSTED = 20;
+/** Dates: the digits of a day, a time or a year, never two of them without a sign between. */
+const DATE_RUN_TRUSTED = 4;
+
+function longestDigitRun(text: string): number {
+  let best = 0;
+  let run = 0;
+  for (const char of text) {
+    if (DIGIT.test(char)) {
+      run++;
+      if (run > best) best = run;
+    } else {
+      run = 0;
+    }
+  }
+  return best;
+}
+const DIGIT = /^\p{Nd}$/u;
+
+/**
+ * Whether the query's digits can stand in a text of the column: "98765" is in no number that is
+ * written "98,765", so a search for an id need not format a million prices. `samples` are texts
+ * that show the longest run of digits the column writes; a longer run than `trusted` means the
+ * column has no such limit, and nothing is ruled out.
+ */
+function digitRunsFit(samples: string, spec: Spec, trusted: number): boolean {
+  const asked = longestDigitRun(spec.query);
+  if (asked < 2) return true;
+  const shown = longestDigitRun(samples);
+  return shown > trusted || asked <= shown;
+}
+
+/** Whether every character of the query is one of `alphabet`, compared as the matcher compares. */
+function withinAlphabet(alphabet: string, spec: Spec): boolean {
   for (const char of spec.query) {
     if (spec.matchCase) {
       if (!alphabet.includes(char)) return false;
@@ -231,10 +289,130 @@ function numbersCanMatch(h: GridHost, col: Col, spec: Spec): boolean {
 }
 
 /**
- * The tests of a scan, one per column. A plain column of numbers, dates or yes/no shows a text
- * that depends on the value alone, and formatting is what a search costs: a value seen before
- * is not formatted again, and where the query cannot match any number, numbers are not
- * formatted at all. Every other cell is asked for the text it displays.
+ * Moments that between them show every word a formatted date can have in the Gregorian calendar,
+ * next to every other word it can stand next to: each month with each day of the week and each
+ * hour of the day (a locale may name parts of the day, and may write names without a space
+ * between them), at the full hour, a quarter and a half past, so that a time zone of a half or
+ * three quarters of an hour has its full hours too. Fifteen days of each month: fourteen of them
+ * are whole days of that month in every time zone, so each day of the week is there twice, and
+ * an hour that a change of clocks leaves out is there on the other one. They also show every
+ * digit, and the longest run of digits (the four of the year).
+ */
+const DATE_SAMPLES: number[] = (() => {
+  const samples: number[] = [];
+  for (let month = 0; month < 12; month++) {
+    for (let day = 2; day <= 16; day++) {
+      for (let hour = 0; hour < 24; hour++) {
+        for (const minute of [0, 15, 30]) samples.push(Date.UTC(2023, month, day, hour, minute));
+      }
+    }
+  }
+  return samples;
+})();
+/**
+ * The dates the samples answer for: the years 1 to 9999, a day inside (time zones). Before year
+ * 1 a date has an era, and beyond 9999 a year of more digits.
+ */
+const DATE_RULE_MIN = -62_135_510_400_000;
+const DATE_RULE_MAX = 253_402_214_399_999;
+
+const calendars = new Map<string, string>();
+
+/** The calendar the dates of a locale are written in ('' when it cannot be told). */
+function calendarOf(locale: string | undefined): string {
+  const key = locale ?? '';
+  let calendar = calendars.get(key);
+  if (calendar === undefined) {
+    try {
+      calendar = new Intl.DateTimeFormat(locale).resolvedOptions().calendar;
+    } catch {
+      calendar = '';
+    }
+    if (calendars.size > 50) calendars.clear();
+    calendars.set(key, calendar);
+  }
+  return calendar;
+}
+
+/** Whether the column writes its dates with `Intl.DateTimeFormat` (as `CellFormatter.text` decides). */
+const showsDates = (col: Col): boolean =>
+  col.format ? col.format.kind === 'date' : col.type === 'date';
+
+/**
+ * The texts of the sample dates of a format in a locale, one per line; null when they answer
+ * for nothing. Kept, since they are some thousands of dates to format: once per format.
+ */
+const dateTexts = new Map<string, string | null>();
+
+function sampleDates(h: GridHost, col: Col): string | null {
+  const format = col.format;
+  const key = JSON.stringify([h.locale ?? null, format ?? col.type]);
+  const known = dateTexts.get(key);
+  if (known !== undefined) return known;
+  let text: string | null = null;
+  // The name of a time zone is a word that changed over the years, and another calendar than
+  // the Gregorian has months and eras that one year does not show.
+  const zoned =
+    format !== null &&
+    format !== undefined &&
+    format.kind === 'date' &&
+    (format.timeStyle === 'full' || format.timeStyle === 'long');
+  if (!zoned && calendarOf(h.locale) === 'gregory') {
+    const seen = new Set<string>();
+    for (const sample of DATE_SAMPLES) seen.add(h.format(sample, col));
+    text = [...seen].join('\n');
+    // Digits that are letters (a numbering system written with words) run into the names.
+    if (countDigits(text.slice(0, 200)) < 3) text = null;
+  }
+  if (dateTexts.size >= 24) dateTexts.clear();
+  dateTexts.set(key, text);
+  return text;
+}
+
+function countDigits(text: string): number {
+  let count = 0;
+  for (const char of text) if (DIGIT.test(char)) count++;
+  return count;
+}
+
+const LETTERS = /[\p{L}\p{M}]+/gu;
+
+/**
+ * Whether a query can match the text of a date of the column (one of the years 1 to 9999),
+ * judged by what formatted dates are made of: a search for a name need not format a million
+ * dates. The query's characters must all be characters of dates, its digits must fit the digits
+ * of a date, and each of its words must be in a word of a date ("Nassau" is in no month and no
+ * day of the week, "mar" is in March).
+ */
+function datesCanMatch(h: GridHost, col: Col, spec: Spec): boolean {
+  const samples = sampleDates(h, col);
+  if (samples === null) return true;
+  if (!withinAlphabet(samples, spec) || !digitRunsFit(samples, spec, DATE_RUN_TRUSTED)) {
+    return false;
+  }
+  for (const word of spec.query.match(LETTERS) ?? []) {
+    if (spec.matchCase) {
+      if (!samples.includes(word)) return false;
+      continue;
+    }
+    let found: boolean;
+    try {
+      // The same comparison as the matcher's.
+      found = new RegExp(word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'iu').test(samples);
+    } catch {
+      return true;
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+/**
+ * The tests of a scan, one per column. A column of numbers, dates or yes/no whose cells show
+ * their text (calculated ones too) shows a text that depends on the value alone, and formatting
+ * is what a search costs: a value seen before is not formatted again, and where the query
+ * cannot match any number or any date, numbers and dates are not formatted at all. Every other
+ * cell is asked for the text it displays.
  */
 function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Spec) {
   return cols.map((col): ((source: number) => boolean) => {
@@ -242,20 +420,31 @@ function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Sp
       const text = h.displayText(source, col);
       return text !== '' && matcher.test(text);
     };
-    // A renderer may show another field; a calculated cell may be a marker; text needs no formatting.
-    if (col.cell || col.formula !== undefined || col.special || col.type === 'text') return general;
+    // A renderer may show another field or a name of its own; text needs no formatting.
+    if (!showsItsText(col) || col.special || col.type === 'text') return general;
     const numbers = col.type === 'number' && !numbersCanMatch(h, col, spec);
+    const noDates = showsDates(col) && !datesCanMatch(h, col, spec);
     let memo: Map<unknown, boolean> | null = new Map();
     let dates: Map<number, boolean> | null = new Map();
     let lookups = 0;
     let hits = 0;
+    // 0 and -0 are one key of a map, and not one text.
+    let zero: boolean | undefined;
+    let negativeZero: boolean | undefined;
     return (source) => {
       const value = h.value(source, col);
       if (value === null || value === undefined) return false;
+      if (noDates) {
+        // What `CellFormatter.text` writes as a date; anything else is shown as it is.
+        const epoch = toEpoch(value);
+        if (epoch >= DATE_RULE_MIN && epoch <= DATE_RULE_MAX) return false;
+      }
       if (typeof value === 'number') {
         if (numbers) return false;
-        // (0 and -0 are one key, and not one text.)
-        if (value === 0) return general(source);
+        if (value === 0) {
+          if (Object.is(value, -0)) return (negativeZero ??= general(source));
+          return (zero ??= general(source));
+        }
       }
       const isDate = value instanceof Date;
       if (typeof value === 'object' && !isDate) return general(source);
@@ -270,8 +459,12 @@ function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Sp
       }
       const result = general(source);
       if (map.size < MEMO_MAX) (map as Map<unknown, boolean>).set(key, result);
-      // Mostly different values: remembering them costs more than it saves.
-      if (lookups === MEMO_TRIAL && hits < MEMO_TRIAL / 4) memo = dates = null;
+      if (lookups >= MEMO_TRIAL) {
+        // No room for more values, and mostly values that are not remembered: remembering
+        // costs more than it saves. (A column of a few thousand prices never gets here.)
+        if (map.size >= MEMO_MAX && hits < MEMO_TRIAL / 4) memo = dates = null;
+        lookups = hits = 0;
+      }
       return result;
     };
   });
