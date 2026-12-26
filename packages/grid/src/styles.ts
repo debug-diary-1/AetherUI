@@ -3085,6 +3085,89 @@ export const gridStyles = css`
     flex: none;
   }
 
+  /* Quick slice: the top area of the Columns tool panel. */
+  .side-tools {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .side-tools-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem;
+  }
+
+  .side-switch {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.125rem;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+  }
+
+  .side-switch:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  .side-switch-track {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 2rem;
+    height: 1.125rem;
+    border: 1px solid var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
+    border-radius: 999px;
+  }
+
+  .side-switch-track::after {
+    position: absolute;
+    top: 2px;
+    inset-inline-start: 2px;
+    width: calc(1.125rem - 6px);
+    height: calc(1.125rem - 6px);
+    content: '';
+    background: currentColor;
+    border-radius: 50%;
+    transition: inset-inline-start 120ms;
+  }
+
+  .side-switch[aria-checked='true'] .side-switch-track {
+    background: var(--_accent);
+    border-color: var(--_accent);
+  }
+
+  .side-switch[aria-checked='true'] .side-switch-track::after {
+    inset-inline-start: calc(100% - 1.125rem + 4px);
+    background: var(--ae-grid-switch-thumb-color, Canvas);
+  }
+
+  .side-switch:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: 1px;
+  }
+
+  @media (forced-colors: active) {
+    .side-switch[aria-checked='true'] .side-switch-track {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .side-switch[aria-checked='true'] .side-switch-track::after {
+      background: HighlightText;
+    }
+  }
+
   .side-tree {
     position: relative;
     flex: 1 1 8rem;

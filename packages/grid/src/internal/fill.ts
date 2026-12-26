@@ -744,7 +744,11 @@ export function createFill(): FillPart {
     const cols = h.layout.cols;
     const [first, last] = dataColumns(h);
     const beside =
-      b.left - 1 >= first ? cols[b.left - 1].col : b.right + 1 <= last ? cols[b.right + 1].col : null;
+      b.left - 1 >= first
+        ? cols[b.left - 1].col
+        : b.right + 1 <= last
+          ? cols[b.right + 1].col
+          : null;
     const width = b.right - b.left + 1;
     const limit = Math.min(view.rowCount - 1, b.bottom + Math.floor(MAX_FILL_CELLS / width) + 1);
     const slicer = limit - b.bottom > SYNC_FILL_CELLS ? new Slicer(undefined, 8) : null;

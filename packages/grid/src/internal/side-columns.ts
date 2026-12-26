@@ -59,6 +59,14 @@ const AGGREGATES: ReadonlyArray<readonly [AeGridAggregate, MessageKey]> = [
 
 const numeric = (col: Col) => col.type === 'number' || col.type === 'boolean';
 
+/**
+ * Quick slice: grids whose pivot mode was turned on with the panel's switch. Such a pivot stays
+ * when its last pivot column is removed (the switch is what ends it); a pivot that began with the
+ * first pivot column ends with the last one, as before. Kept per grid, not per panel: the panel
+ * is built again every time it is opened.
+ */
+const heldPivot = new WeakSet<HTMLElement>();
+
 export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
   const grid = host.element as PanelGrid;
   const msg = host.msg;
@@ -81,7 +89,30 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
   tree.append(sizer, indicator);
   const hint = h('div', 'popup-note', { part: 'popup-note' }, msg('sideColumnsHint'));
   const zones = h('div', 'side-zones');
-  el.append(search, tree, hint, zones);
+  // Quick slice: the top area. Pivot mode, every column at once, every group at once.
+  const tools = h('div', 'side-tools', {
+    part: 'side-tools',
+    role: 'group',
+    'aria-label': msg('sideColumnTools'),
+  });
+  const pivotSwitch = h('button', 'side-switch', {
+    part: 'side-switch',
+    type: 'button',
+    role: 'switch',
+    'aria-checked': 'false',
+  });
+  pivotSwitch.append(
+    h('span', 'side-switch-track', { 'aria-hidden': 'true' }),
+    h('span', 'side-switch-label', undefined, msg('sidePivotMode')),
+  );
+  const allBox = h('input', '', { type: 'checkbox' });
+  const allField = h('label', 'popup-check side-all');
+  allField.append(allBox, h('span', '', undefined, msg('sideAllColumns')));
+  const foldAll = h('button', 'popup-button side-fold', { part: 'popup-button', type: 'button' });
+  const toolRow = h('div', 'side-tools-row');
+  toolRow.append(allField, foldAll);
+  tools.append(pivotSwitch, toolRow);
+  el.append(tools, search, tree, hint, zones);
 
   let all: TreeNode[] = [];
   let shown: TreeNode[] = [];
@@ -185,7 +216,93 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
     if (!shown.some((node) => node.key === activeKey)) activeKey = shown[0]?.key ?? '';
     sizer.style.height = `${shown.length * ROW}px`;
     paint();
+    syncTools();
   };
+
+  // ------------------------------------------------------------ quick slice: the top area
+
+  /** The columns "all" stands for: every column, or the ones a search found. */
+  const reach = (): string[] => {
+    const searching = search.value.trim() !== '';
+    const out: string[] = [];
+    for (const node of searching ? shown : all) if (!node.group) out.push(node.id);
+    return out;
+  };
+
+  const headings = () => all.filter((node) => node.group);
+
+  function syncTools(): void {
+    const ids = reach();
+    let visible = 0;
+    for (const id of ids) if (!hidden.has(id)) visible++;
+    allBox.checked = ids.length > 0 && visible === ids.length;
+    allBox.indeterminate = visible > 0 && visible < ids.length;
+    allBox.disabled = ids.length === 0;
+    const groups = headings();
+    const anyOpen = groups.some((node) => !collapsed.has(node.key));
+    foldAll.hidden = groups.length === 0;
+    foldAll.textContent = msg(anyOpen ? 'sideCollapseAll' : 'sideExpandAll');
+    foldAll.setAttribute('aria-expanded', String(anyOpen));
+    const on = !!grid.pivot;
+    if (!on) heldPivot.delete(grid);
+    pivotSwitch.setAttribute('aria-checked', String(on));
+    // A pivot is computed from all rows, which the grid does not have with server-side rows.
+    const blocked = !!grid.remote;
+    pivotSwitch.disabled = blocked;
+    if (blocked) pivotSwitch.title = msg('sideNoPivotRemote');
+    else pivotSwitch.removeAttribute('title');
+  }
+
+  allBox.addEventListener('change', () => {
+    const show = allBox.checked;
+    let ids = reach();
+    if (!show) {
+      // The grid keeps one column. When these are all it shows, the first of them stays.
+      const mine = new Set(ids);
+      const others = all.some((node) => !node.group && !mine.has(node.id) && !hidden.has(node.id));
+      const keep = others ? undefined : ids.find((id) => !hidden.has(id));
+      ids = ids.filter((id) => id !== keep);
+    }
+    const changed = setColumnsHidden(host, ids, !show, 'user');
+    // One column always stays: the grid does not hide its last one.
+    announce(
+      changed.length === 0 && !show
+        ? msg('lastColumn')
+        : msg(show ? 'columnsShown' : 'columnsHidden', { count: changed.length }),
+    );
+    refresh();
+  });
+
+  foldAll.addEventListener('click', () => {
+    const groups = headings();
+    const anyOpen = groups.some((node) => !collapsed.has(node.key));
+    for (const node of groups) {
+      if (anyOpen) collapsed.add(node.key);
+      else collapsed.delete(node.key);
+    }
+    announce(msg(anyOpen ? 'sideGroupsCollapsed' : 'sideGroupsExpanded'));
+    filter();
+  });
+
+  pivotSwitch.addEventListener('click', () => {
+    if (grid.pivot) {
+      heldPivot.delete(grid);
+      host.setPivot(null, 'user');
+    } else {
+      // Into pivot mode with what the rows are grouped and aggregated by; pivot columns follow.
+      heldPivot.add(grid);
+      host.setPivot(
+        {
+          rows: groups().map((item) => ({ column: item.column })),
+          columns: [],
+          values: values(),
+        },
+        'user',
+      );
+    }
+    // The pivot layer announces what the grid shows now.
+    refresh();
+  });
 
   const checkedOf = (node: TreeNode): 'true' | 'false' | 'mixed' => {
     if (!node.group) return hidden.has(node.id) ? 'false' : 'true';
@@ -542,7 +659,8 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
 
   function removePivot(id: string): void {
     const next = pivotColumns().filter((item) => item.column !== id);
-    if (next.length > 0) setPivot({ columns: next });
+    // Quick slice: pivot mode that the switch turned on stays until the switch turns it off.
+    if (next.length > 0 || heldPivot.has(grid)) setPivot({ columns: next });
     else {
       // The last pivot column: back to the rows.
       host.setPivot(null, 'user');
@@ -752,6 +870,7 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
   function refresh(): void {
     rebuild();
     renderZones();
+    syncTools();
   }
 
   refresh();

@@ -399,6 +399,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart side-tab - A tab of the side bar
  * @csspart side-panel - The open tool panel of the side bar
  * @csspart side-panel-content - Content of a tool panel
+ * @csspart side-tools - The top area of the Columns tool panel: pivot mode, all columns, all groups
+ * @csspart side-switch - The pivot-mode switch of the Columns tool panel
  * @csspart side-tree - The tree of columns in the Columns tool panel
  * @csspart side-zone - A zone of the Columns tool panel (row groups, values, pivot columns)
  * @csspart side-chip - A column listed in a zone
