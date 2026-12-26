@@ -248,6 +248,43 @@ describe('ae-grid tree data', () => {
     expect(shown(grid)).to.deep.equal(expected());
   });
 
+  it('restores a saved view whatever the order of assignment', async () => {
+    const source = await mount({ columns, data: items, rowId: 'id', tree });
+    source.setRowExpanded(0, true);
+    await source.whenIdle();
+    const saved = JSON.parse(JSON.stringify(source.view));
+    const expected = shown(source);
+    expect(expected.length).to.be.greaterThan(4);
+
+    // The view first, then the tree, then the rows.
+    const late = await mount({ view: saved, tree, rowId: 'id', columns, data: items });
+    expect(shown(late)).to.deep.equal(expected);
+    expect(late.view.expansion).to.deep.equal(saved.expansion);
+
+    // Assigned after the grid has rendered without a tree.
+    const flat = await mount({ columns, data: items, rowId: 'id' });
+    expect(flat.rowCount).to.equal(300);
+    flat.view = saved;
+    flat.tree = tree;
+    await flat.whenIdle();
+    expect(shown(flat)).to.deep.equal(expected);
+
+    // Reconnecting keeps the tree and its state, and listeners are not doubled.
+    const parent = flat.parentElement as HTMLElement;
+    flat.remove();
+    parent.append(flat);
+    await flat.whenIdle();
+    expect(shown(flat)).to.deep.equal(expected);
+    const events: unknown[] = [];
+    flat.addEventListener('ae-grid-expand', (event) => events.push(event));
+    flat.focusCell(0, 'name');
+    await flat.whenIdle();
+    press(flat, 'ArrowLeft');
+    await flat.whenIdle();
+    expect(events).to.have.length(1);
+    expect(flat.rowCount).to.equal(4);
+  });
+
   it('follows the treegrid keyboard model on the tree column', async () => {
     const grid = await mount({ columns, data: items, rowId: 'id', tree });
     const first = shown(grid)[0];
@@ -483,6 +520,51 @@ describe('ae-grid tree data', () => {
     } finally {
       console.warn = original;
     }
+  });
+
+  it('lays out a chain and a cycle as deep as the data without recursion', async function () {
+    this.timeout(60_000);
+    const n = 150_000;
+    // Every row is the child of the next one: one chain, the last row is the root.
+    const chain = new Int32Array(n);
+    for (let i = 0; i < n; i++) chain[i] = i + 1;
+    const grid = await mount({
+      columns: [{ id: 'parent', type: 'number' }],
+      data: { columns: { parent: chain }, rowCount: n },
+      tree: { parentField: 'parent' },
+    });
+    expect(grid.rowCount).to.equal(1);
+    expect(grid.getRow(0)?.rowId).to.equal(n - 1);
+    expect(grid.getRow(0)?.tree).to.deep.include({
+      level: 0,
+      childCount: 1,
+      descendantCount: n - 1,
+    });
+    grid.expandAll();
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(n);
+    expect(grid.getRow(10)?.tree).to.deep.include({ level: 10, parentId: n - 10 });
+    // Levels are reported up to 255.
+    expect(grid.getRow(n - 1)?.tree).to.deep.include({ level: 255, parentId: 1, childCount: 0 });
+    expect(grid.getRow(n - 1)?.rowId).to.equal(0);
+    grid.focusCell(n - 1, 'parent');
+    await grid.whenIdle();
+    expect(root(grid).querySelectorAll('[part="body"] [role="row"]').length).to.be.lessThan(60);
+    grid.setRowExpanded(0, false);
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(1);
+    expect(grid.activeCell?.rowIndex).to.equal(0);
+
+    // One cycle through every row: it is cut once and stays one chain.
+    const ring = new Int32Array(n);
+    for (let i = 0; i < n; i++) ring[i] = (i + 1) % n;
+    grid.data = { columns: { parent: ring }, rowCount: n };
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(1);
+    expect(grid.getRow(0)?.tree).to.deep.include({ level: 0, descendantCount: n - 1 });
+    grid.expandAll();
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(n);
   });
 
   it('uses row indices as ids without rowId, and ignores group and grandTotal', async () => {

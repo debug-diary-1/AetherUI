@@ -254,6 +254,14 @@ export function groupingLayer(): GroupingLayer {
   /** Cells that carry the indentation and toggle of a tree row. */
   const treeCells = new Set<HTMLElement>();
   let swallowClick = false;
+  /** The element that carries this layer's listeners while connected. */
+  let listening: HTMLElement | null = null;
+  /** The click that ends a press on a tree toggle must not select the row. */
+  const onClickCapture = (event: Event): void => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    event.stopPropagation();
+  };
   let integers: Intl.NumberFormat | null = null;
   let integersLocale = '\u0000';
 
@@ -851,16 +859,14 @@ export function groupingLayer(): GroupingLayer {
       h.setRowPainter(ROW_GROUP, { paint });
       h.setRowPainter(ROW_TOTAL, { paint });
       h.body.addEventListener('dblclick', onDoubleClick);
-      // The click that ends a press on a tree toggle must not select the row.
-      h.body.addEventListener(
-        'click',
-        (event) => {
-          if (!swallowClick) return;
-          swallowClick = false;
-          event.stopPropagation();
-        },
-        true,
-      );
+      h.body.addEventListener('click', onClickCapture, true);
+      listening = h.body;
+    },
+
+    disconnect() {
+      listening?.removeEventListener('dblclick', onDoubleClick);
+      listening?.removeEventListener('click', onClickCapture, true);
+      listening = null;
     },
 
     extendQuery(query: PipelineQuery, columns: ColumnLookup) {
@@ -1157,8 +1163,10 @@ export function groupingLayer(): GroupingLayer {
       } else if (input !== null && input !== undefined) {
         warn('tree must be { parentField: "<field>" } and was ignored');
       }
-      // Rows are identified differently in a tree: what was remembered no longer applies.
-      if ((next === null) !== (tree === null)) toggled.clear();
+      // Rows are identified differently in a tree: what was remembered for the groups or the
+      // tree on display no longer applies. Before anything is on display (a saved view assigned
+      // ahead of `tree`), what is remembered is meant for the rows to come and is kept.
+      if ((next === null) !== (tree === null) && data && data.depth > 0) toggled.clear();
       tree = next;
     },
 
