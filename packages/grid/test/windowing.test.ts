@@ -173,8 +173,19 @@ describe('ae-grid windowing', () => {
         await frame();
         await frame();
       }
-      const same = root(grid).querySelector(`[role="row"][aria-rowindex="${index}"]`);
-      expect(Math.round(before - (same as HTMLElement).getBoundingClientRect().top)).to.equal(96);
+      const same = root(grid).querySelector(
+        `[role="row"][aria-rowindex="${index}"]`,
+      ) as HTMLElement;
+      expect(Math.round(before - same.getBoundingClientRect().top)).to.equal(96);
+      expect(el.scrollTop).to.equal(4_000_096);
+
+      // Once the gesture is over the scrollbar is made truthful again (96 px of rows are 24 px
+      // of the scaled track) without moving the rows.
+      const settled = same.getBoundingClientRect().top;
+      await pause(700);
+      expect(el.scrollTop).to.be.within(4_000_022, 4_000_026);
+      const after = root(grid).querySelector(`[role="row"][aria-rowindex="${index}"]`);
+      expect((after as HTMLElement).getBoundingClientRect().top).to.be.closeTo(settled, 0.5);
     });
   });
 

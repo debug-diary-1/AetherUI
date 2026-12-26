@@ -1294,15 +1294,23 @@ export class AeGrid extends LitElement {
     this._paint();
     if (precise && this._scale.scaled) {
       clearTimeout(this._reanchorTimer);
-      this._reanchorTimer = window.setTimeout(() => {
-        // Only a gesture is re-anchored; a position assigned from outside is left alone.
-        if (performance.now() < this._gestureUntil) return;
-        const physical = this._scale.reanchor();
-        if (physical !== null) {
-          this._applyScrollTop(physical);
-          this._paint();
-        }
-      }, REANCHOR_DELAY);
+      this._reanchorTimer = window.setTimeout(this._reanchor, REANCHOR_DELAY);
+    }
+  };
+
+  /** A gesture has stopped: make `scrollTop` the proportional position again. The rows stay put. */
+  private _reanchor = (): void => {
+    const wait = this._gestureUntil - performance.now();
+    if (wait > 0) {
+      // Still inside the gesture: more movement may follow, so look again when it is over.
+      this._reanchorTimer = window.setTimeout(this._reanchor, wait);
+      return;
+    }
+    // Null unless a gesture moved the content: a position assigned from outside is left alone.
+    const physical = this._scale.reanchor();
+    if (physical !== null) {
+      this._applyScrollTop(physical);
+      this._paint();
     }
   };
 
