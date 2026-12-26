@@ -2,11 +2,15 @@
 // Deterministic (fixed seed, no Math.random(), no clock), so every visit shows the same rows.
 
 import type {
+  AeGridChart,
   AeGridColumn,
   AeGridColumnGroup,
   AeGridDetail,
+  AeGridGroupItem,
   AeGridNote,
+  AeGridPagination,
   AeGridPivot,
+  AeGridSortItem,
 } from '@aetherui-kit/grid';
 
 // A type alias (not an interface), so rows are assignable to the grid's row type.
@@ -243,16 +247,47 @@ export const shipmentNotes: AeGridNote[] = [
   { rowId: 'SHP-10004', columnId: 'status', text: 'The customer asked for a later date' },
 ];
 
+/**
+ * "Merged cells": equal values under each other become one tall cell. The customers merge
+ * inside their country and the carriers inside their customer, so the runs are a few rows long.
+ */
+export const shipmentSpans: Record<string, Partial<AeGridColumn>> = {
+  customer: { rowSpan: { within: ['country'] } },
+  carrier: { rowSpan: { within: ['country', 'customer'] } },
+};
+
+/** Merged cells need equal values next to each other, so the switch sorts by these. */
+export const shipmentSpanSort: AeGridSortItem[] = [
+  { column: 'country', direction: 'asc' },
+  { column: 'customer', direction: 'asc' },
+  { column: 'carrier', direction: 'asc' },
+];
+
+/** Pages of 50 rows, with a pager under the rows. */
+export const shipmentPagination: AeGridPagination = { pageSize: 50, pageSizes: [25, 50, 100] };
+
+/** One chart as data: the cost of the rows in the view, summed per region. */
+export const shipmentChart: AeGridChart[] = [
+  { id: 'cost', type: 'column', category: 'region', series: ['cost'], title: 'Cost by region' },
+];
+
+/** The five countries with the largest cost, largest first. */
+export const shipmentTopGroups: AeGridGroupItem[] = [
+  { column: 'country', orderBy: 'aggregate', orderColumn: 'cost', direction: 'desc', limit: 5 },
+];
+
 /** The columns for the column switches that are on. */
 export function shipmentColumnsWith(chosen: {
   displays: boolean;
   editors: boolean;
   formula: boolean;
+  merged: boolean;
 }): AeGridColumn[] {
   const columns = shipmentColumns.map((column) => ({
     ...column,
     ...(chosen.displays ? shipmentDisplays[column.id ?? ''] : {}),
     ...(chosen.editors ? shipmentEditors[column.id ?? ''] : {}),
+    ...(chosen.merged ? shipmentSpans[column.id ?? ''] : {}),
   }));
   if (chosen.formula) {
     columns.splice(columns.findIndex((column) => column.id === 'cost') + 1, 0, shipmentRateColumn);
@@ -294,7 +329,11 @@ export type GridDemoOption =
   | 'notes'
   | 'displays'
   | 'editors'
-  | 'formula';
+  | 'formula'
+  | 'pagination'
+  | 'chart'
+  | 'merged'
+  | 'top-groups';
 
 const OPTIONS: [id: GridDemoOption, label: string][] = [
   ['pivot', 'Pivot'],
@@ -314,6 +353,13 @@ const TOOL_OPTIONS: [id: GridDemoOption, label: string][] = [
   ['displays', 'Cell displays'],
   ['editors', 'Richer editors'],
   ['formula', 'Calculated column'],
+];
+
+const MORE_OPTIONS: [id: GridDemoOption, label: string][] = [
+  ['pagination', 'Pages'],
+  ['chart', 'Chart'],
+  ['merged', 'Merged cells'],
+  ['top-groups', '5 largest countries'],
 ];
 
 const switches = (list: [id: GridDemoOption, label: string][], checked: GridDemoOption[]) =>
@@ -336,6 +382,7 @@ export const gridDemoHtml = (gridAttributes = '', options: GridDemoOption[] = []
   <ae-button id="grid-redo" variant="secondary" size="sm">Redo</ae-button>
   <ae-button id="grid-export-csv" variant="secondary" size="sm">Export CSV</ae-button>
   <ae-button id="grid-export-xlsx" variant="secondary" size="sm">Export XLSX</ae-button>
+  <ae-button id="grid-export-pdf" variant="secondary" size="sm">Export PDF</ae-button>
   <ae-button id="grid-find" variant="secondary" size="sm">Find…</ae-button>
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px;">
@@ -346,7 +393,10 @@ ${switches(TOOL_OPTIONS, options)}
   <ae-button id="grid-save" variant="secondary" size="sm" disabled>Save changes</ae-button>
   <ae-button id="grid-discard" variant="secondary" size="sm" disabled>Discard changes</ae-button>
 </div>
-<ae-grid id="shipments" aria-label="Shipments" locale="en-US" row-id="id" edit-mode="apply" filter-row${
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px;">
+${switches(MORE_OPTIONS, options)}
+</div>
+<ae-grid id="shipments" aria-label="Shipments" locale="en-US" row-id="id" edit-mode="apply" filter-row style="--ae-grid-chart-height: 10rem"${
     gridAttributes ? ` ${gridAttributes}` : ''
   }></ae-grid>
 <p id="grid-status" role="status" style="margin-top: 8px; font-size: 0.8125rem;"></p>`;
@@ -406,6 +456,11 @@ document.querySelector('#grid-export-csv').addEventListener('click', () => {
 document.querySelector('#grid-export-xlsx').addEventListener('click', () => {
   grid.exportXlsx({ sheetName: 'Shipments', downloadFileName: 'shipments.xlsx' });
 });
+// The PDF is written by the grid. It holds Latin text (Windows-1252); any other
+// character is written as "?".
+document.querySelector('#grid-export-pdf').addEventListener('click', () => {
+  grid.exportPdf({ title: 'Shipments', orientation: 'landscape', downloadFileName: 'shipments.pdf' });
+});
 document.querySelector('#grid-find').addEventListener('click', () => grid.openFind());
 grid.addEventListener('ae-grid-render', () => {
   status.textContent = grid.filteredRowCount + ' of ' + grid.totalRowCount + ' shipments';
@@ -464,19 +519,40 @@ discard.addEventListener('click', () => grid.discardEdits());
 const displays = ${objectSource(shipmentDisplays)};
 const editors = ${objectSource(shipmentEditors)};
 const rate = ${toSource(shipmentRateColumn)};
-const chosen = { displays: false, editors: false, formula: false };
+// Merged cells are keys of a column too: equal values under each other become one cell.
+const spans = ${objectSource(shipmentSpans)};
+const chosen = { displays: false, editors: false, formula: false, merged: false };
 const applyColumns = () => {
   const list = columns.map((column) => ({
     ...column,
     ...(chosen.displays ? displays[column.id] : {}),
     ...(chosen.editors ? editors[column.id] : {}),
+    ...(chosen.merged ? spans[column.id] : {}),
   }));
   if (chosen.formula) list.splice(list.findIndex((column) => column.id === 'cost') + 1, 0, rate);
   grid.columns = list;
 };
-for (const key of ['displays', 'editors', 'formula']) {
+for (const key of ['displays', 'editors', 'formula', 'merged']) {
   option('grid-' + key, (on) => {
     chosen[key] = on;
     applyColumns();
+    // Equal values have to be next to each other to merge.
+    if (key === 'merged' && on) grid.sort = ${toSource(shipmentSpanSort)};
   });
-}`;
+}
+
+// Pages, a chart and the largest groups are plain data as well. With "charting"
+// the cell menu has a Chart submenu for the selected cells.
+const pagination = ${toSource(shipmentPagination)};
+const charts = ${toSource(shipmentChart)};
+const topGroups = ${toSource(shipmentTopGroups)};
+option('grid-pagination', (on) => (grid.pagination = on ? pagination : false));
+option('grid-chart', (on) => {
+  grid.charting = on;
+  grid.charts = on ? charts : [];
+});
+option('grid-top-groups', (on) => {
+  if (!on && !grid.group.some((item) => item.limit)) return; // leave other groups alone
+  grid.group = on ? topGroups : [];
+  grid.grandTotal = on;
+});`;

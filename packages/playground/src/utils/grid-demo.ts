@@ -1,11 +1,15 @@
 import type { AeGrid } from '@aetherui-kit/grid';
 import {
   createShipments,
+  shipmentChart,
   shipmentColumnGroups,
   shipmentColumnsWith,
   shipmentDetail,
   shipmentNotes,
+  shipmentPagination,
   shipmentPivot,
+  shipmentSpanSort,
+  shipmentTopGroups,
 } from '../data/grid-demo-data';
 
 const wired = new WeakSet<Element>();
@@ -34,9 +38,9 @@ export function wireGridDemo(root: Element): void {
     grid.grandTotal = grouped;
   };
 
-  // Cell displays, richer editors and the calculated column are keys of a column,
-  // so their switches assign the columns again.
-  const chosen = { displays: false, editors: false, formula: false };
+  // Cell displays, richer editors, the calculated column and merged cells are keys of
+  // a column, so their switches assign the columns again.
+  const chosen = { displays: false, editors: false, formula: false, merged: false };
   grid.columns = shipmentColumnsWith(chosen);
   // Fresh rows per demo instance: edits are written into this array in place.
   grid.data = createShipments();
@@ -73,7 +77,13 @@ export function wireGridDemo(root: Element): void {
     if (pivotSwitch && pivotSwitch.checked !== pivoted) pivotSwitch.checked = pivoted;
     // A pivot shows aggregates under its own header rows, so these settings
     // have nothing to act on until the rows are shown again.
-    for (const id of ['grid-column-groups', 'grid-row-numbers', 'grid-detail', 'grid-group']) {
+    for (const id of [
+      'grid-column-groups',
+      'grid-row-numbers',
+      'grid-detail',
+      'grid-group',
+      'grid-top-groups',
+    ]) {
       root.querySelector(`#${id}`)?.toggleAttribute('disabled', pivoted);
     }
     showPending();
@@ -120,13 +130,36 @@ export function wireGridDemo(root: Element): void {
     showPending();
   });
   grid.addEventListener('ae-grid-pending-change', showPending);
-  for (const key of ['displays', 'editors', 'formula'] as const) {
+  for (const key of ['displays', 'editors', 'formula', 'merged'] as const) {
     option(`grid-${key}`, (checked) => {
       if (chosen[key] === checked) return;
       chosen[key] = checked;
       grid.columns = shipmentColumnsWith(chosen);
+      // Equal values have to be next to each other to merge.
+      if (key === 'merged' && checked) grid.sort = shipmentSpanSort;
     });
   }
+
+  // Pages, a chart and the largest groups.
+  option('grid-pagination', (checked) => {
+    grid.pagination = checked ? shipmentPagination : false;
+  });
+  option('grid-chart', (checked) => {
+    grid.charting = checked;
+    grid.charts = checked ? shipmentChart : [];
+  });
+  const topSwitch = root.querySelector<HTMLElement & { checked: boolean }>('#grid-top-groups');
+  option('grid-top-groups', (checked) => {
+    // A variant that starts grouped keeps its groups when this switch starts off.
+    if (!checked && !grid.group.some((item) => item.limit !== undefined)) return;
+    grid.group = checked ? shipmentTopGroups : [];
+    grid.grandTotal = checked;
+  });
+  // The Group button and the side bar change the groups too, so the switch follows the grid.
+  grid.addEventListener('ae-grid-group', () => {
+    const limited = grid.group.some((item) => item.limit !== undefined);
+    if (topSwitch && topSwitch.checked !== limited) topSwitch.checked = limited;
+  });
 
   on('grid-quick-filter', 'ae-input-input', (event) => {
     grid.quickFilter = (event as CustomEvent<{ value: string }>).detail.value;
@@ -142,5 +175,15 @@ export function wireGridDemo(root: Element): void {
     'grid-export-xlsx',
     'click',
     () => void grid.exportXlsx({ sheetName: 'Shipments', downloadFileName: 'shipments.xlsx' }),
+  );
+  on(
+    'grid-export-pdf',
+    'click',
+    () =>
+      void grid.exportPdf({
+        title: 'Shipments',
+        orientation: 'landscape',
+        downloadFileName: 'shipments.pdf',
+      }),
   );
 }
