@@ -2,6 +2,7 @@ import type { AeGrid } from '@aetherui-kit/grid';
 import {
   createShipments,
   shipmentChart,
+  shipmentTimeChart,
   shipmentColumnGroups,
   shipmentColumnsWith,
   shipmentDetail,
@@ -140,13 +141,26 @@ export function wireGridDemo(root: Element): void {
     });
   }
 
-  // Pages, a chart and the largest groups.
+  // Pages, the two charts and the largest groups.
   option('grid-pagination', (checked) => {
     grid.pagination = checked ? shipmentPagination : false;
   });
+  const shown = { region: false, day: false };
+  const applyCharts = (): void => {
+    const both = shown.region && shown.day;
+    // Two charts stand side by side under the rows: give them and the rows more room.
+    grid.style.height = both ? '40rem' : '';
+    grid.style.setProperty('--ae-grid-chart-height', both ? '18rem' : '10rem');
+    grid.charting = shown.region || shown.day;
+    grid.charts = [...(shown.region ? shipmentChart : []), ...(shown.day ? shipmentTimeChart : [])];
+  };
   option('grid-chart', (checked) => {
-    grid.charting = checked;
-    grid.charts = checked ? shipmentChart : [];
+    shown.region = checked;
+    applyCharts();
+  });
+  option('grid-time-chart', (checked) => {
+    shown.day = checked;
+    applyCharts();
   });
   const topSwitch = root.querySelector<HTMLElement & { checked: boolean }>('#grid-top-groups');
   option('grid-top-groups', (checked) => {

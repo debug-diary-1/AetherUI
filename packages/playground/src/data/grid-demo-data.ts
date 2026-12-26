@@ -266,9 +266,32 @@ export const shipmentSpanSort: AeGridSortItem[] = [
 /** Pages of 50 rows, with a pager under the rows. */
 export const shipmentPagination: AeGridPagination = { pageSize: 50, pageSizes: [25, 50, 100] };
 
-/** One chart as data: the cost of the rows in the view, summed per region. */
+/**
+ * One chart as data: the cost of the rows in the view, summed per region. A click on a
+ * column filters the grid to that region (`filterByCategory`).
+ */
 export const shipmentChart: AeGridChart[] = [
-  { id: 'cost', type: 'column', category: 'region', series: ['cost'], title: 'Cost by region' },
+  {
+    id: 'cost',
+    type: 'column',
+    category: 'region',
+    series: ['cost'],
+    title: 'Cost by region',
+    filterByCategory: true,
+  },
+];
+
+/** The cost per day of shipping, on a time axis: every day stands where its date is. */
+export const shipmentTimeChart: AeGridChart[] = [
+  {
+    id: 'days',
+    type: 'line',
+    category: 'shipped',
+    series: ['cost'],
+    axis: 'time',
+    maxCategories: 400,
+    title: 'Cost by day',
+  },
 ];
 
 /** The five countries with the largest cost, largest first. */
@@ -332,6 +355,7 @@ export type GridDemoOption =
   | 'formula'
   | 'pagination'
   | 'chart'
+  | 'time-chart'
   | 'merged'
   | 'top-groups';
 
@@ -358,6 +382,7 @@ const TOOL_OPTIONS: [id: GridDemoOption, label: string][] = [
 const MORE_OPTIONS: [id: GridDemoOption, label: string][] = [
   ['pagination', 'Pages'],
   ['chart', 'Chart'],
+  ['time-chart', 'Chart over time'],
   ['merged', 'Merged cells'],
   ['top-groups', '5 largest countries'],
 ];
@@ -456,8 +481,9 @@ document.querySelector('#grid-export-csv').addEventListener('click', () => {
 document.querySelector('#grid-export-xlsx').addEventListener('click', () => {
   grid.exportXlsx({ sheetName: 'Shipments', downloadFileName: 'shipments.xlsx' });
 });
-// The PDF is written by the grid. It holds Latin text (Windows-1252); any other
-// character is written as "?".
+// The PDF is written by the grid. Without a font it holds Latin text (Windows-1252)
+// and any other character is written as "?"; for other scripts hand over a font you
+// loaded: exportPdf({ font }). A PDF holds at most 2,000 pages unless maxPages says more.
 document.querySelector('#grid-export-pdf').addEventListener('click', () => {
   grid.exportPdf({ title: 'Shipments', orientation: 'landscape', downloadFileName: 'shipments.pdf' });
 });
@@ -541,15 +567,30 @@ for (const key of ['displays', 'editors', 'formula', 'merged']) {
   });
 }
 
-// Pages, a chart and the largest groups are plain data as well. With "charting"
-// the cell menu has a Chart submenu for the selected cells.
+// Pages, charts and the largest groups are plain data as well. A click on a column of
+// the first chart filters the grid to that region; the second chart places the days
+// where their dates are. With "charting" the cell menu has a Chart submenu.
 const pagination = ${toSource(shipmentPagination)};
-const charts = ${toSource(shipmentChart)};
+const byRegion = ${toSource(shipmentChart[0])};
+const byDay = ${toSource(shipmentTimeChart[0])};
 const topGroups = ${toSource(shipmentTopGroups)};
 option('grid-pagination', (on) => (grid.pagination = on ? pagination : false));
+const shown = { region: false, day: false };
+const applyCharts = () => {
+  const both = shown.region && shown.day;
+  // Two charts stand side by side under the rows: give them and the rows more room.
+  grid.style.height = both ? '40rem' : '';
+  grid.style.setProperty('--ae-grid-chart-height', both ? '18rem' : '10rem');
+  grid.charting = shown.region || shown.day;
+  grid.charts = [...(shown.region ? [byRegion] : []), ...(shown.day ? [byDay] : [])];
+};
 option('grid-chart', (on) => {
-  grid.charting = on;
-  grid.charts = on ? charts : [];
+  shown.region = on;
+  applyCharts();
+});
+option('grid-time-chart', (on) => {
+  shown.day = on;
+  applyCharts();
 });
 option('grid-top-groups', (on) => {
   if (!on && !grid.group.some((item) => item.limit)) return; // leave other groups alone
