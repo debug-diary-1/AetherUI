@@ -106,7 +106,7 @@ export function editingLayer(): EditingLayer {
   // "Is any visible column editable", cached per layout, and the value rows were last painted with.
   let editableVersion = -1;
   let editable = false;
-  let paintedEditable = false;
+  let paintedEditable: boolean | null = null;
 
   const fieldCols = new Map<string, Col>();
 
@@ -818,6 +818,7 @@ export function editingLayer(): EditingLayer {
       if (!h || painting) return;
       // Rows painted before the grid became editable (or stopped being) carry stale aria-readonly.
       const now = gridEditable(h);
+      if (paintedEditable === null) paintedEditable = now;
       if (now !== paintedEditable) {
         paintedEditable = now;
         painting = true;

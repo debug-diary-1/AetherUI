@@ -207,7 +207,7 @@ Consequences the layer handles in `afterPaint`:
 - The edit is tied to a **source index**. When `view.sourceAt(row)` no longer matches, the layer takes the row from `host.active` (the grid keeps the active cell on its source row across views), then reveals it with `host.setActive(row, colId, false)`; the grid's own follow logic only acts when a `.cell` has focus. If the row left the view, or the source or the column object changed, the edit is abandoned (closed without commit, announced).
 - If code moved the active cell away, the editor commits as on blur.
 
-CSS: `.cell:has(> .editor)` becomes `overflow: visible` (the message hangs below the cell, above it for the last row) with `font-size: 0` so the cell's own text cannot spill; `.row:has(.editor)` is raised above its neighbours; `.body` gets an `overflow-clip-margin` while a message shows.
+CSS: `.cell:has(> .editor)` becomes `overflow: visible` (the message hangs below the cell, above it for the last row) with a large negative `text-indent` so the cell's own text, now unclipped, cannot spill over its neighbours; `.row:has(.editor)` is raised above its neighbours; `.body` gets an `overflow-clip-margin` while a message shows.
 
 ### Input
 

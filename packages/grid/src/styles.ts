@@ -273,9 +273,10 @@ export const gridStyles = css`
   /* --- cell editing: one editor element, placed inside the cell being edited */
 
   .cell:has(> .editor) {
-    /* The validation message hangs outside the cell; the cell's own text is covered. */
+    /* The validation message hangs outside the cell. The cell's own text, which the editor
+       covers, is moved out of sight so that a long value cannot spill over its neighbours. */
     overflow: visible;
-    font-size: 0;
+    text-indent: -200vw;
   }
 
   .row:has(.editor) {
@@ -292,8 +293,8 @@ export const gridStyles = css`
     inset: 0;
     display: flex;
     align-items: center;
-    font-size: var(--ae-grid-font-size, 0.875rem);
     line-height: normal;
+    text-indent: 0;
     color: var(--ae-grid-editor-fg, var(--_fg));
     background: var(--ae-grid-editor-bg, var(--_bg));
     outline: 2px solid var(--ae-grid-editor-border-color, var(--_accent));
