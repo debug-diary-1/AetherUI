@@ -535,6 +535,37 @@ describe('ae-grid filter row', () => {
     expect(root(grid).activeElement).to.equal(header(grid, 'name'));
   });
 
+  it('lets typing carry on when the column definitions are assigned again', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filterRow: true });
+    grid.focusCell(-1, 'city');
+    press(grid, 'F2');
+    const before = filterInput(grid, 'city');
+    before.value = 'li';
+    before.dispatchEvent(new Event('input', { bubbles: true }));
+    // A wrapper that re-renders assigns equal definitions; every header cell is rebuilt.
+    grid.columns = peopleColumns.map((col) => ({ ...col }));
+    await grid.whenIdle();
+    const after = filterInput(grid, 'city');
+    expect(after).to.not.equal(before);
+    expect(root(grid).activeElement).to.equal(after);
+    expect(after.value).to.equal('li');
+    await wait(350);
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({ city: { kind: 'text', op: 'contains', value: 'li' } });
+    expect(grid.getRowIds()).to.deep.equal(ids((row) => row.city === 'Lima'));
+    // Leaving the field for real is not carried over.
+    press(grid, 'Escape');
+    grid.columns = peopleColumns.map((col) => ({ ...col }));
+    await grid.whenIdle();
+    expect(root(grid).activeElement).to.equal(header(grid, 'city'));
+    // A very long number text is rejected without work.
+    const amount = filterInput(grid, 'amount');
+    expect(amount.maxLength).to.equal(64);
+    await enter(grid, amount, '1'.repeat(5000));
+    expect(amount.getAttribute('aria-invalid')).to.equal('true');
+    expect(grid.filters.amount).to.equal(undefined);
+  });
+
   it('reads the number syntax, dates and booleans, and mirrors filters set elsewhere', async () => {
     const grid = await fixture<AeGrid>(
       html`<ae-grid aria-label="Test grid" filter-row style="width:800px;height:400px"></ae-grid>`,

@@ -211,6 +211,52 @@ describe('ae-grid column menu', () => {
     expect(popup(grid)).to.equal(null);
   });
 
+  it('keeps focus and stays open when its text or padding is pressed, or the columns are assigned again', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    await openMenuByKey(grid, 'name');
+    const menu = popup(grid) as HTMLElement;
+    // A real press on something that cannot take focus would move focus to the header cell and
+    // close the menu; the popup prevents that default. Controls keep theirs.
+    const pressOn = (target: Element) => {
+      const event = new MouseEvent('mousedown', {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(pressOn(root(grid).querySelector('[role="separator"]') as Element)).to.equal(true);
+    expect(pressOn(menu)).to.equal(true);
+    expect(pressOn(menuItem(grid, 'Pin left'))).to.equal(false);
+    expect(pressOn(menuItem(grid, 'Pin left').lastElementChild as Element)).to.equal(false);
+
+    // Assigning equal column definitions rebuilds the header cells; the menu moves along.
+    press(grid, 'End');
+    grid.columns = [...grid.columns];
+    await grid.whenIdle();
+    expect(popup(grid)).to.equal(menu);
+    expect(menu.parentElement).to.equal(header(grid, 'name'));
+    expect(menu.getBoundingClientRect().width).to.be.greaterThan(100);
+    expect(activeLabel(grid)).to.equal('Reset columns');
+    expect(menuButton(grid, 'name').getAttribute('aria-expanded')).to.equal('true');
+    press(grid, 'Escape');
+    expect(root(grid).activeElement).to.equal(header(grid, 'name'));
+    expect(menuButton(grid, 'name').getAttribute('aria-expanded')).to.equal('false');
+
+    grid.openColumnFilter('name');
+    const panel = popup(grid) as HTMLElement;
+    expect(pressOn(panel.querySelector('[part="popup-title"]') as Element)).to.equal(true);
+    expect(pressOn(panel.querySelector('label span') as Element)).to.equal(true);
+    expect(pressOn(panel.querySelector('select') as Element)).to.equal(false);
+    expect(pressOn(panel.querySelector('input') as Element)).to.equal(false);
+    expect(pressOn(panel.querySelector('button') as Element)).to.equal(false);
+    // A column that is gone takes its popup with it.
+    grid.columns = peopleColumns.filter((col) => col.id !== 'name');
+    await grid.whenIdle();
+    expect(popup(grid)).to.equal(null);
+  });
+
   it('stays inside the window, flipping above and to the other side', async () => {
     const grid = await mount(
       { columns: peopleColumns, data, rowId: 'id' },
