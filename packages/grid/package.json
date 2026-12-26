@@ -56,7 +56,8 @@
     "dev": "vite",
     "clean": "rimraf dist",
     "lint": "oxlint src test",
-    "test": "web-test-runner --config web-test-runner.config.mjs"
+    "test": "web-test-runner --config web-test-runner.config.mjs",
+    "test:heavy": "web-test-runner --config web-test-runner.heavy.config.mjs"
   },
   "dependencies": {
     "lit": "catalog:"

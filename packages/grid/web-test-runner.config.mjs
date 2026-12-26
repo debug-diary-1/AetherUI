@@ -125,7 +125,9 @@ function realInputPlugin() {
 }
 
 export default {
-  files: 'test/**/*.test.ts',
+  // test/heavy is a run of its own (`pnpm test:heavy`, web-test-runner.heavy.config.mjs): rows by
+  // the million, text by the gigabyte and bounds on single frames, for a quiet machine.
+  files: ['test/**/*.test.ts', '!test/heavy/**'],
   port: 8017,
   nodeResolve: true,
   concurrency: 1,
