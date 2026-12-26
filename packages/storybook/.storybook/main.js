@@ -30,6 +30,15 @@ const config = {
     '../src/stories/AeMenu.stories.js',
     '../src/stories/AeRadio.stories.js',
     '../src/stories/AeCheckbox.stories.js',
+    // Data grid (@aetherui-kit/grid)
+    '../src/stories/AeGrid.stories.js',
+    '../src/stories/AeGridFeatures.stories.js',
+    '../src/stories/AeGridTools.stories.js',
+    '../src/stories/AeGridMore.stories.js',
+    '../src/stories/AeGridCharts.stories.js',
+    '../src/stories/AeGridFiles.stories.js',
+    '../src/stories/AeGridServer.stories.js',
+    '../src/stories/AeGridComponents.stories.js',
     // Exclude data table stories temporarily as they had dependency issues
     // '../src/stories/AeDataTable.stories.js',
     // '../src/stories/AeDataTableComplete.stories.js',

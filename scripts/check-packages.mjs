@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const packageDirectories = ['core', 'tokens', 'accordion', 'datatable', 'agent', 'mcp'];
+const packageDirectories = ['core', 'tokens', 'accordion', 'datatable', 'grid', 'agent', 'mcp'];
 const failures = [];
 
 function collectTargets(value, targets = []) {

@@ -48,6 +48,215 @@ Constrain model output with <a href={`${import.meta.env.BASE_URL}agent-ui.schema
 
 An action maps a documented custom event to an application-owned identifier. The model cannot provide callback code. Applications retain authority over what each identifier does.
 
+## Limits on every document
+
+| What | Limit |
+| --- | --- |
+| `id`, `slot`, action identifier, a property that holds ids, a key inside a JSON property | 200 characters |
+| Text child, text property | 20,000 characters |
+| All node text in a document | 200,000 characters |
+| Keys of one object | 1,000 |
+| Items of one list in a property without a schema | 10,000 |
+| Strings, numbers, booleans and nulls in all property values of a document | 250,000 (`maxValues` in the policy) |
+| Issues reported | 100 |
+
+Exceeding one gives `limit-exceeded` and nothing is rendered. Lengths count characters as JSON Schema does, in Unicode code points, so an emoji is one character. The limit on values holds for the whole document: two grids of 5,000 rows and 20 columns fit, a third does not, however the rows are spread over grids. Properties with a schema of their own, such as the data of a grid, have the limits listed [below](#data-grids) instead. If the document arrives as JSON text, `validateAgentUiJson(text, policy)` refuses a huge object or deep nesting before parsing it.
+
+Option lists are checked entry by entry: the `options` of `ae-select` and `ae-autocomplete`, the `items` of `ae-combo` and the `data` of `ae-treeview` hold at most 10,000 entries with the fields the component reads (text where text is shown), and a tree is at most 16 levels deep. A value of the wrong kind for a text property, such as an object as a label, is `invalid-property`.
+
+The schema file expresses most of these rules in standard keywords. The rules that only the validator checks (unique ids, references between ids, regular expressions, `Intl` names, totals over a whole value or document, URL protocols, the policy's allowed components) are listed in the file under `x-validatorOnly`.
+
+## Ids
+
+An `id` starts with a letter, continues with letters, digits, `_` or `-`, and is unique within the document. The renderer never puts a document's id into the page as it is: every DOM id gets a prefix (`aeui-<n>-`, a new number for each render, returned as `idPrefix`), so a document cannot collide with the host's ids, define a global on `window`, or collide with another render. References between elements of the document (`ariaLabelledBy`, `ariaControls`, the selected tab of `ae-tabs`) are rewritten to match, and actions report the ids the document wrote.
+
+```ts
+const { idPrefix } = renderAgentUi(surface, modelOutput, options);
+surface.querySelector(`#${idPrefix}save`);
+```
+
+## Data grids
+
+A document can describe a complete data grid: columns, rows, sort, filters and pinned columns, and also groups, a tree, a pivot, grouped headers, pinned rows, a detail under each row and conditional formatting. `<ae-grid>` comes from `@aetherui-kit/grid`, which the host installs and registers; `@aetherui-kit/agent` does not load it.
+
+```bash
+pnpm add @aetherui-kit/grid
+```
+
+```ts
+import '@aetherui-kit/grid/define';
+
+renderAgentUi(document.querySelector('#agent-surface')!, modelOutput, {
+  allowedComponents: ['ae-grid'],
+  onAction(action) {
+    if (action.actionId === 'sale-selected') showSale((action.detail as { rowId: number }).rowId);
+  },
+});
+```
+
+```json
+{
+  "version": "1",
+  "root": {
+    "component": "ae-grid",
+    "id": "sales",
+    "props": {
+      "ariaLabel": "Sales by region",
+      "rowId": "order",
+      "selectionMode": "single",
+      "columns": [
+        { "id": "order", "header": "Order", "type": "number", "width": 90 },
+        { "id": "region", "header": "Region" },
+        { "id": "amount", "header": "Amount", "type": "number", "format": { "kind": "currency", "currency": "USD" } },
+        { "id": "won", "header": "Won", "type": "boolean" }
+      ],
+      "data": [
+        { "order": 1001, "region": "North", "amount": 18400, "won": true },
+        { "order": 1002, "region": "South", "amount": 9200.5, "won": false },
+        { "order": 1003, "region": "North", "amount": 31250, "won": true }
+      ],
+      "view": {
+        "sort": [{ "column": "amount", "direction": "desc" }],
+        "filters": { "won": { "kind": "set", "values": [true] } },
+        "pinned": { "left": ["order"], "right": ["amount"] }
+      }
+    },
+    "actions": { "ae-grid-select": "sale-selected" }
+  }
+}
+```
+
+The grid's structured properties are assigned as properties and checked in depth first. A model may inline:
+
+| Limit | Value |
+| --- | --- |
+| Columns | 200 |
+| Rows | 5,000 |
+| Cell values | 100,000 |
+| Cell value | string of at most 2,000 characters, number, boolean or `null` |
+| Column widths | 24–4000 CSS pixels |
+| `rowHeight`, `headerHeight` | 16–400 CSS pixels |
+| Sort keys | 16 |
+| Filter text | 1,000 characters |
+| Values in a set filter | 1,000 |
+| Group levels | 8 |
+| Toggled groups in `view.expansion` | 1,000 |
+| Cell ranges | 64 |
+| Options of a select editor | 200 |
+| Editor `maxLength` | 10,000 |
+| Editor `pattern` | 256 characters |
+| Lines of a `textarea` editor (`rows`) | 1–20 |
+| Column `flex` | above 0, at most 1,000 |
+| Conditional rules per column | 20 |
+| Conditions in a compound filter | 2 |
+| The N of a `top` or `bottom` number filter | a whole number from 1 to 1,000,000,000 |
+| Pivot row groups, pivot columns, values | 8, 8, 20 |
+| Pivot `maxColumns` | 1–1,900 |
+| Column groups | 5 levels, 500 groups, 6,000 entries |
+| Pinned rows | 50 per band |
+| Fields of a detail | 100; `height` and `maxHeight` 48–2,000 CSS pixels |
+| Open details in `view.detailExpanded` | 500 |
+
+The validator rejects, with a code and a path such as `$.root.props.columns[2].width`:
+
+- unknown keys in a column, editor, format, sort entry, filter, group or view (`unknown-property`), so no renderer, validator or formatter code can ride along;
+- wrong types, unknown column types, aggregates, editor kinds and filter operators, a column without an `id`, the grid's own `{ kind: "invalid" }` filter, and values that are not JSON data (`invalid-property`);
+- sizes and numbers outside the limits above (`limit-exceeded`);
+- the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`);
+- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookbehinds or named groups, a lookahead only at the start, no repeated group whose passes can share characters (`[a-z0-9]+(-[a-z0-9]+)*` is fine, `(a+)+` is not), and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` and `.+@.+\..+` are refused; `\w+@\w+\.\w+` and `a*b*c*` pass, because each repetition ends at a character it cannot match) (`unsafe-pattern`);
+- a `pattern` of `ae-input` that could take long to match. More passes here than in a grid editor: a repeated group when the next character says where a pass begins (`[a-z0-9]+(-[a-z0-9]+)*`) and lookaheads at the start (`(?=.*\d).{8,}`). Browsers compile an input's pattern with the `v` flag and ignore one that is not valid that way, so inside a character class write a hyphen as `\-` (`[\w.\-]+`) and escape `( ) [ ] { } / |`; a class with `&&` or `--` is rejected. Next to a `pattern`, a `value` or `defaultValue` in the document has at most 256 characters (`unsafe-pattern`, `limit-exceeded`);
+- two columns with the same id (`duplicate-id`), a column id that starts with `ae-grid:` or `pivot:`, which the grid keeps for columns of its own (`reserved-id`), and a sort, filter, group, range, aggregate, pivot field, column group or view that names a column the document does not declare (`unknown-reference`). Only `sort`, `ranges` and the column state of a view may also name the columns a pivot generates, whose ids start with `pivot:`;
+- the same thing set in `view` and as a separate property (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and likewise `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates` and `pinnedRows`, `view.selection` with `selectedRowIds`, and `view.ranges` with `ranges`. A separate property next to a `view` that does not carry that key is fine, even an empty `view`: it is applied after the view;
+- `pivot` or `view.pivot` together with `group`, `tree` or `columnGroups`, which a pivot is shown instead of, and `detail` together with `tree` (`conflicting-properties`);
+- `remote` and `messages`, which only the host application may set, and the nested grid form of `detail` (`unknown-property`);
+- a `locale`, `currency` or `timeZone` that `Intl` does not accept, such as `en_US` (`invalid-property`).
+
+### Groups, totals and editing
+
+A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) appears on every group row once `group: [{ "column": "region" }]` is set, and on a total row with `grandTotal: true`. `tree: { "parentField": "manager" }` shows rows as a tree, and so does `tree: { "pathField": "path" }` for rows that carry their own path as text (`"docs/api/grid.md"`). `aggregates: { "amount": "avg" }` chooses aggregates on top of the column definitions.
+
+### Pivot, grouped headers, pinned rows, details and tones
+
+```json
+{
+  "pivot": {
+    "rows": [{ "column": "region" }],
+    "columns": [{ "column": "quarter" }],
+    "values": [{ "column": "amount", "aggregate": "sum" }],
+    "rowTotals": true
+  },
+  "sort": [{ "column": "pivot:total:amount:sum", "direction": "desc" }]
+}
+```
+
+- `pivot` turns the rows into a cross table; `sort` may name its generated columns. `sort` is one list for the table and the pivot (16 keys each): entries for the side that is not shown wait until it is, so a `pivot:` id is accepted with or without a pivot.
+- `columnGroups: [{ "id": "deal", "header": "Deal", "children": ["order", "amount"] }]` puts spanning header cells above the columns; groups nest and can be `collapsible`.
+- `pinnedRows: { "bottom": [{ "rep": "Total", "amount": 71630.5 }] }` keeps rows in view: ids of rows of `data`, or row objects of their own.
+- `detail: { "template": "keyValue", "fields": ["email", { "field": "vat", "label": "VAT number" }] }` gives every row a toggle that opens a read-only list of its fields. The nested grid form of `detail` is not available in a document: the grid would build it without the copy guard below.
+- `conditional: [{ "when": { "op": "lt", "value": 0 }, "tone": "negative", "bold": true }]` on a column marks cells by their value. A tone is one of `positive`, `negative`, `warning`, `info` and `muted`, and is shown as a mark and a description as well as a tint. With `"of": "fare"` the numbers of `when` count in units of that other column's value in the same row (`{ "when": { "op": "gte", "value": 0.2 }, "of": "fare", "tone": "positive" }`); `when` must then be one number comparison. There are no colors or styles to set.
+- `rowNumbers`, `rowDrag`, `statusBar`, `emptyValues` and `autoColumns` are plain flags.
+
+### Calculated columns, renderers, menus and notes
+
+```json
+{
+  "columns": [
+    { "id": "customer", "cell": { "kind": "link", "hrefTemplate": "https://shop.example/customers/{id}" } },
+    { "id": "status", "cell": { "kind": "badge", "toneMap": { "open": "info", "blocked": "negative" } } },
+    { "id": "qty", "type": "number" },
+    { "id": "price", "type": "number" },
+    { "id": "net", "formula": "[price] * [qty]", "aggregate": "sum" },
+    { "id": "open", "cell": { "kind": "button", "label": "Open", "action": "open-order" } }
+  ],
+  "contextMenu": { "items": ["copy", "separator", { "id": "flag-order", "label": "Flag order", "icon": "flag" }] },
+  "notes": [{ "rowId": "o-2", "columnId": "net", "text": "Checked against the invoice" }]
+}
+```
+
+- `formula` computes a column from other columns in a small fixed language (arithmetic, comparisons, `AND`/`OR`/`NOT`, and functions such as `IF`, `ROUND`, `CONCAT` and `DATEDIFF`); it is data, never code. The validator reads it as the grid does and refuses what is not a formula, unknown columns, circles, more than 64 calculated columns, and formulas whose work exceeds a budget (`limit-exceeded`): 500,000,000 steps for all calculated columns over all rows, and 2,097,152 for one row of one column, by the grid's own estimate of what a formula costs (a step for each value, operator and call, plus one for every character it reads; sixteen for a character whose case `UPPER` or `LOWER` changes). Joining long text and reading it again in thousands of rows is what goes over. The grid holds larger bounds of its own against the rows it really has: when rows the application assigns, or text a user types, take a column over them, the grid does not compute that column and `ae-grid-formula-issues` lists it with the code `too-expensive`.
+- `cell: { "kind": ... }` draws values as `text`, `link`, `badge`, `progress`, `rating`, `boolean`, `image`, `sparkline` or `button`. A button press is the event `ae-grid-cell-action`; map it to an action.
+- A `link` must resolve to http, https or mailto (`unsafe-url`): write the scheme out in `hrefTemplate`, or let `hrefField` name a field whose values are such addresses.
+- An `image` shows only pictures the document carries, as `data:image/...;base64,` URLs of at most 2,000 characters. A remote address is refused: the reader's browser would request it, which tells its owner that the document was opened.
+- `contextMenu` lists built-in items by id, custom items (`{ id, label }`, reported by `ae-grid-context-menu-action`) and submenus; `notes` attaches text to cells; `find`, `advancedFilter`, `rowFilter`, `sideBar`, `fillHandle`, `editBatch` and the editors `richSelect`, `datetime`, `time` and `checkbox` are data as well.
+- Not available: `editor.asyncOptions` (the page answers the requests) and `editor.multiple` (a cell of a document holds one value).
+
+Pages, charts and merged cells are data too:
+
+```json
+{
+  "ariaLabel": "Orders",
+  "rowId": "id",
+  "columns": [
+    { "id": "id", "header": "Order" },
+    { "id": "region", "header": "Region", "rowSpan": true },
+    { "id": "amount", "header": "Amount", "type": "number" }
+  ],
+  "pagination": { "pageSize": 25, "pageSizes": [25, 50, 100] },
+  "charts": [
+    { "id": "by-region", "type": "column", "category": "region", "series": ["amount"], "title": "Amount by region" }
+  ],
+  "view": { "sort": [{ "column": "region", "direction": "asc" }], "pagination": { "page": 2 } }
+}
+```
+
+- `pagination` shows the rows a page at a time: `true`, or `{ pageSize, page, pageSizes, pager, keepGroups }`. The page on display belongs to the view (`view.pagination: { page, pageSize }`), so next to a `view` the page is written there; a view with `pagination` in a grid without `pagination` is rejected, because the grid would not read it. There are no `page`, `pageSize` or `pageInfo` properties; a document that writes one is told to use `pagination`.
+- `charts` draws up to 8 charts of the rows. Every chart needs an `id` and, unless it charts a pivot (`source: "pivot"`), `series`: number columns, or any column with `aggregate: "count"`. A chart draws one value per series and category: `series` times `maxCategories` (100 when left out) is at most 5,000, where the grid would otherwise cut the categories (`limit-exceeded`). A chart is rejected where the grid would draw something else than it says: a `pie` or `donut` names one series, `axis: "time"` needs a `column`, `line` or `area` chart whose `category` is a date column, `filterByCategory: true` (a click on a value filters the grid) needs a `category` and a chart that groups all rows, and a chart of a pivot needs a `pivot` with `rows` and `values` in the document. `charting: true` lets the user create charts too.
+- `rowSpan` merges equal values over rows and `colSpan` lets a cell cover the next columns: a number, `{ field }`, or up to 20 `rules` with a `when` condition. A column has one of the two, not both (`conflicting-properties`). The grid spends a fixed amount of work on the rows of one merged cell and shortens the cell when the columns ask for more, so a document is rejected (`limit-exceeded`) when it has more rows than one merged cell would cover: 5,000 rows allow 32 values to compare and rules to test for every row, 2,000 rows allow 128. All columns together have at most 4,096 `colSpan` rules.
+- A filter can be a condition and a list of values at once (`{ "kind": "combined", "condition": ..., "set": ... }`), a group can keep its first `limit` groups, and a sparkline can mark `points` (`first`, `last`, `min`, `max`, `negative`). A sparkline cell of a document holds its numbers as text (`"3, 5, 4"`); points with an x (`xKey`, `yKey`, `xAxis`) need lists in the cells and are not available.
+- `rowDrop: true` lets a user drop rows from another grid. Such a grid cannot have an `image` column: a dropped row is not written by the document.
+
+Components that code in the page registered are not available to a document, whatever their kind: `cell.kind: "custom"`, `editor.kind: "custom"`, `headerCell`, `filterPanel`, a filter or a side bar panel of `kind: "custom"`, `content` on a menu item, `statusItems` and `overlays`. A grid runs one only after the page turned that kind on for it (`allowCustomCells`, `allowCustomEditors` and the other `allowCustom...` properties), and the renderer creates the grid of a document, so no page has; nor can a document know which names a page registered. Each is refused with that reason, and the built-in filter inside a custom filter is not accepted in its place: write the built-in filter itself.
+
+Server-side rows (`remote`, and `detail.remote`), the texts of the grid's own controls (`messages`) and the `allowCustom...` switches stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
+
+`editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `rows`, `maxLength`, `required`, `pattern`) make a column editable; `kind: "textarea"` edits text on several lines, and `min` and `max` take strings of digits for whole numbers beyond 2^53. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
+
+Cell text in a generated grid is written by a model, so grids rendered from a document always copy with `guardFormulas` on: text a spreadsheet would run as a formula is prefixed with an apostrophe, in a copy and in a cut. A document cannot turn this off.
+
+Give every grid an `ariaLabel`. For more rows than a model may inline, let the model describe the columns and view, and have the application assign `data` on the rendered element.
+
+Grid events map to actions like any other event: selection, cell clicks and focus, sort, filter, group and expand changes, column moves, pins, visibility and resizes, view changes, copies, cuts, pastes, exports, cell edits, pivot changes, detail and column group toggles, row moves and repaired tree links. The detail an action receives is a size-limited JSON copy (5,000 values, 10,000 characters per string); when something was cut, as for a paste of more than about 1,000 cells, the action carries `detailTruncated: true`. `ae-grid-render`, `ae-grid-export-progress`, `ae-grid-range-change` and `ae-grid-status-change` fire many times per gesture and cannot be mapped; neither can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer, or `ae-grid-export-start` and `ae-grid-context-menu`, which exist for page code to cancel.
+
 ## Validation policy
 
 `validateAgentUi` and `renderAgentUi` reject:
@@ -57,23 +266,27 @@ An action maps a documented custom event to an application-owned identifier. The
 - properties and events absent from the canonical component catalog;
 - executable URL protocols;
 - empty action identifiers;
-- documents over the configured depth or node limits;
-- cyclic or non-JSON property values.
+- documents over the configured depth or node limits, and text or objects over the [limits on every document](#limits-on-every-document);
+- ids that repeat or contain anything but letters, digits, `_` and `-`;
+- cyclic or non-JSON property values;
+- structured properties that do not match their schema or exceed its limits, such as the columns and rows of a [data grid](#data-grids).
 
-The renderer builds DOM nodes with `document.createElement`, assigns validated properties, and never uses `innerHTML`.
+The renderer builds DOM nodes with `document.createElement`, assigns validated properties, and never uses `innerHTML`. It renders from a frozen plain copy that the validator takes while it reads each property once, never from the object it was given, so an input that changes or answers differently after validation cannot alter what is rendered. A property that throws when read becomes an issue, not an exception.
+
+A policy limit that is not a whole number of at least 1 (`NaN`, `Infinity`, a negative number) is ignored in favour of the default, and limits are capped at 10,000 nodes and 64 levels, so the policy cannot switch the checks off.
 
 `maxNodes` counts elements and text children, including the root and empty strings. Its default is 100, and the returned `nodeCount` follows the same rule. Component shadow DOM is excluded. `maxDepth` counts nested components, with the root at depth 1 (default limit: 12); `maxPropertyDepth` limits JSON property nesting (default: 32). Validation stops visiting siblings after exceeding the node budget and completes before replacing existing content. Bound incoming JSON size before parsing it as well.
 
 ## Machine-readable references
 
-- <a href={`${import.meta.env.BASE_URL}component-catalog.json`}><code>component-catalog.json</code></a> contains properties, events, slots, CSS parts, and CSS properties.
-- <a href={`${import.meta.env.BASE_URL}agent-ui.schema.json`}><code>agent-ui.schema.json</code></a> constrains structured model output.
+- <a href={`${import.meta.env.BASE_URL}component-catalog.json`}><code>component-catalog.json</code></a> contains properties, events, slots, CSS parts, and CSS properties, the package each element comes from, and, for structured properties, their JSON schema, limits and an example document.
+- <a href={`${import.meta.env.BASE_URL}agent-ui.schema.json`}><code>agent-ui.schema.json</code></a> constrains structured model output. It lists the allowed properties and action events of every component and rejects any other, as well as text over the limits above.
 - <a href={`${import.meta.env.BASE_URL}llms.txt`}><code>llms.txt</code></a> provides a compact model-oriented index.
 - <a href={`${import.meta.env.BASE_URL}llms-full.txt`}><code>llms-full.txt</code></a> contains the complete generated interface reference.
 
 ## MCP discovery
 
-`@aetherui-kit/mcp` exposes the same catalog and schema to MCP hosts, plus read-only tools for focused component lookup and agent document validation:
+`@aetherui-kit/mcp` exposes the same catalog and schema to MCP hosts, plus read-only tools for focused component lookup and agent document validation. `get_component` with `ae-grid` returns the grid's schemas, limits and example; `validate_agent_ui` applies them. A request may be up to 32 MiB (the host can raise this to 256 MiB with `AETHERUI_MCP_MAX_REQUEST_BYTES`); a larger one is answered with a JSON-RPC error whose `data.reason` is `too-large`, and the server keeps serving:
 
 ```json
 {

@@ -1,0 +1,1304 @@
+---
+title: Grid
+description: A windowed data grid for large tables, with sorting, filtering, grouping, tree data, editing, cell ranges, pages, charts and CSV, XLSX and PDF export, described as JSON.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import GridExample from '../../../components/GridExample.astro';
+
+`<ae-grid>` is a data grid built as one framework-agnostic web component. It ships in its own package, `@aetherui-kit/grid`.
+
+- **Windowed in both directions.** Only the visible rows and columns are in the DOM.
+- **The whole description is JSON.** Columns, formats, filters, sort and the complete view state are plain data with no callbacks, so a view can be saved, restored, diffed, or written by an AI.
+- **An ARIA grid keyboard model.** One tab stop, arrow/Home/End/Page navigation including the header row, and the focused cell stays focused while its row is scrolled out of view, sorted or filtered.
+- **Sorting, filtering, grouping with aggregates, tree data, cell editing, cell ranges, copy and paste, and CSV and XLSX export** are built in.
+- **Pivot tables, server-side rows, master/detail, pinned rows, column groups, a status bar, conditional tones and translated texts** are set the same way: as data.
+- **Tools for working in the cells**: a cell context menu, find, cell notes, a fill handle, batch editing, searchable dropdowns and a calendar, cell displays such as badges, bars and buttons, calculated columns, an advanced filter and a side bar.
+- **Pages, charts, merged cells and PDF export**: a pager for local rows or a server, charts and sparklines drawn from the rows, cells merged over rows or columns, and a PDF file the grid writes itself.
+- **A server can do the heavy work**: with `remote` the page answers requests for blocks or pages of rows, and for groups, a tree, a pivot and details when you hand those to the server.
+- **Code of your own, behind a switch**: a page can register components for editors, filter panels, headers, tool panels, status items, menu items and overlays. Settings only name them.
+
+:::note
+`@aetherui-kit/grid` is new and not yet published to npm. Read [What it does not do yet](#what-it-does-not-do-yet) before you plan around it. This page is an overview; the [package README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md) is the full reference.
+:::
+
+## Installation
+
+<Tabs>
+  <TabItem label="pnpm">
+    ```bash
+    pnpm add @aetherui-kit/grid
+    ```
+  </TabItem>
+  <TabItem label="npm">
+    ```bash
+    npm install @aetherui-kit/grid
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```bash
+    yarn add @aetherui-kit/grid
+    ```
+  </TabItem>
+</Tabs>
+
+```js
+// Either: register on import
+import '@aetherui-kit/grid/define';
+
+// Or: register explicitly (safe to call repeatedly and from several bundles)
+import { defineAeGrid } from '@aetherui-kit/grid';
+defineAeGrid();
+```
+
+Importing `@aetherui-kit/grid` alone does not register the element, and `defineAll()` from `@aetherui-kit/core` does not include it. No stylesheet is required: the grid works without a theme and follows the `@aetherui-kit/tokens` light and dark themes when they are loaded.
+
+## Quick start
+
+The grid needs a height. Give the host one (`style="height: 480px"`, a flex or grid track); without one it is `24rem` tall (`--ae-grid-height`). Give it an accessible name with `aria-label` or `aria-labelledby`.
+
+<GridExample demo="basic" label="Orders" />
+
+Click a header to sort, and Shift+click to add a further sort key. Every header has a menu for sorting, filtering, pinning, grouping, auto-sizing and hiding its column.
+
+```html
+<ae-grid id="orders" aria-label="Orders" style="height: 480px"></ae-grid>
+<script type="module">
+  import '@aetherui-kit/grid/define';
+
+  const grid = document.querySelector('#orders');
+  grid.columns = [
+    { id: 'id', header: 'Order', type: 'number', width: 90, pin: 'left' },
+    { id: 'customer', header: 'Customer', width: 200 },
+    {
+      id: 'placed',
+      header: 'Placed',
+      type: 'date',
+      format: { kind: 'date', dateStyle: 'medium' },
+    },
+    {
+      id: 'total',
+      header: 'Total',
+      type: 'number',
+      format: { kind: 'currency', currency: 'USD' },
+    },
+  ];
+  grid.rowId = 'id';
+  grid.data = [
+    { id: 1, customer: 'Ada Lovelace', placed: '2024-03-05', total: 120.5 },
+    { id: 2, customer: 'Grace Hopper', placed: '2024-03-07', total: 80 },
+  ];
+  await grid.whenIdle(); // sorting, filtering and rendering have finished
+</script>
+```
+
+`columns`, `data`, `sort`, `filters` and `view` can be assigned in any order, before or after the element is connected. Everything assigned is validated; bad input is ignored or clamped with a console warning. See [Columns](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#columns) for every column key and [Formats](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#formats) for number, currency, percent, date and boolean formats.
+
+## Large data
+
+Row objects work at any size. Columnar data avoids creating one object per row, and number columns given as typed arrays are used as sort and filter keys without copying. Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on.
+
+The example below holds 100,000 rows that are generated in the page. The line under the grid shows which rows are in the DOM.
+
+<GridExample demo="large" label="100,000 generated orders" />
+
+```js
+const n = 1_000_000;
+const id = new Uint32Array(n);
+const price = new Float64Array(n);
+const city = new Array(n);
+// ...fill the arrays...
+grid.columns = [
+  { id: 'id', type: 'number', width: 100, pin: 'left' },
+  {
+    id: 'price',
+    type: 'number',
+    format: { kind: 'number', maximumFractionDigits: 2 },
+  },
+  { id: 'city' },
+];
+grid.data = { columns: { id, price, city }, rowCount: n };
+grid.sort = [{ column: 'price', direction: 'desc' }];
+await grid.whenIdle();
+```
+
+With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled; use `grid.scrollToRow(index)` to reach an exact row. See [Rendered DOM](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#rendered-dom) and [Performance notes](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#performance-notes).
+
+## Pagination
+
+`pagination` shows the rows in pages, with a pager under them: the rows per page, a text such as "26–50 of 600", First, Previous, a page field, Next and Last. Without it the grid scrolls through all rows.
+
+<GridExample demo="pages" label="Orders in pages" height={400} />
+
+```js
+grid.pagination = true; // 100 rows a page
+grid.pagination = { pageSize: 25, pageSizes: [25, 50, 100] };
+grid.pagination = { pageSize: 'auto' }; // as many rows as fit the grid's height
+
+grid.goToPage(3); // or 'first', 'previous', 'next', 'last'
+grid.getPage(); // { page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow }
+await grid.exportCsv({ scope: 'page' }); // the rows of the page on display
+```
+
+- With local rows, sorting, filtering and grouping work on all rows and a page is a part of their result. `rowCount` and the row indices are those of all rows.
+- **Alt+PageDown** and **Alt+PageUp** turn the page from any cell; the arrow keys stay on the page. `ae-grid-page-change` reports every change with `source: 'user'` or `'api'`.
+- Selection is by row and spans pages. The total row and pinned rows are shown with every page.
+- The page and a size chosen in the pager are part of the view (`view.pagination`).
+- `pageSize: 'auto'` takes exactly as many rows as fit the height of the grid. In a narrow grid the pager wraps onto more lines; below 34rem of width its status text is left out and the labels of its fields are hidden from sight, though they still name the fields.
+- The same setting pages a server: see [Groups, a tree, a pivot and pages from the server](#groups-a-tree-a-pivot-and-pages-from-the-server).
+
+See [Pagination](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pagination).
+
+## Sorting and filtering
+
+```js
+grid.sort = [
+  { column: 'city', direction: 'asc' },
+  { column: 'total', direction: 'desc', nulls: 'first' },
+];
+
+grid.filters = {
+  customer: { kind: 'text', op: 'contains', value: 'ada' },
+  total: { kind: 'number', op: 'between', value: 50, valueTo: 200 },
+  placed: { kind: 'date', op: 'after', value: '2024-01-31' },
+  paid: { kind: 'set', values: [true, null] },
+};
+
+grid.quickFilter = 'ada oslo'; // every word must occur somewhere in the row
+```
+
+- Sorting is stable, with at most 16 sort keys. Text sorts by the column's `collation` (`natural`, `locale` or `binary`).
+- A row must pass every column filter and the quick filter. Filter kinds are `text`, `number`, `date` and `set`.
+- A filter the grid cannot understand matches no rows and is reported as `{ kind: 'invalid' }`. It never leaves the rows unfiltered.
+
+See [Sorting](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#sorting) and [Filtering](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#filtering).
+
+### Two conditions per column, top N and bottom N
+
+```js
+grid.filters = {
+  // 50 < total <= 200
+  total: {
+    kind: 'compound',
+    join: 'and', // or 'or'
+    conditions: [
+      { kind: 'number', op: 'gt', value: 50 },
+      { kind: 'number', op: 'lte', value: 200 },
+    ],
+  },
+};
+grid.filters = { total: { kind: 'number', op: 'top', value: 10 } }; // the 10 largest totals
+```
+
+- A compound filter holds two text, number or date conditions of the same kind. The filter panel shows it as a second condition row with an And / Or choice, and the filter row as a summary button ("> 50 and ≤ 200") that opens the panel.
+- `top` and `bottom` take a count of rows and are decided over the rows that pass every other filter and the quick filter. Rows that tie with the last value kept pass too, so more than N rows can pass. They stand alone: they cannot be a condition of a compound filter.
+
+See [Two conditions on one column](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#two-conditions-on-one-column) and [Top N and bottom N](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#top-n-and-bottom-n).
+
+### A condition and a value list together
+
+A column can be filtered by a condition and a list of values at the same time. A row passes when it passes both.
+
+```js
+grid.columns = [{ id: 'customer', filterMode: 'both' } /* … */];
+grid.filters = {
+  customer: {
+    kind: 'combined',
+    condition: { kind: 'text', op: 'contains', value: 'a' },
+    set: { kind: 'set', values: ['Atlas Cycles', 'Cobalt Labs'] },
+  },
+};
+```
+
+`filterMode` on a column says how its filter panel opens: `'condition'` (the default), `'values'`, or `'both'`, which shows the two parts under their own headings with a Clear button each. With one part left, the filter reads back as that part alone. See [Filter panel](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#filter-panel).
+
+## Column menu, filter row and column chooser
+
+| Tool | How to open it | What it does |
+| --- | --- | --- |
+| Column menu | The button in a header, a right click on the header, or Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header cell; `grid.openColumnMenu(columnId)` | Sort, filter, pin left or right, group, auto-size, hide, choose columns, reset columns |
+| Filter panel | "Filter…" in the menu, the filter mark, F2 on a header cell (without the filter row); `grid.openColumnFilter(columnId)` | A condition by column type, or a searchable list of the column's values |
+| Filter row | `grid.filterRow = true` (attribute `filter-row`) | One compact filter under every header |
+| Reordering | Drag a header, or Ctrl+Shift+ArrowLeft/ArrowRight on a header cell; `grid.moveColumn(columnId, toIndex)` | Moves a column within its pinned region |
+| Column chooser | "Choose columns…" in a menu; `grid.openColumnChooser()` | A searchable list of all columns with a checkbox each |
+| Pinning | `pin: 'left'` or `pin: 'right'` on a column; `grid.setColumnPin(columnId, pin)` | Freezes the column at the inline-start or inline-end edge |
+
+Everything these do goes through the same state as the properties and methods: the result is in `grid.sort`, `grid.filters`, `grid.group` and `grid.view`, and the usual events fire with `source: 'user'`. Try "Filter row" and "Choose columns…" in the first example. See [Column menu, filter UI and column chooser](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#column-menu-filter-ui-and-column-chooser).
+
+## Advanced filter
+
+`advancedFilter` is one boolean expression over columns, as data. A group combines its entries with `and` or `or`; an entry is a condition (a column filter plus the id of the column it tests) or another group, which may also be `not`.
+
+<GridExample demo="panels" label="Orders with the advanced filter bar and the side bar" height={420} />
+
+```js
+grid.advancedFilter = {
+  op: 'and',
+  conditions: [
+    { column: 'country', kind: 'text', op: 'equals', value: 'Norway' },
+    {
+      op: 'or',
+      conditions: [
+        { column: 'total', kind: 'number', op: 'gt', value: 1000 },
+        { column: 'status', kind: 'text', op: 'equals', value: 'Open' },
+      ],
+    },
+  ],
+};
+grid.advancedFilter = null; // remove it
+
+grid.advancedFilterBar = true; // attribute: advanced-filter-bar
+grid.openAdvancedFilter(); // the builder
+```
+
+- A row must pass the advanced filter **and** every column filter **and** the quick filter. The filter is part of `grid.view` (key `advancedFilter`) and of the `ae-grid-filter` event.
+- **The bar** (`advancedFilterBar`) sits above the header: a text field, the filter in words, an Edit button that opens the builder and a Clear button. The field shows the filter as an expression and applies what you type with Enter; Escape puts the filter in effect back. Try `[Country] = "Norway" AND NOT [Status] = "Open"` in the example.
+- **The expression** has a fixed grammar that the grid parses itself; it is never evaluated as code. A column is named by its id or its header, in brackets, in quotes or as a bare word. The operators are `=`, `!=`, `<>`, `<`, `<=`, `>`, `>=`, `contains`, `startsWith`, `endsWith` and `blank`, combined with `AND`, `OR`, `NOT` and parentheses. A mistake changes nothing: the field is marked invalid and the bar says what was expected and where.
+- **The builder** (`openAdvancedFilter()`, the bar's Edit button, or "Advanced filter…" in the side bar) is a dialog of native form controls: per condition a column, an operator and a value, and per group how its entries are combined. Apply replaces the filter, Clear removes it, Cancel and Escape leave it as it was.
+- **No top N.** A condition is one test of one row, so top N and bottom N cannot be a condition; they stay column filters.
+- **Limits:** groups nest at most 5 levels and a filter has at most 200 entries. A filter beyond that is refused as a whole.
+
+See [Advanced filter](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#advanced-filter), [Builder](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#builder) and [Bar and typed expressions](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#bar-and-typed-expressions).
+
+### Rows by id
+
+```js
+grid.rowFilter = { ids: ['a17', 'b02', 'c44'] }; // keep these rows
+grid.rowFilter = { ids: picked, mode: 'exclude' }; // leave these out
+grid.rowFilter = null;
+```
+
+`rowFilter` names the rows to keep, or to leave out, by their `rowId` values. The grid never calls page code per row: the page decides which rows it wants and names them. It is combined with all other filters by AND, and it is not part of `view`. See [Row filter: rows by id](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#row-filter-rows-by-id).
+
+## Side bar
+
+```js
+grid.sideBar = true; // both panels, at the inline end, closed
+grid.sideBar = { panels: ['columns', 'filters'], open: 'columns', position: 'start' };
+grid.sideBar = false;
+```
+
+`sideBar` adds a region beside the rows, inside the element, with a tab per tool panel. The rows give up the room: 2.25rem for the tabs, and `--ae-grid-side-bar-width` (19rem, at most 80% of the grid) while a panel is open. The example above has it; on a narrow page it starts closed, and its tabs open it.
+
+| Panel | What it holds |
+| --- | --- |
+| Columns | A searchable tree of all columns, with column groups as branches: Space or Enter shows or hides a column, Alt+ArrowUp / Alt+ArrowDown moves it. Below it, three zones: **Row groups** (the levels of `group`), **Values** (the columns with an aggregate, writing `grid.aggregates`) and **Pivot columns** (driving `grid.pivot`). |
+| Filters | One collapsible section per filterable column, holding the same filter panel as the column menu's "Filter…". A section whose column is filtered is marked, "Clear all" removes every column filter, and "Advanced filter…" opens the builder. |
+
+- **A pivot from the side bar.** Adding the first pivot column turns pivot mode on with what the rows were grouped and aggregated by. In the example: add Country to Row groups, Total to Values, then Status to Pivot columns. Removing the last pivot column sets `pivot = null` and the rows are back.
+- **Keyboard.** The tabs are a vertical tab list: ArrowUp / ArrowDown, Home and End move between them, Enter or Space opens a tab's panel and closes it again when it is the open one. Escape inside a panel returns to its tab.
+- **State.** Everything the panels do goes through the same paths as the column menu, with the same events (`source: 'user'`). Opening or closing a panel fires `ae-grid-view-change` with `reason: 'side-bar'`, and `view` carries `sideBar: { open }` whenever the open panel differs from what the `sideBar` property says.
+
+See [Side bar and tool panels](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#side-bar-and-tool-panels).
+
+The top of the Columns panel has three controls: a **Pivot mode** switch that turns a pivot on with what the rows are grouped and aggregated by, a **Show all columns** check box (mixed while only some columns are shown), and, when the columns have groups, a button that expands or collapses every group of the list. See [Columns panel](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#columns-panel).
+
+## Column groups, row numbers, pinned rows and the status bar
+
+The example below has a two-row header, a row number column, a row pinned at the top by its id and a row of totals pinned at the bottom, and a status bar. Totals of 1,500 and more and totals under 250 carry a tone, and customer names that are cut off show a tooltip.
+
+<GridExample demo="features" label="Orders with grouped headers, pinned rows and a status bar" height={400} />
+
+```js
+grid.columnGroups = [
+  { id: 'order', header: 'Order', children: ['id', 'customer'] },
+  {
+    id: 'facts',
+    header: 'Facts',
+    collapsible: true,
+    collapsedShows: ['total'], // what stays while the group is collapsed
+    children: ['status', 'quantity', 'total'],
+  },
+];
+grid.rowNumbers = true; // or the row-numbers attribute
+grid.statusBar = true; // or the status-bar attribute
+grid.pinnedRows = {
+  top: [1004], // the id of a row of `data`
+  bottom: [{ customer: '80 orders', quantity: 723, total: 79450.73 }], // or a row of its own
+};
+```
+
+- **Column groups** put spanning header cells above the columns, nested up to five levels. A collapsible group collapses to `collapsedShows`; that is not hiding, and the collapsed groups are in `view.collapsedColumnGroups`. ArrowUp on a column header moves to its group cell, where Enter or Space collapses or expands. See [Column groups](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#column-groups).
+- **Row numbers** show each row's position in the view, whatever the sort and filters, written in the grid's `locale` (`1,000,000`). The column is not part of `columns`, `view`, ranges or copies; exports take `rowNumbers: true`. See [Row numbers](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#row-numbers).
+- **Pinned rows** stay in view above and below the scrolling rows and line up with the columns. They take no part in sorting, filtering, selection, ranges or exports. Only pinned ids are view state. See [Pinned rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pinned-rows).
+- **The status bar** shows the row counts and, while cells are selected, the count, sum, average, minimum and maximum of their numbers. What a cell is follows from the type of its column: the cells of a `date` column are never added up or averaged, and the bar shows **Dates**, **Earliest** and **Latest** for them; the cells of a `boolean` column take no part. A sum beyond the range of numbers is infinite and is written as a cell holding that number is written: `Infinity` without a `format`, ∞ with a number format. `ae-grid-status-change` reports the same, the dates in `range.dates`. See [Status bar](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#status-bar).
+
+## Merged cells
+
+`rowSpan` on a column merges consecutive rows with the same value into one tall cell, and `colSpan` makes a cell cover the columns after it. Both are column keys and plain data.
+
+<GridExample demo="merged" label="Price list with merged cells" height={380} />
+
+```js
+grid.columns = [
+  { id: 'region', rowSpan: true },
+  // Merge countries only inside their region
+  { id: 'country', rowSpan: { within: ['region'] } },
+  {
+    id: 'product',
+    // A heading row (kind is "section") covers Product, Qty and Price
+    colSpan: {
+      rules: [{ when: { kind: 'text', op: 'equals', value: 'section' }, field: 'kind', span: 3 }],
+    },
+  },
+  { id: 'qty', type: 'number' },
+  { id: 'price', type: 'number' },
+];
+
+grid.getCellSpan(3, 'region'); // { rowIndex: 0, columnId: 'region', rowSpan: 6, columnSpan: 1 }
+```
+
+- A merged cell is one cell for the arrow keys, for `aria-rowspan` and `aria-colspan`, and for a cell range, which grows to hold every merged cell it touches.
+- The data is untouched: sorting, filtering and CSV read every row's own value. An XLSX file writes merged cells, and a PDF draws one box for a merged cell.
+- A cell spans rows or columns, not both at once, and **columns win**. A column may carry `rowSpan` and `colSpan` together: the rows in which its cell is one column wide merge as usual, and every row in which it is wide is a cell of its own that ends the merged cell above it. The console says so once per column. There is a story of this in [Storybook](https://debug-diary-1.github.io/AetherUI/storybook/?path=/story/components-grid-more--span-priority).
+- With [pagination](#pagination), a merged cell ends with the page.
+
+"Save as PDF" writes the list with its merged cells and a last column for the note on one of the prices. See [Cell spanning](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-spanning).
+
+### The cost of spans
+
+Finding the ends of a merged cell means comparing the rows around it, and testing the `colSpan` rules of each row. The grid bounds that work before it reads a row, so the first rows appear in the same time whatever the columns say about spans:
+
+- **A merged cell covers at most 8,192 rows.** A longer run of equal values goes on in the next cell.
+- **The values compared per row are capped**, counted over all merging columns (one per column, plus one per `within` entry). The column that crosses the cap, and the merging columns after it, show plain cells.
+- **The `colSpan` rules and fields tested per row are capped**, counted over all columns. The `colSpan` of the column that crosses the cap, and of the columns after it, is ignored.
+- **The work per block of rows is capped**: with many merging columns or many rules, a merged cell covers fewer rows (a power of two, never fewer than 32).
+
+Each cut is reported once in the console. A grid with a few merging columns and a few rules is far below every cap. The values are in the table under [The cost of spans](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#the-cost-of-spans).
+
+## Column sizing and columns from the data
+
+```js
+grid.columns = [
+  { id: 'id', width: 80 },
+  { id: 'title', flex: 3 }, // three quarters of the width that is left
+  { id: 'owner', flex: 1, minWidth: 120 },
+];
+grid.sizeColumnsToFit(); // or: fit the unpinned columns to the viewport once, and keep them fitted
+```
+
+`flex` columns share the width the fixed-width columns leave over and follow the grid when it is resized; a flexing column has no width in `view.columnWidths`. `sizeColumnsToFit()` sets ordinary widths and repeats the fit until a width is set some other way. See [Column sizing](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#column-sizing).
+
+A grid that is given `data` and no `columns` makes the columns itself: one per field, typed from the first 100 rows, with the field name as header. `grid.columns` returns them as JSON to take over and adjust; `auto-columns="false"` turns this off. See [Columns from the data](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#columns-from-the-data).
+
+## Grouping and aggregates
+
+Group rows by one or more columns. A column with `aggregate` shows one value per group under its header, and `grandTotal` adds a last row with the aggregates of all filtered rows. Groups start collapsed.
+
+<GridExample demo="grouping" label="Orders grouped by country and city" />
+
+```js
+grid.columns = [
+  { id: 'country' },
+  { id: 'city' },
+  { id: 'customer', aggregate: 'countDistinct' },
+  {
+    id: 'total',
+    type: 'number',
+    aggregate: 'sum',
+    format: { kind: 'currency', currency: 'USD' },
+  },
+];
+grid.group = [{ column: 'country' }, { column: 'city' }]; // outermost level first
+grid.grandTotal = true;
+await grid.whenIdle();
+grid.setGroupExpanded(['Norway'], true);
+```
+
+Aggregates are `sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first` and `last`. Filters apply first, rows keep the grid's sort inside their group, and `orderBy` orders the groups by key, by row count or by an aggregate. Up to 8 group levels are used. See [Grouping and aggregation](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#grouping-and-aggregation).
+
+### The largest groups
+
+`limit` on a group level keeps the first N groups in the level's order, so with `orderBy: 'aggregate'` and `direction: 'desc'` it is "the N largest". "The 3 largest countries" in the example above sets it.
+
+```js
+grid.group = [
+  { column: 'country', orderBy: 'aggregate', orderColumn: 'total', direction: 'desc', limit: 3 },
+  { column: 'city' },
+];
+```
+
+The rows of the groups that go leave the view like filtered rows: counts, aggregates and the total row describe the rows that stay. `limitScope: 'level'` ranks all groups of a level in one list, whatever their parent. See [Top N and bottom N groups](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#top-n-and-bottom-n-groups).
+
+### Choosing aggregates and the grand-total row
+
+```js
+grid.aggregates = { total: 'avg', customer: 'countDistinct', paid: null }; // null: no aggregate
+```
+
+`aggregates` changes a column's aggregate without touching `columns`. The same choice is in the column menu's Aggregate submenu and in `view.aggregates`. The grand-total row is the last row of the view and stays visible at the bottom edge of the viewport while the other rows scroll. See [Choosing aggregates](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#choosing-aggregates) and [Grand total](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#grand-total).
+
+### Empty values: blank or SQL
+
+By default an empty string is "no value", like `null`. With `grid.emptyValues = 'sql'` (attribute `empty-values="sql"`) only `null` and `undefined` are empty in a text column: `''` gets its own group, `count` and `countDistinct` count it, and `sum` of no values is `null` instead of `0`. Use it when the grid has to agree with a SQL source. See [Empty values: blank or SQL](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#empty-values-blank-or-sql).
+
+## Tree data
+
+Rows can form a hierarchy: each row names its parent row in one field. The first visible column shows the hierarchy.
+
+<GridExample demo="tree" label="Project plan" height={320} />
+
+```js
+grid.rowId = 'id';
+grid.tree = { parentField: 'parentId' };
+grid.data = [
+  { id: 'eu', parentId: null, name: 'Europe' },
+  { id: 'no', parentId: 'eu', name: 'Norway' },
+  { id: 'osl', parentId: 'no', name: 'Oslo' },
+];
+```
+
+Sorting orders siblings, and filters keep every row that passes together with its ancestors. While `tree` is set, `group` and `grandTotal` are not applied; a column's `aggregate` becomes a roll-up on every row that has children. See [Tree data](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#tree-data).
+
+### Tree data by path
+
+```js
+grid.tree = { pathField: 'path' }; // or { pathField: 'path', pathDelimiter: '::' }
+grid.data = [
+  { path: 'docs', name: 'docs' },
+  { path: 'docs/api', name: 'api' },
+  { path: ['docs', 'api', 'grid.md'], name: 'grid.md', size: 12 },
+];
+```
+
+A row can give its own path instead of naming its parent: one string with a delimiter, or an array of segments. A row is the child of the row whose path is the longest proper prefix of its own; rows are not invented for prefixes that no row has. `rowId` is not needed. See [Tree data](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#tree-data).
+
+## Pivot
+
+`grid.pivot` turns the rows into a cross table. Row groups open like a tree, the value combinations of the pivot columns become generated columns, and the grand total stays at the bottom edge.
+
+<GridExample demo="pivot" label="Order totals by place and status" height={400} />
+
+```js
+grid.pivot = {
+  rows: [{ column: 'country' }, { column: 'city' }], // row groups, outermost first
+  columns: [{ column: 'status' }], // their value combinations become columns
+  values: [{ column: 'total', aggregate: 'sum' }], // one generated column per combination and value
+  rowTotals: true, // also one column per value over all combinations
+  grandTotal: true, // also a last row over all rows
+};
+grid.sort = [{ column: 'pivot:total:total:sum', direction: 'desc' }]; // generated columns have stable ids
+grid.pivot = null; // back to the rows
+```
+
+- Generated columns are `pivot:rows`, `pivot:<JSON array of keys>:<value column>:<aggregate>` and `pivot:total:<value column>:<aggregate>`. `sort`, ranges, copies, exports and the column state of a view use them like any column id; `grid.getPivotColumns()` lists them.
+- Filters apply before pivoting. Editing and row selection are off while a pivot is shown, and `group`, `tree`, `grandTotal` and `aggregates` are kept but not applied.
+- Results are computed from each cell's own rows; a combination without rows is blank for `sum`, `avg`, `min`, `max`, `first` and `last`, and 0 for `count` and `countDistinct`.
+- `view.pivot` round-trips, and `ae-grid-pivot` fires when a pivot is on display or pivot mode ended.
+
+See [Pivot](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pivot).
+
+## Charts
+
+A chart is a few lines of JSON in `charts`: a type, the column of the categories and the number columns of the series. The grid draws it as SVG in a panel inside the element and computes it again when the rows change. The types are `column`, `bar`, `line`, `area`, `pie`, `donut` and `scatter`.
+
+<GridExample demo="charts" label="Sales and cost by region and month" height={520} />
+
+```js
+grid.charts = [
+  { id: 'sales', type: 'column', category: 'region', series: ['sales', 'cost'], stack: 'stacked' },
+];
+grid.charting = true; // adds a Chart submenu to the cell menu, for the selected cells
+
+const id = grid.createChart({ type: 'line', category: 'month', series: ['sales'] });
+grid.updateChart(id, { placement: 'side' }); // 'below' (default), 'side' or 'dialog'
+const data = await grid.getChartData(id); // the numbers that are drawn
+await grid.exportChart(id, { format: 'svg', downloadFileName: 'sales' });
+```
+
+- The chart follows the view: filter the regions in the example and the chart is drawn again. A chart with `rows: { start, end }` draws the rows at those positions of the view. `ae-grid-chart-render` fires once for every drawing, also when only the type, the stacking or the title changed.
+- Every chart has tools for its type, stacking, settings, a table of its numbers, SVG and PNG files, its placement and Remove. The legend switches a series off and on: it is a toolbar with one tab stop, and the arrow keys move between its entries. The table shows a page of rows at a time (up to 100), with buttons for the previous and the next rows.
+- **A pie is of one series.** A pie or donut draws the first of `series` that is not switched off; its title, the name of its plot and its legend (a list of the slices) describe that series alone, and a note says which one it is.
+- **Numbers as text.** A mark, the tooltip and the table show a value as its column formats it. A column without a format shows whole numbers as they are and rounds the rest to four fraction digits; the exact number is in `data-value` and in `getChartData()`.
+- **Many values.** Up to 250 values, every value is an element of its own (`part="chart-mark"`). Beyond that a series is one path (`part="chart-series"`), and one element stands in for the value the pointer or the keyboard is on, so the tooltip, the keyboard and assistive technology still reach every value.
+- The plot is one tab stop. The arrow keys move through its points, and every mark is named with its category, series and value. Colour is not the only cue: lines differ by marker shape, and `patterns: true` draws every series with a pattern of its own.
+- With `charting` on, select cells, open the cell menu and choose a type under **Chart**: the first column of the range that is not a number column gives the categories, its number columns the series.
+- A chart beside the rows (`placement: 'side'`) is shown below them while the grid has less than 512 px beside the side bar; the setting stays.
+- A detached chart (`placement: 'dialog'`) is a floating panel that is not modal: it takes no focus and the rows under it stay in use. **F6** on a cell moves to the first floating chart, F6 inside one to the next and from the last back to the grid, and **Escape** inside one docks it.
+- Charts are part of the view (`view.charts`), at most 8 per grid. A chart reads back as its `id` and the keys that differ from their defaults, so a column chart reads back without `type`. `ae-grid-chart-change` reports created, updated and removed charts.
+
+See [Charts](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#charts).
+
+### A time axis
+
+With `axis: 'time'` the categories of a `date` column stand where their dates are, so three days in a row are close together and a gap of three weeks is three weeks wide. The rows of one date are still one category.
+
+<GridExample demo="timeline" label="Orders by day" height={480} />
+
+```js
+grid.columns = [
+  { id: 'day', type: 'date', format: { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' } },
+  { id: 'orders', type: 'number' },
+];
+grid.charts = [{ type: 'line', category: 'day', series: ['orders'], axis: 'time' }];
+```
+
+- It applies to `line`, `area` and `column`. A `scatter` chart over a date column has a time axis without being asked; `bar`, `pie` and `donut` keep their categories.
+- The order is the order of time, whatever `order` says and however the grid is sorted.
+- Ticks lie on boundaries of the calendar (days, weeks, months, years, or hours and minutes for a short span), in the time zone the column shows its dates in: `format.timeZone` of the category column, else the zone of the browser.
+- A category without a date is left out and counted in a note under the chart.
+- Every mark carries its moment as `data-x`, and `getChartData()` returns `times`.
+
+See [A time axis](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#a-time-axis).
+
+### Filtering the grid from a chart
+
+With `filterByCategory: true` a chart filters the grid: a click on a bar, a point or a slice, or **Enter** or **Space** on the point the keyboard is on, filters the grid to the rows of that category.
+
+<GridExample demo="crossfilter" label="Sales by region and month" height={520} />
+
+```js
+grid.charts = [
+  { id: 'regions', category: 'region', series: ['sales'], filterByCategory: true },
+  { id: 'months', type: 'bar', category: 'month', series: ['sales'], filterByCategory: true },
+];
+
+// After a click on North:
+grid.filters; // { region: { kind: 'text', op: 'equals', value: 'North', caseSensitive: true } }
+```
+
+- **What is set** is the column filter of the category column, through the path a filter of the user takes (`ae-grid-filter` with `source: 'user'`). Nothing else is stored, so the state is saved and restored with `view`.
+- **One category at a time.** Another category replaces the filter of that column. The same category again, or **Clear filter** under the chart, takes it away and leaves every other filter alone.
+- **The chart keeps all its categories** and tells the chosen one apart by more than colour: a dashed outline, the other marks at 35 % opacity, "(in the filter)" in the name of the mark, and a line of text under the chart.
+- **Other charts follow**: a chart that filters by another column shows its own categories for the rows the first one left.
+- It applies to charts that aggregate rows of the data by a category column. A chart of a pivot, of a stretch of rows (`rows`), of one point per row (`aggregate: 'none'`, `scatter`) and a chart over server-side rows filter nothing.
+
+See [Filtering the grid from a chart](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#filtering-the-grid-from-a-chart).
+
+### Sparklines
+
+A sparkline cell draws an array of numbers in its row as a small line, area or set of bars. It can mark points (first, last, lowest, highest, negative), draw the line of zero, and stand its bars on that line.
+
+<GridExample demo="trends" label="Weekly sales and profit" height={180} />
+
+```js
+grid.columns = [
+  { id: 'product' },
+  { id: 'weekly', cell: { kind: 'sparkline', points: ['min', 'max'], axis: true } },
+  { id: 'profit', cell: { kind: 'sparkline', variant: 'column' } },
+];
+```
+
+Moving the pointer along a sparkline shows the point under it. From the keyboard, **Alt+ArrowRight** and **Alt+ArrowLeft** step through the points and **Alt+Home** and **Alt+End** go to the first and last; each point is announced. See [Sparkline points](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#sparkline-points).
+
+### Sparkline points with an x
+
+A sparkline cell can also hold points with an x: a list of pairs `[x, y]`, or of objects read by `xKey` and `yKey`.
+
+<GridExample demo="points" label="Services with their trends" height={180} />
+
+```js
+grid.columns = [
+  { id: 'service' },
+  // [['Mon', 3], ['Tue', 8], ['Wed', 5]]
+  { id: 'week', cell: { kind: 'sparkline', variant: 'column' } },
+  // [{ at: '2024-01-01', ms: 120 }, { at: '2024-01-09', ms: 140 }]
+  { id: 'load', cell: { kind: 'sparkline', xKey: 'at', yKey: 'ms', xAxis: 'time', timeZone: 'UTC' } },
+  // [{ x: 0.5, y: 1 }, { x: 10, y: 5 }]
+  { id: 'depth', cell: { kind: 'sparkline', xAxis: 'number' } },
+];
+```
+
+- `xAxis` says what the x is. `'category'` (the default): a name, and the points are spread evenly in the order given. `'time'`: a date, and `'number'`: a number; the points then stand where their x is, in the order of x, so a gap in the dates or the numbers is a gap in the drawing.
+- A point is called by its x in the tooltip and by the keyboard (`Tue: 8 (highest)`, `Jan 9, 2024: 140 (highest)`), and the image is named with the span of its x.
+- An entry whose x is no date or no number, or whose value is no number, is dropped. Only the first entries of a long list are read.
+- Where a cell is written as text (a copy, CSV and the other exports) it is its points as `x: y`, dates as ISO 8601.
+
+See [Sparkline points with an x](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#sparkline-points-with-an-x).
+
+## Server-side rows
+
+With `remote` set, the grid never holds all rows. It asks the page for the block it is about to show, and the page answers. In the example the "server" is a function on this page that sorts, searches and slices an array of 5,000 orders and answers after a short delay.
+
+<GridExample demo="remote" label="Orders loaded in blocks" />
+
+```js
+grid.rowId = 'id';
+grid.remote = { rowCount: 10_000_000 }; // or {} when the number of rows is not known
+
+grid.addEventListener('ae-grid-rows-request', async (event) => {
+  const { requestId, startRow, endRow, sort, filters, quickFilter } = event.detail;
+  try {
+    const page = await fetchRows({ startRow, endRow, sort, filters, quickFilter });
+    grid.provideRows(requestId, { rows: page.rows, rowCount: page.total });
+  } catch (error) {
+    grid.failRows(requestId, 'The rows could not be loaded');
+  }
+});
+```
+
+- One request per block (`blockSize`, 100 rows by default), only for the blocks under the viewport and the block of the active cell. Rows that are loading are in place with `aria-busy`; a failed block shows its message and a Retry button.
+- Sorting and filtering are the server's: a change drops the loaded rows, and the next requests carry the new `sort`, `filters` and `quickFilter`. The value list of a set filter is asked for with `ae-grid-filter-values-request`.
+- Selection is by row id and survives blocks being dropped and reloaded. `selectAll()` selects the rows that are loaded.
+- With `remote` alone, `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied, because the grid does not have all rows. The next section hands them to the server. Columns are not generated from remote rows.
+
+See [Server-side rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#server-side-rows).
+
+### Groups, a tree, a pivot and pages from the server
+
+Four keys hand more of the work to the server. The grid then asks for one level at a time, and the answers describe groups instead of rows.
+
+| Setting | The grid asks for | The page answers |
+| --- | --- | --- |
+| `remote.group` with `grid.group` | The groups of a level (`group`, `groupKeys`, `aggregates`, `grandTotal`), then the rows of an innermost group | `groups` with `key`, `count`, `childCount` and `aggregates`; `total` for the grand-total row |
+| `remote.tree` | The children of a row (`parentId`, `parentIds`) | `rows`; a row with a number above 0 in its `childCount` field can be opened |
+| `remote.pivot` with `grid.pivot` | A level of the pivot's row groups (`pivot`, `pivotSort`) | `pivotColumns` and `groups` with `values` by column `field` |
+| `pagination` with `remote` | One page (`startRow`, `endRow`, `page`, `pageSize`) | `rows` and `rowCount` |
+
+In the example the "server" is a function on this page that groups 2,000 orders by country and city, sums their totals and answers after a short delay. Opening a group asks for its level.
+
+<GridExample demo="server" label="Orders grouped by the server" height={400} />
+
+```js
+grid.remote = { group: true };
+grid.group = [{ column: 'country' }, { column: 'city' }];
+grid.grandTotal = true;
+
+grid.addEventListener('ae-grid-rows-request', async (event) => {
+  const { requestId, groupKeys, group, aggregates, startRow, endRow } = event.detail;
+  // groupKeys: [] for the top level, ['Norway'] for its cities, ['Norway', 'Oslo'] for the rows
+  const level = await fetchLevel({ group, groupKeys, aggregates, startRow, endRow });
+  grid.provideRows(requestId, level);
+  // { groups: [{ key: 'Norway', count: 412, childCount: 2, aggregates: { total: 51234.5 } }], rowCount: 7 }
+  // or, for an innermost group: { rows: [...], rowCount: 180 }
+});
+```
+
+- Group rows, tree rows and pivot cells look and behave like the grid's own. Counts, sums and the order are the server's.
+- One shape at a time: while a pivot is set it wins over a tree, and a tree over groups.
+- With pages from a server the view holds the rows of the page only, the page size is at most 1,000, and `pageSize: 'auto'` is not available.
+- `applyRowChanges({ add, addIndex, update, remove })` shows a change in the loaded rows without a request, by `rowId`, and returns how many entries were added, updated, removed and missed. `refreshRows()` reads everything again, and `refreshRows({ groupKeys })` or `refreshRows({ parentId })` one level.
+- `detail: { remote: true, … }` asks for the content of a [detail](#masterdetail) when it is first opened, through the same event with `detailOf` (the id of the row). A loaded detail is kept; `refreshDetail(rowId)` reads it again.
+
+See [What else the server can do](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#what-else-the-server-can-do).
+
+## Master/detail
+
+`detail` gives every data row a toggle that opens a region under its cells: a nested `<ae-grid>` over an array field of the row, or a read-only list of fields.
+
+<GridExample demo="detail" label="Accounts with their orders" height={400} />
+
+```js
+// A nested, fully functional <ae-grid> over an array field of the row
+grid.detail = {
+  field: 'orders',
+  columns: [{ id: 'no', header: 'Order' }, { id: 'total', type: 'number' }],
+  rowId: 'no',
+};
+
+// Or a read-only list of fields, as text
+grid.detail = { template: 'keyValue', fields: ['email', { field: 'vat', label: 'VAT number' }] };
+```
+
+- A press on the toggle, Enter or Space on its cell, or `setDetailExpanded(rowId, expanded)` opens and closes. F2 on the toggle cell moves focus into the detail; Escape or F6 inside moves it back.
+- A detail is not a row: `rowCount` and the row indices do not change, the row gets taller. Details take no part in selection, ranges, copies or exports.
+- The open rows are kept by row id and round-trip through `view.detailExpanded`.
+
+See [Master/detail](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#masterdetail).
+
+## Moving rows
+
+```html
+<ae-grid row-id="id" row-drag edit-mode="apply"></ae-grid>
+```
+
+`rowDrag` adds a column of drag handles. Drag a handle, or press Alt+ArrowUp / Alt+ArrowDown on any cell of a row. Both fire a cancelable `ae-grid-row-move` with `{ rowId, fromIndex, toIndex, beforeRowId, source }`. With `editMode="apply"` the grid then moves the row inside `data`; with the default `"request"` you move it in your own store and assign `data` again. Rows cannot be moved while the grid is sorted, filtered, grouped, pivoted, showing a tree or served by `remote`. See [Moving rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#moving-rows).
+
+### Rows to another grid
+
+A drag of a row handle can leave its grid. Set `rowDrag` on the grid the rows come from and `rowDrop` on the grid that takes them:
+
+```html
+<ae-grid id="stock" aria-label="Stock" row-drag row-id="sku" edit-mode="apply"></ae-grid>
+<ae-grid id="order" aria-label="Order" row-drop row-id="sku" edit-mode="apply"></ae-grid>
+```
+
+A line shows where the rows will go, and holding Ctrl/⌘ copies instead of moving. From the keyboard, **Alt+ArrowRight** on a row opens "Send rows to", which lists the grids with `rowDrop` by their label. With `editMode="apply"` the grids write the change themselves; the cancelable events `ae-grid-row-drag-start`, `ae-grid-row-drop` and `ae-grid-row-drag-end` report it. An element marked `data-ae-grid-drop="Name"` can take rows too. A row released anywhere else (outside the grid, over nothing that takes rows) is not moved: no line is shown out there, and the one event is `ae-grid-row-drag-end` with `dropped: false`. There is a story of two grids in [Storybook](https://debug-diary-1.github.io/AetherUI/storybook/?path=/story/components-grid-more--rows-between-grids). See [Rows to another grid or element](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#rows-to-another-grid-or-element).
+
+## Conditional tones and cell tooltips
+
+```js
+grid.columns = [
+  {
+    id: 'change',
+    type: 'number',
+    conditional: [
+      { when: { op: 'blank' }, tone: 'muted' },
+      { when: { op: 'gte', value: 100 }, tone: 'positive', bold: true },
+      { when: { op: 'lt', value: 0 }, tone: 'negative' },
+    ],
+  },
+  {
+    id: 'tip',
+    type: 'number',
+    // the tip is at least a fifth of the fare of the same row
+    conditional: [{ when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' }],
+  },
+  { id: 'note', tooltip: true },
+];
+```
+
+- `conditional` marks cells by their value. `when` is a column filter, the first rule a value satisfies applies, and a rule has a `tone` (`positive`, `negative`, `warning`, `info`, `muted`), `bold`, or both. With `of`, the numbers of `when` count in units of another column of the same row.
+- A tone is never color alone: a mark stands in front of the value and the cell is described by the tone's name. Tones are display only and are not copied or exported.
+- `tooltip: true` shows the whole text of a cell that is cut off, on hover and on keyboard focus; Escape closes it. Headers that are cut off do the same without a setting.
+
+See [Conditional formatting](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#conditional-formatting) and [Cell tooltips](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-tooltips).
+
+## Calculated columns
+
+A column with a `formula` shows, in every row, the result of an expression over the other columns of that row. The formula is data: a string in a small fixed language that the grid parses itself. It is never run as code, and it can only read columns of its own row.
+
+<GridExample demo="calculated" label="Invoice lines with calculated columns" height={320} />
+
+```js
+grid.columns = [
+  { id: 'price', type: 'number', editable: true },
+  { id: 'qty', type: 'number', editable: true },
+  { id: 'discount', type: 'number', editable: true },
+  { id: 'net', header: 'Net', formula: '[price] * [qty] * (1 - [discount])', aggregate: 'sum' },
+  { id: 'size', header: 'Size', type: 'text', formula: 'IF([net] >= 500, "large", "small")' },
+  { id: 'unit', header: 'Per piece', formula: 'ROUND([net] / [qty], 2)' },
+];
+```
+
+- `[id]` refers to a column by its id, also a hidden one and another calculated column. `type` says what the result becomes and defaults to `'number'`.
+- The language has numbers, text, `TRUE` and `FALSE`, arithmetic (`+ - * / % ^`), comparisons, `AND`, `OR`, `NOT` and a fixed list of functions, among them `ROUND`, `MIN`, `MAX`, `IF`, `COALESCE`, `CONCAT`, `LEFT`, `YEAR`, `DATEDIFF` and `ISBLANK`. There are no other functions, no property access and no way to name anything but a column.
+- A calculated column sorts, filters, groups, aggregates, is copied and exported like any other column. It cannot be edited: an editor does not open, and a paste, a fill and Delete skip its cells.
+- It is computed again only for the rows whose inputs change. Edit a price or a quantity in the example: Net, Size, Per piece and the total row follow.
+- **Errors.** A row that cannot be computed shows a marker with a description that says why: `#DIV/0!`, `#VALUE!` or `#NUM!`. The line with quantity 0 in the example shows `#DIV/0!` under Per piece.
+- **Issues.** A formula with a mistake, over a limit or in a circle is not computed: every cell of the column shows a marker such as `#ERROR`, `#NAME?`, `#REF!` or `#CYCLE!`, `grid.formulaIssues` lists the column and `ae-grid-formula-issues` fires.
+- **Limits.** A formula has at most 1,000 characters and 500 parts, at most 16 calculated columns may build on one another, and a grid computes at most 64 calculated columns.
+- **Not with server-side rows.** A formula is computed over the rows of `data`; with `remote` the column shows empty cells. Compute it on the server.
+
+**The work and the memory of formulas are bounded too.** A formula inside every limit above can still ask for more than a page should do: text joined and read again in many nested functions, over many rows. So before a calculated column is computed, the grid estimates what it costs from the shape of its formula and the size of the data, and holds the columns, in the order they are computed, against three budgets:
+
+- the work of one row of one column,
+- the work of all calculated columns over all rows,
+- the text all calculated columns keep.
+
+A column that would take the set over a budget is not computed: its cells show `#ERROR`, `grid.formulaIssues` lists it with the code `too-expensive`, and the console names the budget. The columns before it, and the ones after it that fit, are computed. Fewer rows or shorter text bring the column back. The estimate is an upper bound, so a column can be refused that would have been cheap: a piece cut with a computed count (`LEFT([note], [n])`), and text made by `IF` or `COALESCE`, count as their longest case.
+
+The budgets, what a step is and what each function costs are in the tables under [Limits and issues](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#limits-and-issues); the numbers are kept there and not repeated here. Formulas in a document that `@aetherui-kit/agent` validates are checked first, against smaller budgets.
+
+In short: a formula the grid accepts cannot keep the page busy, and one that would cost too much over the rows is not computed: its cells show `#ERROR` and `formulaIssues` lists it as `too-expensive`.
+
+See [Calculated columns](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#calculated-columns) and [The formula language](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#the-formula-language).
+
+## Editing
+
+Set `editable: true` on a column to let users edit its cells. The editor and what it accepts are data on the column: `required`, `min`, `max`, `step`, `maxLength`, `pattern`, and the `options` of a `select` editor.
+
+In the example the grid writes committed edits itself (`editMode="apply"`). Try a quantity of 0, or an empty customer: the editor stays open and says why.
+
+<GridExample demo="editing" label="Editable orders" />
+
+```js
+grid.columns = [
+  { id: 'id', type: 'number' },
+  { id: 'customer', editable: true, editor: { required: true, maxLength: 80 } },
+  { id: 'total', type: 'number', editable: true, editor: { min: 0, step: 0.01 } },
+  {
+    id: 'status',
+    editable: true,
+    editor: {
+      kind: 'select',
+      required: true,
+      options: [
+        { value: 'open', label: 'Open' },
+        { value: 'shipped', label: 'Shipped' },
+      ],
+    },
+  },
+];
+
+// Default (editMode "request"): the grid asks, you decide and write.
+grid.addEventListener('ae-grid-cell-edit', (event) => {
+  const { rowId, columnId, newValue } = event.detail;
+  grid.applyEdits([{ rowId, columnId, value: newValue }]);
+});
+
+// Or let the grid write committed edits into `data` itself:
+grid.editMode = 'apply';
+```
+
+| Input | Action |
+| --- | --- |
+| Enter, F2, a printable key, or a double click | Open the editor |
+| Enter or Tab in the editor | Commit, and move down or to the next editable cell |
+| Escape | Discard the change |
+| Delete | Clear the cell, or every cell of the selected ranges |
+| Ctrl/⌘+Z; Ctrl/⌘+Y or Ctrl/⌘+Shift+Z | Undo; redo writes the grid made |
+
+A value that breaks a rule is not committed: the editor stays open with `aria-invalid="true"` and the reason is shown and announced. `grid.readOnlyField` and a column's `readOnlyField` name a boolean field that makes rows or single cells read-only. See [Editing](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#editing).
+
+### Textarea editor
+
+```js
+{ id: 'note', editable: true, editor: { kind: 'textarea', rows: 4, maxLength: 500 } }
+```
+
+A `textarea` editor edits text on several lines. Enter commits and moves one row down, Shift+Enter or Alt+Enter starts a new line, and Escape discards. The cell itself shows the text on one line. See [Editors](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#editors).
+
+### Richer editors
+
+<GridExample demo="editors" label="Tasks with richer editors and cell displays" height={320} />
+
+```js
+grid.columns = [
+  { id: 'country', editable: true, editor: { kind: 'richSelect', options: [
+      { value: 'Norway', description: 'NOK', group: 'Nordic' },
+      { value: 'Germany', description: 'EUR', group: 'Central' },
+  ] } },
+  { id: 'city', editable: true, editor: { kind: 'richSelect',
+      optionsFrom: { field: 'country', map: { Norway: ['Oslo', 'Bergen'], Germany: ['Berlin'] } } } },
+  { id: 'tags', editable: true, editor: { kind: 'richSelect', multiple: true, allowCustom: true, options: ['urgent', 'training'] } },
+  { id: 'due', type: 'date', editable: true, editor: { min: '2024-01-01' } }, // calendar included
+  { id: 'progress', type: 'number', editable: true, format: { kind: 'percent' }, editor: { spinner: true, min: 0, max: 1 } },
+  { id: 'done', type: 'boolean', editable: true, editor: { kind: 'checkbox' } },
+];
+```
+
+| Editor | Control |
+| --- | --- |
+| `kind: 'richSelect'` | A combobox: a text field with a list of choices that is filtered as you type. Choices can have a `description`, a `group` heading and a `tone`. `optionsFrom` makes the choices depend on another field of the row, `multiple` stores an array and shows chips, `allowCustom` stores text that is not a choice, and `asyncOptions` asks the page for the choices (`ae-grid-editor-options-request`, answered with `provideEditorOptions()`). |
+| `spinner: true` on a number editor | A spin button: ArrowUp/ArrowDown step by `step`, PageUp/PageDown by ten steps, inside `min` and `max`. `precision` rounds the stored number. |
+| A `date` column, `kind: 'datetime'` | The date field with a calendar: a button after the field, or Alt+ArrowDown or F4 in the field, opens one month as a grid. Arrow keys move by day and week, PageUp/PageDown by month, Enter or Space chooses the day, Escape closes the calendar only. |
+| `kind: 'time'` | A time field; the value is the text `HH:mm`. |
+| `kind: 'checkbox'` | The boolean editor, and Space on the cell toggles the value in place. |
+
+In a combobox, ArrowDown or typing opens the list, ArrowDown/ArrowUp move the active choice while focus stays in the field, Enter takes the active choice and commits, and Escape closes the list (a second Escape discards the edit). The cell shows the stored value. See [Richer editors](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#richer-editors).
+
+## Cell displays
+
+`column.cell` says how a column shows its values. It is data: no HTML and no callbacks. A display changes what is drawn, never what the cell holds: sorting, filtering, copies, exports, a paste and a fill work on the value. The example under [Richer editors](#richer-editors) shows a progress bar, a badge, a boolean mark and a button.
+
+```js
+grid.columns = [
+  { id: 'name', cell: { kind: 'link', hrefTemplate: 'https://crm.example.com/people/{id}', target: '_blank' } },
+  { id: 'status', cell: { kind: 'badge', toneMap: { open: 'info', closed: 'positive', blocked: 'negative' } } },
+  { id: 'done', type: 'number', cell: { kind: 'progress', min: 0, max: 100 } },
+  { id: 'score', type: 'number', cell: { kind: 'rating', max: 5 } },
+  { id: 'active', type: 'boolean', cell: { kind: 'boolean' } },
+  { id: 'photo', cell: { kind: 'image', srcField: 'photoUrl', altField: 'name', size: 24 } },
+  { id: 'trend', cell: { kind: 'sparkline', variant: 'area' } }, // [3, 5, 4, 8] or "3,5,4,8"
+  { id: 'open', cell: { kind: 'button', label: 'Open', action: 'open-order' } },
+];
+grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); // { rowId, columnId, action }
+```
+
+| `kind` | What is shown | For assistive technology |
+| --- | --- | --- |
+| `link` | The cell's text as a link. Only addresses that resolve to `http:`, `https:` or `mailto:` become links, always with `rel="noopener noreferrer"`; anything else stays plain text. | A link |
+| `badge` | The text in a pill with a tone; the pill always carries its text, so the tone is never the only cue. | The text |
+| `progress` | A bar and the text. | A progress bar with the column header as its name |
+| `rating` | Filled and empty stars for the rounded value. | An image named `3 of 5` |
+| `boolean` | ✓ or ✗. | An image named `Yes` / `No`, or the column's `trueText` / `falseText` |
+| `image` | A square image of fixed size, loaded only from `http:`/`https:` or a PNG, JPEG, GIF, WebP or AVIF `data:` URL (no SVG). | The image with `altField`'s value as its text |
+| `sparkline` | A small chart of the cell's numbers: a line, bars or an area. | An image named by the count, the lowest, the highest and the latest value |
+| `button` | A button. Pressing it fires `ae-grid-cell-action` with `{ rowId, columnId, action }`. | A button |
+
+The cell stays the keyboard stop: Enter on a link cell follows the link and on a button cell presses the button, and focus stays on the cell. A value the display cannot show is shown as text. When data is not enough, a page can register a renderer function in code (`AeGrid.registerCellRenderer()` with `grid.allowCustomCells = true`); a column description alone can never run code. See [Cell renderers](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-renderers).
+
+## Cell ranges, clipboard and export
+
+```js
+grid.ranges = [
+  { startRow: 2, endRow: 40, startColumn: 'customer', endColumn: 'total' },
+];
+
+button.addEventListener('click', async () => {
+  const { written, text } = await grid.copy({ headers: true });
+  if (!written) showFallback(text); // the browser refused the clipboard
+});
+
+const csv = await grid.exportCsv(); // Blob, text/csv
+await grid.exportXlsx({ sheetName: 'Orders', downloadFileName: 'orders.xlsx' });
+await grid.exportCsv({ scope: 'range', downloadFileName: 'selection.csv' });
+```
+
+- Drag, or hold Shift with the navigation keys, to select a rectangle of cells. Ctrl/⌘+C copies the ranges as tab-separated text (and as an HTML table), and Ctrl/⌘+V pastes; a paste fires the cancelable `ae-grid-paste` event and is written by the grid only with `editMode="apply"`.
+- `exportCsv()` and `exportXlsx()` write the current view, the selected ranges with `scope: 'range'`, or the page on display with `scope: 'page'`. CSV follows RFC 4180 and guards formulas by default. XLSX is written by the grid itself, with no dependency.
+- `notes: true` on a copy or an export adds the [cell notes](#cell-notes): a last "Notes" column in CSV and PDF, cell comments in XLSX.
+
+"Export CSV" and "Export XLSX" in the first example download the current view. See [Cell ranges, clipboard and export](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-ranges-clipboard-and-export).
+
+### Export limits and cancelling
+
+```js
+grid.addEventListener('ae-grid-export-start', (event) => {
+  const { format, rowCount, pageCount, truncated } = event.detail;
+  if (format === 'pdf' && truncated) event.preventDefault(); // offer CSV instead
+});
+
+const stop = new AbortController();
+await grid.exportXlsx({ signal: stop.signal }); // stop.abort() rejects with an AbortError
+```
+
+- **Before a file is built** the grid fires the cancelable `ae-grid-export-start` with `{ format, rowCount, columnCount, truncated }` and, for a PDF, `pageCount`. Nothing has been read at that point. `preventDefault()` stops the export, and its promise rejects with an `AbortError`.
+- **Every format has a limit** that is enforced before the work is done: a number of cells for all three, the rows of a sheet for XLSX, and a number of pages for PDF. A PDF holds at most 2,000 pages unless `maxPages` asks for another number (1 to 50,000). A file that a limit cut short says so: `truncated` in `ae-grid-export`, an announcement and a console warning.
+- **An export started from the cell menu** (Export in the [cell context menu](#cell-context-menu)) shows what it does: when it still runs after 0.4 seconds, a notice over the last rows shows the format, the rows written so far, a progress bar and a **Cancel** button. Escape in a cell cancels as well. A cancelled export saves no file and is announced as "Export cancelled". When a limit cut the file short, the notice stays with that sentence until it is closed.
+- **Exports that your code starts** show no notice: use `ae-grid-export-progress` and `signal`.
+
+The limits of each format are in the table under [Export](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#export). Stories: [the notice and Cancel](https://debug-diary-1.github.io/AetherUI/storybook/?path=/story/components-grid-files--export-notice), [the page limit and a refusal](https://debug-diary-1.github.io/AetherUI/storybook/?path=/story/components-grid-files--pdf-limits).
+
+Ctrl/⌘+X, or `grid.cut()`, is a copy followed by a Delete of the same cells. Cells that may not be emptied are left and counted (`readOnly`, `required`), the emptied cells are one undo step with `editMode="apply"`, and nothing is emptied when the browser refuses the clipboard. See [Cut](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cut).
+
+### PDF
+
+```js
+await grid.exportPdf({
+  title: 'Orders',
+  orientation: 'landscape',
+  notes: true,
+  downloadFileName: 'orders.pdf',
+});
+```
+
+`exportPdf()` writes a PDF the grid builds itself, with no dependency: real text that can be searched and selected, the header row on every page, and page numbers. Options choose the paper size, the orientation, margins, a title, how a wide table meets the page (`fit`) and whether long text wraps. A merged cell is drawn as one box.
+
+**Without a font, Latin text only.** The file then uses the two fonts every PDF reader has, which hold the Windows-1252 characters (English and the Western European languages). Every other character is written as `?`, and the `ae-grid-export` event says how many (`replacedCharacters`). See [PDF](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pdf).
+
+### PDF: a font of your own
+
+The package ships no font and the export makes no request. For text beyond Windows-1252 the page hands over the bytes of a font it has loaded itself:
+
+```js
+const font = await (await fetch('/fonts/NotoSans-Regular.ttf')).arrayBuffer();
+const bold = await (await fetch('/fonts/NotoSans-Bold.ttf')).arrayBuffer(); // optional
+const pdf = await grid.exportPdf({ font, boldFont: bold, title: 'Заказы' });
+
+grid.addEventListener('ae-grid-export', (event) => {
+  const { replacedCharacters, unshapedCharacters, tagged } = event.detail;
+});
+```
+
+- **What it takes**: a TrueType font, that is one with `glyf` outlines (`.ttf`, or the first font of a `.ttc` collection). Fonts with CFF outlines (most `.otf` files), WOFF and WOFF2 are refused with a console warning, and the file is written in the standard fonts. Check the licence of the font: it has to allow embedding.
+- **What is written**: the text of the whole file in that font. Only the glyphs in use are embedded, with a map back to Unicode, so the text can be searched, selected and copied. `boldFont` is the font of headers, group rows and the title; without it the same font is drawn thicker.
+- **A character the font lacks** is written as `?` and counted in `replacedCharacters`.
+- `font` and `boldFont` are options of the call in the code of the page. They are bytes, not data: no document, saved view or generated UI can set them.
+
+The export has **no shaping engine and no bidirectional algorithm**. That decides which scripts come out right:
+
+| Come out right | Do not come out as they are written |
+| --- | --- |
+| Scripts written left to right with one glyph per character: Latin with all its extensions, Cyrillic, Greek, Armenian, Georgian, Chinese, Japanese and Korean, symbols, and emoji a font has as plain outlines. A letter with a combining accent is drawn as the one character Unicode has for it. | Arabic, Hebrew, Syriac, Thaana, N'Ko, the Indic scripts, Thai, Lao, Tibetan, Myanmar, Khmer and Mongolian: every character is written as a glyph of its own. Arabic letters stand unjoined, Indic vowel signs and conjuncts are not formed, Thai marks are not stacked. Kerning and ligatures are not applied anywhere. |
+
+A run of right-to-left letters is turned round as a whole, so a cell that is all Hebrew reads right; a line that mixes directions keeps its parts in the order they are stored. The characters themselves are always in the file and can be searched. This is counted, never silent: `ae-grid-export` reports `unshapedCharacters`, and the grid announces it and logs one console warning. For such data XLSX and CSV are the faithful formats. See [A font of your own](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#a-font-of-your-own), and the story [PDF with a font of the page](https://debug-diary-1.github.io/AetherUI/storybook/?path=/story/components-grid-files--pdf-font).
+
+### Tagged PDF
+
+A tagged file says what its content is, so that a screen reader announces a table with its headers and tools that extract text get rows and cells: a `Document` with a `Table`, header cells and data cells, a merged cell as one cell with its span, the repeated header rows and the page numbers marked as artifacts, the language (the grid's `locale`, else the `lang` around it) and the title (the `title` option, else the grid's `aria-label`).
+
+```js
+await grid.exportPdf({ tagged: true }); // or false
+```
+
+The structure costs bytes for every cell, so `tagged` follows the size of the export. Not set, a small export is tagged and a large one is not; `true` is honoured up to a larger size; `false` never tags. `ae-grid-export` says which it was in `detail.tagged`. The file is not checked against PDF/UA. The sizes are in the table under [Tagged PDF](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#tagged-pdf); there is a [story](https://debug-diary-1.github.io/AetherUI/storybook/?path=/story/components-grid-files--tagged-pdf).
+
+## Cell menu, find, notes, fill handle and batch editing
+
+<GridExample demo="tools" label="Orders with a cell menu, find, notes, a fill handle and batch editing" />
+
+```js
+grid.contextMenu = {
+  items: ['copy', 'editCell', 'fillDown', 'separator', 'editNote', 'deleteNote', 'separator',
+    'filterByValue', 'clearColumnFilter', 'separator', { id: 'open-order', label: 'Open order', icon: 'open' }],
+};
+grid.notes = [{ rowId: 1002, columnId: 'total', text: 'Checked against the invoice', author: 'Dana' }];
+grid.fillHandle = true; // attribute: fill-handle
+grid.editBatch = true; // attribute: edit-batch
+grid.editMode = 'apply';
+```
+
+### Cell context menu
+
+A right click on a body cell, and Shift+F10 or the ContextMenu key on the active cell, open a menu at that cell. It follows the ARIA menu pattern, and Escape or Tab closes it and returns focus to the cell. Shift+right click and Ctrl+right click always show the browser's own menu.
+
+- Without `contextMenu` the grid shows its default menu: copy, cut, paste, edit, clear, select all, the note items, sort, "Filter by this value", group, pin, hide, auto-size and export. An item that does not apply right now is shown disabled.
+- `contextMenu` takes the items in order: a built-in id as a string, `'separator'`, a custom item `{ id, label, icon?, disabled? }`, or a submenu `{ label, items }`. `contextMenu = false` turns the menu off.
+- There are no handlers in the description. Choosing an item fires the cancelable `ae-grid-context-menu-action` with `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }`; `ae-grid-context-menu` fires before the menu opens. `grid.openContextMenu(rowIndex, columnId)` opens it from code.
+
+See [Cell context menu](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-context-menu).
+
+### Find
+
+Ctrl/⌘+F while focus is in the grid opens a find bar over the top inline-end corner of the body; so does `grid.openFind()`, which the Find… button of the example calls. Focus elsewhere on the page leaves Ctrl/⌘+F to the browser.
+
+```js
+grid.find = { query: 'berlin', matchCase: false, wholeCell: false, columns: ['city', 'name'] };
+grid.findNext();
+grid.find = null;
+```
+
+- What is searched is the text each cell displays, in the visible columns, over the rows on display. Matching is plain text: there are no patterns.
+- Enter and Shift+Enter in the bar, and F3 and Shift+F3, go to the next and the previous match; the match becomes the active cell and is scrolled into view. Escape closes the bar and ends the find.
+- The matching pieces of text are wrapped in `<mark part="find-match">`, and the count is shown in the bar and announced ("3 of 17", "No matches"). `ae-grid-find` reports `{ query, matchCount, capped, searching, current }`.
+- The find is not part of `grid.view`.
+
+See [Find in grid](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#find-in-grid).
+
+### Cell notes
+
+`notes` attaches notes to cells: `{ rowId, columnId, text, author?, time? }`. It is data the page owns, like `data`. A cell with a note has a small triangle in its corner, carries the note as its accessible description, and shows it in a popover after the pointer rests on it or it has had focus for about a third of a second.
+
+Shift+F2 on a data cell, the menu items "Add note…" / "Edit note…", and `grid.editNote()` open a small editor at the cell. Ctrl/⌘+Enter saves, Escape discards, and saving an empty text deletes the note. Every change fires the cancelable `ae-grid-note-change` with `{ rowId, columnId, rowIndex, text, previous }`; with `editMode="apply"` the grid changes the list itself, otherwise you update your own list and assign it. Notes are not pasted; a copy or an export includes them with `notes: true`. See [Cell notes](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-notes).
+
+### Fill handle
+
+With `fillHandle` on, a small square sits on the end corner of the selected cells. Dragging it along the rows or along the columns fills the cells it passes from the selected ones: one cell is copied, two or more numbers in a constant step or dates a constant number of days apart are continued as a series, and anything else is repeated as a pattern. In the example, select two quantities and drag the square down.
+
+A **double click on the square** fills down to the end of the data beside the selection: the run goes on for as long as the cell beside it has a value. It is an ordinary fill with one `ae-grid-fill` event (`trigger: 'double-click'`) and one undo step; `fill-double-click="false"` turns it off.
+
+The keyboard path is **Ctrl/⌘+D**, which copies the first row of the selected range into the rest of it, and **Ctrl/⌘+R**, which does the same with the first column. Every filled cell is a user edit, held to the same rules as a paste: read-only cells and values the cell's editor refuses are skipped and reported, and one cancelable `ae-grid-fill` event carries the whole fill. See [Fill handle](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#fill-handle).
+
+### Batch editing
+
+```js
+grid.editBatch = true; // works with either editMode
+
+saveButton.onclick = () => grid.commitEdits();
+cancelButton.onclick = () => grid.discardEdits();
+grid.addEventListener('ae-grid-pending-change', (e) => (saveButton.disabled = e.detail.count === 0));
+```
+
+While `editBatch` is on, everything the user changes is staged instead of written: a committed editor, a paste, a fill, Delete, and undo and redo of those. A staged cell shows the pending value with a mark (`data-pending`, slanted text and a corner triangle). `data` is untouched, so sorting, filtering, grouping, aggregates and calculated columns use the committed values until the commit.
+
+- `grid.pendingCount` and `grid.pendingEdits` (`[{ rowId, columnId, oldValue, value }]`) read the batch.
+- `commitEdits()` fires one cancelable `ae-grid-edits-commit` with `{ edits, count }` and returns `{ committed, rejected, canceled }`. With `editMode="apply"` the grid writes the batch into `data` as one undo step; with `editMode="request"` it writes nothing and lets go of the batch, for the page to persist.
+- `discardEdits()` drops the batch; cells show `data` again.
+- `commitEdits()` is refused while a pivot is on display.
+
+See [Batch editing](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#batch-editing).
+
+## Components
+
+Where data is not enough, a page can register code of its own for seven places of the grid. A component is an object of functions (`create`, and optionally `update` and `destroy`), registered once by name. The grid's settings then only name it.
+
+| Place | Register with | Named by | Switch on the grid |
+| --- | --- | --- | --- |
+| Cell editor | `AeGrid.registerCellEditor()` | `column.editor: { kind: 'custom', name }` | `allowCustomEditors` |
+| Filter panel | `AeGrid.registerFilter()` | `column.filterPanel: { kind: 'custom', name }` | `allowCustomFilters` |
+| Header content | `AeGrid.registerHeader()` | `column.headerCell: { kind: 'custom', name }` | `allowCustomHeaders` |
+| Tool panel of the side bar | `AeGrid.registerToolPanel()` | an entry of `sideBar.panels` | `allowCustomToolPanels` |
+| Status bar item | `AeGrid.registerStatusItem()` | `statusItems` | `allowCustomStatusItems` |
+| Menu item content | `AeGrid.registerMenuItem()` | `content` of a custom menu item | `allowCustomMenuItems` |
+| Loading and empty overlays | `AeGrid.registerOverlay()` | `overlays: { loading, empty }` | `allowCustomOverlays` |
+
+**Naming a component never runs code.** A component runs only when the page registered the name and set that kind's switch to `true` on that grid. The switches are properties without attributes and are not part of `view`. With a switch off, the same description gives the built-in behaviour: in the example, press the button and the Priority column is edited with a text field, under the same rules.
+
+<GridExample demo="components" label="Orders with a registered priority editor" height={300} />
+
+```js
+import { AeGrid } from '@aetherui-kit/grid';
+
+AeGrid.registerCellEditor('priority', {
+  create(context) {
+    const state = { value: context.value };
+    for (const name of ['Low', 'Normal', 'High']) {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = name;
+      choice.addEventListener('click', () => {
+        state.value = name;
+        context.commit(); // as Enter does
+      });
+      context.element.append(choice);
+    }
+    return state;
+  },
+  value: (context, state) => state.value,
+});
+
+grid.allowCustomEditors = true;
+grid.columns = [
+  { id: 'priority', editable: true, editor: { kind: 'custom', name: 'priority', required: true } },
+];
+```
+
+- The grid keeps its roles, names and keyboard in every place. An editor opens, commits and cancels like any editor, its value goes through the column's rules, and an edit is one undo step.
+- A filter component does not test rows. It calls `apply(model, filter)` with a built-in filter that stands for its controls, so the filter stays data and works without the component.
+- Give a component's controls names, and keep text as text (`textContent`, not `innerHTML` built from data). A component that throws is caught: the grid reports it once in the console and shows the built-in content in its place.
+
+See [Components](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#components).
+
+## Row selection
+
+```html
+<ae-grid selection-mode="multiple" checkbox-selection></ae-grid>
+```
+
+`selectionMode` is `none` (default), `single` or `multiple`; `checkboxSelection` adds a pinned checkbox column. Read or assign `grid.selectedRowIds`, and listen for `ae-grid-select`. The selection belongs to rows, not positions: it survives sorting and filtering. See [Selection](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#selection).
+
+## View state
+
+`grid.view` is the complete view as JSON: sort, filters, quick filter, column order, widths, pins and hidden columns, plus grouping while rows are grouped, and the pivot, chosen aggregates, open details, rows pinned by id, collapsed column groups, the page and the charts while there are any.
+
+```js
+const saved = JSON.stringify(grid.view);
+// later
+grid.view = JSON.parse(saved);
+grid.view = {}; // back to the column definitions
+```
+
+Assigning a view restores exactly that view, and reading it back gives an equal object. Nothing in a view can execute code. See [View state](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#view-state).
+
+## Keyboard and accessibility
+
+The grid is a single tab stop: the active cell has `tabindex="0"` and DOM focus is on the cell itself.
+
+| Key | Action |
+| --- | --- |
+| Arrow keys | Move one cell. ArrowUp from the first row enters the header row. |
+| Home / End | First / last cell of the row |
+| Ctrl+Home / Ctrl+End | First cell of the first row / last cell of the last row |
+| PageUp / PageDown | Move by one page of rows |
+| Alt+PageDown / Alt+PageUp | With `pagination`: the next / previous page |
+| Alt+ArrowRight / Alt+ArrowLeft on a sparkline cell | Step through the points of the sparkline |
+| Alt+ArrowRight on a row of a grid with `rowDrag` | Open "Send rows to" |
+| Enter or Space in the plot of a chart with `filterByCategory` | Filter the grid to the category of the point |
+| F6 / Shift+F6 | While a chart floats: between the grid and the floating charts |
+| Escape while an export from the cell menu runs | Cancel the export |
+| Enter or Space on a header | Cycle the column's sort; with Shift add it as a further sort key |
+| Alt+ArrowDown on a header | Open the column menu |
+| Space | Toggle selection of the row (when selection is enabled) |
+| Shift+Arrow keys | Extend a cell range from the active cell |
+| ArrowRight / ArrowLeft on a group row | Expand / collapse the group |
+| Tab / Shift+Tab | Leave the grid |
+
+The host carries `role="grid"` (`treegrid` while rows are grouped or shown as a tree), `aria-rowcount`, `aria-colcount`, `aria-multiselectable` and `aria-busy`. Rows and cells carry `aria-rowindex` and `aria-colindex`, sorted headers `aria-sort`, selected rows `aria-selected`. Sort and filter results are announced through a polite live region. The full table is under [Keyboard](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#keyboard).
+
+## Translations and right to left
+
+```js
+grid.locale = 'de';
+grid.messages = {
+  empty: 'Keine Zeilen',
+  menuSortAscending: 'Aufsteigend sortieren',
+  nRows: '{count} Zeilen',
+  'nRows#one': '{count} Zeile',
+};
+```
+
+Every text the grid shows or announces comes from one table, and `grid.messages` overrides entries of it. Keys and their English texts are in `AeGrid.defaultMessages`; placeholders are `{name}`, and a message that counts can have plural variants (`key#one`, `key#few`, …). Column headers and cell values are your data.
+
+Set `dir="rtl"` on the grid or an ancestor for a right-to-left grid. `pin: 'left'` is then the inline start (the right edge), ArrowLeft moves to the next column and ArrowRight to the previous one, and Home and End stay first and last column. See [Localisation](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#localisation).
+
+## Theming
+
+Colors fall back to the shared `@aetherui-kit/tokens` variables and then to system colors. Every color is also a `--ae-grid-*` custom property, and the rendered parts can be styled with `::part()`.
+
+```css
+ae-grid {
+  --ae-grid-accent-color: rebeccapurple;
+  --ae-grid-header-bg: #f4f1fa;
+  --ae-grid-row-alt-bg: #faf9fc;
+}
+ae-grid::part(header-cell) { text-transform: uppercase; }
+ae-grid::part(cell) { font-variant-numeric: tabular-nums; }
+```
+
+Density is `row-height` (default 32) with `--ae-grid-cell-padding-x` and `--ae-grid-font-size`.
+
+Colour rows with the row tokens (`--ae-grid-row-bg`, `--ae-grid-row-alt-bg`, `--ae-grid-row-hover-bg`, `--ae-grid-row-selected-bg`), and keep them opaque. Pinned and merged cells paint their row's token background, so a `background` set through `::part(row)` does not reach them: set `::part(cell)` as well, or the token. The toggle of a tree row is an element of its own, `::part(tree-toggle)`. Charts take their series colours from `--ae-grid-chart-color-1` to `-8`. See [CSS parts](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#css-parts) and [CSS custom properties](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#css-custom-properties).
+
+## AI-generated grids
+
+A model can write a whole grid as data. `@aetherui-kit/agent` validates and renders `ae-grid` in its JSON UI documents, with limits on what a model may inline, and `@aetherui-kit/mcp` returns the grid's contract to MCP hosts. A document can also set a pivot, column groups, pinned rows, conditional tones and the field-list detail (`template: 'keyValue'`), and calculated columns, cell displays, a cell menu of its own and notes; a button press (`ae-grid-cell-action`) and a custom menu item (`ae-grid-context-menu-action`) become actions. A document's formulas are checked against a budget of work before the grid sees them, a link must resolve to http, https or mailto, and an image must be a `data:image` URL the document carries. `remote`, `messages`, the nested-grid detail, renderer functions (`allowCustomCells`, `cell.kind: 'custom'`), `editor.asyncOptions` and `editor.multiple` are not available in a document. [Components](#components) are for the page only: the `allowCustom…` switches and the keys that name a component are not in the document contract. See [Generate UI safely: Data grids](../../agentic-ui/generate-safely/#data-grids).
+
+## `<ae-datatable>` or `<ae-grid>`?
+
+AetherUI has two table components. They are separate packages with separate interfaces.
+
+| Aspect | `<ae-datatable>` (`@aetherui-kit/datatable`) | `<ae-grid>` (`@aetherui-kit/grid`) |
+| --- | --- | --- |
+| Rows in the DOM | Every rendered row is a DOM element | Only the visible rows and columns |
+| Large data | Paginate | Windowed; columnar and typed-array data |
+| Sorting, filtering, row selection, column resizing | Included | Included |
+| Pagination | Built in (optional) | Optional (`pagination`), for local rows or a server; without it the grid scrolls |
+| Cells | Customizable cells and headers | Text from JSON formats, and displays set as data (links, badges, progress bars, ratings, images, sparklines, buttons); a renderer function can be registered in code |
+| Pinned columns, cell editing | Not included | Included |
+| Grouping, tree data, cell ranges, CSV/XLSX export, view state as JSON | – | Included |
+| Pivot, server-side rows, master/detail, pinned rows, column groups | – | Included |
+| Cell menu, find, notes, fill handle, batch editing, calculated columns, advanced filter, side bar | – | Included |
+| Charts and sparklines, merged cells, PDF export, groups, tree and pivot from a server | – | Included |
+
+Use `<ae-datatable>` for a small table whose cells are drawn by templates of the page. Use `<ae-grid>` for large data, pinned columns, grouping, editing or export, or when the table has to be described as data. The datatable has no page on this site yet; its reference is the [datatable README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/datatable/README.md).
+
+## What it does not do yet
+
+From the [package README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#not-yet-supported):
+
+> A cell that spans rows and columns at once, text shaping and bidirectional reordering in PDF (Arabic joining, Indic and Thai clusters, kerning and ligatures; see [A font of your own](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#a-font-of-your-own)), fonts with CFF outlines, WOFF and font fallback over several fonts in PDF, PDF/UA conformance, big-integer arithmetic in formulas, regular expressions in find, pasting notes, editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, a server's pivot with `applyRowChanges()` (refresh it instead), moving a row to another group or position with an `update` of `applyRowChanges()` (remove and add it), `selectAll()` beyond the loaded rows of a server, details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#not-supported-together). Of [components](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#components): a filter component that tests rows with code of its own (it names a built-in filter instead), components for the headers of column groups and of pivot columns and for the cells of the filter row, an editor that opens outside its cell (a component may open a popover of its own), and custom content for the grid's built-in menu items and for the column menu.
+
+Two further limits from the README: starting an edit by composing text with an input method on a cell is not supported (open the editor with Enter or F2 first), and there are no cell tooltips on touch screens. Touch is described under [Touch](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#touch).
+
+## Not supported together
+
+Also from the [package README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#not-supported-together):
+
+> Combinations that are refused cleanly rather than half done. Each says so (a console warning once, and where the user asked for it an announcement), and nothing is lost by trying.
+
+| Combination | What happens |
+| --- | --- |
+| [Calculated columns](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#calculated-columns) with [server-side rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#server-side-rows) | The column is shown with empty cells; one console warning. Formulas are computed over all rows of `data`. Compute the value on the server. |
+| `pivot`, `group`, `grandTotal`, `aggregates` with server-side rows **without** `remote.pivot` / `remote.group`; `tree` with server-side rows | Not applied while `remote` is set, kept for when it is cleared; one console warning. The side bar's Pivot zone shows a note instead of its chooser. With `remote.group`, `remote.pivot` and `remote.tree` the server computes them (see [What else the server can do](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#what-else-the-server-can-do)). |
+| `remote.pivot` with `remote.tree` or `remote.group`, `remote.tree` with `remote.group` | One shape at a time: a pivot (while `grid.pivot` is set) wins over a tree, a tree over groups. |
+| `applyRowChanges()` while a server's pivot is shown | Nothing is changed and every entry is `missed`; call `refreshRows()`. |
+| Committing [pending edits](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#batch-editing) while a [pivot](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pivot) is on display | `commitEdits()` returns `{ canceled: true }`, warns and announces it; the edits stay pending. Staging, pasting, filling, Delete, cut and notes do nothing on pivot cells. |
+| Pending edits of rows that are not loaded, with `editMode="apply"` | The commit event carries them; the grid does not write them, keeps them pending and reports them in `rejected` (`reason: 'not-loaded'`). |
+| [Find](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#find-in-grid) over server-side rows | Searches the loaded rows only and says so (`partial: true`). |
+| Find, notes, the cell context menu, the fill handle and editing on [pinned rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pinned-rows) | Not offered: pinned rows are text. A row pinned by id has all of them in its place among the scrolling rows. |
+| Pinned row **objects** with calculated columns | A row object of its own is not a row of the data: its calculated cells are empty unless the object has a value under the column's id. |
+| The outer grid's find, notes, ranges, copies and exports with [details](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#masterdetail) | They do not reach into a detail; a nested grid has its own. |
+| Pending values with formulas, filters, sorting, grouping, aggregates and pivot | By design these read committed values until `commitEdits()` (see [Batch editing](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#batch-editing)). |
+| `rowFilter` with server-side rows | The grid cannot apply it; requests carry `rowFilter: { mode, count }` for the page to apply. |
+| Moving rows (`rowDrag`) while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote` | The handles are disabled; see [Moving rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#moving-rows). |
+| [Charts](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#charts) with server-side rows | A chart reads the loaded rows only (at most 20,000) and says so (`partial: true`, a note under the chart). Aggregate on the server and chart the result for anything else. |
+| A chart's `rows` while a [pivot](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pivot) is on display | Ignored for that time: a `'range'` chart then charts every row that passes the filters. |
+| Charts with [pending edits](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#batch-editing) | A chart shows committed values until `commitEdits()`, like filters and aggregates. |
+| Charts of [pinned rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pinned-rows) and of rows inside a [detail](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#masterdetail) | Not read: a chart is of the grid's own rows. A nested grid has its own charts. |
+| A chart of the page on display, with [`pagination`](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pagination) over local rows | A chart draws the view, not the page. Give the chart `rows: { start, end }` from `getPage()` (`firstRow`, `lastRow`) to chart a page. |
+| `limit` / `limitScope` on an entry of [`pivot.rows` or `pivot.columns`](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pivot) | Not applied: a pivot shows every group. One console warning names the key; it belongs to [`grid.group`](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#top-n-and-bottom-n-groups). A chart of the pivot draws every group as well. |
+| A group `limit` with a server that groups (`remote.group`) | The grid does not cut a server's groups. The limit is in the `group` of the request for the server to apply, like `orderBy`. |
+| A merged cell across a page boundary | Shown as one cell per page (see [Pagination](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pagination)); files and copies of all rows hold the whole cell. |
+| `pagination.pageSize: 'auto'` and `keepGroups: false` with server-side rows | `'auto'` is refused with a console warning and the size is 100; `keepGroups` has nothing to apply to, the pages are pages of the server's top level. |
+| `remote.pagination` | Not a setting: one console warning. [`pagination`](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pagination) is a property of the grid, for local rows and for a server. |
+| A loading [overlay component](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#overlays) for rows that are on their way from a server | Rows that were asked for are drawn as loading rows in the body; the loading component shows for the grid's `loading` property only. |
+| Sending rows by keyboard (Alt+ArrowRight, `rowDrag`) from a [sparkline](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#sparkline-points) cell | The key walks the points of the sparkline there; send the row from another of its cells. |
+
+## Performance
+
+Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on, and only the visible rows and columns are in the DOM. What the first sort or the first grouping of a column costs depends on the column. The README states it by kind of column:
+
+> At 1,000,000 rows (row objects, Chromium; the time from the assignment until the rows are shown, the work being done in the Worker with no main-thread task of 50 ms), as ranges from what one machine measured to twice that:
+>
+> | Column | First sort | Sort again or reversed | First grouping |
+> | --- | --- | --- | --- |
+> | Short text, 16 distinct values | 0.25–0.5 s | 0.05–0.15 s | 0.3–0.6 s (16 groups) |
+> | Long text (50 characters and more), thousands to tens of thousands of distinct values | 0.5–1.2 s | 0.1–0.2 s | 0.7–1.5 s |
+> | Long text (about 65 characters), every value different | 4–8 s | 0.1–0.3 s | 3.5–7 s (1,000,000 groups) |
+> | Unique text ids (`ORD-0123456789-17`) | 3–6 s | 0.1–0.2 s | 2–4 s (1,000,000 groups) |
+> | Unique numbers | 0.2–0.5 s | 0.07–0.15 s | 0.2–0.5 s (1,000,000 groups) |
+> | Unique integers beyond 2^53 (BigInt) | 0.6–1.2 s | 0.06–0.15 s | 0.6–1.0 s (1,000,000 groups) |
+
+The lower end of each range is what one machine measured, and the upper end is twice that. Read the table for its proportions; your data and your machine will differ. See [Performance notes](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#performance-notes) for how the work is divided.
+
+## Reference
+
+The package README documents every property, method, event, slot, CSS part and custom property:
+
+- [Properties](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#properties) and [Methods](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#methods)
+- [Columns](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#columns) and [Data](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#data)
+- [Events](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#events)
+- [Rendered DOM](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#rendered-dom), [Slots](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#slots) and [CSS parts](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#css-parts)
+- [Pivot](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pivot), [Server-side rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#server-side-rows), [What else the server can do](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#what-else-the-server-can-do), [Master/detail](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#masterdetail) and [Pinned rows](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pinned-rows)
+- [Pagination](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pagination), [Charts](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#charts), [Cell spanning](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-spanning), [PDF](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#pdf) and [Components](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#components)
+- [A time axis](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#a-time-axis), [Filtering the grid from a chart](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#filtering-the-grid-from-a-chart), [Sparkline points with an x](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#sparkline-points-with-an-x), [A font of your own](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#a-font-of-your-own), [Tagged PDF](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#tagged-pdf), [The cost of spans](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#the-cost-of-spans) and [Limits and issues](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#limits-and-issues) of formulas
+- [Column groups](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#column-groups), [Conditional formatting](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#conditional-formatting), [Status bar](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#status-bar) and [Localisation](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#localisation)
+- [Advanced filter](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#advanced-filter), [Side bar and tool panels](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#side-bar-and-tool-panels) and [Calculated columns](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#calculated-columns)
+- [Cell context menu](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-context-menu), [Find in grid](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#find-in-grid), [Cell notes](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-notes), [Batch editing](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#batch-editing) and [Fill handle](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#fill-handle)
+- [Richer editors](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#richer-editors) and [Cell renderers](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#cell-renderers)
+- [Keyboard](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#keyboard) and [Touch](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#touch)
+- [TypeScript](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#typescript)
+
+Every story of the grid is in Storybook: [Grid](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid--docs), [Grid Features](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-features--docs), [Grid Tools](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-tools--docs), [Grid More](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-more--docs), [Grid Charts](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-charts--docs), [Grid Files](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-files--docs), [Grid Server](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-server--docs) and [Grid Components](https://debug-diary-1.github.io/AetherUI/storybook/?path=/docs/components-grid-components--docs).

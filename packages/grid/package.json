@@ -1,0 +1,80 @@
+{
+  "name": "@aetherui-kit/grid",
+  "version": "0.1.0",
+  "description": "Enterprise-class virtualized data grid web component for AetherUI: one million rows, JSON-described columns and view state",
+  "keywords": [
+    "aetherui",
+    "data-grid",
+    "datagrid",
+    "grid",
+    "lit",
+    "virtualization",
+    "web-components"
+  ],
+  "homepage": "https://github.com/debug-diary-1/AetherUI#readme",
+  "bugs": {
+    "url": "https://github.com/debug-diary-1/AetherUI/issues"
+  },
+  "license": "MIT",
+  "author": "AetherUI Contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/debug-diary-1/AetherUI.git",
+    "directory": "packages/grid"
+  },
+  "files": [
+    "dist",
+    "custom-elements.json",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/define.js"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./define": {
+      "types": "./dist/define.d.ts",
+      "import": "./dist/define.js"
+    },
+    "./custom-elements.json": "./custom-elements.json",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "pnpm analyze && vite build",
+    "analyze": "cem analyze --litelement --globs 'src/ae-*.ts'",
+    "dev": "vite",
+    "clean": "rimraf dist",
+    "lint": "oxlint src test",
+    "test": "web-test-runner --config web-test-runner.config.mjs",
+    "test:heavy": "web-test-runner --config web-test-runner.heavy.config.mjs"
+  },
+  "dependencies": {
+    "lit": "catalog:"
+  },
+  "devDependencies": {
+    "@custom-elements-manifest/analyzer": "catalog:",
+    "@open-wc/testing": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "@web/dev-server-esbuild": "catalog:",
+    "@web/test-runner": "catalog:",
+    "@web/test-runner-playwright": "catalog:",
+    "playwright": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:",
+    "unplugin-dts": "catalog:",
+    "vite": "catalog:"
+  },
+  "customElements": "custom-elements.json"
+}

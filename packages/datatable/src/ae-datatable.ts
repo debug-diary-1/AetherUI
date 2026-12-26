@@ -8,7 +8,6 @@ import { datatableStyles } from './styles';
 import { DataTableController } from './controllers/datatable-controller';
 import { ColumnDef } from './models/column-model';
 import { SortDirection } from './models/sort-model';
-import type { PaginationState } from './models/pagination-model';
 import './ae-datatable-header';
 import './ae-datatable-row';
 import './ae-datatable-cell';
@@ -27,8 +26,9 @@ import './ae-datatable-cell';
  * @property {string} selectionMode - Selection mode ('single' or 'multiple'); changes retain at most one selection in single mode.
  * Selected row keys are strings derived from id, then _id, then serialized row data.
  * Select-all acts on the visible rows and is available only in multiple mode.
- * @property {boolean} paginated - Whether to enable pagination
- * @property {number} pageSize - Number of rows per page
+ * @property {boolean} paginated - Whether to split rows into pages and show page controls. When false (the default) every row is rendered.
+ * @property {number} pageSize - Number of rows per page while paginated (default 10). It can be set before or after data and is kept when data is re-assigned;
+ * changing it returns to the first page. The current page is kept across data changes and clamped to the last page that still exists.
  * @property {string} emptyMessage - Message to display when there is no data
  * @property {boolean} resizable - Whether columns can be resized
  *
@@ -108,13 +108,15 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
   selectionMode: 'single' | 'multiple' = 'multiple';
 
   /**
-   * Whether to enable pagination
+   * Whether to split rows into pages and show page controls.
+   * When false every row is rendered.
    */
   @property({ type: Boolean, reflect: true })
   paginated = false;
 
   /**
-   * Number of rows per page
+   * Number of rows per page while paginated. Kept when data is re-assigned;
+   * changing it returns to the first page.
    */
   @property({ type: Number, reflect: true, attribute: 'page-size' })
   pageSize = 10;
@@ -135,17 +137,6 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
    * The controller managing all data operations
    */
   private controller = new DataTableController<T>(this);
-
-  /**
-   * Current pagination state
-   */
-  @state()
-  private paginationState: PaginationState = {
-    page: 1,
-    pageSize: 10,
-    totalItems: 0,
-    totalPages: 1,
-  };
 
   /**
    * Global filter value
@@ -184,9 +175,18 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
       this.controller.setSelectionMode(this.selectable ? this.selectionMode : 'none');
     }
 
-    if (changedProperties.has('pageSize') && this.initialized) {
-      this.controller.setPageSize(this.pageSize);
+    if (changedProperties.has('paginated') || changedProperties.has('pageSize')) {
+      this.syncPagination();
     }
+  }
+
+  /**
+   * Forward the pagination properties to the controller. They are independent
+   * of data, so this is safe before the table has any.
+   */
+  private syncPagination() {
+    this.controller.setPaginationEnabled(this.paginated);
+    this.controller.setPageSize(this.pageSize);
   }
 
   /**
@@ -194,10 +194,10 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
    */
   private initializeController() {
     if (this.data.length > 0 && this.columns.length > 0) {
+      this.syncPagination();
       this.controller.initialize(this.data, this.columns);
       this.controller.setSelectionMode(this.selectable ? this.selectionMode : 'none');
       this.updateGridTemplateColumns();
-      this.paginationState = this.controller.getPaginationState();
       this.initialized = true;
     }
   }
@@ -336,14 +336,14 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
    */
   handlePageChange(page: number) {
     this.controller.setPage(page);
-    this.paginationState = this.controller.getPaginationState();
+    const paginationState = this.controller.getPaginationState();
 
     // Dispatch page event
     this.dispatchEvent(
       new CustomEvent('ae-datatable-page', {
         detail: {
-          page,
-          paginationState: this.paginationState,
+          page: paginationState.page,
+          paginationState,
         },
         bubbles: true,
         composed: true,
@@ -381,9 +381,9 @@ export class AeDataTable<T extends Record<string, unknown>> extends LitElement {
       return html``;
     }
 
-    const { page, pageSize, totalItems, totalPages } = this.paginationState;
-    const start = (page - 1) * pageSize + 1;
-    const end = Math.min(page * pageSize, totalItems);
+    const { page, pageSize, totalItems, totalPages } = this.controller.getPaginationState();
+    const start = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
+    const end = pageSize > 0 ? Math.min(page * pageSize, totalItems) : totalItems;
 
     return html`
       <div class="datatable__footer" part="footer">

@@ -141,6 +141,7 @@ defineAeButton();
       <a href="components/checkbox/" class="component-chip">Checkbox</a>
       <a href="components/radio/" class="component-chip">Radio</a>
       <a href="components/switch/" class="component-chip">Switch</a>
+      <a href="components/grid/" class="component-chip">Grid</a>
     </div>
     <a href="components/accordion/" class="view-all-link">
       View all components →

@@ -102,6 +102,9 @@ export class PaginationManager {
    * @returns True if pagination changed
    */
   setPageSize(pageSize: number): boolean {
+    // Re-applying the current size keeps the current page
+    if (pageSize === this._pagination.pageSize) return false;
+
     // When changing page size, reset to the first page
     return this.setPagination({
       pageSize,
@@ -187,7 +190,9 @@ export class PaginationManager {
   updateTotalItems(count: number): void {
     this._rowCount = count;
     this._pagination.totalItems = count;
-    this._pagination.totalPages = Math.max(1, Math.ceil(count / this._pagination.pageSize));
+    const { pageSize } = this._pagination;
+    // A page size that is not a positive number means a single page holding every row
+    this._pagination.totalPages = pageSize > 0 ? Math.max(1, Math.ceil(count / pageSize)) : 1;
   }
 
   /**

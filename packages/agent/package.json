@@ -56,6 +56,8 @@
     "test": "web-test-runner --config web-test-runner.config.mjs"
   },
   "devDependencies": {
+    "@aetherui-kit/core": "workspace:^",
+    "@aetherui-kit/grid": "workspace:^",
     "@open-wc/testing": "catalog:",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
@@ -67,10 +69,14 @@
     "typescript": "catalog:"
   },
   "peerDependencies": {
-    "@aetherui-kit/core": "workspace:^0.4.1"
+    "@aetherui-kit/core": "workspace:^0.4.1",
+    "@aetherui-kit/grid": "workspace:^0.1.0"
   },
   "peerDependenciesMeta": {
     "@aetherui-kit/core": {
+      "optional": true
+    },
+    "@aetherui-kit/grid": {
       "optional": true
     }
   }

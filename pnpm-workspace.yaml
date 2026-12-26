@@ -30,6 +30,7 @@ catalog:
   '@web/dev-server-esbuild': 2.0.1
   '@web/test-runner': 1.0.1
   '@web/test-runner-playwright': 1.0.2
+  ajv: 8.18.0
   astro: 7.5.2
   chromatic: 18.19.1
   concurrently: 10.1.0
@@ -63,6 +64,7 @@ overrides:
   'undici@>=8.0.0 <8.12.2': 8.14.1
   'smol-toml@<1.9.0': 1.9.1
   'postcss-selector-parser@<6.1.5': 6.1.6
+  'css-select>domutils': 4.1.2
 minimumReleaseAgeExclude:
   - '@astrojs/markdown-satteri@0.4.1'
   - '@astrojs/mdx@8.0.1'

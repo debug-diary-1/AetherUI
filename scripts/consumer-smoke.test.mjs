@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { chromium, expect } from '@playwright/test';
 import { build } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const packages = ['tokens', 'core', 'accordion', 'datatable', 'agent', 'mcp'];
+const packages = ['tokens', 'core', 'accordion', 'datatable', 'grid', 'agent', 'mcp'];
 let directory;
 let browser;
 
@@ -132,14 +133,167 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       '-e',
       `
       import assert from 'node:assert/strict';
-      import { createAetherUiMcpServer } from '@aetherui-kit/mcp';
-      import { validateAgentUi } from '@aetherui-kit/agent';
+      import * as mcp from '@aetherui-kit/mcp';
+      import * as agent from '@aetherui-kit/agent';
+      const { createAetherUiMcpServer } = mcp;
+      const { validateAgentUi, validateAgentUiJson } = agent;
       assert.equal(typeof createAetherUiMcpServer, 'function');
+      assert.deepEqual(Object.keys(mcp), ['createAetherUiMcpServer']);
+      assert.deepEqual(Object.keys(agent).sort(), [
+        'AGENT_UI_ACTION_EVENT',
+        'AgentUiValidationError',
+        'componentCatalog',
+        'renderAgentUi',
+        'validateAgentUi',
+        'validateAgentUiJson',
+      ]);
+      await assert.rejects(import('@aetherui-kit/mcp/dist/stdin-guard.js'));
       assert.equal(validateAgentUi({version: '1', root: {component: 'ae-alert'}}).ok, true);
+      const grid = (props) => ({version: '1', root: {component: 'ae-grid', props}});
+      assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], data: [{name: 'Ada'}]})).ok, true);
+      assert.equal(validateAgentUi(grid({columns: [{id: 'name', cellRenderer: 'x => x'}]})).ok, false);
+      // Calculated columns and cell renderers from the packed validator: a formula is read,
+      // a remote image and a link that could run script are refused.
+      const issueCodes = (document) => {
+        const result = validateAgentUi(document);
+        return result.ok ? [] : result.issues.map((issue) => issue.code);
+      };
+      assert.equal(validateAgentUi(grid({
+        ariaLabel: 'Orders',
+        columns: [
+          {id: 'qty', type: 'number'},
+          {id: 'price', type: 'number'},
+          {id: 'net', formula: '[price] * [qty]'},
+          {id: 'site', cell: {kind: 'link'}},
+        ],
+        data: [{qty: 2, price: 5, site: 'https://example.org/'}],
+        contextMenu: {items: ['copy', {id: 'open', label: 'Open'}]},
+      })).ok, true);
+      assert.deepEqual(issueCodes(grid({columns: [{id: 'n'}, {id: 'f', formula: '=SUM(A1:A9)'}]})), ['invalid-property']);
+      assert.deepEqual(issueCodes(grid({
+        columns: [{id: 'logo', cell: {kind: 'image'}}],
+        data: [{logo: 'https://tracker.example/pixel.gif'}],
+      })), ['unsafe-url']);
+      assert.deepEqual(issueCodes(grid({
+        columns: [{id: 'site', cell: {kind: 'link'}}],
+        data: [{site: 'javascript:alert(1)'}],
+      })), ['unsafe-url']);
+      assert.equal(validateAgentUi(grid({
+        ariaLabel: 'People',
+        editMode: 'apply',
+        columns: [
+          {id: 'team'},
+          {id: 'name', editable: true, editor: {required: true, pattern: '[A-Za-z ]{1,40}'}},
+          {id: 'age', type: 'number', aggregate: 'avg', editable: true, editor: {kind: 'number', min: 0}},
+        ],
+        data: [{team: 'A', name: 'Ada', age: 36}],
+        group: [{column: 'team'}],
+        grandTotal: true,
+      })).ok, true);
+      const codes = (props) => validateAgentUi(grid(props)).issues.map((issue) => issue.code);
+      assert.deepEqual(codes({columns: [{id: 'name', editor: {pattern: '(a+)+$'}}]}), ['unsafe-pattern']);
+      assert.deepEqual(codes({columns: [{id: 'name'}], group: [{column: 'team'}]}), ['unknown-reference']);
+      assert.deepEqual(codes({filters: {name: {kind: 'invalid'}}}), ['invalid-property']);
+      assert.deepEqual(codes({columns: [{id: 'ae-grid:select'}]}), ['reserved-id']);
+      assert.deepEqual(codes({sort: [], view: {sort: []}}), ['conflicting-properties']);
+      assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], sort: [], view: {quickFilter: 'a'}})).ok, true);
+      const input = (props) => ({version: '1', root: {component: 'ae-input', props: {label: 'Code', ...props}}});
+      assert.equal(validateAgentUi(input({pattern: '[a-z0-9]+(-[a-z0-9]+)*'})).ok, true);
+      assert.deepEqual(validateAgentUi(input({pattern: '(a+)+'})).issues.map((issue) => issue.code), ['unsafe-pattern']);
+      assert.deepEqual(codes({locale: 'en_US'}), ['invalid-property']);
+      const button = (extra) => ({version: '1', root: {component: 'ae-button', ...extra}});
+      const valid = validateAgentUi(button({id: 'save', children: ['Save']}));
+      assert.equal(valid.ok && Object.isFrozen(valid.document.root), true);
+      for (const extra of [{id: 'x'.repeat(201)}, {slot: 'x'.repeat(201)}, {children: ['x'.repeat(20001)]}, {actions: {'ae-button-click': 'x'.repeat(201)}}]) {
+        assert.deepEqual(validateAgentUi(button(extra)).issues.map((issue) => issue.code), ['limit-exceeded']);
+      }
+      assert.deepEqual(validateAgentUi(button({id: 'my id'})).issues.map((issue) => issue.code), ['invalid-node']);
+      assert.equal(validateAgentUiJson(JSON.stringify(button({id: 'save'}))).ok, true);
+      const keys = Array.from({length: 100000}, (_, index) => '"k' + index + '":1').join(',');
+      const wide = validateAgentUiJson('{"version":"1","root":{"component":"ae-button","props":{' + keys + '}}}');
+      assert.deepEqual(wide.issues.map((issue) => issue.code), ['limit-exceeded']);
     `,
     ],
     { cwd: directory, stdio: 'pipe' },
   );
+});
+
+test('the packed MCP command answers large requests and refuses oversized ones', async (t) => {
+  const child = spawn(
+    process.execPath,
+    [join(directory, 'node_modules/@aetherui-kit/mcp/dist/cli.js')],
+    { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  t.after(() => child.kill('SIGKILL'));
+  const exited = once(child, 'exit');
+  const answers = new Map();
+  const waiting = new Map();
+  let buffered = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    buffered += chunk;
+    for (let end = buffered.indexOf('\n'); end !== -1; end = buffered.indexOf('\n')) {
+      const message = JSON.parse(buffered.slice(0, end));
+      buffered = buffered.slice(end + 1);
+      answers.set(message.id, message);
+      waiting.get(message.id)?.(message);
+    }
+  });
+  const answer = (id) =>
+    answers.get(id) ??
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`No answer to request ${id}`)), 60_000);
+      waiting.set(id, (message) => {
+        clearTimeout(timer);
+        resolve(message);
+      });
+      exited.then(() => reject(new Error(`The server exited before answering request ${id}`)));
+    });
+  const send = (message) =>
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const validate = (id, document) =>
+    send({
+      id,
+      method: 'tools/call',
+      params: { name: 'validate_agent_ui', arguments: { document } },
+    });
+  const grid = (rows, length) => {
+    const columns = Array.from({ length: 20 }, (_, index) => ({ id: `c${index}` }));
+    const row = Object.fromEntries(columns.map(({ id }) => [id, 'x'.repeat(length)]));
+    return {
+      version: '1',
+      root: {
+        component: 'ae-grid',
+        props: { columns, data: Array.from({ length: rows }, () => row) },
+      },
+    };
+  };
+
+  send({
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'consumer-smoke', version: '1.0.0' },
+    },
+  });
+  assert.equal((await answer(0)).result.serverInfo.name, 'aetherui');
+  send({ method: 'notifications/initialized' });
+
+  // Over 10 MiB of valid inline data: the documented row and cell limits at 100 characters a cell.
+  validate(1, grid(5000, 100));
+  assert.deepEqual((await answer(1)).result.structuredContent, { ok: true, nodeCount: 1 });
+  // Over the 32 MiB request limit: an error for that request, and the next one is answered.
+  validate(2, grid(5000, 400));
+  const refused = await answer(2);
+  assert.equal(refused.error.code, -32600);
+  assert.equal(refused.error.data.reason, 'too-large');
+  validate(3, grid(1, 1));
+  assert.deepEqual((await answer(3)).result.structuredContent, { ok: true, nodeCount: 1 });
+
+  child.stdin.end();
+  assert.deepEqual(await exited, [0, null]);
 });
 
 test('the README React example receives a real button activation', async (t) => {
@@ -174,6 +328,46 @@ test('the README agent example renders a registered alert', async (t) => {
   await expect(page.getByRole('navigation')).toHaveText('Host navigation');
   await expect(page.locator('ae-alert')).toHaveText('Saved.');
   assert.equal(await page.locator('ae-alert').evaluate((element) => !!element.shadowRoot), true);
+});
+
+test('the agent README grid example renders a validated grid from packed tarballs', async (t) => {
+  const readme = await readFile(join(root, 'packages/agent/README.md'), 'utf8');
+  const example = readme.match(/## Data grids[\s\S]*?```ts\n([\s\S]*?)```/)?.[1];
+  assert.ok(example, 'missing agent README grid example');
+  const page = await consumer(
+    t,
+    `const showSale = (rowId: number) => { (window as any).shownSale = rowId; };
+    ${example}
+    import { validateAgentUi } from '@aetherui-kit/agent';
+    (window as any).guarded = (document.querySelector('ae-grid') as any).clipboardOptions.guardFormulas;
+    (window as any).oversized = validateAgentUi({
+      version: '1',
+      root: {
+        component: 'ae-grid',
+        props: { columns: [{ id: 'n' }], data: Array.from({ length: 5001 }, (_, n) => ({ n })) },
+      },
+    });`,
+  );
+  const grid = page.getByRole('grid', { name: 'Sales by region' });
+  await expect(grid).toHaveAttribute('aria-rowcount', '3');
+  await expect(grid.getByRole('columnheader')).toHaveText([/^Order/, /^Region/, /^Amount/]);
+  // Sorted by amount, largest first; currency formatting comes from the column description.
+  const first = page.locator('ae-grid [role="row"][aria-rowindex="2"] [role="gridcell"]');
+  await expect(first).toHaveText(['1001', 'North', '$18,400.00']);
+  await first.nth(1).click();
+  await expect.poll(() => page.evaluate(() => window.shownSale)).toBe(1001);
+  // Grids rendered from a document guard copied text against spreadsheet formulas.
+  assert.equal(await page.evaluate(() => window.guarded), true);
+  assert.deepEqual(await page.evaluate(() => window.oversized), {
+    ok: false,
+    issues: [
+      {
+        path: '$.root.props.data',
+        code: 'limit-exceeded',
+        message: 'List must have at most 5000 items.',
+      },
+    ],
+  });
 });
 
 test('core registration remains usable when two independent bundles load all components', async (t) => {
@@ -258,10 +452,16 @@ test('public packages keep implementation helpers internal', async (t) => {
     import * as autocomplete from '@aetherui-kit/core/autocomplete';
     import * as combo from '@aetherui-kit/core/combo';
     import * as table from '@aetherui-kit/datatable';
-    window.exportNames = [...Object.keys(core), ...Object.keys(autocomplete), ...Object.keys(combo), ...Object.keys(table)];
+    import * as grid from '@aetherui-kit/grid';
+    window.gridExportNames = Object.keys(grid);
+    window.exportNames = [...Object.keys(core), ...Object.keys(autocomplete), ...Object.keys(combo), ...Object.keys(table), ...Object.keys(grid)];
   `,
   );
   const names = await page.evaluate(() => window.exportNames);
+  assert.deepEqual((await page.evaluate(() => window.gridExportNames)).sort(), [
+    'AeGrid',
+    'defineAeGrid',
+  ]);
   assert.deepEqual(
     names.filter((name) => /(?:Controller|Manager)$/.test(name)),
     [],
@@ -427,6 +627,105 @@ test('DataTable column and global filters compose through the public interface',
     .toEqual({ globalFilter: 'ada', filterState: [{ id: 'team', value: 'platform' }] });
 });
 
+const pagingHelpers = `
+  import '@aetherui-kit/datatable';
+  window.rows = (count) =>
+    Array.from({length: count}, (_, index) => ({id: 'r' + (index + 1), name: 'Row ' + (index + 1)}));
+  window.columns = [{id: 'name', field: 'name', header: 'Name'}];
+`;
+
+test('DataTable renders every row while pagination is off', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.data = window.rows(25);
+    table.columns = window.columns;
+    table.filterable = false;
+    document.querySelector('#surface').append(table);
+  `,
+  );
+  const table = page.locator('ae-datatable');
+  await expect(page.locator('ae-datatable-row')).toHaveCount(25);
+  await expect(page.locator('ae-datatable-cell').last()).toHaveText('Row 25');
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+  await table.evaluate((element) => (element.paginated = true));
+  await expect(page.locator('ae-datatable-row')).toHaveCount(10);
+  await expect(table.getByText('Page 1 of 3', { exact: true })).toBeVisible();
+  await table.evaluate((element) => (element.paginated = false));
+  await expect(page.locator('ae-datatable-row')).toHaveCount(25);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+});
+
+test('DataTable honours a page size set before its data', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.id = 'by-property';
+    table.paginated = true;
+    table.pageSize = 4;
+    table.filterable = false;
+    document.querySelector('#surface').append(table);
+  `,
+    1,
+    '<main id="surface"><ae-datatable id="by-attribute" paginated page-size="5"></ae-datatable></main>',
+  );
+  for (const [id, size, pages] of [
+    ['by-attribute', 5, 3],
+    ['by-property', 4, 3],
+  ]) {
+    const table = page.locator(`#${id}`);
+    await expect(table).toHaveJSProperty('pageSize', size);
+    await table.evaluate(async (element) => {
+      await element.updateComplete;
+      element.columns = window.columns;
+      element.data = window.rows(12);
+    });
+    await expect(table.locator('ae-datatable-row')).toHaveCount(size);
+    await expect(table.getByText(`Page 1 of ${pages}`, { exact: true })).toBeVisible();
+    await expect(table.getByText(`Showing 1-${size} of 12 items`, { exact: true })).toBeVisible();
+  }
+});
+
+test('DataTable keeps its page size and a valid page when data is re-assigned', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.data = window.rows(12);
+    table.columns = window.columns;
+    table.paginated = true;
+    table.pageSize = 5;
+    document.querySelector('#surface').append(table);
+  `,
+  );
+  const table = page.locator('ae-datatable');
+  const rows = page.locator('ae-datatable-row');
+  const cells = page.locator('ae-datatable-cell');
+  await expect(rows).toHaveCount(5);
+  await page.getByRole('button', { name: 'Last', exact: true }).click();
+  await expect(cells).toHaveText(['Row 11', 'Row 12']);
+  await table.evaluate((element) => (element.data = window.rows(23)));
+  await expect(table.getByText('Page 3 of 5', { exact: true })).toBeVisible();
+  await expect(cells).toHaveText(['Row 11', 'Row 12', 'Row 13', 'Row 14', 'Row 15']);
+  await table.evaluate((element) => (element.data = window.rows(7)));
+  await expect(table.getByText('Page 2 of 2', { exact: true })).toBeVisible();
+  await expect(cells).toHaveText(['Row 6', 'Row 7']);
+  await table.evaluate((element) => (element.pageSize = 4));
+  await expect(table.getByText('Page 1 of 2', { exact: true })).toBeVisible();
+  await expect(cells).toHaveText(['Row 1', 'Row 2', 'Row 3', 'Row 4']);
+  await table.evaluate((element) => element.setAttribute('page-size', '3'));
+  await expect(table.getByText('Page 1 of 3', { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Last', exact: true }).click();
+  await expect(cells).toHaveText(['Row 7']);
+  await page.getByRole('textbox', { name: 'Search rows' }).fill('Row 2');
+  await expect(cells).toHaveText(['Row 2']);
+  await expect(table.getByText('Page 1 of 1', { exact: true })).toBeVisible();
+  await expect(table.getByText('Showing 1-1 of 1 items', { exact: true })).toBeVisible();
+});
+
 test('toast subpath exports helpers and registers its element in a production bundle', async (t) => {
   const page = await consumer(
     t,
@@ -586,4 +885,144 @@ test('alert registration is synchronous in a split ESM consumer', async (t) => {
   `,
   );
   assert.equal(await page.evaluate(() => window.registeredImmediately), true);
+});
+
+test('the grid README quick start registers and renders <ae-grid>', async (t) => {
+  const readme = await readFile(join(root, 'packages/grid/README.md'), 'utf8');
+  const example = readme.match(/## Quick start[\s\S]*?```html\n([\s\S]*?)```/)?.[1];
+  assert.ok(example, 'missing grid README quick start');
+  const script = example.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, 'missing module script');
+  const page = await consumer(t, script, 1, example.replace(/<script[\s\S]*?<\/script>/g, ''));
+  const grid = page.locator('ae-grid');
+  // One of the two rows passes the example's filter; the header row counts as a row.
+  await expect(grid).toHaveAttribute('aria-rowcount', '2');
+  await expect(grid).toHaveAttribute('role', 'grid');
+  await expect(page.getByRole('columnheader', { name: 'Total' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+  const cells = page.locator('ae-grid [role="row"][aria-rowindex="2"] [role="gridcell"]');
+  await expect(cells).toHaveCount(5);
+  await expect(page.getByRole('gridcell', { name: 'Ada Lovelace' })).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: '$120.50' })).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: 'Yes', exact: true })).toBeVisible();
+  assert.equal(
+    await grid.evaluate((el) => el.constructor.version),
+    JSON.parse(await readFile(join(root, 'packages/grid/package.json'), 'utf8')).version,
+  );
+});
+
+const gridExample = `
+  import { defineAeGrid } from '@aetherui-kit/grid';
+  defineAeGrid();
+  const grid = document.createElement('ae-grid');
+  grid.setAttribute('aria-label', 'People');
+  grid.style.height = '300px';
+  grid.columns = [{ id: 'name', header: 'Name' }, { id: 'age', header: 'Age', type: 'number' }];
+  grid.data = [{ name: 'Grace', age: 85 }, { name: 'Ada', age: 36 }, { name: 'Linus', age: 54 }];
+  window.focusEvents = [];
+  grid.addEventListener('ae-grid-cell-focus', (event) =>
+    window.focusEvents.push([event.detail.rowIndex, event.detail.columnId, event.detail.value ?? null]));
+  document.querySelector('#surface').append(grid);
+`;
+
+test('grid keyboard navigation and header sorting work from a packed tarball', async (t) => {
+  // Two bundles on one page: registration must stay idempotent.
+  const page = await consumer(t, gridExample, 2);
+  await expect(page.locator('ae-grid')).toHaveCount(2);
+  const grid = page.locator('ae-grid').first();
+  const cell = (row, column) =>
+    grid.locator(`[role="row"][aria-rowindex="${row}"] [aria-colindex="${column}"]`);
+  await page.keyboard.press('Tab');
+  await expect(cell(1, 1)).toBeFocused();
+  await expect(cell(1, 1)).toHaveText('Name');
+  await page.keyboard.press('Enter');
+  await expect(cell(1, 1)).toHaveAttribute('aria-sort', 'ascending');
+  await expect(cell(2, 1)).toHaveText('Ada');
+  await expect(cell(4, 1)).toHaveText('Linus');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(cell(2, 2)).toBeFocused();
+  await expect(cell(2, 2)).toHaveText('36');
+  await page.keyboard.press('Control+End');
+  await expect(cell(4, 2)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(cell(4, 1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(cell(1, 1)).toBeFocused();
+  assert.deepEqual(await page.evaluate(() => window.focusEvents), [
+    [0, 'name', 'Ada'],
+    [0, 'age', 36],
+    [2, 'age', 54],
+    [2, 'name', 'Linus'],
+    [1, 'name', 'Grace'],
+    [0, 'name', 'Ada'],
+    [-1, 'name', null],
+  ]);
+  // One tab stop: the next Tab leaves the first grid for the second.
+  await page.keyboard.press('Tab');
+  await expect(
+    page.locator('ae-grid').last().locator('[role="row"][aria-rowindex="1"] [aria-colindex="1"]'),
+  ).toBeFocused();
+});
+
+test('grid sorts and filters 60,000 rows in its worker from a minified bundle', async (t) => {
+  const page = await consumer(
+    t,
+    `
+    import '@aetherui-kit/grid/define';
+    const n = 60000;
+    const value = new Float64Array(n);
+    const label = [];
+    for (let i = 0; i < n; i++) {
+      value[i] = (i * 7919) % n;
+      label.push('n' + (i % 100));
+    }
+    const grid = document.createElement('ae-grid');
+    grid.setAttribute('aria-label', 'Numbers');
+    grid.style.height = '300px';
+    grid.columns = [{ id: 'value', type: 'number' }, { id: 'label' }];
+    grid.data = { columns: { value, label }, rowCount: n };
+    document.querySelector('#surface').append(grid);
+    window.warnings = [];
+    console.warn = (...args) => window.warnings.push(String(args[0]));
+    grid.sort = [{ column: 'label', direction: 'desc' }, { column: 'value', direction: 'asc' }];
+    grid.filters = { value: { kind: 'number', op: 'lt', value: 30000 } };
+    window.result = grid.updateComplete.then(() => {
+      const busy = grid.getAttribute('aria-busy');
+      return grid.whenIdle().then(() => {
+        const sorted = {
+          busy,
+          rows: grid.rowCount,
+          first: grid.getRowIds(0, 5),
+          last: grid.getRowIds(grid.rowCount - 2),
+        };
+        grid.quickFilter = 'N42 7';
+        return grid.whenIdle().then(() => ({
+          ...sorted,
+          quick: grid.getRowIds(),
+          warnings: window.warnings,
+        }));
+      });
+    });
+  `,
+  );
+  const n = 60000;
+  const expected = [];
+  for (let i = 0; i < n; i++) if ((i * 7919) % n < 30000) expected.push(i);
+  expected.sort((a, b) => (b % 100) - (a % 100) || ((a * 7919) % n) - ((b * 7919) % n) || a - b);
+  assert.deepEqual(await page.evaluate(() => window.result), {
+    // aria-busy while the worker runs shows the work left the main thread.
+    busy: 'true',
+    rows: expected.length,
+    first: expected.slice(0, 5),
+    last: expected.slice(-2),
+    // The quick filter narrows the same sorted rows: every word in some column.
+    quick: expected.filter((i) => i % 100 === 42 && String((i * 7919) % n).includes('7')),
+    // A worker that failed to start or run would have warned and fallen back.
+    warnings: [],
+  });
 });

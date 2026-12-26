@@ -1,0 +1,866 @@
+---
+/**
+ * A live <ae-grid> example for the Grid page.
+ *
+ * The markup holds the grid and its toolbar; the client script below registers
+ * the element from @aetherui-kit/grid and assigns columns and data as properties.
+ */
+interface Props {
+  demo:
+    | 'basic'
+    | 'large'
+    | 'grouping'
+    | 'tree'
+    | 'editing'
+    | 'pivot'
+    | 'features'
+    | 'detail'
+    | 'remote'
+    | 'tools'
+    | 'editors'
+    | 'calculated'
+    | 'panels'
+    | 'pages'
+    | 'charts'
+    | 'trends'
+    | 'timeline'
+    | 'crossfilter'
+    | 'points'
+    | 'merged'
+    | 'server'
+    | 'components';
+  label: string;
+  height?: number;
+}
+
+const { demo, label, height = 360 } = Astro.props;
+---
+
+<div class="grid-example not-content" data-grid-demo={demo}>
+  <div class="grid-example-toolbar">
+    {demo === 'basic' && (
+      <>
+        <input
+          class="grid-example-input"
+          type="search"
+          aria-label="Quick filter"
+          placeholder="Quick filter, e.g. oslo shipped"
+          data-action="quick-filter"
+        />
+        <button type="button" data-action="filter-row" aria-pressed="false">
+          Filter row
+        </button>
+        <button type="button" data-action="choose-columns">
+          Choose columns…
+        </button>
+        <button type="button" data-action="export-csv">
+          Export CSV
+        </button>
+        <button type="button" data-action="export-xlsx">
+          Export XLSX
+        </button>
+        <button type="button" data-action="reset">
+          Reset view
+        </button>
+      </>
+    )}
+    {demo === 'large' && (
+      <>
+        <button type="button" data-action="sort-price">
+          Sort by price
+        </button>
+        <button type="button" data-action="last-row">
+          Go to last row
+        </button>
+        <button type="button" data-action="reset">
+          Reset view
+        </button>
+      </>
+    )}
+    {(demo === 'grouping' || demo === 'tree') && (
+      <>
+        <button type="button" data-action="expand-all">
+          Expand all
+        </button>
+        <button type="button" data-action="collapse-all">
+          Collapse all
+        </button>
+        {demo === 'grouping' && (
+          <button type="button" data-action="top-groups" aria-pressed="false">
+            The 3 largest countries
+          </button>
+        )}
+      </>
+    )}
+    {demo === 'pages' && (
+      <>
+        <button type="button" data-action="page-5">
+          Go to page 5
+        </button>
+        <button type="button" data-action="export-page">
+          Export this page as CSV
+        </button>
+      </>
+    )}
+    {demo === 'charts' && (
+      <>
+        <button type="button" data-action="two-regions" aria-pressed="false">
+          North and South only
+        </button>
+        <button type="button" data-action="chart-svg">
+          Save the chart as SVG
+        </button>
+      </>
+    )}
+    {demo === 'timeline' && (
+      <button type="button" data-action="time-axis" aria-pressed="true">
+        Dates on a time axis
+      </button>
+    )}
+    {demo === 'merged' && (
+      <button type="button" data-action="export-pdf">
+        Save as PDF
+      </button>
+    )}
+    {demo === 'server' && (
+      <button type="button" data-action="reload">
+        Read everything again
+      </button>
+    )}
+    {demo === 'components' && (
+      <button type="button" data-action="allow-editor" aria-pressed="true">
+        allowCustomEditors
+      </button>
+    )}
+    {demo === 'pivot' && (
+      <>
+        <button type="button" data-action="pivot" aria-pressed="true">
+          Pivot
+        </button>
+        <button type="button" data-action="expand-all">
+          Expand all
+        </button>
+        <button type="button" data-action="collapse-all">
+          Collapse all
+        </button>
+      </>
+    )}
+    {demo === 'features' && (
+      <>
+        <button type="button" data-action="row-numbers" aria-pressed="true">
+          Row numbers
+        </button>
+        <button type="button" data-action="status-bar" aria-pressed="true">
+          Status bar
+        </button>
+        <button type="button" data-action="pinned-rows" aria-pressed="true">
+          Pinned rows
+        </button>
+        <button type="button" data-action="collapse-facts" aria-pressed="false">
+          Collapse “Facts”
+        </button>
+      </>
+    )}
+    {demo === 'detail' && (
+      <>
+        <button type="button" data-action="detail-grid" aria-pressed="true">
+          Nested grid
+        </button>
+        <button type="button" data-action="detail-fields" aria-pressed="false">
+          Field list
+        </button>
+      </>
+    )}
+    {demo === 'remote' && (
+      <>
+        <input
+          class="grid-example-input"
+          type="search"
+          aria-label="Quick filter"
+          placeholder="Quick filter, e.g. oslo"
+          data-action="quick-filter"
+        />
+        <button type="button" data-action="last-row">
+          Go to the last row
+        </button>
+        <button type="button" data-action="reload">
+          Reload
+        </button>
+      </>
+    )}
+    {demo === 'tools' && (
+      <>
+        <button type="button" data-action="find">
+          Find…
+        </button>
+        <button type="button" data-action="save">
+          Save changes
+        </button>
+        <button type="button" data-action="discard">
+          Discard changes
+        </button>
+      </>
+    )}
+    {demo === 'panels' && (
+      <>
+        <button type="button" data-action="filter-example">
+          Norway, and large or open
+        </button>
+        <button type="button" data-action="builder">
+          Open the builder
+        </button>
+        <button type="button" data-action="clear-filter">
+          Clear the filter
+        </button>
+      </>
+    )}
+    {demo === 'editing' && (
+      <>
+        <button type="button" data-action="undo">
+          Undo
+        </button>
+        <button type="button" data-action="redo">
+          Redo
+        </button>
+      </>
+    )}
+  </div>
+  <ae-grid aria-label={label} locale="en-US" style={`height: ${height}px`}></ae-grid>
+  <p class="grid-example-status" data-status></p>
+</div>
+
+<script>
+  import { AeGrid } from '@aetherui-kit/grid';
+  import '@aetherui-kit/grid/define';
+  import {
+    accountColumns,
+    allCountries,
+    answerGroupRequest,
+    answerRowsRequest,
+    columnarColumns,
+    createAccounts,
+    createColumnarOrders,
+    createLines,
+    createOrders,
+    createPriceRows,
+    createPriorityOrders,
+    createSales,
+    crossCharts,
+    dayChart,
+    dayColumns,
+    dayRows,
+    createTasks,
+    createToolNotes,
+    detailAsFields,
+    detailAsGrid,
+    editingColumns,
+    exampleAdvancedFilter,
+    featureColumnGroups,
+    featureColumns,
+    groupingColumns,
+    lineColumns,
+    orderColumns,
+    pageColumns,
+    pivotSetting,
+    priceColumns,
+    priceNotes,
+    priorityColumns,
+    priorityEditor,
+    projectColumns,
+    projectTasks,
+    remoteColumns,
+    salesChart,
+    salesColumns,
+    serverGroupColumns,
+    serviceColumns,
+    serviceRows,
+    summaryRow,
+    taskColumns,
+    toolColumns,
+    toolMenu,
+    topCountries,
+    trendColumns,
+    trendRows,
+  } from '../scripts/grid-example-data';
+
+  // Code of this page for one cell editor. A column only names it; it runs on a grid
+  // whose allowCustomEditors is true.
+  AeGrid.registerCellEditor('priority', priorityEditor);
+
+  const integer = new Intl.NumberFormat('en-US');
+
+  function setUp(example: HTMLElement) {
+    // Each example is set up once, also when the page is revisited.
+    if (example.dataset.ready) return;
+    const grid = example.querySelector<AeGrid>('ae-grid');
+    const status = example.querySelector<HTMLElement>('[data-status]');
+    if (!grid || !status) return;
+    example.dataset.ready = 'true';
+
+    const say = (text: string) => {
+      if (status.textContent !== text) status.textContent = text;
+    };
+    const rows = () =>
+      grid.filteredRowCount === grid.totalRowCount
+        ? `${integer.format(grid.totalRowCount)} rows`
+        : `${integer.format(grid.filteredRowCount)} of ${integer.format(grid.totalRowCount)} rows`;
+    const on = (action: string, handler: (control: HTMLElement) => void) => {
+      const control = example.querySelector<HTMLElement>(`[data-action="${action}"]`);
+      control?.addEventListener(control instanceof HTMLInputElement ? 'input' : 'click', () =>
+        handler(control),
+      );
+    };
+
+    switch (example.dataset.gridDemo) {
+      case 'basic': {
+        grid.rowId = 'id';
+        grid.columns = orderColumns;
+        grid.data = createOrders(500, 11);
+        grid.addEventListener('ae-grid-render', () => say(rows()));
+        grid.addEventListener('ae-grid-export', (event) => {
+          const { format, rowCount, columnCount } = (event as CustomEvent).detail;
+          say(
+            `Exported ${format.toUpperCase()}: ${integer.format(rowCount)} rows × ${columnCount} columns`,
+          );
+        });
+        on('quick-filter', (input) => {
+          grid.quickFilter = (input as HTMLInputElement).value;
+        });
+        on('filter-row', (button) => {
+          grid.filterRow = !grid.filterRow;
+          button.setAttribute('aria-pressed', String(grid.filterRow));
+        });
+        on('choose-columns', () => grid.openColumnChooser());
+        on('export-csv', () => void grid.exportCsv({ downloadFileName: 'orders.csv' }));
+        on(
+          'export-xlsx',
+          () => void grid.exportXlsx({ sheetName: 'Orders', downloadFileName: 'orders.xlsx' }),
+        );
+        on('reset', () => {
+          grid.view = {};
+          const input = example.querySelector<HTMLInputElement>('[data-action="quick-filter"]');
+          if (input) input.value = '';
+        });
+        break;
+      }
+      case 'large': {
+        grid.columns = columnarColumns;
+        grid.data = createColumnarOrders(100_000);
+        grid.addEventListener('ae-grid-render', (event) => {
+          const { firstRow, lastRow } = (event as CustomEvent).detail;
+          say(
+            firstRow < 0
+              ? rows()
+              : `${rows()} · rows ${integer.format(firstRow + 1)} to ${integer.format(lastRow + 1)} are in the DOM`,
+          );
+        });
+        on('sort-price', () => {
+          grid.sort = [{ column: 'price', direction: 'desc' }];
+        });
+        on('last-row', () => grid.scrollToRow(grid.rowCount - 1));
+        on('reset', () => {
+          grid.view = {};
+          grid.scrollToRow(0);
+        });
+        break;
+      }
+      case 'grouping': {
+        grid.rowId = 'id';
+        grid.columns = groupingColumns;
+        grid.data = createOrders(400, 12);
+        grid.group = [{ column: 'country' }, { column: 'city' }];
+        grid.grandTotal = true;
+        grid.addEventListener('ae-grid-render', () =>
+          say(
+            `${integer.format(grid.rowCount)} rows on display for ${integer.format(grid.filteredRowCount)} orders`,
+          ),
+        );
+        on('expand-all', () => grid.expandAll());
+        on('collapse-all', () => grid.collapseAll());
+        on('top-groups', (button) => {
+          const top = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(top));
+          grid.group = top ? topCountries : allCountries;
+        });
+        break;
+      }
+      case 'tree': {
+        grid.rowId = 'id';
+        grid.columns = projectColumns;
+        grid.data = projectTasks.map((task) => ({ ...task }));
+        grid.tree = { parentField: 'parentId' };
+        grid.view = { expansion: { default: 'collapsed', toggled: [['web'], ['design']] } };
+        grid.addEventListener('ae-grid-render', () =>
+          say(`${grid.rowCount} of ${grid.totalRowCount} tasks on display`),
+        );
+        on('expand-all', () => grid.expandAll());
+        on('collapse-all', () => grid.collapseAll());
+        break;
+      }
+      case 'editing': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.columns = editingColumns;
+        grid.data = createOrders(60, 13);
+        say('Press Enter or F2 on a cell, or double-click it, to edit.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { rowId, columnId, oldValue, newValue, source } = (event as CustomEvent).detail;
+          say(
+            `Order ${rowId}, ${columnId}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)} (${source})`,
+          );
+        });
+        on('undo', () => grid.undo());
+        on('redo', () => grid.redo());
+        break;
+      }
+      case 'pivot': {
+        grid.rowId = 'id';
+        grid.columns = orderColumns;
+        grid.data = createOrders(400, 14);
+        grid.pivot = pivotSetting;
+        grid.addEventListener('ae-grid-pivot', (event) => {
+          const { pivot, rowCount, columnCount } = (event as CustomEvent).detail;
+          say(
+            pivot
+              ? `Pivot: ${rowCount} rows on display, ${columnCount} generated value columns`
+              : `Pivot off: ${rows()}`,
+          );
+        });
+        on('pivot', (button) => {
+          grid.pivot = grid.pivot ? null : pivotSetting;
+          button.setAttribute('aria-pressed', String(grid.pivot !== null));
+        });
+        on('expand-all', () => grid.expandAll());
+        on('collapse-all', () => grid.collapseAll());
+        break;
+      }
+      case 'features': {
+        const orders = createOrders(80, 15);
+        const pinned = { top: [1004], bottom: [summaryRow(orders)] };
+        grid.rowId = 'id';
+        grid.columns = featureColumns;
+        grid.columnGroups = featureColumnGroups;
+        grid.data = orders;
+        grid.rowNumbers = true;
+        grid.statusBar = true;
+        grid.pinnedRows = pinned;
+        grid.addEventListener('ae-grid-status-change', (event) => {
+          const { range } = (event as CustomEvent).detail;
+          say(
+            range
+              ? `Selected cells: ${range.count} numbers, sum ${integer.format(range.sum)}`
+              : 'Select cells with Shift and the arrow keys, or drag, to see their sum in the status bar.',
+          );
+        });
+        const toggle = (action: string, change: (pressed: boolean) => void) =>
+          on(action, (button) => {
+            const pressed = button.getAttribute('aria-pressed') !== 'true';
+            button.setAttribute('aria-pressed', String(pressed));
+            change(pressed);
+          });
+        toggle('row-numbers', (pressed) => (grid.rowNumbers = pressed));
+        toggle('status-bar', (pressed) => (grid.statusBar = pressed));
+        toggle('pinned-rows', (pressed) => (grid.pinnedRows = pressed ? pinned : {}));
+        toggle('collapse-facts', (pressed) => grid.setColumnGroupCollapsed('facts', pressed));
+        grid.addEventListener('ae-grid-column-group-toggle', (event) => {
+          const { collapsedColumnGroups } = (event as CustomEvent).detail;
+          example
+            .querySelector('[data-action="collapse-facts"]')
+            ?.setAttribute('aria-pressed', String(collapsedColumnGroups.includes('facts')));
+        });
+        break;
+      }
+      case 'detail': {
+        grid.rowId = 'id';
+        grid.columns = accountColumns;
+        grid.data = createAccounts();
+        grid.detail = detailAsGrid;
+        grid.view = { detailExpanded: ['acc-1'] };
+        say('Press a toggle, or Enter on a toggle cell, to open a detail; F2 moves into it.');
+        grid.addEventListener('ae-grid-detail-toggle', (event) => {
+          const { rowId, expanded } = (event as CustomEvent).detail;
+          say(`Detail of ${rowId} ${expanded ? 'opened' : 'closed'}`);
+        });
+        const choose = (grid_: boolean) => {
+          grid.detail = grid_ ? detailAsGrid : detailAsFields;
+          example
+            .querySelector('[data-action="detail-grid"]')
+            ?.setAttribute('aria-pressed', String(grid_));
+          example
+            .querySelector('[data-action="detail-fields"]')
+            ?.setAttribute('aria-pressed', String(!grid_));
+        };
+        on('detail-grid', () => choose(true));
+        on('detail-fields', () => choose(false));
+        break;
+      }
+      case 'remote': {
+        // The "server": an array that only this handler reads, answering after a delay.
+        const serverRows = createOrders(5000, 16);
+        grid.rowId = 'id';
+        grid.columns = remoteColumns;
+        grid.rowNumbers = true;
+        grid.remote = { rowCount: serverRows.length };
+        grid.addEventListener('ae-grid-rows-request', (event) => {
+          const request = (event as CustomEvent).detail;
+          window.setTimeout(() => {
+            const page = answerRowsRequest(serverRows, request);
+            grid.provideRows(request.requestId, page);
+            say(
+              `Last answer: rows ${integer.format(request.startRow + 1)} to ${integer.format(request.startRow + page.rows.length)} of ${integer.format(page.rowCount)}`,
+            );
+          }, 150);
+        });
+        on('quick-filter', (input) => {
+          grid.quickFilter = (input as HTMLInputElement).value;
+        });
+        on('last-row', () => grid.scrollToRow(grid.rowCount - 1));
+        on('reload', () => grid.refreshRows());
+        break;
+      }
+      case 'tools': {
+        const orders = createOrders(60, 17);
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.editBatch = true;
+        grid.fillHandle = true;
+        grid.cellSelection = 'range';
+        grid.columns = toolColumns;
+        grid.data = orders;
+        grid.notes = createToolNotes(orders);
+        grid.contextMenu = toolMenu;
+        say('Right-click a cell, press Ctrl+F, or edit a customer or a quantity.');
+        grid.addEventListener('ae-grid-context-menu-action', (event) => {
+          const { id, builtIn, rowId } = (event as CustomEvent).detail;
+          if (!builtIn) say(`Menu item “${id}” chosen on order ${rowId}`);
+        });
+        grid.addEventListener('ae-grid-note-change', (event) => {
+          const { rowId, columnId, text } = (event as CustomEvent).detail;
+          say(`Note ${text === null ? 'deleted' : 'saved'} on order ${rowId}, column ${columnId}`);
+        });
+        grid.addEventListener('ae-grid-pending-change', (event) => {
+          const { count, reason } = (event as CustomEvent).detail;
+          say(
+            count > 0
+              ? `${count} pending ${count === 1 ? 'change' : 'changes'}: save or discard`
+              : reason === 'commit'
+                ? 'Changes saved'
+                : 'No pending changes',
+          );
+        });
+        on('find', () => grid.openFind());
+        on('save', () => grid.commitEdits());
+        on('discard', () => grid.discardEdits());
+        break;
+      }
+      case 'editors': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.columns = taskColumns;
+        grid.data = createTasks();
+        say('Press Enter on a cell to edit it; type in a dropdown to search it.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { rowId, columnId, newValue } = (event as CustomEvent).detail;
+          say(`Task ${rowId}, ${columnId}: ${JSON.stringify(newValue)}`);
+        });
+        grid.addEventListener('ae-grid-cell-action', (event) => {
+          const { rowId, action } = (event as CustomEvent).detail;
+          say(`Action “${action}” on task ${rowId}`);
+        });
+        break;
+      }
+      case 'calculated': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.columns = lineColumns;
+        grid.data = createLines();
+        grid.grandTotal = true;
+        say('Edit a price, a quantity or a discount: Net, Size and Per piece follow.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { columnId, newValue } = (event as CustomEvent).detail;
+          say(
+            `${columnId} set to ${newValue}: the calculated cells of the row were computed again`,
+          );
+        });
+        break;
+      }
+      case 'pages': {
+        grid.rowId = 'id';
+        grid.columns = pageColumns;
+        grid.data = createOrders(600, 20);
+        grid.pagination = { pageSize: 25, pageSizes: [25, 50, 100] };
+        say('Alt+PageDown and Alt+PageUp turn the page from any cell.');
+        grid.addEventListener('ae-grid-page-change', (event) => {
+          const { page, pageCount, from, to, rowCount } = (event as CustomEvent).detail;
+          say(`Page ${page} of ${pageCount}: rows ${from} to ${to} of ${integer.format(rowCount)}`);
+        });
+        grid.addEventListener('ae-grid-export', (event) => {
+          const { format, rowCount } = (event as CustomEvent).detail;
+          say(`Exported ${format.toUpperCase()}: the ${rowCount} rows of this page`);
+        });
+        on('page-5', () => grid.goToPage(5));
+        on(
+          'export-page',
+          () => void grid.exportCsv({ scope: 'page', downloadFileName: 'orders-page.csv' }),
+        );
+        break;
+      }
+      case 'charts': {
+        grid.rowId = 'id';
+        grid.columns = salesColumns;
+        grid.data = createSales();
+        grid.charting = true;
+        grid.charts = salesChart;
+        grid.addEventListener('ae-grid-chart-render', (event) => {
+          const { type, categories, series, rowCount } = (event as CustomEvent).detail;
+          say(`Drawn: ${type}, ${categories} categories, ${series} series, from ${rowCount} rows`);
+        });
+        on('two-regions', (button) => {
+          const two = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(two));
+          grid.filters = two ? { region: { kind: 'set', values: ['North', 'South'] } } : {};
+        });
+        on(
+          'chart-svg',
+          () => void grid.exportChart('sales', { format: 'svg', downloadFileName: 'sales' }),
+        );
+        break;
+      }
+      case 'trends': {
+        grid.rowId = 'id';
+        grid.rowHeight = 40;
+        grid.columns = trendColumns;
+        grid.data = trendRows;
+        say('Move the pointer along a sparkline, or press Alt+ArrowRight on its cell.');
+        break;
+      }
+      case 'timeline': {
+        grid.rowId = 'id';
+        grid.columns = dayColumns;
+        grid.data = dayRows;
+        grid.charts = dayChart;
+        grid.addEventListener('ae-grid-chart-render', (event) => {
+          const { type, categories } = (event as CustomEvent).detail;
+          const time = grid.charts[0]?.axis === 'time';
+          say(
+            `Drawn: ${type}, ${categories} ${time ? 'dates on a time axis' : 'dates side by side'}`,
+          );
+        });
+        on('time-axis', (button) => {
+          const time = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(time));
+          grid.updateChart('days', { axis: time ? 'time' : null });
+        });
+        break;
+      }
+      case 'crossfilter': {
+        grid.rowId = 'id';
+        grid.columns = salesColumns;
+        grid.data = createSales();
+        grid.charts = crossCharts;
+        say('Click a bar, or press Enter on a point of a chart.');
+        grid.addEventListener('ae-grid-filter', (event) => {
+          const { filters, rowCount, totalRowCount } = (event as CustomEvent).detail;
+          const set = Object.entries(filters as Record<string, { value?: unknown }>).map(
+            ([column, filter]) => `${column} = ${String(filter.value)}`,
+          );
+          say(
+            `${set.length > 0 ? `Filtered to ${set.join(' and ')}` : 'No filter'}: ${rowCount} of ${totalRowCount} rows`,
+          );
+        });
+        break;
+      }
+      case 'points': {
+        grid.rowId = 'id';
+        grid.rowHeight = 40;
+        grid.columns = serviceColumns;
+        grid.data = serviceRows;
+        say('Move the pointer along a sparkline, or press Alt+ArrowRight on its cell.');
+        break;
+      }
+      case 'merged': {
+        grid.rowId = 'id';
+        grid.columns = priceColumns;
+        grid.data = createPriceRows();
+        grid.notes = priceNotes;
+        say('Region and Country merge downwards; the heading rows span three columns.');
+        grid.addEventListener('ae-grid-export', (event) => {
+          const { format, rowCount, pageCount } = (event as CustomEvent).detail;
+          say(
+            `Exported ${format.toUpperCase()}: ${rowCount} rows on ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
+          );
+        });
+        on(
+          'export-pdf',
+          () =>
+            void grid.exportPdf({
+              title: 'Price list',
+              notes: true,
+              downloadFileName: 'prices.pdf',
+            }),
+        );
+        break;
+      }
+      case 'server': {
+        // The "server": an array that only this handler reads. It groups and sums,
+        // and answers after a delay.
+        const serverRows = createOrders(2000, 21);
+        grid.rowId = 'id';
+        grid.columns = serverGroupColumns;
+        grid.grandTotal = true;
+        grid.remote = { group: true };
+        grid.group = allCountries;
+        grid.addEventListener('ae-grid-rows-request', (event) => {
+          const request = (event as CustomEvent).detail;
+          const level =
+            request.groupKeys.length > 0 ? request.groupKeys.join(' / ') : 'the top level';
+          window.setTimeout(() => {
+            grid.provideRows(request.requestId, answerGroupRequest(serverRows, request));
+            say(`Last answer: ${level}, from row ${request.startRow + 1}`);
+          }, 150);
+        });
+        on('reload', () => grid.refreshRows());
+        break;
+      }
+      case 'components': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.allowCustomEditors = true;
+        grid.columns = priorityColumns;
+        grid.data = createPriorityOrders();
+        say('Press Enter on a Priority cell, or double-click it.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { rowId, oldValue, newValue } = (event as CustomEvent).detail;
+          say(`Order ${rowId}: priority ${oldValue} → ${newValue}`);
+        });
+        on('allow-editor', (button) => {
+          grid.allowCustomEditors = !grid.allowCustomEditors;
+          button.setAttribute('aria-pressed', String(grid.allowCustomEditors));
+          say(
+            grid.allowCustomEditors
+              ? 'On: the registered editor is used.'
+              : 'Off: the same column is edited with the text field of its type.',
+          );
+        });
+        break;
+      }
+      case 'panels': {
+        grid.rowId = 'id';
+        grid.columns = orderColumns;
+        grid.data = createOrders(300, 18);
+        grid.advancedFilterBar = true;
+        // On a narrow page the open panel would leave no room for the rows.
+        grid.sideBar = { open: window.matchMedia('(min-width: 50em)').matches ? 'columns' : null };
+        grid.addEventListener('ae-grid-render', () => say(rows()));
+        on('filter-example', () => {
+          grid.advancedFilter = exampleAdvancedFilter;
+        });
+        on('builder', () => grid.openAdvancedFilter());
+        on('clear-filter', () => {
+          grid.advancedFilter = null;
+        });
+        break;
+      }
+    }
+  }
+
+  function setUpAll() {
+    document.querySelectorAll<HTMLElement>('[data-grid-demo]').forEach(setUp);
+  }
+
+  setUpAll();
+  document.addEventListener('astro:page-load', setUpAll);
+</script>
+
+<style>
+  .grid-example {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px solid var(--sl-color-border);
+    border-radius: 0.5rem;
+    background: var(--sl-color-bg-offset);
+  }
+
+  .grid-example-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .grid-example-toolbar:empty {
+    display: none;
+  }
+
+  .grid-example button,
+  .grid-example-input {
+    font: inherit;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    padding: 0.25rem 0.75rem;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.375rem;
+  }
+
+  .grid-example button {
+    cursor: pointer;
+  }
+
+  .grid-example button:hover {
+    border-color: var(--sl-color-accent);
+  }
+
+  .grid-example button[aria-pressed='true'] {
+    color: var(--sl-color-text-accent);
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+
+  .grid-example button:focus-visible,
+  .grid-example-input:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 1px;
+  }
+
+  .grid-example-input {
+    width: 16rem;
+    max-width: 100%;
+  }
+
+  .grid-example-status {
+    margin: 0;
+    min-height: 1.25rem;
+    font-size: 0.8125rem;
+    color: var(--sl-color-text-light);
+  }
+
+  /* The grid follows the docs theme through its own custom properties. Secondary
+     text keeps the grid's default, which follows the page's color scheme. */
+  .grid-example :global(ae-grid) {
+    width: 100%;
+    --ae-grid-bg: var(--sl-color-bg);
+    --ae-grid-fg: var(--sl-color-text);
+    --ae-grid-border-color: var(--sl-color-gray-3);
+    --ae-grid-accent-color: var(--sl-color-accent);
+    --ae-grid-header-bg: var(--sl-color-gray-2);
+    --ae-grid-row-hover-bg: var(--sl-color-bg-offset);
+    --ae-grid-group-row-bg: var(--sl-color-bg-offset);
+    --ae-grid-total-row-bg: var(--sl-color-gray-2);
+    --ae-grid-popup-bg: var(--sl-color-bg);
+    --ae-grid-popup-fg: var(--sl-color-text);
+    --ae-grid-input-bg: var(--sl-color-bg);
+    --ae-grid-input-border-color: var(--sl-color-gray-5);
+    --ae-grid-checkbox-border-color: var(--sl-color-gray-5);
+    --ae-grid-pinned-row-bg: var(--sl-color-gray-2);
+    --ae-grid-detail-bg: var(--sl-color-bg-offset);
+    --ae-grid-tooltip-bg: var(--sl-color-text);
+    --ae-grid-tooltip-fg: var(--sl-color-bg);
+    --ae-grid-skeleton-color: color-mix(in srgb, var(--sl-color-text) 14%, var(--sl-color-bg));
+    --ae-grid-side-bar-width: 15rem;
+  }
+</style>

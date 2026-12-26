@@ -55,7 +55,11 @@ export interface ColumnDef<T> {
   /** Allow column resizing (true by default) */
   resizable?: boolean;
 
-  /** Pin column to left or right */
+  /**
+   * Pin column to left or right.
+   * @deprecated Not implemented: the table never reads this field, so setting it has no effect.
+   * See `@aetherui-kit/grid` for pinned columns.
+   */
   frozen?: boolean;
 
   /** Simple text formatter */

@@ -1,3 +1,5 @@
+import { gridDemoHtml, gridDemoScript } from './grid-demo-data';
+
 export interface CSSVariable {
   name: string;
   label: string;
@@ -13,7 +15,7 @@ export interface ComponentConfig {
   name: string;
   tag: string;
   description: string;
-  category: 'Form' | 'Feedback' | 'Navigation' | 'Layout' | 'Overlay';
+  category: 'Form' | 'Feedback' | 'Navigation' | 'Layout' | 'Overlay' | 'Data';
   cssVariables: CSSVariable[];
   defaultHtml: string;
   variants?: { name: string; html: string }[];
@@ -24,6 +26,10 @@ export interface ComponentConfig {
     options?: string[];
   }[];
   interactive?: boolean;
+  /** Import that registers the element when it is not part of `@aetherui-kit/core`. */
+  registerImport?: string;
+  /** Script that completes the example: properties that cannot be written as attributes. */
+  script?: string;
 }
 
 export const componentConfigs: ComponentConfig[] = [
@@ -1172,6 +1178,102 @@ export const componentConfigs: ComponentConfig[] = [
   <ae-menu-item disabled>Delete</ae-menu-item>
 </ae-menu>`,
   },
+
+  // ─── Data ──────────────────────────────────────────────
+  {
+    name: 'Grid',
+    tag: 'ae-grid',
+    description:
+      'Windowed data grid for large tables: sorting, filtering, grouping, pivot, editing, calculated columns, pages, charts, merged cells, a side bar, CSV, XLSX and PDF export',
+    category: 'Data',
+    interactive: true,
+    registerImport: `import '@aetherui-kit/grid/define';`,
+    script: gridDemoScript,
+    cssVariables: [
+      { name: '--ae-grid-bg', label: 'Background', type: 'color', default: '#111827' },
+      { name: '--ae-grid-fg', label: 'Text Color', type: 'color', default: '#f9fafb' },
+      {
+        name: '--ae-grid-header-bg',
+        label: 'Header Background',
+        type: 'color',
+        default: '#1f2937',
+      },
+      { name: '--ae-grid-border-color', label: 'Border Color', type: 'color', default: '#374151' },
+      { name: '--ae-grid-accent-color', label: 'Accent Color', type: 'color', default: '#3b82f6' },
+      { name: '--ae-grid-row-hover-bg', label: 'Row Hover', type: 'color', default: '#1f2937' },
+      {
+        name: '--ae-grid-height',
+        label: 'Height',
+        type: 'size',
+        default: '420',
+        unit: 'px',
+        min: 200,
+        max: 640,
+      },
+      {
+        name: '--ae-grid-font-size',
+        label: 'Font Size',
+        type: 'size',
+        default: '14',
+        unit: 'px',
+        min: 11,
+        max: 18,
+      },
+      {
+        name: '--ae-grid-cell-padding-x',
+        label: 'Cell Padding',
+        type: 'size',
+        default: '12',
+        unit: 'px',
+        min: 4,
+        max: 24,
+      },
+      {
+        name: '--ae-grid-radius',
+        label: 'Border Radius',
+        type: 'size',
+        default: '6',
+        unit: 'px',
+        min: 0,
+        max: 16,
+      },
+    ],
+    defaultHtml: gridDemoHtml(),
+    variants: [
+      { name: 'Grouped with totals', html: gridDemoHtml('data-pg-grouped') },
+      {
+        name: 'Row selection',
+        html: gridDemoHtml('selection-mode="multiple" checkbox-selection'),
+      },
+      { name: 'Compact rows', html: gridDemoHtml('row-height="24" header-height="28"') },
+      { name: 'Pivot', html: gridDemoHtml('', ['pivot', 'status-bar']) },
+      {
+        name: 'Column groups and row numbers',
+        html: gridDemoHtml('', ['column-groups', 'row-numbers', 'status-bar']),
+      },
+      { name: 'Detail rows', html: gridDemoHtml('', ['detail']) },
+      { name: 'Right to left', html: gridDemoHtml('', ['rtl', 'row-numbers']) },
+      {
+        name: 'Editing tools',
+        html: gridDemoHtml('', ['fill-handle', 'batch', 'notes', 'editors']),
+      },
+      {
+        name: 'Displays and a formula',
+        html: gridDemoHtml('', ['displays', 'formula', 'status-bar']),
+      },
+      {
+        name: 'Side bar and filter bar',
+        html: gridDemoHtml('', ['side-bar', 'filter-bar']),
+      },
+      { name: 'Pages and a chart', html: gridDemoHtml('', ['pagination', 'chart']) },
+      {
+        name: 'Charts that filter and follow time',
+        html: gridDemoHtml('', ['chart', 'time-chart']),
+      },
+      { name: 'Merged cells', html: gridDemoHtml('', ['merged']) },
+      { name: 'Largest groups', html: gridDemoHtml('', ['top-groups', 'status-bar']) },
+    ],
+  },
 ];
 
 export function getComponentByName(name: string): ComponentConfig | undefined {
@@ -1182,4 +1284,4 @@ export function getComponentsByCategory(category: string): ComponentConfig[] {
   return componentConfigs.filter((c) => c.category === category);
 }
 
-export const categories = ['Form', 'Feedback', 'Navigation', 'Layout', 'Overlay'] as const;
+export const categories = ['Form', 'Feedback', 'Navigation', 'Layout', 'Overlay', 'Data'] as const;

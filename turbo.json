@@ -64,6 +64,10 @@
       "dependsOn": ["^build", "build"],
       "outputs": []
     },
+    "@aetherui-kit/agent#test": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
     "@aetherui-kit/datatable#test": {
       "dependsOn": ["^build", "build"],
       "outputs": []

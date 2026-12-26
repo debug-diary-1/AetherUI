@@ -81,8 +81,22 @@ test('cross-package tests declare their build dependencies in the Turbo graph', 
   ]) {
     assert.deepEqual(turbo.tasks[task]?.dependsOn, ['^build', 'build'], task);
   }
+  // The agent tests run from source but render the built <ae-grid>.
+  assert.deepEqual(turbo.tasks['@aetherui-kit/agent#test']?.dependsOn, ['^build']);
+  const agent = JSON.parse(await read('packages/agent/package.json'));
+  assert.ok(agent.devDependencies['@aetherui-kit/grid'], 'agent tests need the grid');
+  // Rendering needs no grid: hosts that never show one must not have to install it.
+  assert.equal(agent.dependencies?.['@aetherui-kit/grid'], undefined);
+  assert.equal(agent.peerDependenciesMeta['@aetherui-kit/grid']?.optional, true);
+  for (const name of await readdir(new URL('packages/agent/src/', root))) {
+    assert.doesNotMatch(
+      await read(`packages/agent/src/${name}`),
+      /from\s+['"]@aetherui-kit\/(?:grid|core)/,
+      `packages/agent/src/${name} must not import a component package`,
+    );
+  }
 
-  for (const packageName of ['accordion', 'mcp', 'datatable']) {
+  for (const packageName of ['accordion', 'mcp', 'datatable', 'agent']) {
     const manifest = JSON.parse(await read(`packages/${packageName}/package.json`));
     assert.doesNotMatch(manifest.scripts.test, nestedBuildCommand, packageName);
   }

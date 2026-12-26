@@ -34,11 +34,11 @@
     "clean": "turbo clean",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "generate:agent-artifacts": "pnpm --filter @aetherui-kit/core gen:agent-artifacts",
-    "check:agent-artifacts": "pnpm --filter @aetherui-kit/core analyze && node scripts/generate-react-types.mjs && node scripts/generate-agent-artifacts.mjs --check && node --test scripts/agent-artifacts.test.mjs",
+    "generate:agent-artifacts": "pnpm --filter @aetherui-kit/grid analyze && pnpm --filter @aetherui-kit/core gen:agent-artifacts",
+    "check:agent-artifacts": "pnpm --filter @aetherui-kit/core analyze && pnpm --filter @aetherui-kit/grid analyze && node scripts/generate-react-types.mjs && node scripts/generate-agent-artifacts.mjs --check && node --test scripts/agent-artifacts.test.mjs",
     "test:release-contracts": "node --test scripts/release-contracts.test.mjs",
     "test:consumers": "node --test scripts/consumer-smoke.test.mjs",
-    "test:agent-evals": "pnpm --filter @aetherui-kit/agent build && node scripts/run-agent-evals.mjs",
+    "test:agent-evals": "pnpm --filter @aetherui-kit/agent build && node scripts/run-agent-evals.mjs && node --test scripts/agent-schema-parity.test.mjs",
     "pack:check": "node scripts/check-packages.mjs",
     "audit:prod": "pnpm audit --prod --audit-level high",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:agent-artifacts && pnpm test:release-contracts && pnpm build && pnpm typecheck:react && pnpm test:agent-evals && pnpm pack:check && pnpm test:consumers",
@@ -64,6 +64,7 @@
     "@web/dev-server-esbuild": "catalog:",
     "@web/test-runner": "catalog:",
     "@web/test-runner-playwright": "catalog:",
+    "ajv": "catalog:",
     "chromatic": "catalog:",
     "concurrently": "catalog:",
     "http-server": "catalog:",
@@ -78,10 +79,10 @@
   },
   "engines": {
     "node": ">=24.0.0",
-    "pnpm": "12.3.4"
+    "pnpm": "12.30.1"
   },
   "volta": {
     "node": "24.21.0"
   },
-  "packageManager": "pnpm@12.3.4"
+  "packageManager": "pnpm@12.30.1"
 }
