@@ -502,9 +502,23 @@ grid.columns = [
 
 From the [package README](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#limits-and-issues):
 
-> **Known problem: these limits do not bound the work a formula does.** A formula inside every limit above can still make the page stop answering for seconds or longer, for example one that builds long text and reads it again in many nested text functions over many rows. Until that is fixed, treat formulas as code you wrote, not as input from your users. Documents validated by `@aetherui-kit/agent` are checked against a budget of formula work first (see [AI-generated UI](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#ai-generated-ui)); formulas a page sets itself are not.
+> **The work and the memory of formulas are bounded too.** A formula inside every limit above can still ask for more than a page should do: text joined and read again in many nested functions, over many rows. So before a calculated column is computed, the grid estimates from the shape of its formula and the size of the data what the column costs, and holds the columns, in the order they are computed, against three bounds:
+>
+> | Bound | Limit | What is counted |
+> | --- | --- | --- |
+> | Work of one row | 2,097,152 steps | One row of one column, for the longest text the columns it reads hold. |
+> | Work of all calculated columns | 10,000,000,000 steps | Every column over every row. |
+> | Text of all calculated columns | 134,217,728 characters | The results of the text columns: result length times rows. |
+>
+> A step is a value, a column reference, an operator or a function call, plus one for every character that part reads (sixteen for every character whose case `UPPER` or `LOWER` changes, a hundred for a date function). The length of a result is taken from the formula: joined text is as long as its parts together (at most 32,767 characters, the longest text a calculated cell keeps), text cut or trimmed as long as what it was made from, a number 8 characters. The text columns of the data are measured: the longest value, and all values together.
+>
+> A column that would take the set over a bound is **not computed**: its cells show `#ERROR`, `formulaIssues` lists it with the code `too-expensive`, the console names the bound, and the columns that read it report `depends-on-error`. The columns before it, and the ones after it that fit, are computed. The verdict is made again whenever it could change: new `data` (also when the rows are assigned after the columns), new `columns`, and text written into a column a formula reads (`applyEdits()`, an editor, paste, fill).
+>
+> What this guarantees: no formula the grid accepts keeps the main thread busy for 50 ms or more, whatever the number of rows. The unit the page computes between two pauses is one row, and a row within the first bound takes about ten milliseconds at most (a step measured between a fraction of a nanosecond and five nanoseconds on a current laptop; the slowest is long text read as a number). The work of an accepted set is done in the background: in a fraction of a second to a few seconds for ordinary formulas, and up to about half a minute for the slowest kind of work right at the bound, during which sorting and filtering by other columns are answered as usual. The text an accepted set keeps is at most a quarter of a gigabyte in the page. What it costs: the estimate is an upper bound, so a column can be refused that would in fact have been cheap. For example, a column that joins an 87-character column 50 times is computed up to 30,854 rows and refused above; text doubled through a chain of calculated columns is refused from the column at which the doubled text over all rows passes the bound.
+>
+> Formulas in documents validated by `@aetherui-kit/agent` are checked against that package's own, smaller budget of formula work first (see [AI-generated UI](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#ai-generated-ui)).
 
-In short: write the formulas of a page yourself, and do not take them from a text field or any other input of your users.
+In short: a formula the grid accepts cannot keep the page busy, and one that would cost too much over the rows is not computed: its cells show `#ERROR` and `formulaIssues` lists it as `too-expensive`.
 
 See [Calculated columns](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#calculated-columns) and [The formula language](https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md#the-formula-language).
 
