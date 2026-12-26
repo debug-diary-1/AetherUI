@@ -257,36 +257,12 @@ export function spansLayer(): GridLayer {
     row.style.removeProperty('z-index');
   }
 
-  /**
-   * The rendered rows of the paint under way, for the stacking order: the window, and the rows
-   * above it that are rendered for another reason (a merged cell that reaches in, the active row).
-   */
-  let stackFirst = 0;
-  let stackLast = -1;
-  let stackSlots = 1;
-  const stackAbove: number[] = [];
-
-  /**
-   * How deep a rendered row lies in the stack: upper rows above lower ones. It is the row's
-   * place among the rendered rows, not its view index: an inline `z-index` that no row had
-   * before is a style the browser has to work out afresh (measured in Chromium: every value it
-   * has not seen makes the next unseen one slower), and a view index is a new value for every
-   * row that scrolls in. A place in the window is one of a few dozen values.
-   */
-  function depth(viewIndex: number): number {
-    if (viewIndex >= stackFirst) {
-      return stackSlots + Math.min(viewIndex - stackFirst, stackLast - stackFirst + 1);
-    }
-    const at = stackAbove.indexOf(viewIndex);
-    return at < 0 ? stackSlots - 1 : Math.min(at, stackSlots - 1);
-  }
-
   /** Put a row into the stack of rows that merged cells cross. */
   function stack(row: HTMLElement | null, viewIndex: number, paint: number): void {
     if (!row) return;
     if (raised.get(row) === paint) return;
     raised.set(row, paint);
-    const z = String(-1 - depth(viewIndex));
+    const z = String(-1 - viewIndex);
     if (row.style.zIndex !== z) row.style.zIndex = z;
     if (!row.hasAttribute('data-span-row')) row.setAttribute('data-span-row', '');
   }
@@ -329,13 +305,6 @@ export function spansLayer(): GridLayer {
     const planned = r.rowSpanColumns;
     const first = win.firstRow;
     const last = win.lastRow;
-    // The rows of this paint, for the stacking order (see `depth`).
-    stackFirst = Math.max(0, first);
-    stackLast = Math.max(stackFirst - 1, last);
-    stackSlots = cols.length + 1;
-    stackAbove.length = 0;
-    for (const v of reaching) if (v < stackFirst) stackAbove.push(v);
-    stackAbove.sort((a, b) => a - b);
     // The columns to look at: with wide cells any shown column can be covered; without, only the
     // merging columns matter.
     const shown: number[] = [];

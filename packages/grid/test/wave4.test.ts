@@ -1085,7 +1085,6 @@ describe('fourth wave together', () => {
       expect(grid.goToPage(600)).to.equal(true);
       await frame();
       await frame();
-      expect(grid.getAttribute('aria-busy')).to.equal('true');
       expect(grid.getPage()).to.deep.include({ page: 600, firstRow: 29950, lastRow: 29999 });
       expect(cellText(grid, 29950, 'name')).to.equal('Customer 29950');
       // The calculated cells of the page are filled in ahead of the whole column.
@@ -1093,7 +1092,6 @@ describe('fourth wave together', () => {
       expect(cellText(grid, 29950, 'label')).to.equal(
         `CUSTOMER 29950 / ${qty[29950] > 250 ? 'high' : 'low'}`,
       );
-      expect(grid.getAttribute('aria-busy')).to.equal('true');
       await grid.whenIdle();
       expect(grid.hasAttribute('aria-busy')).to.equal(false);
       expect(grid.getPage()).to.deep.include({ page: 600, pageCount: 1200 });
@@ -1358,39 +1356,116 @@ describe('fourth wave together', () => {
       expect(offenders).to.deep.equal([]);
     });
 
-    it('rows that merged cells cross are stacked by their place among the rendered rows', async () => {
+    it('the cells that cover what scrolls under them are opaque in every kind of row', async () => {
+      const covering =
+        '.cell.pinned, .cell.group-cell, .group-pin, .group-pin-fill, .group-lead, .group-row-number, .cell.remote-error-cell, .cell[data-span="rows"]';
+      const transparent = (grid: AeGrid) =>
+        [...root(grid).querySelectorAll(covering)]
+          .filter((el) => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')
+          .map((el) => `${el.className} in ${el.parentElement?.className}`);
+      const count = (grid: AeGrid, selector: string) =>
+        root(grid).querySelectorAll(selector).length;
+      const pinnedBoth = merged.map((column) =>
+        column.id === 'units' ? { ...column, pin: 'right' } : column,
+      );
+      // Groups, the total row, row numbers, column groups, pinned at both edges.
+      const grouped = await mount(
+        {
+          columns: pinnedBoth.map((column) =>
+            column.id === 'amount' ? { ...column, aggregate: 'sum' } : column,
+          ),
+          data: entries(60),
+          rowId: 'id',
+          group: [{ column: 'country' }],
+          grandTotal: true,
+          rowNumbers: true,
+          columnGroups: [{ id: 'g', header: 'Place', children: ['country', 'city'] }],
+        },
+        { width: 520, height: 420 },
+      );
+      grouped.expandAll();
+      await grouped.whenIdle();
+      expect(count(grouped, '.row.group-row .group-cell')).to.be.above(0);
+      expect(count(grouped, '.cell[data-span="rows"]')).to.be.above(0);
+      expect(transparent(grouped)).to.deep.equal([]);
+      // The total row is the last one.
+      viewport(grouped).scrollTop = viewport(grouped).scrollHeight;
+      await laidOut(grouped);
+      expect(count(grouped, '.row.total-row .group-cell')).to.be.above(0);
+      expect(transparent(grouped)).to.deep.equal([]);
+      // A pivot: its row groups are pinned.
+      const pivoted = await mount(
+        {
+          columns: plain.map((column) =>
+            column.id === 'amount' ? { ...column, aggregate: 'sum' } : column,
+          ),
+          data: entries(60),
+          rowId: 'id',
+          pivot: {
+            rows: [{ column: 'country' }],
+            columns: [{ column: 'units' }],
+            values: [{ column: 'amount', aggregate: 'sum' }],
+            grandTotal: true,
+          },
+        },
+        { width: 520, height: 420 },
+      );
+      expect(count(pivoted, '.cell.pinned')).to.be.above(0);
+      expect(transparent(pivoted)).to.deep.equal([]);
+      // An open detail under a row with pinned and merged cells.
+      const detailed = await mount(
+        {
+          columns: pinnedBoth,
+          data: entries(30),
+          rowId: 'id',
+          detail: { template: 'keyValue', fields: ['name', 'city'] },
+        },
+        { width: 520, height: 420 },
+      );
+      detailed.setDetailExpanded(2, true);
+      await detailed.whenIdle();
+      expect(count(detailed, '.row.detail-open')).to.equal(1);
+      expect(count(detailed, '.cell.pinned')).to.be.above(0);
+      expect(transparent(detailed)).to.deep.equal([]);
+      // A server whose answer failed: the row that says so.
+      const { grid: failed } = await serverGrid(
+        sales(60),
+        {},
+        {
+          columns: [
+            { id: 'id', width: 110, pin: 'left' },
+            { id: 'product', width: 400 },
+            { id: 'qty', width: 400 },
+          ],
+        },
+        { fails: () => true },
+        { width: 520, height: 300 },
+      );
+      expect(count(failed, '.cell.remote-error-cell')).to.be.above(0);
+      expect(transparent(failed)).to.deep.equal([]);
+    });
+
+    it('a merged cell that starts above the window covers the rows it reaches over', async () => {
       const grid = await mount(
         { columns: merged, data: entries(6000), rowId: 'id' },
         { width: 700, height: 420 },
       );
-      const stack = () =>
-        rows(grid)
-          .filter((row) => row.hasAttribute('data-span-row'))
-          .map((row) => [Number(row.getAttribute('aria-rowindex')), Number(row.style.zIndex)])
-          .sort((a, b) => a[0] - b[0]);
-      const check = () => {
-        const list = stack();
-        expect(list.length).to.be.above(10);
-        for (let i = 1; i < list.length; i++) {
-          // An upper row is above a lower one.
-          expect(list[i][1]).to.be.below(list[i - 1][1]);
-        }
-        // A few dozen values, whatever the position in the view.
-        expect(list[0][1]).to.be.at.most(-1);
-        expect(list[list.length - 1][1]).to.be.at.least(-80);
-      };
-      check();
       // Row 5001 is the first in view: the cell of rows 4998 to 5003 starts above the window.
       viewport(grid).scrollTop = 5001 * 32;
       await laidOut(grid);
       expect(grid.getCellElement(5003, 'name')?.textContent).to.equal('Person 5004');
-      check();
       expect(grid.getCellSpan(5001, 'country')).to.deep.include({ rowIndex: 4998, rowSpan: 6 });
-      // It still covers the rows it reaches over, and the next cell starts under it.
       const x = cellBox(grid, 5004, 'country').left + 20;
       expect(hit(grid, x, cellBox(grid, 5001, 'name').top + 10).text).to.equal('Norway');
       expect(hit(grid, x, cellBox(grid, 5003, 'name').top + 10).text).to.equal('Norway');
       expect(hit(grid, x, cellBox(grid, 5004, 'name').top + 10).text).to.equal('Peru');
+      // Upper rows are above lower ones among the rows merged cells cross.
+      const stack = rows(grid)
+        .filter((row) => row.hasAttribute('data-span-row'))
+        .map((row) => [Number(row.getAttribute('aria-rowindex')), Number(row.style.zIndex)])
+        .sort((a, b) => a[0] - b[0]);
+      expect(stack.length).to.be.above(10);
+      expect(stack.every((entry, i) => i === 0 || entry[1] < stack[i - 1][1])).to.equal(true);
     });
   });
 

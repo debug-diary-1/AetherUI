@@ -328,9 +328,17 @@ export function paginationLayer(): PaginationLayer {
     return served(view) ?? compute(view, h.bodyHeight, h.rowHeight);
   };
 
+  // One formatter a locale: the pager writes several numbers on every paint.
+  let numbers: Intl.NumberFormat | null = null;
+  let numbersLocale: string | undefined;
   const number = (value: number): string => {
+    const locale = host?.locale;
     try {
-      return new Intl.NumberFormat(host?.locale).format(value);
+      if (!numbers || numbersLocale !== locale) {
+        numbers = new Intl.NumberFormat(locale);
+        numbersLocale = locale;
+      }
+      return numbers.format(value);
     } catch {
       return String(value);
     }
