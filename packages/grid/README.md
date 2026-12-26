@@ -143,6 +143,7 @@ await grid.whenIdle();
 | `group` | – | `AeGridGroupItem[]` | `[]` | Group levels, outermost first. See [Grouping and aggregation](#grouping-and-aggregation). |
 | `grandTotal` | `grand-total` | `boolean` | `false` | Adds a last row with the aggregates of all filtered rows. |
 | `tree` | – | `{ parentField: string } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
+| `treeIssues` (read-only) | – | `AeGridTreeIssues \| null` | `null` | Tree data: the parent links that were repaired (`{ missingParent, selfParent, cycle }`, each `{ count, rowIds }`), or `null`. See [Tree data](#tree-data). |
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
 | `emptyValues` | `empty-values` | `'blank' \| 'sql'` | `'blank'` | What counts as "no value" in aggregates, group keys and sorting. See [Empty values](#empty-values-blank-or-sql). Not part of `view`. |
@@ -541,6 +542,16 @@ grid.data = [
 
 - `parentField` holds the **row id** of the parent: the value of the `rowId` field, or without `rowId` the row's index in `data`. Ids are compared as text unless both fields are typed arrays of numbers, so `7` and `'7'` name the same row. Rows can be in any order.
 - A row whose parent value is empty, names no row, or names the row itself is a root. If the links form a cycle, the cycle is cut at one link and its rows stay visible; nothing is hidden and nothing loops. With duplicate ids the first row with an id is the parent.
+- **Repairs are reported.** A parent value that names no row, a row that names itself, and a loop are data problems, so the grid says what it repaired. `grid.treeIssues` is `null` while there is nothing to report and otherwise plain data:
+
+  ```js
+  grid.treeIssues;
+  // { missingParent: { count: 2, rowIds: ['orphan', 'orphan2'] },   rows whose parent id names no row
+  //   selfParent:    { count: 1, rowIds: ['narcissus'] },            rows that name themselves
+  //   cycle:         { count: 1, rowIds: ['c'] } }                   one row per loop: the one whose link was cut
+  ```
+
+  `count` is complete; `rowIds` holds the first rows in data order, at most 100 per kind. An empty parent value is a root and not an issue. `ae-grid-tree-issues` fires with the same object once per data and tree setting when something was repaired, again when an edit changes what is repaired, and with zero counts when the issues are gone; sorting, filtering and expanding do not repeat it. One `console.warn` gives the counts ("tree: 2 rows name a parent that was not found, 1 row names itself, 1 loop was cut. …"); like every warning of the grid it is logged once per distinct message.
 - Every row is an ordinary data row with all its cells, selectable and reported by `getRow()` as before, plus `tree`:
 
 ```js
@@ -1017,6 +1028,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'` or `'view'` (assignment of `view`). |
 | `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
 | `ae-grid-expand` | `{ rowIndex, path, expanded, rowCount, source }` | A group was expanded or collapsed (`rowIndex`: its display position, `path`: its key path), or all groups were (`rowIndex` `-1`, `path` `null`). `rowCount` is the number of rows on display afterwards. |
+| `ae-grid-tree-issues` | `{ missingParent, selfParent, cycle }`, each `{ count, rowIds }` | Tree data: parent links were repaired, or the repairs changed (see [Tree data](#tree-data)). `rowIds` holds at most 100 ids per kind. |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
 | `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges, or the number of cells in them, changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or column layout cut or dropped a range or changed its `cellCount`. |
 | `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |

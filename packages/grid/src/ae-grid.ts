@@ -76,6 +76,7 @@ import type {
   AeGridRowInfo,
   AeGridSelectEventDetail,
   AeGridTree,
+  AeGridTreeIssues,
   AeGridSortEventDetail,
   AeGridSortItem,
   AeGridView,
@@ -186,6 +187,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
+ * @fires {CustomEvent<AeGridTreeIssues>} ae-grid-tree-issues - Tree data: parent links were repaired (missing parent, own parent, loop), or the repairs changed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
@@ -870,6 +872,16 @@ export class AeGrid extends LitElement {
     this._pipelineDirty = true;
     this._viewFlag = { reason: 'group', source: 'api' };
     this.requestUpdate();
+  }
+
+  /**
+   * Tree data: the parent links the grid could not follow in the tree on display, or `null` when
+   * there are none (or the rows are not a tree). Such rows are shown as roots. Plain data:
+   * `{ missingParent, selfParent, cycle }`, each `{ count, rowIds }` with at most 100 row ids.
+   * `ae-grid-tree-issues` fires with the same object when it changes.
+   */
+  get treeIssues(): AeGridTreeIssues | null {
+    return this._grouping.treeIssues;
   }
 
   /** Expand every group. */

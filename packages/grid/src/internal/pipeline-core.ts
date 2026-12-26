@@ -111,6 +111,24 @@ export interface CoreGroups {
   childCount: Uint32Array;
   pos: Uint32Array;
   aggs: CoreAggValues[];
+  /** Tree data: what was repaired in the parent links. */
+  issues?: CoreTreeIssues;
+}
+
+/**
+ * Tree data: parent links that could not be followed and were cut, so the row became a root.
+ * Counts are complete; the lists hold the source indices of the first rows of each kind.
+ */
+export interface CoreTreeIssues {
+  /** The row names a parent that no row has as its id. */
+  missing: number;
+  missingRows: number[];
+  /** The row names itself. */
+  self: number;
+  selfRows: number[];
+  /** The link closed a loop; one link per loop is cut. */
+  cycle: number;
+  cycleRows: number[];
 }
 
 // ---------------------------------------------------------------- end grouping slice
@@ -219,6 +237,8 @@ export function pipelineCore(): PipelineCore {
     /** Parent row of every row (tree data), for the id column named in `parentsFor`. */
     parents?: Int32Array;
     parentsFor?: string;
+    /** What was repaired when `parents` was derived. */
+    treeIssues?: CoreTreeIssues;
   };
   /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
   type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
@@ -1676,12 +1696,29 @@ export function pipelineCore(): PipelineCore {
     const parents = new Int32Array(n);
     parents.fill(-1);
     if (!col) return parents;
+    // Links that cannot be followed are cut (the row becomes a root) and counted.
+    const issues: CoreTreeIssues = {
+      missing: 0,
+      missingRows: [],
+      self: 0,
+      selfRows: [],
+      cycle: 0,
+      cycleRows: [],
+    };
+    const LISTED = 100;
     const ids = spec.id === null ? null : store[spec.id];
     if (!ids) {
       // A row's id is its index.
       for (let i = 0; i < n; i++) {
         const p = numAt(col, i);
-        if (p >= 0 && p < n && p !== i && Math.floor(p) === p) parents[i] = p;
+        if (p !== p) continue;
+        if (p === i) {
+          if (issues.self++ < LISTED) issues.selfRows.push(i);
+        } else if (p >= 0 && p < n && Math.floor(p) === p) {
+          parents[i] = p;
+        } else if (issues.missing++ < LISTED) {
+          issues.missingRows.push(i);
+        }
       }
     } else {
       const rowOf = new Map<unknown, number>();
@@ -1698,7 +1735,13 @@ export function pipelineCore(): PipelineCore {
         const id = data[i];
         if (text ? id === null || id === undefined || id === '' : id !== id) continue;
         const p = rowOf.get(id);
-        if (p !== undefined && p !== i) parents[i] = p;
+        if (p === undefined) {
+          if (issues.missing++ < LISTED) issues.missingRows.push(i);
+        } else if (p === i) {
+          if (issues.self++ < LISTED) issues.selfRows.push(i);
+        } else {
+          parents[i] = p;
+        }
       }
     }
     // Break cycles: walk up from every row; a link back into the path being walked is cut.
@@ -1713,9 +1756,13 @@ export function pipelineCore(): PipelineCore {
         path[length++] = r;
         r = parents[r];
       }
-      if (r >= 0 && state[r] === 1) parents[path[length - 1]] = -1;
+      if (r >= 0 && state[r] === 1) {
+        parents[path[length - 1]] = -1;
+        if (issues.cycle++ < LISTED) issues.cycleRows.push(path[length - 1]);
+      }
       for (let j = 0; j < length; j++) state[path[j]] = 2;
     }
+    col.treeIssues = issues;
     col.parents = parents;
     col.parentsFor = cacheKey;
     return parents;
@@ -1811,6 +1858,9 @@ export function pipelineCore(): PipelineCore {
         childCount: childCount,
         pos: pos,
         aggs: [],
+        issues: store[(request.tree as CoreTreeRequest).parent]
+          ? store[(request.tree as CoreTreeRequest).parent].treeIssues
+          : undefined,
       },
     };
   }

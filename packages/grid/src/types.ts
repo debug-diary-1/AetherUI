@@ -321,6 +321,27 @@ export interface AeGridTreeInfo {
   parentId: AeGridRowId | null;
 }
 
+/** Rows of one kind of repaired parent link. */
+export interface AeGridTreeIssueList {
+  /** How many rows have the problem. */
+  count: number;
+  /** Ids of the first of them, in data order; at most 100. */
+  rowIds: AeGridRowId[];
+}
+
+/**
+ * Tree data: parent links the grid could not follow. Each such row is shown as a root. Read from
+ * `grid.treeIssues` and from the detail of `ae-grid-tree-issues`.
+ */
+export interface AeGridTreeIssues {
+  /** Rows whose parent field names an id that no row has. */
+  missingParent: AeGridTreeIssueList;
+  /** Rows that name themselves as their parent. */
+  selfParent: AeGridTreeIssueList;
+  /** Loops (a row is its own ancestor): one row per loop, the one whose link was cut. */
+  cycle: AeGridTreeIssueList;
+}
+
 /** What `getRow()` returns for a data row. */
 export interface AeGridDataRowInfo {
   kind?: undefined;

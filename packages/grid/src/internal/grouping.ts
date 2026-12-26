@@ -22,6 +22,7 @@ import type {
   AeGridRowInfo,
   AeGridTree,
   AeGridTreeInfo,
+  AeGridTreeIssues,
 } from '../types.js';
 import { announce } from './announce.js';
 import type {
@@ -35,6 +36,7 @@ import type {
   GroupLevelSpec,
   PipelineQuery,
   RenderState,
+  RowSource,
   RowView,
 } from './contracts.js';
 import { ROW_DATA, ROW_GROUP, ROW_TOTAL } from './contracts.js';
@@ -43,6 +45,8 @@ import { toBooleanKey, toStringKey } from './pipeline.js';
 import { describe, warn } from './warn.js';
 
 export const MAX_GROUP_LEVELS = 8;
+/** Tree data: most row ids listed per kind of repaired parent link. */
+export const TREE_ISSUE_ROWS = 100;
 /** Most groups whose state differs from the default that are remembered (and stored in a view). */
 export const MAX_TOGGLED = 2000;
 /** Longest group key text that is remembered. */
@@ -88,6 +92,8 @@ export interface GroupingLayer extends GridLayer {
   setTree(input: unknown): void;
   /** Tree data: where the data row at a display index is in the tree, or null when rows are not a tree. */
   treeInfo(rowIndex: number): AeGridTreeInfo | null;
+  /** Tree data: the parent links that were repaired in the tree on display, or null. */
+  readonly treeIssues: AeGridTreeIssues | null;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -228,6 +234,10 @@ export function groupingLayer(): GroupingLayer {
 
   // The pipeline's current result and what is shown of it
   let data: GroupData | null = null;
+  /** Tree data: the repaired parent links of the tree on display, and what was last reported. */
+  let issues: NonNullable<GroupData['issues']> | null = null;
+  let issuesKey = '';
+  let issuesSource: RowSource | null = null;
   let open = new Uint8Array(0);
   /** Visible group rows in display order: node and display index. */
   let segNode = new Int32Array(0);
@@ -286,6 +296,59 @@ export function groupingLayer(): GroupingLayer {
       }
     }
     return integers.format(value);
+  }
+
+  // ---------------------------------------------------------------- tree issues
+
+  /** The public, plain-data form of the repaired links: counts, and row ids instead of indices. */
+  function copyIssues(found: NonNullable<GroupData['issues']> | null): AeGridTreeIssues {
+    const source = issuesSource;
+    const list = (count: number, rows: readonly number[]) => ({
+      count,
+      rowIds: source ? rows.slice(0, TREE_ISSUE_ROWS).map((index) => source.rowId(index)) : [],
+    });
+    return {
+      missingParent: list(found ? found.missing : 0, found ? found.missingRows : []),
+      selfParent: list(found ? found.self : 0, found ? found.selfRows : []),
+      cycle: list(found ? found.cycle : 0, found ? found.cycleRows : []),
+    };
+  }
+
+  /**
+   * A new result arrived. The pipeline repairs parent links it cannot follow; say so once per
+   * data and tree: one warning with the counts, and an event with the rows. Sorting, filtering
+   * and expanding give new results with the same repairs, which are not reported again.
+   */
+  function reportTreeIssues(groups: GroupData): void {
+    const found = groups.tree && groups.issues ? groups.issues : null;
+    const total = found ? found.missing + found.self + found.cycle : 0;
+    const key = found && total > 0 ? JSON.stringify(found) : '';
+    const sameSource = issuesSource === groups.source;
+    const had = issues !== null;
+    issuesSource = groups.source;
+    issues = total > 0 ? found : null;
+    if (key === issuesKey && (sameSource || key === '')) return;
+    issuesKey = key;
+    if (found && total > 0) {
+      const parts: string[] = [];
+      const rows = (count: number) => `${count} ${count === 1 ? 'row' : 'rows'}`;
+      if (found.missing > 0) {
+        parts.push(
+          `${rows(found.missing)} ${found.missing === 1 ? 'names' : 'name'} a parent that was not found`,
+        );
+      }
+      if (found.self > 0) {
+        parts.push(`${rows(found.self)} ${found.self === 1 ? 'names itself' : 'name themselves'}`);
+      }
+      if (found.cycle > 0) {
+        parts.push(`${found.cycle} ${found.cycle === 1 ? 'loop was' : 'loops were'} cut`);
+      }
+      warn(`tree: ${parts.join(', ')}. Those rows are shown as roots; grid.treeIssues lists them.`);
+    }
+    if (total === 0 && !had) return;
+    const detail = copyIssues(issues);
+    // After the update that adopted the result (and, the first time, connected this layer).
+    queueMicrotask(() => host?.emit('ae-grid-tree-issues', detail));
   }
 
   // ---------------------------------------------------------------- group tree
@@ -928,12 +991,15 @@ export function groupingLayer(): GroupingLayer {
       if (!groups) {
         data = null;
         positions = leaves = null;
+        issues = null;
+        issuesKey = '';
         return view;
       }
       if (groups !== data) {
         data = groups;
         positions = leaves = null;
         applyExpansion(groups);
+        reportTreeIssues(groups);
       }
       rebuild(groups);
       return createView(groups);
@@ -1182,6 +1248,10 @@ export function groupingLayer(): GroupingLayer {
       // ahead of `tree`), what is remembered is meant for the rows to come and is kept.
       if ((next === null) !== (tree === null) && data && data.depth > 0) toggled.clear();
       tree = next;
+    },
+
+    get treeIssues() {
+      return live() && issues ? copyIssues(issues) : null;
     },
 
     treeInfo(rowIndex) {

@@ -232,6 +232,18 @@ export interface GroupData {
   readonly aggs: readonly AggregateValues[];
   /** Empty values: the result was computed with '' as a value (`PipelineQuery.sqlEmpty`). */
   readonly sqlEmpty?: boolean;
+  /**
+   * Tree data: parent links that were cut (see `CoreTreeIssues`): complete counts, and the
+   * source indices of the first rows of each kind.
+   */
+  readonly issues?: {
+    missing: number;
+    missingRows: number[];
+    self: number;
+    selfRows: number[];
+    cycle: number;
+    cycleRows: number[];
+  };
 }
 
 /** Read access to all column definitions (visible or not), for layers that validate against them. */
