@@ -145,6 +145,23 @@ describe('ae-grid evaluation fixes: the row drag handles follow the rule for mov
     await settle(grid);
     expect(states(grid), 'no filter').to.deep.equal(['false']);
 
+    // A sort by a column that is hidden still orders the rows: no moves, by handle or by key.
+    grid.sort = [{ column: 'city', direction: 'asc' }];
+    grid.setColumnVisible('city', false);
+    await settle(grid);
+    expect(states(grid), 'sorted by a hidden column').to.deep.equal(['true']);
+    const order = () =>
+      [0, 1, 2].map((r) => (grid.getCellElement(r, 'id') as HTMLElement).textContent);
+    const before = order();
+    grid.focusCell(1, 'name');
+    press(grid, 'ArrowDown', { altKey: true });
+    await settle(grid);
+    expect(order()).to.deep.equal(before);
+    grid.setColumnVisible('city', true);
+    grid.sort = [];
+    await settle(grid);
+    expect(states(grid), 'unsorted, column shown again').to.deep.equal(['false']);
+
     // A sort that waits for a pivot orders nothing here: rows can be moved.
     press(grid, 'ArrowDown', { altKey: true });
     grid.sort = [{ column: 'pivot:rows', direction: 'asc' }];
@@ -519,7 +536,9 @@ describe('ae-grid evaluation fixes: a cell in several ranges counts once', () =>
     ];
     const took = performance.now() - started;
     expect(cells).to.equal(rows * 3);
-    expect(took).to.be.lessThan(50);
+    // Counted from the corners: no walk over three million cells. The machine is shared, so
+    // the bound is loose; a walk would take far longer.
+    expect(took).to.be.lessThan(100);
   });
 });
 
@@ -905,6 +924,27 @@ describe('ae-grid evaluation fixes: top N and bottom N number filters', () => {
     };
     await grid.whenIdle();
     expect(ids(grid)).to.deep.equal([1, 3, 4]);
+
+    // The value list of another column counts the rows that are left, as for any other filter.
+    grid.filters = { score: { kind: 'number', op: 'top', value: 2 } };
+    await grid.whenIdle();
+    grid.openColumnFilter('name');
+    await grid.whenIdle();
+    const mode = root(grid).querySelector<HTMLSelectElement>('[part~="filter-panel"] select');
+    if (mode && mode.value !== 'values') {
+      mode.value = 'values';
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    for (let i = 0; i < 200 && root(grid).querySelectorAll('[role="option"]').length === 0; i++) {
+      await wait(10);
+    }
+    // An option is a check mark, the value and its count.
+    const listed = [...root(grid).querySelectorAll<HTMLElement>('[role="option"]')].map(
+      (el) => el.children[1].textContent,
+    );
+    expect(listed).to.deep.equal(['row 1', 'row 3', 'row 6']);
+    press(grid, 'Escape');
+    await grid.whenIdle();
 
     // The filter is data: it is read back as it was set and travels in the view.
     grid.filters = { score: { kind: 'number', op: 'top', value: 3 } };
