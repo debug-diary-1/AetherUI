@@ -148,9 +148,15 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
   };
 
   /** Counts text against the per-string and per-document limits. False when it does not fit. */
-  const takeText = (text: string, path: string): boolean => {
-    if (text.length > LIMITS.maxTextLength) {
-      report(path, 'limit-exceeded', `Text must be at most ${LIMITS.maxTextLength} characters.`);
+  const takeText = (text: string, path: string, most: number = LIMITS.maxTextLength): boolean => {
+    if (text.length > most) {
+      report(
+        path,
+        'limit-exceeded',
+        most === LIMITS.maxTextLength
+          ? `Text must be at most ${most} characters.`
+          : `A key must be at most ${most} characters long.`,
+      );
       return false;
     }
     textLength += text.length;
@@ -266,6 +272,11 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
           for (const key of keys) {
             if (UNSAFE_KEYS.has(key)) {
               fail(segment(at, key), 'unsafe-key', `The key "${key}" is not allowed.`);
+              complete = false;
+              break;
+            }
+            // A key is text a model wrote, like any value: bounded, and part of the budget.
+            if (!takeText(key, segment(at, key), LIMITS.maxNameLength)) {
               complete = false;
               break;
             }

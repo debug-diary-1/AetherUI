@@ -181,6 +181,12 @@ const samples = [
   [1],
   {},
   { a: 1 },
+  { ['k'.repeat(200)]: 1 },
+  { ['k'.repeat(201)]: 1 },
+  [{ ['k'.repeat(201)]: 1 }],
+  [[{ nested: { ['k'.repeat(201)]: 1 } }]],
+  JSON.parse('{"__proto__":1}'),
+  JSON.parse('[{"constructor":1}]'),
   'x'.repeat(201),
   'x'.repeat(20_001),
 ];

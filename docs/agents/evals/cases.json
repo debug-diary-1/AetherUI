@@ -2210,6 +2210,60 @@
     }
   },
   {
+    "id": "reject-long-key-in-json-property",
+    "prompt": "Give a tree item a field whose name is 201 characters long.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-treeview",
+        "props": {
+          "label": "Files",
+          "data": [
+            {
+              "$keys": {
+                "count": 1,
+                "prefix": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+                "value": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "json-property-key-at-limit",
+    "prompt": "Give a tree item a field whose name is 200 characters long.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-treeview",
+        "props": {
+          "label": "Files",
+          "data": [
+            {
+              "$keys": {
+                "count": 1,
+                "prefix": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+                "value": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-treeview"],
+      "accessible": true
+    }
+  },
+  {
     "id": "reject-document-text-budget",
     "prompt": "Write 200,001 characters of text across the children of one alert.",
     "document": {

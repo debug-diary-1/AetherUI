@@ -609,6 +609,7 @@ test('the limits the generator publishes are the ones the validator enforces', a
   assert.equal(jsonValue.anyOf[0].maxLength, limit('maxTextLength'));
   assert.equal(jsonValue.anyOf[4].maxItems, limit('maxListItems'));
   assert.equal(jsonValue.anyOf[5].maxProperties, limit('maxObjectKeys'));
+  assert.equal(jsonValue.anyOf[5].propertyNames.maxLength, limit('maxNameLength'));
   assert.match(schema.description, new RegExp(limit('maxTotalTextLength').toLocaleString('en-US')));
 
   const validator = await readFile(

@@ -80,6 +80,16 @@ describe('@aetherui-kit/agent hardening', () => {
         doc(node('ae-treeview', { props: { data: [{ label: 'y'.repeat(20_001) }] } })),
         'limit-exceeded $.root.props.data[0].label',
       ],
+      [
+        'a key inside a JSON property without a schema',
+        doc(node('ae-treeview', { props: { data: [{ ['k'.repeat(201)]: 1 }] } })),
+        `limit-exceeded $.root.props.data[0]["${'k'.repeat(40)}"]`,
+      ],
+      [
+        'a key of millions of characters inside a JSON property',
+        doc(node('ae-treeview', { props: { data: [{ label: 'Files', [long]: 1 }] } })),
+        `limit-exceeded $.root.props.data[0]["${'x'.repeat(40)}"]`,
+      ],
       ['a node id of millions of characters', button({ id: long }), 'limit-exceeded $.root.id'],
       [
         'a text child of millions of characters',
@@ -94,6 +104,23 @@ describe('@aetherui-kit/agent hardening', () => {
         expect(surface.children).to.have.length(0);
       });
     }
+
+    it('counts keys inside JSON properties towards the text of a document', () => {
+      const item = (prefix: string) =>
+        Object.fromEntries(
+          Array.from({ length: 500 }, (_, index) => [
+            `${prefix}${String(index).padStart(3, '0')}`.padEnd(200, 'k'),
+            1,
+          ]),
+        );
+      const tree = (data: unknown) => doc(node('ae-treeview', { props: { data } }));
+      // 500 keys of 200 characters are 100,000 characters: two such objects fit, three do not.
+      expect(issuesOf(tree([item('a'), item('b')]))).to.deep.equal([]);
+      expect(
+        issuesOf(tree([item('a'), item('b'), { c: 1 }])).map((issue) => issue.code),
+      ).to.deep.equal(['limit-exceeded']);
+      expect(issuesOf(tree([{ ['k'.repeat(200)]: 1 }]))).to.deep.equal([]);
+    });
 
     it('limits the text of a whole document to 200,000 characters', () => {
       const children = (count: number) => Array.from({ length: count }, () => 'z'.repeat(20_000));

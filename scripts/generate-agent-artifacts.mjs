@@ -201,6 +201,16 @@ const idRoleOf = (tagName, { name, type }) => {
 
 const jsonValueRef = { $ref: '#/$defs/jsonValue' };
 const boundedText = { type: 'string', maxLength: documentLimits.maxTextLength };
+/** An object inside a property that has no schema: bounded keys, none of them a prototype key. */
+const jsonObject = {
+  type: 'object',
+  maxProperties: documentLimits.maxObjectKeys,
+  propertyNames: {
+    maxLength: documentLimits.maxNameLength,
+    not: { enum: ['__proto__', 'constructor', 'prototype'] },
+  },
+  additionalProperties: jsonValueRef,
+};
 /**
  * A JSON Schema for a property that has only catalog type text, accepting what the validator's
  * type check accepts: literal unions as `enum`, otherwise the kinds of value the text names.
@@ -233,13 +243,7 @@ const schemaOfTypeText = (type) => {
     else if (/^number$/.test(part)) add({ type: 'number' });
     else if (/^boolean$|^(?:true|false)$/.test(part)) add({ type: 'boolean' });
     else if (/^null$/.test(part)) add({ type: 'null' });
-    else if (/^(?:object|Record\s*<|\{)/.test(part)) {
-      add({
-        type: 'object',
-        maxProperties: documentLimits.maxObjectKeys,
-        additionalProperties: jsonValueRef,
-      });
-    }
+    else if (/^(?:object|Record\s*<|\{)/.test(part)) add(jsonObject);
   }
   // Type text the validator cannot read matches no value.
   if (kinds.length === 0) return { not: {} };
@@ -329,12 +333,7 @@ const agentUiSchema = {
         { type: 'boolean' },
         { type: 'null' },
         { type: 'array', maxItems: documentLimits.maxListItems, items: jsonValueRef },
-        {
-          type: 'object',
-          maxProperties: documentLimits.maxObjectKeys,
-          propertyNames: { not: { enum: ['__proto__', 'constructor', 'prototype'] } },
-          additionalProperties: jsonValueRef,
-        },
+        jsonObject,
       ],
     },
     node: {
@@ -488,7 +487,7 @@ const llms = `# AetherUI
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
-- In a model-generated document, an \`id\`, a \`slot\` and an action identifier have at most ${count(documentLimits.maxNameLength)} characters; a text child or text property at most ${count(documentLimits.maxTextLength)} characters; all node text together at most ${count(documentLimits.maxTotalTextLength)} characters; an object at most ${count(documentLimits.maxObjectKeys)} keys. Properties with a schema of their own (the data of \`<ae-grid>\`) have their own limits.
+- In a model-generated document, an \`id\`, a \`slot\`, an action identifier and a key inside a JSON property have at most ${count(documentLimits.maxNameLength)} characters; a text child or text property at most ${count(documentLimits.maxTextLength)} characters; all node text together at most ${count(documentLimits.maxTotalTextLength)} characters; an object at most ${count(documentLimits.maxObjectKeys)} keys. Properties with a schema of their own (the data of \`<ae-grid>\`) have their own limits.
 - An \`id\` starts with a letter, continues with letters, digits, \`_\` or \`-\`, and is unique within the document. The renderer puts a prefix in front of it in the page, and rewrites id references between elements of the document to match.
 - Set only the properties and events the catalog lists for a component; anything else is rejected, by the validator and by the JSON schema alone.
 ${packageRules.join('\n')}${packageRules.length ? '\n' : ''}`;

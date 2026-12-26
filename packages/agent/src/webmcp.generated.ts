@@ -46,6 +46,7 @@ export const agentUiSchema = {
           "type": "object",
           "maxProperties": 1000,
           "propertyNames": {
+            "maxLength": 200,
             "not": {
               "enum": [
                 "__proto__",

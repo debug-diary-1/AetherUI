@@ -43,9 +43,9 @@ These apply to every component, whatever the policy. Exceeding one gives `limit-
 
 | What | Limit |
 | --- | --- |
-| A node's `id` and `slot`, an action identifier, a property that holds ids | 200 characters |
+| A node's `id` and `slot`, an action identifier, a property that holds ids, a key of an object inside a property that has no schema | 200 characters |
 | A text child, a text property, any string inside a property that has no schema | 20,000 characters |
-| All of that text in one document | 200,000 characters |
+| All of that text in one document, keys included | 200,000 characters |
 | Keys of one object (a node, `props`, `actions`, an object inside a property) | 1,000 |
 | Items of one list inside a property that has no schema | 10,000 |
 | Strings, numbers, booleans and nulls inside a property that has no schema | 10,000 |
