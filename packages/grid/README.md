@@ -154,8 +154,12 @@ await grid.whenIdle();
 | `editBatch` | `edit-batch` | `boolean` | `false` | Stages the user's edits until `commitEdits()` or `discardEdits()`. See [Batch editing](#batch-editing). |
 | `fillHandle` | `fill-handle` | `boolean` | `false` | Shows a fill handle at the end corner of the selected cells and enables Ctrl/⌘+D and Ctrl/⌘+R. See [Fill handle](#fill-handle). |
 | `allowCustomCells` | – | `boolean` | `false` | Lets `cell: { kind: 'custom', name }` columns run renderers registered with `AeGrid.registerCellRenderer`. A property only. See [Cell renderers](#cell-renderers). |
+| `advancedFilter` | – | `AeGridAdvancedFilter \| null` | `null` | A filter expression over columns: nested AND / OR / NOT groups of conditions. See [Advanced filter](#advanced-filter). |
+| `advancedFilterBar` | `advanced-filter-bar` | `boolean` | `false` | Shows a bar above the header with the advanced filter in words, a field for typing it and an Edit button. |
+| `rowFilter` | – | `{ ids, mode? } \| null` | `null` | Keeps or leaves out rows by id. See [Row filter](#row-filter-rows-by-id). Not part of `view`. |
+| `sideBar` | `side-bar` (boolean) | `boolean \| { panels?, open?, position? }` | `false` | A collapsible side bar with the Columns and Filters tool panels. See [Side bar and tool panels](#side-bar-and-tool-panels). |
 
-Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
+Read-only properties: `formulaIssues` (the calculated columns that cannot be computed, see [Calculated columns](#calculated-columns)), `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
 Give the grid an accessible name with `aria-label` or `aria-labelledby` on the host. The host carries `role="grid"`, `aria-rowcount`, `aria-colcount`, `aria-multiselectable` and `aria-busy`.
 
@@ -210,6 +214,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `showNote(rowIndex, columnId)` | `boolean` | Scrolls to a cell and shows its note. `false` when the cell has none. |
 | `editNote(rowIndex, columnId)` | `boolean` | Opens the note editor on a data cell, as Shift+F2 does. `false` when the cell cannot have a note (a group or total row, a row number), or an open cell editor holds an invalid value. |
 | `closeNote()` | `void` | Closes the note popover, or the note editor without saving. |
+| `openAdvancedFilter()` / `closeAdvancedFilter()` | `void` | Opens the advanced filter builder; closes it without applying what it shows. See [Advanced filter](#advanced-filter). |
 
 ## Columns
 
@@ -233,6 +238,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `format` | object | – | See [Formats](#formats). |
 | `collation` | `'natural' \| 'locale' \| 'binary'` | `'natural'` | Text ordering, see [Sorting](#sorting). |
 | `aggregate` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| 'countDistinct' \| 'first' \| 'last'` | – | Value shown for the column on group rows and the grand-total row, see [Aggregates](#aggregates). |
+| `formula` | `string` | – | Makes the column a calculated column: every row's value is the result of this formula, for example `"[price] * [qty]"`. See [Calculated columns](#calculated-columns). Its `type` defaults to `'number'`. |
 | `editable` | `boolean` | `false` | `true`: users can edit the column's cells. See [Editing](#editing). |
 | `editor` | object | an editor for `type` | The control and its validation rules, see [Editors](#editors). |
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
@@ -333,6 +339,77 @@ The filter model stays plain JSON: reading `grid.filters` or `grid.view` gives a
 
 The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps rows where both words occur somewhere in the row. The text of a cell is its raw value, not its formatted one: a number as JavaScript prints it (`1234.5`), a date as ISO 8601 UTC (`2024-03-05T00:00:00.000Z`), a boolean as `true` or `false`.
 
+## Advanced filter
+
+`advancedFilter` is one boolean expression over columns, as data. A group combines its entries with `and` or `or`; an entry is a condition (a [column filter](#filtering) plus the id of the column it tests) or another group, which may also be `not`:
+
+```js
+grid.advancedFilter = {
+  op: 'and',
+  conditions: [
+    { column: 'country', kind: 'text', op: 'equals', value: 'Norway' },
+    {
+      op: 'or',
+      conditions: [
+        { column: 'total', kind: 'number', op: 'gt', value: 100 },
+        { column: 'status', kind: 'set', values: ['Open'] },
+      ],
+    },
+    { op: 'not', conditions: [{ column: 'placed', kind: 'date', op: 'before', value: '2024-01-01' }] },
+  ],
+};
+grid.advancedFilter = null; // remove it
+```
+
+- A row must pass the advanced filter **and** every column filter **and** the quick filter (and the [row filter](#row-filter-rows-by-id)). It is evaluated with the column filters, in the Worker from 50,000 rows, and stops at the first entry that decides a group.
+- Conditions mean exactly what they mean as column filters: text ignores case unless `caseSensitive`, number conditions compare integers beyond 2^53 exactly, a date without time is that whole UTC day. `kind` may be left out and is then the column's type (`set` for a boolean column).
+- `not` holds when not all of its entries hold. The outermost group is `and` or `or`; anything else is wrapped in an `and` group.
+- **Limits:** groups nest at most 5 levels and a filter has at most 200 entries (groups and conditions together). A filter beyond that is refused as a whole.
+- **Validation:** only own properties are read. A condition the grid cannot evaluate (unknown or non-filterable column, unknown `kind` or `op`, an operand that is not a number or a date) is kept as `{ column, kind: 'invalid' }` and matches no rows, with one console warning, for the same reason as a column filter: unfiltered rows would look like the answer. Empty groups are dropped; a filter with nothing left is `null`.
+- Reading `grid.advancedFilter` gives the validated filter as plain JSON (number operands beyond 2^53 as decimal strings). It is part of [`view`](#view-state) (key `advancedFilter`, left out while there is none) and of the `ae-grid-filter` event.
+
+### Builder
+
+`grid.openAdvancedFilter()` opens a dialog that edits the filter: per condition a column, an operator and a value; per group how its entries are combined (all, any, not all), with buttons to add a condition, add a group and remove either. Apply replaces the filter, Clear removes it, Cancel and Escape leave it as it was. All controls are native form controls in nested lists, reached with Tab and operated with their own keys; focus returns to where it was when the dialog closes, and leaving the dialog with Tab closes it. A condition the controls cannot show (a list of values, a case-sensitive text condition) appears as read-only text and is kept when you apply.
+
+### Bar and typed expressions
+
+`advancedFilterBar` adds a bar above the header: a text field, the filter in words (`Country equals "Norway" AND (Total > 100 OR Status is blank)`), an Edit button that opens the builder and a Clear button. The grid body gives up the height of the bar (2.5rem).
+
+The field shows the filter as an expression and applies what you type with Enter; Escape puts the filter in effect back. The grammar is fixed and parsed by a small recursive-descent parser (never evaluated as code):
+
+```text
+expression := term { OR term }
+term       := factor { AND factor }
+factor     := NOT factor | ( expression ) | condition
+condition  := column operator [ value ]
+column     := [Header or id] | "Header or id" | a bare word such as total
+operator   := = | != | <> | < | <= | > | >= | contains | startsWith | endsWith | blank
+value      := number | "text" | 'text' | true | false | a bare word
+```
+
+```text
+[Country] = "Norway" AND ([Total] > 100 OR NOT [Status] blank)
+```
+
+A column is named by its id or its header (ignoring case when nothing matches exactly). Keywords ignore case. Text columns take `=`, `!=`, `contains`, `startsWith`, `endsWith`; number columns the comparisons; date columns `=`, `!=`, `<` (before), `>` (after) with a date in quotes; boolean columns `= true` or `= false`; every column `blank`. A quote inside a text is doubled (`"say ""hi"""`). An expression is at most 4,000 characters. A mistake changes nothing: the field is marked invalid and the bar says what was expected and where (`Unknown column "Nope" (at character 21)`), which is also announced. A filter the grammar cannot say (lists of values, case-sensitive text, date ranges) leaves the field empty and is still shown in words.
+
+### Row filter: rows by id
+
+`rowFilter` names the rows to keep, or to leave out, by their `rowId` values:
+
+```js
+grid.rowFilter = { ids: ['a17', 'b02', 'c44'] };                 // keep these rows
+grid.rowFilter = { ids: new Uint32Array(picked), mode: 'exclude' }; // leave these out
+grid.rowFilter = null;
+```
+
+This is the data-described replacement for a callback filter (`isExternalFilterPresent` / `doesExternalFilterPass` in other grids). The grid never calls page code per row; the page decides which rows it wants — a selection on a map, the result of a search service, rows with unsaved changes — and names them. Whenever the answer changes, assign a new object.
+
+- `ids` is an array or a typed array of at most 1,000,000 ids (more are cut with a warning). Without `rowId` the ids are row indices. Ids are compared as text, unless the id column is a typed number array (then as numbers). Ids that match no row are ignored; an empty `ids` with `mode: 'include'` shows no rows.
+- It is combined with all other filters by AND and is evaluated once per list into one byte per row, in the Worker from 50,000 rows.
+- It is **not** part of `view` (a view should stay small and the list belongs to the page). `ae-grid-filter` reports it as `rowFilter: { mode, count }`, never the ids. The grid keeps a reference to the array you gave; do not change it in place.
+
 ## Column menu, filter UI and column chooser
 
 Every column header has a menu button (`::part(header-menu-button)`) and, while the column is filtered, a filter mark (`::part(filter-indicator)`). Everything these do goes through the same state as the properties and methods: the result is in `grid.sort`, `grid.filters`, `grid.group` and `grid.view`, the usual events fire with `source: 'user'`, and nothing is stored anywhere else.
@@ -396,6 +473,40 @@ Drag a header to move its column; a line shows where it will be placed and the u
 ### Column chooser
 
 `grid.openColumnChooser()`, or "Choose columns…" in a column menu, opens a searchable list of all columns with a checkbox each. It is a `role="listbox"` with one tab stop: ArrowUp/ArrowDown, Home/End, PageUp/PageDown move, Space or Enter toggles, Ctrl+A toggles all; "Show all" applies to the search results. Only the options in view are rendered, so it stays usable with thousands of columns. The last visible column cannot be hidden.
+
+## Side bar and tool panels
+
+`sideBar` adds a region beside the rows, inside the element, with a tab per tool panel. The rows give up the room: 2.25rem for the tabs, and `--ae-grid-side-bar-width` (19rem, at most 80% of the grid) while a panel is open.
+
+```js
+grid.sideBar = true; // both panels, at the inline end, closed
+grid.sideBar = { panels: ['columns', 'filters'], open: 'columns', position: 'start' };
+grid.sideBar = false;
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `panels` | array of `'columns'`, `'filters'` (order of the tabs) | both |
+| `open` | `'columns'`, `'filters'` or `null`: the panel that is open | `null` |
+| `position` | `'start'` or `'end'` (inline start or end; mirrored right to left) | `'end'` |
+
+Reading `grid.sideBar` gives `false` or the settings with the panel that is open now. Anything that is not `false`, `true` or an object turns the side bar off with a console warning; unknown panels, an `open` that names no panel and an unknown `position` are ignored with a warning. Opening or closing a panel fires `ae-grid-view-change` with `reason: 'side-bar'`, and [`view`](#view-state) carries `sideBar: { open }` whenever the open panel differs from what the `sideBar` property says, so a saved view restores it.
+
+**Tabs.** The tabs are a vertical tab list: ArrowUp / ArrowDown, Home and End move between them, Enter or Space opens a tab's panel and closes it again when it is the open one. Escape inside a panel returns to its tab.
+
+### Columns panel
+
+- A **tree of all columns** in display order, with [column groups](#column-groups) as branches. It is windowed, so 500 columns cost a few dozen elements. The search field narrows it by header.
+- The tree is one tab stop. ArrowUp / ArrowDown, Home, End, PageUp and PageDown move; ArrowRight and ArrowLeft open and close a branch or move to the first child and the parent (mirrored right to left); **Space or Enter** shows or hides the column (on a branch: all its columns; the last visible column stays); **Alt+ArrowUp / Alt+ArrowDown** moves the column one place earlier or later. With a pointer: click a row to toggle it, drag its grip to move it.
+- **Row groups** lists the levels of [`group`](#grouping-and-aggregation) with buttons to move a level up or down and to remove it, and a select that adds a column as the innermost level. Dropping a dragged column on the zone does the same. With [tree data](#tree-data) the zone only says that such rows cannot be grouped.
+- **Values** lists the columns that have an [`aggregate`](#aggregates) with a select for the function (`sum` and `avg` only for number and boolean columns) and a remove button, and a select that adds a column (`sum` for numbers and booleans, `count` otherwise). A change fires `ae-grid-aggregate-change` with `{ columnId, aggregate, source: 'user' }` (`aggregate` is `null` when it was removed). Where the grid has an `aggregates` property the panel writes `grid.aggregates`; otherwise the aggregate lives in the column definition, so the panel assigns `grid.columns` a copy of your array in which that one definition is replaced by a copy (your objects are not changed; column order, widths and hidden columns are kept). Listen to the event if you keep the definitions yourself.
+- **Pivot columns** appears only where the grid has a `pivot` property (it comes with the pivot feature) and edits `grid.pivot.columns` the same way.
+
+Everything the panel does goes through the same paths as the column menu: `ae-grid-column-visibility`, `ae-grid-column-move`, `ae-grid-group` and `ae-grid-view-change` fire with `source: 'user'`, and the panel follows changes made anywhere else.
+
+### Filters panel
+
+One collapsible section per filterable column, in display order. An open section holds the same [filter panel](#filter-panel) as the column menu's "Filter…", so a column has one filter UI. A section whose column is filtered is marked, and its name says so (`Amount, filtered: > 30`); a status line counts the filtered columns. The search field narrows the sections by header, "Clear all" removes every column filter, and "Advanced filter…" opens the [builder](#builder). The section headings are one tab stop: ArrowUp / ArrowDown, Home and End move between them, Enter or Space opens and closes a section. Filters changed elsewhere (header menu, filter row, `grid.filters`, a view) show up in the open sections.
 
 ## Column groups
 
@@ -484,6 +595,100 @@ A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data
 ## Cell tooltips
 
 With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. Escape closes the tooltip and nothing else; moving on, scrolling, a press or leaving the grid close it too. The pointer can move onto the tooltip without closing it. Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
+
+## Calculated columns
+
+A column with a `formula` shows, in every row, the result of an expression over the other columns of that row. The formula is **data**: a string in a small fixed language that the grid parses itself. It is never run as code (no `eval`, no `Function`), and it can only read columns of its own row.
+
+```js
+grid.columns = [
+  { id: 'price', type: 'number' },
+  { id: 'qty', type: 'number' },
+  { id: 'discount', type: 'number' },
+  { id: 'net', header: 'Net', formula: '[price] * [qty] * (1 - [discount])', aggregate: 'sum' },
+  { id: 'size', header: 'Size', type: 'text', formula: 'IF([net] >= 500, "large", "small")' },
+];
+```
+
+A calculated column is a column like any other: it sorts, filters (column filters, quick filter, advanced filter), groups, aggregates, is copied and exported, and can be hidden, moved and pinned. It is computed once into a typed column — in the Worker from 50,000 rows, so a million rows with several calculated columns do not block the page — and again only for the rows whose inputs change: `applyEdits()`, an editor, undo and redo update the calculated cells of the row, the columns that read those, the group aggregates and the grand total.
+
+- `[id]` refers to a column by its **id** (also a hidden one, and another calculated column; the order of the definitions does not matter).
+- `type` says what the result becomes and defaults to `'number'`. Use `type: 'text'`, `'boolean'` or `'date'` for formulas that give those. A result that does not fit the type is the error `#VALUE!`.
+- The column cannot be edited (`editable` is ignored, and `applyEdits()` rejects its cells) and reads no field of `data` (`field` is ignored). `getRow().data` is your data and does not contain calculated values; read them from a copy, an export or the `value` of `ae-grid-cell-focus`.
+- Assigning `columns` again with the same formulas computes nothing.
+
+### The formula language
+
+| | |
+| --- | --- |
+| Numbers | `12`, `0.5`, `.5`, `1e3` (IEEE 754 doubles, as in JavaScript: `0.1 + 0.2` is `0.30000000000000004`) |
+| Text | `"text"` or `'text'`; a quote inside is doubled: `"say ""hi"""` |
+| Booleans | `TRUE`, `FALSE` |
+| Columns | `[columnId]` |
+| Arithmetic | `+ - * / % ^`, unary `-` and `+`, parentheses |
+| Comparison | `=`, `<>` (or `!=`), `<`, `<=`, `>`, `>=` |
+| Logic | `AND`, `OR`, `NOT` |
+| Functions | `ROUND(x, digits?)`, `FLOOR(x)`, `CEIL(x)`, `ABS(x)`, `MIN(a, …)`, `MAX(a, …)`, `IF(test, then, else?)`, `COALESCE(a, …)`, `LEN(text)`, `LOWER(text)`, `UPPER(text)`, `TRIM(text)`, `CONCAT(a, …)`, `LEFT(text, n?)`, `RIGHT(text, n?)`, `MID(text, start, n)`, `YEAR(date)`, `MONTH(date)`, `DAY(date)`, `DATEDIFF(from, to, unit?)`, `ISBLANK(x)` |
+
+Keywords and function names ignore case. There are no other functions, no property access, no assignments and no way to name anything but a column.
+
+**Precedence**, lowest first: `OR`; `AND`; `NOT`; comparisons (one per expression: write `(a < b) = c` with parentheses); `+ -`; `* / %`; `^`; unary `-`. Operators of the same level work left to right, also `^` (`2 ^ 3 ^ 2` is `64`), and unary minus binds tighter than `^` (`-2 ^ 2` is `4`), as in spreadsheets.
+
+**Blank cells** (an empty cell, `null`, an empty text):
+
+- In arithmetic a blank counts as `0`; in text functions and `CONCAT` as empty text; in `AND`, `OR`, `NOT` and `IF` as `FALSE`.
+- In a comparison a blank equals `0`, the empty text and `FALSE`, and two blanks are equal.
+- `MIN` and `MAX` skip blanks (all blank: `0`); `COALESCE` returns its first argument that is not blank; `YEAR`, `MONTH`, `DAY` and `DATEDIFF` of a blank are blank; `ISBLANK` tests for one.
+- A result that is blank, or an empty text, is an empty cell. Note that arithmetic never gives a blank: `[a] + [b]` of two empty cells is `0`.
+
+**Kinds of values.** Arithmetic takes numbers, booleans (`TRUE` is 1) and text that is a plain decimal number (`"12"`, `" 1.5e1 "`); any other text is `#VALUE!`. Text functions take anything: numbers as JavaScript prints them, booleans as `true` / `false`. `AND`, `OR`, `NOT` and `IF` take booleans, numbers (0 is false) and the texts `true` / `false`. `AND` and `OR` do not evaluate their right side when the left side decides, and `IF` and `COALESCE` evaluate only what they return.
+
+**Comparisons.** Numbers compare by value, text ignoring case (by UTF-16 code units of the lower-cased text, not by locale), booleans `FALSE < TRUE`. Values of different kinds are never equal and order as number < text < boolean.
+
+**Errors.** A row that cannot be computed shows a marker instead of a value, with an accessible description (`aria-description`) that says why:
+
+| Marker | Meaning |
+| --- | --- |
+| `#DIV/0!` | Division or remainder by zero (also `0 / 0`). |
+| `#VALUE!` | A value of the wrong kind: text in arithmetic, a text that is not a date, a negative length, a result that does not fit the column's `type`, a text longer than 32,767 characters. |
+| `#NUM!` | The result is not a finite number (overflow, `0 ^ -1`, a root of a negative number). |
+
+An error in one part makes the whole row's result that error. In a number, date or boolean column an error cell is a blank to sorting, the filters, the quick filter and the aggregates. In a text column the marker is the cell's text.
+
+**Functions in detail.**
+
+- `ROUND(x, digits = 0)` rounds half away from zero, on the value as its first 15 significant digits show it: `ROUND(2.5)` is `3`, `ROUND(-2.5)` is `-3`, `ROUND(1.005, 2)` is `1.01`. Negative `digits` round to tens, hundreds, …. `FLOOR` and `CEIL` round to an integer towards minus and plus infinity.
+- `a % b` has the sign of `b` (`-7 % 3` is `2`), as `MOD` has in spreadsheets.
+- `LEFT`, `RIGHT` (`n` defaults to 1) and `MID` (`start` counts from 1) count UTF-16 code units, like `LEN`. `TRIM` removes spaces at both ends and reduces runs of spaces inside to one. `LOWER` and `UPPER` do not depend on the locale.
+- **Dates** are instants in milliseconds since 1970 (what a `type: 'date'` column gives a formula), so `[due] - [start]` is a number of milliseconds and `[start] + 86400000` is a day later (a blank is 0 in arithmetic, also here: write `IF(ISBLANK([start]), "", [start] + 86400000)` to keep blanks blank). A `type: 'date'` calculated column shows, sorts, filters and exports its instants like a date column of the data. Date functions also take ISO 8601 text (`"2024-03-05"`, `"2024-03-05T10:30:00Z"`); a date without a time is midnight UTC. `YEAR`, `MONTH` and `DAY` are in UTC. `DATEDIFF(from, to, unit = "day")` gives whole units from `from` to `to`, negative when `to` is earlier: `"second"`, `"minute"`, `"hour"`, `"day"`, `"week"` are elapsed time; `"month"` and `"year"` are completed calendar months and years in UTC (`DATEDIFF("2024-01-31", "2024-03-01", "month")` is `1`).
+
+**Integers beyond 2^53 are rejected**, not computed approximately: a formula that reads a number column holding such integers (`BigInt` values, a `BigInt64Array`, decimal strings of 16 or more digits) is not computed at all. The column shows `#NUM!` and reports the issue `big-integer`, also when such a value is written into the column later; it then stays rejected until `data` is assigned again. Number literals in a formula are doubles.
+
+### Limits and issues
+
+A formula has at most 1,000 characters and 500 parts (values, operators and calls), parentheses and calls nest at most 48 deep, a function takes at most 50 arguments, at most 16 calculated columns may build on one another, and a grid computes at most 64 calculated columns (the first 64 in `columns`). A formula outside these limits, with a mistake, or that refers to itself (directly or through other columns) is not computed: every cell of the column shows a marker, and `grid.formulaIssues` lists the column.
+
+| `code` | Marker | Meaning |
+| --- | --- | --- |
+| `syntax` | `#ERROR` | The formula cannot be read; `position` is the character (from 1) where reading stopped. |
+| `unknown-function` | `#NAME?` | It calls a function that does not exist, or uses a bare word (columns are written in brackets). |
+| `unknown-column` | `#REF!` | It refers to a column id that does not exist. |
+| `arguments` | `#ERROR` | A function has too few or too many arguments. |
+| `too-long`, `too-complex`, `too-deep` | `#ERROR` | Over one of the limits above. |
+| `too-many` | `#ERROR` | The grid already has 64 calculated columns before this one. |
+| `cycle` | `#CYCLE!` | Calculated columns refer to each other in a circle; every column of the circle is listed. |
+| `depends-on-error` | `#REF!` | It reads a calculated column that has an issue. |
+| `big-integer` | `#NUM!` | It reads a column with integers beyond 2^53. |
+
+```js
+grid.formulaIssues;
+// [{ columnId: 'net', code: 'syntax', message: 'The formula cannot be read', position: 15 }]
+grid.addEventListener('ae-grid-formula-issues', (event) => show(event.detail.issues));
+```
+
+`ae-grid-formula-issues` fires whenever the list changes (also when it becomes empty), and the number of columns in it is announced. A `formula` that is not a non-empty string is ignored with a console warning and the column is an ordinary one.
+
+**Copying and exporting.** A numeric, date or boolean result is a number, a date or a boolean in copies and exports, written as a data column of that type writes it. A text result is text shaped by data: with `guardFormulas` (the default for CSV) a text result or an error marker that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`, in the plain-text and the HTML flavour of a copy and in CSV, like any text cell.
 
 ## Grouping and aggregation
 
@@ -647,6 +852,8 @@ grid.getRow(1);
   // expansion: { default: 'collapsed', toggled: [['Norway']] }  only when some group is open
   // grandTotal: true                                            only when the total row is on
   // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
+  // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
+  // sideBar: { open: 'columns' }                               only while the side bar shows another panel than `grid.sideBar` says
 }
 ```
 
@@ -1604,6 +1811,92 @@ grid.messages = {
 | `editorOptions#one` | `{count} option` |
 | `editorChosen` | `{label} selected` |
 | `editorRemoved` | `{label} removed` |
+| **Advanced filter** | |
+| `advTitle` | `Advanced filter` |
+| `advBarLabel` | `Advanced filter` |
+| `advExpressionLabel` | `Advanced filter expression` |
+| `advExpressionHint` | `[Column] = value AND ([Other] > 1 OR NOT [Third] blank)` |
+| `advNone` | `No advanced filter` |
+| `advEdit` | `Edit…` |
+| `advApply` | `Apply` |
+| `advCancel` | `Cancel` |
+| `advAnd` | `AND` |
+| `advOr` | `OR` |
+| `advNot` | `NOT` |
+| `advMatchLabel` | `Match` |
+| `advMatchAll` | `All of (AND)` |
+| `advMatchAny` | `Any of (OR)` |
+| `advMatchNone` | `Not all of (NOT)` |
+| `advGroupLabel` | `Group, level {level}` |
+| `advConditionLabel` | `Condition {index}` |
+| `advColumn` | `Column` |
+| `advOperator` | `Operator` |
+| `advAddCondition` | `Add condition` |
+| `advAddGroup` | `Add group` |
+| `advRemoveCondition` | `Remove condition` |
+| `advRemoveGroup` | `Remove group` |
+| `advOpIsTrue` | `Is true` |
+| `advOpIsFalse` | `Is false` |
+| `advIncomplete` | `Fill in or remove the marked conditions` |
+| `advParseError` | `{message} (at character {position})` |
+| `advErrColumn` | `Expected a column name, such as [Name]` |
+| `advErrUnknownColumn` | `Unknown column "{name}"` |
+| `advErrOperator` | `Expected =, !=, <, <=, >, >=, contains, startsWith, endsWith or blank` |
+| `advErrOperatorType` | `This operator cannot be used with the column "{name}"` |
+| `advErrValue` | `Expected a value` |
+| `advErrNumber` | `Expected a number` |
+| `advErrDate` | `Expected a date` |
+| `advErrBoolean` | `Expected true or false` |
+| `advErrParen` | `Expected a closing parenthesis` |
+| `advErrEnd` | `Expected AND, OR or the end of the expression` |
+| `advErrUnclosed` | `A quote or bracket is not closed` |
+| `advErrCharacter` | `Unexpected character` |
+| `advErrTooComplex` | `The expression is too long or nested too deep` |
+| **Side bar** | |
+| `sideBarLabel` | `Tool panels` |
+| `sideColumns` | `Columns` |
+| `sideFilters` | `Filters` |
+| `sideColumnsHint` | `Space shows or hides a column; Alt+Up and Alt+Down move it` |
+| `sideMoveEdge` | `The column cannot move further` |
+| `sideRowGroups` | `Row groups` |
+| `sideAddRowGroup` | `Group rows by…` |
+| `sideNoGroupsInTree` | `Rows of tree data cannot be grouped` |
+| `sideGroupMoved` | `Moved the group level {column}` |
+| `sideValues` | `Values` |
+| `sideAddValue` | `Aggregate a column…` |
+| `sideAggregateOf` | `Aggregate of {column}` |
+| `sideAggregateSet` | `{column}: {aggregate}` |
+| `sideAggregateRemoved` | `{column} is no longer aggregated` |
+| `sidePivotColumns` | `Pivot columns` |
+| `sideAddPivotColumn` | `Pivot by…` |
+| `sideMoveUp` | `Move {column} up` |
+| `sideMoveDown` | `Move {column} down` |
+| `sideRemoveFrom` | `Remove {column} from {zone}` |
+| `sideSearchFilters` | `Search filters` |
+| `sideClearAll` | `Clear all` |
+| `sideAdvanced` | `Advanced filter…` |
+| `sideNoFilters` | `No column filters` |
+| `sideFilterCount` | `{count} columns filtered` |
+| `sideFilterCount#one` | `{count} column filtered` |
+| `sideFilterActive` | `{column}, filtered: {filter}` |
+| `sideFiltersCleared` | `All column filters cleared` |
+| **Calculated columns** | |
+| `formulaSyntax` | `The formula cannot be read` |
+| `formulaUnknownColumn` | `The formula refers to the unknown column "{name}"` |
+| `formulaUnknownFunction` | `The formula uses the unknown function "{name}"` |
+| `formulaArguments` | `Wrong number of arguments for {name}` |
+| `formulaTooLong` | `The formula is longer than 1,000 characters` |
+| `formulaTooComplex` | `The formula has too many parts or is nested too deep` |
+| `formulaCycle` | `The formula refers to itself, directly or through other columns` |
+| `formulaTooDeep` | `Too many calculated columns build on one another` |
+| `formulaTooMany` | `The grid computes at most 64 calculated columns` |
+| `formulaDependsOnError` | `The formula reads the column "{name}", which cannot be computed` |
+| `formulaBigInteger` | `The formula reads a column with integers beyond 2^53` |
+| `formulaDivisionByZero` | `Division by zero` |
+| `formulaWrongValue` | `A value of the wrong kind for this formula` |
+| `formulaNotANumber` | `The result is not a number that can be shown` |
+| `formulaIssuesFound` | `{count} calculated columns cannot be computed` |
+| `formulaIssuesFound#one` | `{count} calculated column cannot be computed` |
 
 </details>
 
@@ -1726,6 +2019,12 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-find` | `{ query, matchCount, capped, searching, current }` | The find changed: a new query, a finished or restarted count, another current match. `current` is `{ rowIndex, columnId }` or `null`. See [Find in grid](#find-in-grid). |
 | `ae-grid-note-change` | `{ rowId, columnId, rowIndex, text, previous }` | The user added, changed or deleted a note. **Cancelable.** With `editMode="apply"` the grid then updates `notes`. See [Cell notes](#cell-notes). |
 
+Advanced filter: `ae-grid-filter` also fires when `advancedFilter` or `rowFilter` changes, and its detail then carries `advancedFilter` (the validated filter) and `rowFilter` (`{ mode, count }`) while they are set; both keys are left out while there is none. The builder and the bar report `source: 'user'`.
+
+Side bar: `ae-grid-view-change` has the additional reason `'side-bar'` (a tool panel was opened or closed), and `ae-grid-aggregate-change` (`{ columnId, aggregate, source }`) fires when the Values zone of the Columns panel sets or removes (`null`) a column's aggregate.
+
+Calculated columns: `ae-grid-formula-issues` (`{ issues }`) fires when the list of calculated columns that cannot be computed changes; see [Limits and issues](#limits-and-issues).
+
 ## Rendered DOM
 
 Rows and cells live in the element's open shadow root.
@@ -1797,6 +2096,9 @@ Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a 
 Cell renderers: `cell-link`, `cell-badge`, `cell-progress` (with `cell-progress-track` and `cell-progress-bar`), `cell-rating`, `cell-boolean`, `cell-image`, `cell-sparkline`, `cell-button`, `cell-custom`.
 
 Richer editors: `editor-popup` (with `editor-listbox-popup` or `editor-calendar`), `editor-listbox`, `editor-option`, `editor-option-group`, `editor-list-status`, `editor-chips`, `editor-chip`, `editor-spin`, `editor-spin-button`, `editor-calendar-button`, `calendar-title`, `calendar-nav`, `calendar-day`.
+Advanced filter: `chrome` (the row that holds the bar and the side bar), `advanced-filter-bar`, `advanced-filter-input`, `advanced-filter-summary`, `advanced-filter-popup` (the builder dialog, also `popup`), `advanced-filter-builder`.
+
+Side bar: `side-bar`, `side-tabs`, `side-tab`, `side-panel`, `side-panel-content`, `side-tree`, `side-zone`, `side-chip`, `side-sections`, `side-section`, `side-section-head`. The filter panel inside a section has its usual parts.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -1858,6 +2160,10 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-progress-color`, `--ae-grid-sparkline-color`, `--ae-grid-rating-color` | Progress bar, sparkline and stars (default: the accent color; stars: the text color) |
 | `--ae-grid-image-radius`, `--ae-grid-button-border-color` | Corner radius of image cells; border of button cells |
 | `--ae-grid-editor-group-fg`, `--ae-grid-calendar-selected-bg`, `--ae-grid-calendar-selected-fg` | Group headings of a `richSelect` list; the selected day of the calendar |
+| `--ae-grid-chrome-bg`, `--ae-grid-chrome-fg` | Advanced filter bar and side bar (default: the header colors) |
+| `--ae-grid-expression-font-family` | Typed expression in the advanced filter bar (default: `ui-monospace, monospace`) |
+| `--ae-grid-side-bar-width` | Width of the side bar while a tool panel is open (default `19rem`; never more than 80% of the grid) |
+| `--ae-grid-formula-error-color` | Text of a calculated cell that shows an error marker (default: the danger color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1894,6 +2200,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 Cut and a fill handle for cell ranges, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 Cut for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail and variable row heights. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

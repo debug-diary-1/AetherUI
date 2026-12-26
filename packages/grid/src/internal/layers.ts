@@ -1,13 +1,16 @@
+import { advancedFilterLayer } from './advanced-filter.js';
 import { busyLayer } from './busy.js';
 import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
 import { contextFindNotesLayer } from './context-find-notes.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
+import { formulasLayer } from './formulas.js';
 import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
 import { rowFeaturesLayer } from './row-features.js';
 import { sheetLayer } from './sheet.js';
+import { sideBarLayer } from './side-bar.js';
 import { touchLayer } from './touch.js';
 
 /**
@@ -91,4 +94,7 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   touchLayer, // long-press cell ranges and range handles for touch
   busyLayer, // the visible busy indicator while the pipeline works
   sheetLayer, // fill handle, batch editing marks, cell renderers
+  advancedFilterLayer, // advanced filter (builder, bar), row filter by id; claims no key or press
+  sideBarLayer, // side bar with the Columns and Filters tool panels; claims no key or press
+  formulasLayer, // calculated columns: plans formulas, describes error cells; claims no key or press
 ];

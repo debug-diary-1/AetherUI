@@ -1,5 +1,8 @@
 import { LitElement, html, nothing } from 'lit';
+import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
+import type { FormulasLayer } from './internal/formulas.js';
+import type { SideBarLayer } from './internal/side-bar.js';
 import { columnUi } from './internal/column-menu.js';
 import {
   moveColumnTo,
@@ -55,6 +58,7 @@ import type { RowMetrics } from './internal/viewport.js';
 import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
 import type {
+  AeGridAdvancedFilter,
   AeGridApplyEditsResult,
   AeGridCommitResult,
   AeGridCustomCellContext,
@@ -75,6 +79,7 @@ import type {
   AeGridData,
   AeGridEdit,
   AeGridFilterEventDetail,
+  AeGridFormulaIssue,
   AeGridFilters,
   AeGridFind,
   AeGridNote,
@@ -85,8 +90,10 @@ import type {
   AeGridGroupKey,
   AeGridRenderEventDetail,
   AeGridResolvedRange,
+  AeGridRowFilter,
   AeGridRowId,
   AeGridRowInfo,
+  AeGridSideBar,
   AeGridSelectEventDetail,
   AeGridTree,
   AeGridSortEventDetail,
@@ -183,6 +190,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
  * @property {boolean} allowCustomCells - Let columns with `cell: { kind: 'custom', name }` run renderers registered with `AeGrid.registerCellRenderer` (default `false`; a property only, there is no attribute)
  * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
+ * @property {AeGridAdvancedFilter} advancedFilter - A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
+ * @property {boolean} advancedFilterBar - Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
+ * @property {AeGridRowFilter} rowFilter - Rows kept or left out by id: `{ ids, mode }`, the data form of a callback filter
+ * @property {boolean | AeGridSideBar} sideBar - A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -214,6 +225,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridEditsCommitEventDetail>} ae-grid-edits-commit - `commitEdits()` is about to commit the staged edits in `detail.edits`; cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise persist them yourself
  * @fires {CustomEvent<AeGridCellActionEventDetail>} ae-grid-cell-action - The button of a `cell: { kind: 'button' }` column was pressed (click, or Enter or Space on its cell)
  * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
+ * @fires {CustomEvent<AeGridAggregateChangeEventDetail>} ae-grid-aggregate-change - The Values zone of the Columns tool panel set or removed the aggregate of a column
+ * @fires {CustomEvent<AeGridFormulaIssuesEventDetail>} ae-grid-formula-issues - The list of calculated columns that cannot be computed changed (see `formulaIssues`)
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -311,6 +324,23 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart cell-pending - A body cell with a staged change (batch editing), in addition to `cell`
  * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
  * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
+ * @csspart chrome - The row that holds the advanced filter bar, the side bar and their dialogs
+ * @csspart advanced-filter-bar - The bar above the header that shows the advanced filter
+ * @csspart advanced-filter-input - The typed expression in the advanced filter bar (also has `popup-input`)
+ * @csspart advanced-filter-summary - The advanced filter in words, or the error of a typed expression
+ * @csspart advanced-filter-popup - The advanced filter builder dialog (also has `popup`)
+ * @csspart advanced-filter-builder - Content of the advanced filter builder
+ * @csspart side-bar - The side bar: its tabs and the open tool panel
+ * @csspart side-tabs - The tab list of the side bar
+ * @csspart side-tab - A tab of the side bar
+ * @csspart side-panel - The open tool panel of the side bar
+ * @csspart side-panel-content - Content of a tool panel
+ * @csspart side-tree - The tree of columns in the Columns tool panel
+ * @csspart side-zone - A zone of the Columns tool panel (row groups, values, pivot columns)
+ * @csspart side-chip - A column listed in a zone
+ * @csspart side-sections - The list of sections of the Filters tool panel
+ * @csspart side-section - One column's section of the Filters tool panel
+ * @csspart side-section-head - The button that opens or closes a section
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -390,6 +420,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-note-bg - Background of the note popover
  * @cssproperty --ae-grid-note-fg - Text color of the note popover
  * @cssproperty --ae-grid-note-border-color - Border of the note popover
+ * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
+ * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
+ * @cssproperty --ae-grid-formula-error-color - Text color of a calculated cell that shows an error marker
  *
  * @example
  * ```html
@@ -464,6 +499,12 @@ export class AeGrid extends LitElement {
     contextMenu: { attribute: false, noAccessor: true },
     find: { attribute: false, noAccessor: true },
     notes: { attribute: false, noAccessor: true },
+    // Advanced filter slice
+    advancedFilter: { attribute: false, noAccessor: true },
+    advancedFilterBar: { type: Boolean, attribute: 'advanced-filter-bar', noAccessor: true },
+    rowFilter: { attribute: false, noAccessor: true },
+    // Side bar slice
+    sideBar: { type: Boolean, attribute: 'side-bar', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -593,11 +634,27 @@ export class AeGrid extends LitElement {
   // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
   private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
   private _cellWidget: CellWidget | null = null;
+  // Advanced filter slice (the behavior lives in internal/advanced-filter.ts)
+  private _advanced = this._layers.find(
+    (layer) => layer.name === 'advanced-filter',
+  ) as AdvancedFilterLayer;
 
   constructor() {
     super();
     this.loading = false;
     this.filterRow = false;
+    // Calculated columns slice: results are computed by the pipeline; when they arrive, cells
+    // that were painted without them are painted again.
+    this._formulas.attach(this._pipeline, this._messages.text);
+    this._pipeline.onCalcChange = () => {
+      this._contentVersion++;
+    };
+    // Advanced filter slice: a change of the advanced filter or the row filter is a filter change.
+    this._advanced.onChange = (source) => {
+      this._pipelineDirty = true;
+      this._filterFlag = source;
+      this.requestUpdate();
+    };
     // Column groups slice: a collapsed group leaves columns out of the layout.
     this._columns.suppressor = (shown) => this._colGroups.suppressed(shown);
     this._colGroups.onToggle = (detail) => {
@@ -1251,6 +1308,107 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end context menu, find and notes slice
+  // ---------------------------------------------------------------- advanced filter slice
+
+  /**
+   * A filter expression over columns, as data: `{ op: 'and' | 'or', conditions: [...] }`, where an
+   * entry is a condition (`{ column, kind, op, value }`, a column filter plus the column's id) or
+   * a nested group (`{ op: 'and' | 'or' | 'not', conditions }`). It is combined with the column
+   * filters and the quick filter by AND. Groups nest up to 5 levels and a filter has at most 200
+   * entries; `null` (default) removes it. Reading returns the validated filter.
+   */
+  get advancedFilter(): AeGridAdvancedFilter | null {
+    return this._advanced.get(this._columns);
+  }
+
+  set advancedFilter(value: AeGridAdvancedFilter | null) {
+    this._advanced.set(value, 'api');
+  }
+
+  /**
+   * Show a bar above the header with the advanced filter in words, a field for typing it as an
+   * expression (`[Country] = "Norway" AND ([Total] > 100 OR NOT [Status] blank)`), an Edit button
+   * that opens the builder, and a Clear button. Default `false`.
+   */
+  get advancedFilterBar(): boolean {
+    return this._advanced.getBar();
+  }
+
+  set advancedFilterBar(value: boolean) {
+    const old = this._advanced.getBar();
+    this._advanced.setBar(!!value);
+    this.requestUpdate('advancedFilterBar', old);
+  }
+
+  /**
+   * Keep (`mode: 'include'`, default) or leave out (`mode: 'exclude'`) the rows with these ids:
+   * `{ ids: [...], mode }`. The ids are `rowId` values (row indices without `rowId`), at most
+   * 1,000,000, as an array or a typed array. This is the data-described form of a callback
+   * filter: the page decides which rows it wants (a map selection, a search result) and names
+   * them. It is combined with the other filters by AND and is not part of `view`.
+   */
+  get rowFilter(): AeGridRowFilter | null {
+    return this._advanced.getRowFilter();
+  }
+
+  set rowFilter(value: AeGridRowFilter | null) {
+    this._advanced.setRowFilter(value);
+  }
+
+  /** Open the advanced filter builder. Needs a rendered grid. */
+  openAdvancedFilter(): void {
+    this._advanced.open();
+  }
+
+  /** Close the advanced filter builder without applying what it shows. */
+  closeAdvancedFilter(): void {
+    this._advanced.close();
+  }
+
+  // ---------------------------------------------------------------- end advanced filter slice
+
+  // ---------------------------------------------------------------- side bar slice
+
+  /** The side bar layer (internal/side-bar.ts). */
+  private get _sideBar(): SideBarLayer {
+    return this._layers.find((layer) => layer.name === 'side-bar') as SideBarLayer;
+  }
+
+  /**
+   * A collapsible side bar beside the rows with tool panels: `true` (both panels, at the inline
+   * end, closed), or `{ panels: ['columns', 'filters'], open: 'columns' | 'filters' | null,
+   * position: 'start' | 'end' }`. `false` (default) removes it. Reading gives `false` or the
+   * settings with the panel that is open now. Which panel is open is part of `view`.
+   */
+  get sideBar(): AeGridSideBar | boolean {
+    return this._sideBar.get();
+  }
+
+  set sideBar(value: AeGridSideBar | boolean) {
+    const old = this._sideBar.get();
+    this._sideBar.set(value);
+    this.requestUpdate('sideBar', old);
+  }
+
+  // ---------------------------------------------------------------- end side bar slice
+
+  // ---------------------------------------------------------------- calculated columns slice
+
+  /** The calculated columns layer (internal/formulas.ts). */
+  private get _formulas(): FormulasLayer {
+    return this._layers.find((layer) => layer.name === 'formulas') as FormulasLayer;
+  }
+
+  /**
+   * The calculated columns (`column.formula`) that cannot be computed, one entry per column:
+   * `{ columnId, code, message, position? }`. Empty when every formula is fine. The
+   * `ae-grid-formula-issues` event fires when the list changes.
+   */
+  get formulaIssues(): AeGridFormulaIssue[] {
+    return this._formulas.issues(this._columns);
+  }
+
+  // ---------------------------------------------------------------- end calculated columns slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -1643,7 +1801,8 @@ export class AeGrid extends LitElement {
     const heldId = held && held.source >= 0 ? previous.rowId(held.source) : null;
     const selectedIds =
       this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
-    this._source = createRowSource(this._dataInput, this._rowId);
+    // Calculated columns slice: the source also answers for columns that have a formula.
+    this._source = this._formulas.wrap(createRowSource(this._dataInput, this._rowId));
     this._pipeline.setSource(this._source);
     this._selection.resize(this._source.rowCount);
     if (selectedIds) this._selection.setIds(this._source, selectedIds);
@@ -1853,7 +2012,16 @@ export class AeGrid extends LitElement {
           : msg('sortCleared'),
       );
     }
-    const filterJson = JSON.stringify([this._filters, this._quickFilter]);
+    // Advanced filter slice: the layers' filter state is part of what the event reports.
+    const layerDetail: Pick<AeGridFilterEventDetail, 'advancedFilter' | 'rowFilter'> = {};
+    let layerKey = '';
+    for (const layer of this._layers) {
+      const state = layer.filterState?.(this._columns);
+      if (!state) continue;
+      layerKey += state.key;
+      Object.assign(layerDetail, state.detail);
+    }
+    const filterJson = JSON.stringify([this._filters, this._quickFilter]) + layerKey;
     if (filterJson !== this._filterBaseline) {
       this._filterBaseline = filterJson;
       reason = 'filter';
@@ -1864,6 +2032,7 @@ export class AeGrid extends LitElement {
         rowCount: this._dataView.rowCount,
         totalRowCount: this._source.rowCount,
         source,
+        ...layerDetail,
       });
       announce(
         this._messages.text('rowsShown', {
