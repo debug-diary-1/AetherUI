@@ -196,7 +196,31 @@ A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `f
 - `conditional: [{ "when": { "op": "lt", "value": 0 }, "tone": "negative", "bold": true }]` on a column marks cells by their value. A tone is one of `positive`, `negative`, `warning`, `info` and `muted`, and is shown as a mark and a description as well as a tint. With `"of": "fare"` the numbers of `when` count in units of that other column's value in the same row (`{ "when": { "op": "gte", "value": 0.2 }, "of": "fare", "tone": "positive" }`); `when` must then be one number comparison. There are no colors or styles to set.
 - `rowNumbers`, `rowDrag`, `statusBar`, `emptyValues` and `autoColumns` are plain flags.
 
-Server-side rows (`remote`) and the texts of the grid's own controls (`messages`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
+### Calculated columns, renderers, menus and notes
+
+```json
+{
+  "columns": [
+    { "id": "customer", "cell": { "kind": "link", "hrefTemplate": "https://shop.example/customers/{id}" } },
+    { "id": "status", "cell": { "kind": "badge", "toneMap": { "open": "info", "blocked": "negative" } } },
+    { "id": "qty", "type": "number" },
+    { "id": "price", "type": "number" },
+    { "id": "net", "formula": "[price] * [qty]", "aggregate": "sum" },
+    { "id": "open", "cell": { "kind": "button", "label": "Open", "action": "open-order" } }
+  ],
+  "contextMenu": { "items": ["copy", "separator", { "id": "flag-order", "label": "Flag order", "icon": "flag" }] },
+  "notes": [{ "rowId": "o-2", "columnId": "net", "text": "Checked against the invoice" }]
+}
+```
+
+- `formula` computes a column from other columns in a small fixed language (arithmetic, comparisons, `AND`/`OR`/`NOT`, and functions such as `IF`, `ROUND`, `CONCAT` and `DATEDIFF`); it is data, never code. The validator reads it as the grid does and refuses what is not a formula, unknown columns, circles, more than 64 calculated columns, and formulas whose work over all rows exceeds a budget (`limit-exceeded`): joining long text and reading it again in thousands of rows would keep the page busy for seconds.
+- `cell: { "kind": ... }` draws values as `text`, `link`, `badge`, `progress`, `rating`, `boolean`, `image`, `sparkline` or `button`. A button press is the event `ae-grid-cell-action`; map it to an action.
+- A `link` must resolve to http, https or mailto (`unsafe-url`): write the scheme out in `hrefTemplate`, or let `hrefField` name a field whose values are such addresses.
+- An `image` shows only pictures the document carries, as `data:image/...;base64,` URLs of at most 2,000 characters. A remote address is refused: the reader's browser would request it, which tells its owner that the document was opened.
+- `contextMenu` lists built-in items by id, custom items (`{ id, label }`, reported by `ae-grid-context-menu-action`) and submenus; `notes` attaches text to cells; `find`, `advancedFilter`, `rowFilter`, `sideBar`, `fillHandle`, `editBatch` and the editors `richSelect`, `datetime`, `time` and `checkbox` are data as well.
+- Not available: `cell.kind: "custom"` and `allowCustomCells` (code registered in the page), `editor.asyncOptions` (the page answers the requests) and `editor.multiple` (a cell of a document holds one value).
+
+Server-side rows (`remote`), the texts of the grid's own controls (`messages`) and custom cell renderers (`allowCustomCells`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
 
 `editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `rows`, `maxLength`, `required`, `pattern`) make a column editable; `kind: "textarea"` edits text on several lines, and `min` and `max` take strings of digits for whole numbers beyond 2^53. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
 

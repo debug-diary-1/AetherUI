@@ -391,8 +391,9 @@ const numberCondition = variant('number', ['op'], {
  * A number filter on a column. `top` and `bottom` keep the rows with the N largest or smallest
  * values of the column, N being `value`. They are a statement about the whole column, so they
  * are not one of the conditions of a compound filter, nor the condition of a formatting rule.
- * Like `of` below, the two operators are described from the grid's documentation: they were
- * added on a branch that is merged after this one.
+ * The count is a number. The grid alone also reads a count written as text ("10"); a document
+ * writes text only for an operand beyond 2^53, which a count of at most 1,000,000,000 never is,
+ * so the stricter reading costs nothing and keeps one meaning for text.
  */
 const rankOps = ['top', 'bottom'];
 const numberFilter = {

@@ -384,10 +384,7 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   const ranges = await source('internal/ranges.ts');
   const editSpec = await source('internal/edit-spec.ts');
   assert.ok(limits.maxNumberTextLength <= constant(viewState, 'MAX_NUMBER_TEXT'));
-  // The "top" and "bottom" filters are described before the grid of this checkout has them.
-  if (/const MAX_RANK_COUNT\b/.test(viewState)) {
-    assert.equal(limits.maxRankCount, constant(viewState, 'MAX_RANK_COUNT'));
-  }
+  assert.equal(limits.maxRankCount, constant(viewState, 'MAX_RANK_COUNT'));
   assert.equal(limits.maxRankCount, 1_000_000_000);
   assert.ok(limits.maxGroupLevels <= constant(grouping, 'MAX_GROUP_LEVELS'));
   assert.ok(limits.maxToggledGroups <= constant(grouping, 'MAX_TOGGLED'));

@@ -1013,6 +1013,20 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
       expect(fourth.element.getView().sideBar).to.deep.equal({ open: 'filters' });
     });
 
+    it('keeps the rows with the largest and the smallest values for "top" and "bottom"', async () => {
+      const top = await render(
+        grid({ ...base, filters: { amount: { kind: 'number', op: 'top', value: 2 } } }),
+      );
+      expect(rowIdsOf(top.element)).to.deep.equal(['o-1', 'o-3']);
+      const bottom = await render(
+        grid({
+          ...base,
+          view: { filters: { amount: { kind: 'number', op: 'bottom', value: 1 } } },
+        }),
+      );
+      expect(rowIdsOf(bottom.element)).to.deep.equal(['o-2']);
+    });
+
     it('shows notes, also on rows with odd ids, and reports a find as an action', async () => {
       const actions: AgentUiAction[] = [];
       const { element } = await render(

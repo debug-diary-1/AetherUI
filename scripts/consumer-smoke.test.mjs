@@ -152,6 +152,32 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       const grid = (props) => ({version: '1', root: {component: 'ae-grid', props}});
       assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], data: [{name: 'Ada'}]})).ok, true);
       assert.equal(validateAgentUi(grid({columns: [{id: 'name', cellRenderer: 'x => x'}]})).ok, false);
+      // Calculated columns and cell renderers from the packed validator: a formula is read,
+      // a remote image and a link that could run script are refused.
+      const issueCodes = (document) => {
+        const result = validateAgentUi(document);
+        return result.ok ? [] : result.issues.map((issue) => issue.code);
+      };
+      assert.equal(validateAgentUi(grid({
+        ariaLabel: 'Orders',
+        columns: [
+          {id: 'qty', type: 'number'},
+          {id: 'price', type: 'number'},
+          {id: 'net', formula: '[price] * [qty]'},
+          {id: 'site', cell: {kind: 'link'}},
+        ],
+        data: [{qty: 2, price: 5, site: 'https://example.org/'}],
+        contextMenu: {items: ['copy', {id: 'open', label: 'Open'}]},
+      })).ok, true);
+      assert.deepEqual(issueCodes(grid({columns: [{id: 'n'}, {id: 'f', formula: '=SUM(A1:A9)'}]})), ['invalid-property']);
+      assert.deepEqual(issueCodes(grid({
+        columns: [{id: 'logo', cell: {kind: 'image'}}],
+        data: [{logo: 'https://tracker.example/pixel.gif'}],
+      })), ['unsafe-url']);
+      assert.deepEqual(issueCodes(grid({
+        columns: [{id: 'site', cell: {kind: 'link'}}],
+        data: [{site: 'javascript:alert(1)'}],
+      })), ['unsafe-url']);
       assert.equal(validateAgentUi(grid({
         ariaLabel: 'People',
         editMode: 'apply',
