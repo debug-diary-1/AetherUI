@@ -163,6 +163,9 @@ await grid.whenIdle();
 | `editBatch` | `edit-batch` | `boolean` | `false` | Stages the user's edits until `commitEdits()` or `discardEdits()`. See [Batch editing](#batch-editing). |
 | `fillHandle` | `fill-handle` | `boolean` | `false` | Shows a fill handle at the end corner of the selected cells and enables Ctrl/⌘+D and Ctrl/⌘+R. See [Fill handle](#fill-handle). |
 | `allowCustomCells` | – | `boolean` | `false` | Lets `cell: { kind: 'custom', name }` columns run renderers registered with `AeGrid.registerCellRenderer`. A property only. See [Cell renderers](#cell-renderers). |
+| `allowCustomEditors`, `allowCustomFilters`, `allowCustomHeaders`, `allowCustomToolPanels`, `allowCustomStatusItems`, `allowCustomMenuItems`, `allowCustomOverlays` | – | `boolean` | `false` | One switch per kind of [component](#components): only `true` lets this grid run the components of that kind the page registered. Properties only; not part of `view` or of any JSON. |
+| `statusItems` | – | `AeGridStatusItem[]` | `[]` | Items of the status bar drawn by components: `{ kind: 'custom', name, params?, align? }`, at most 20. See [Status items](#status-items). |
+| `overlays` | – | `{ loading?, empty? }` | `{}` | Components for the loading and the empty state: each `{ kind: 'custom', name, params? }` or `null`. See [Overlays](#overlays). |
 | `advancedFilter` | – | `AeGridAdvancedFilter \| null` | `null` | A filter expression over columns: nested AND / OR / NOT groups of conditions. See [Advanced filter](#advanced-filter). |
 | `advancedFilterBar` | `advanced-filter-bar` | `boolean` | `false` | Shows a bar above the header with the advanced filter in words, a field for typing it and an Edit button. |
 | `rowFilter` | – | `{ ids, mode? } \| null` | `null` | Keeps or leaves out rows by id. See [Row filter](#row-filter-rows-by-id). Not part of `view`. |
@@ -266,6 +269,8 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
 | `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
 | `cell` | `AeGridCell` | text | How the values are shown: `{ kind: 'link' \| 'badge' \| 'progress' \| 'rating' \| 'boolean' \| 'image' \| 'sparkline' \| 'button' \| 'custom' \| 'text', … }`, see [Cell renderers](#cell-renderers). |
+| `headerCell` | `{ kind: 'custom', name, params? }` | – | The header's text is drawn by a [header component](#header-content). |
+| `filterPanel` | `{ kind: 'custom', name, params? }` | – | The column's filter panel is drawn by a [filter component](#filters). |
 
 ### Column sizing
 
@@ -611,6 +616,8 @@ grid.sideBar = false;
 | `panels` | array of `'columns'`, `'filters'` (order of the tabs) | both |
 | `open` | `'columns'`, `'filters'` or `null`: the panel that is open | `null` |
 | `position` | `'start'` or `'end'` (inline start or end; mirrored right to left) | `'end'` |
+
+A panel can also be drawn by the page: see [Tool panels](#tool-panels) under Components.
 
 Reading `grid.sideBar` gives `false` or the settings with the panel that is open now. Anything that is not `false`, `true` or an object turns the side bar off with a console warning; unknown panels, an `open` that names no panel and an unknown `position` are ignored with a warning. Opening or closing a panel fires `ae-grid-view-change` with `reason: 'side-bar'`, and [`view`](#view-state) carries `sideBar: { open }` whenever the open panel differs from what the `sideBar` property says, so a saved view restores it.
 
@@ -1930,6 +1937,179 @@ grid.columns = [{ id: 'name', cell: { kind: 'custom', name: 'initials' } }];
 
 The function is called every time a cell is filled, with an `element` (`part="cell-custom"`) that is reused from row to row: set its content, keep no reference to it, and keep the work small. A renderer that throws, or a name that is not registered, leaves the cell as text. `AeGrid.registerCellRenderer(name, null)` removes a name.
 
+Editors, filter panels, header content, tool panels, status items, menu items and overlays are registered the same way: see [Components](#components).
+
+## Components
+
+A page can register code of its own for seven places of the grid, in the way [renderers in code](#renderers-in-code) are registered for cells: by name, once, with a static method. The grid's settings then only **name** a component, as data.
+
+| Kind | Register with | Switch (a property of the grid) | Named by |
+| --- | --- | --- | --- |
+| Cell editor | `AeGrid.registerCellEditor(name, component)` | `allowCustomEditors` | `column.editor: { kind: 'custom', name, params? }` |
+| Filter | `AeGrid.registerFilter(name, component)` | `allowCustomFilters` | `column.filterPanel: { kind: 'custom', name, params? }` |
+| Header content | `AeGrid.registerHeader(name, component)` | `allowCustomHeaders` | `column.headerCell: { kind: 'custom', name, params? }` |
+| Tool panel | `AeGrid.registerToolPanel(name, component)` | `allowCustomToolPanels` | an entry of `sideBar.panels`: `{ kind: 'custom', name, id?, label?, params? }` |
+| Status item | `AeGrid.registerStatusItem(name, component)` | `allowCustomStatusItems` | an entry of `statusItems`: `{ kind: 'custom', name, align?, params? }` |
+| Menu item content | `AeGrid.registerMenuItem(name, component)` | `allowCustomMenuItems` | `content: { kind: 'custom', name, params? }` on a custom item of `contextMenu.items` |
+| Overlay | `AeGrid.registerOverlay(name, component)` | `allowCustomOverlays` | `overlays.loading`, `overlays.empty`: `{ kind: 'custom', name, params? }` |
+
+```js
+import { AeGrid } from '@aetherui-kit/grid';
+
+AeGrid.registerHeader('with-unit', {
+  create({ element, header, params }) {
+    element.textContent = `${header} (${params.unit})`; // set content as text or build elements
+  },
+  update({ element, header, params, sort }) {
+    element.textContent = `${header} (${params.unit})${sort ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : ''}`;
+  },
+});
+grid.allowCustomHeaders = true; // a property; there is no attribute
+grid.columns = [{ id: 'amount', type: 'number', headerCell: { kind: 'custom', name: 'with-unit', params: { unit: 'EUR' } } }];
+```
+
+**Naming a component never runs code.** A component runs only when the page registered that name for that kind **and** set that kind's switch to `true` on that grid. The switches are properties without attributes, only the boolean `true` turns one on, and they are not part of `view` or of any setting a document can carry. So a saved view, a column description or a generated document that names a component gets the built-in behaviour: the editor of the column's type, the built-in filter panel, the header text, no tab, no status item, the item's label, the grid's own overlay. The console says so once per grid, kind and name (`… names the header "with-unit", but allowCustomHeaders is off: the built-in one is used`, or `… which is not registered`). Registering nothing and leaving the switches off costs nothing.
+
+**Registration** follows `registerCellRenderer`: a name is a string of 1 to 100 characters, at most 200 names per kind, registering a name again replaces it, `null` removes it, and the method returns whether the registry changed as asked. The registry belongs to the page, not to a grid. A component is an object with `create` (an editor also needs `value`); anything else is refused with a warning.
+
+**Lifecycle.** Three steps, the same for every kind:
+
+| Step | Called | |
+| --- | --- | --- |
+| `create(context)` | once, when the place is shown | Fill `context.element`. What it returns is handed back as `state`. |
+| `update(context, state)` | when something in `context` changed | Optional. The same `context` object and element; read the new values from it. |
+| `destroy(context, state)` | once, when the element is taken away | Optional. Release timers, observers and listeners here. |
+
+Every `context` has `element` (an empty element inside the grid's shadow tree, yours until `destroy`), `grid` (the `<ae-grid>`) and `params` (a copy of the reference's `params`, or `null`), plus what the kind adds below. There is exactly one `destroy` for every `create` that returned: when the place closes, when a column scrolls out of sight, when the kind is switched off, and when the grid leaves the document (the first paint after it is back creates what is shown again). A name that is registered again or removed takes effect at the next paint for headers, status items, overlays and tool panels, and the next time they open for an editor, a filter panel and a menu. The functions in a context (`commit`, `apply`, `close`, …) do nothing after `destroy` and nothing while one of the component's own steps is running.
+
+**A component that throws** in any step is caught. The grid reports it once in the console (`… "name" threw in update() and the built-in one is used: …`), destroys the component, and shows the built-in content in its place: the same place, without closing a popup or losing focus where that is possible. That name is not used again by that grid until the page registers it again or flips the switch.
+
+**`params`** and a filter's `model` are JSON: plain objects, arrays, strings, finite numbers, booleans and `null`, at most 10,000 characters as JSON, 8 levels deep and 2,000 values. Anything else (a function, a cycle, too much) is dropped with a warning (`params` become `null`; a filter with such a model is not a valid filter).
+
+**Accessibility is shared.** The grid keeps its roles, names and keyboard for every place; a component draws inside. Give your controls names, never set `tabindex` above 0, and keep text as text (`textContent`, not `innerHTML` built from data). Components are laid out with logical properties around them, so they follow `dir="rtl"`; the element inherits the grid's colours, so it follows dark and forced colours unless you set colours yourself.
+
+### Cell editors
+
+`editor: { kind: 'custom', name }` replaces the control of an [editor](#editors); everything else about editing stays the grid's: where the editor opens and how (Enter, F2, typing, double click), Enter and Tab commit and move on, Escape cancels, focus leaving commits, the validation message, `editMode`, [batch editing](#batch-editing), `ae-grid-cell-edit-request` / `ae-grid-cell-edit`, and one undo step per edit.
+
+```js
+AeGrid.registerCellEditor('stars', {
+  create(context) {
+    const input = document.createElement('input');
+    input.type = 'range'; input.min = '0'; input.max = '5';
+    input.setAttribute('aria-label', context.header);
+    input.value = String(context.value ?? 0);
+    context.element.append(input);
+    return input;
+  },
+  value: (context, input) => Number(input.value),
+});
+grid.allowCustomEditors = true;
+grid.columns = [{ id: 'rating', type: 'number', editable: true, editor: { kind: 'custom', name: 'stars', max: 5 } }];
+```
+
+- Context: `value` (the cell's value), `text` (as shown), `rowId`, `columnId`, `header`, `typed` (the character that opened the editor by typing, `''` for Backspace, otherwise `null`), `commit()` (as Enter, without moving) and `cancel()` (as Escape).
+- `value(context, state)` is required and returns what the cell should hold: a string, number, boolean, BigInt, `Date` or `null`. The grid calls it once when the editor opens and again on commit; an editor whose value did not change commits nothing. The value is then held to the column's `editor` rules (`required`, `min`, `max`, `maxLength`, `pattern`, …) and its type exactly like a pasted value; a refusal shows the usual message and keeps the editor open. Anything else than those types is refused with the message `editCustomInvalid`.
+- `focus(context, state)` is optional: where the focus goes when the editor takes it. Without it the first focusable element of `element` is focused.
+- `update` is called when the cell's value changes under the open editor (an edit from code, new data for the row): `context.value` and `context.text` are the new ones.
+- The element is `part="editor-custom"`, a `role="group"` named by the column header, inside the usual `part="editor"` box in the cell. The other keys of `editor` keep their meaning, and they describe the fallback: with the switch off the column is edited by the editor of its `type` under the same rules.
+- Keys reach the grid after your controls: stop the propagation of Enter, Tab or Escape only when your control needs them (a list that is open, say).
+
+### Filters
+
+`filterPanel: { kind: 'custom', name }` lets a component draw the column's [filter panel](#filter-panel), in the header popup and in the [Filters tool panel](#filters-panel). **The component does not filter rows.** It tells the grid which built-in filter stands for its controls:
+
+```js
+AeGrid.registerFilter('price-band', {
+  create(context) {
+    for (const [label, min, max] of [['Budget', 0, 50], ['Mid', 50, 200]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () =>
+        context.apply({ band: label }, {
+          kind: 'compound', join: 'and',
+          conditions: [{ kind: 'number', op: 'gte', value: min }, { kind: 'number', op: 'lt', value: max }],
+        }));
+      context.element.append(button);
+    }
+  },
+});
+grid.allowCustomFilters = true;
+grid.columns = [{ id: 'price', type: 'number', filterPanel: { kind: 'custom', name: 'price-band' } }];
+```
+
+`apply(model, filter)` stores this in `grid.filters`, and so in `view.filters`:
+
+```json
+{ "price": { "kind": "custom", "name": "price-band", "model": { "band": "Mid" },
+             "filter": { "kind": "compound", "join": "and", "conditions": [{ "kind": "number", "op": "gte", "value": 50 }, { "kind": "number", "op": "lt", "value": 200 }] } } }
+```
+
+- `filter` is any [column filter](#filtering) the grid has: text, number, date, set, top N or a compound. It is what filters, in the pipeline and its worker, exactly as if it had been set directly; no code of the page runs per row, so a million rows filter as fast as with the built-in panel. `model` is the state of your controls, kept as JSON next to it and never interpreted by the grid.
+- The whole entry is data. It round-trips through `view`, and a grid without the component (the switch off, the name not registered, a document, the server) shows **the same rows**, with the built-in panel showing `filter`. `ae-grid-rows-request`, the filter row and the header's description of its filter see `filter`.
+- Context: `columnId`, `column: { id, header, type }`, `model` (the model of the column's custom filter of this name, else `null`), `filter` (the built-in filter in effect, also when it was set elsewhere, else `null`), `apply(model, filter)`, `clear()` and `close()`. `update` is called when the column's filter changes while the panel is open.
+- A custom filter without a valid `filter`, with one that is itself custom, or with a model that is not bounded JSON is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot read. A custom filter is a column filter: it cannot be a condition of a compound or a leaf of the [advanced filter](#advanced-filter).
+- The element is `part="filter-custom"` under the panel's title. Focus goes to its first focusable element when the panel opens; Escape closes the popup and returns the focus to the header, as always. The [filter row](#filter-row) shows a custom filter in words and opens the panel to edit it.
+- What cannot be said with the built-in filters cannot be a custom filter: there is no hook that tests a row.
+
+### Header content
+
+`headerCell: { kind: 'custom', name }` draws in place of the header text. The header cell stays the grid's: its `columnheader` role and name (the `header` text), `aria-sort`, click and Enter to sort, the menu button, the filter mark, the resize handle, dragging to reorder, and its keyboard.
+
+- Context: `columnId`, `header`, `sort` (`{ direction, order, count }` with `order` counting from 1, or `null`), `filtered`, `width`, and the actions `setSort(direction, additive?)` (`null` removes the column from the sort), `openMenu()` and `openFilter()`. `update` is called when any of the values changes.
+- The element is a `span` with `part="header-custom"`, the first child of the header cell; the built-in label is hidden while it is shown. Focusable elements inside it are taken out of the Tab order when it is created and after every `update` (the grid is one tab stop, and the header cell is what the arrow keys reach): give every pointer action a keyboard way through the header itself, for example by calling `setSort` from a button whose effect Enter on the header already has.
+- Headers are windowed like cells: the component of a column that scrolls out of sight is destroyed, and created again when it is back. Keep `create` small.
+- Group headers of [column groups](#column-groups), the grid's own columns (row numbers, the checkbox) and the generated columns of a [pivot](#pivot) have no header component.
+
+### Tool panels
+
+An entry `{ kind: 'custom', name, id?, label?, params? }` in `sideBar.panels` adds a tab to the [side bar](#side-bar-and-tool-panels). `id` is what `sideBar.open` and `view.sideBar.open` call the panel (default: the name; `columns`, `filters` and an id used twice are refused), `label` is the tab's text (default: the name).
+
+```js
+grid.allowCustomToolPanels = true;
+grid.sideBar = { panels: ['columns', { kind: 'custom', name: 'audit', label: 'Audit' }], open: 'audit' };
+```
+
+- The tab belongs to the grid's tab list (arrows, Home, End, Enter or Space); the component fills the tab panel (`part="side-custom"` inside `role="tabpanel"`, named by its tab). Escape inside the panel returns to the tab.
+- Context: `id` and `close()` (closes the panel; the focus goes to its tab). `update` is called when the panel is shown and whenever the grid's sort, filters, grouping or columns change while it is open: read what you show from `context.grid`.
+- A panel whose component cannot run has no tab. A view that says such a panel is open keeps saying so (`view.sideBar.open`), and no panel is open.
+
+### Status items
+
+`statusItems` puts components into the [status bar](#status-bar) (`statusBar` must be on): `align: 'start'` before the row counts, `'end'` (the default) after the numbers. At most 20.
+
+```js
+grid.statusBar = true;
+grid.allowCustomStatusItems = true;
+grid.statusItems = [{ kind: 'custom', name: 'last-sync', align: 'end' }];
+```
+
+- Context: `status`, what `ae-grid-status-change` reports (`{ rowCount, filteredRowCount, selectedCount, range }`). `update` is called when it changes.
+- The bar's own numbers stay out of the accessibility tree (they are announced). Custom items are in it: each side is a row with one cell (`part="status-items"`, named by the message `statusItemsLabel`) holding the items (`part="status-item status-custom"`, `data-item` is the name).
+- Controls inside the items of a side form one stop in the Tab order: ArrowLeft / ArrowRight (mirrored right to left), Home and End move between them, and Escape returns to the active cell.
+
+### Menu item content
+
+A custom item of the [cell context menu](#cell-context-menu) may carry `content: { kind: 'custom', name, params? }`: the component draws inside the item in place of its label text.
+
+- The item stays a `menuitem` named by its `label`, reached with the arrow keys and chosen with Enter or a click, which fires `ae-grid-context-menu-action` as for any custom item. Elements inside the content are out of the Tab order.
+- Context: `id`, `label`, `disabled`, `target` (the cell, as `ae-grid-context-menu` reports it: `rowIndex`, `rowId`, `columnId`, `value`, `ranges`, …), `choose()` (as Enter; does nothing on a disabled item) and `close()` (closes the menu without choosing; the focus returns to the cell).
+- The component is created when the menu (or the submenu the item is in) opens and destroyed when it closes. The element is `part="menu-custom"`.
+
+### Overlays
+
+`overlays` replaces what the grid shows while `loading` is set and when there are no rows:
+
+```js
+grid.allowCustomOverlays = true;
+grid.overlays = { loading: { kind: 'custom', name: 'skeleton' }, empty: { kind: 'custom', name: 'no-orders' } };
+```
+
+- Context: `state` (`'loading'` or `'empty'`), `totalRowCount` and `filtered` (whether a filter is why there are no rows). `update` is called when they change.
+- The component's element (`part="overlay-custom"`) is in a row of the grid with one cell, so what it says is in the accessibility tree. The built-in overlay (and the `loading` / `empty` [slot](#slots)) is hidden while the component shows and is back when it cannot run.
+- The empty component is created once the rows are settled and kept while they are worked out again, so it does not flicker while a filter is typed.
+
 ## Localisation
 
 Every text the grid shows or announces comes from one table: menu items, filter panels and the filter row, validation messages, tooltips of controls, status texts and what the live region says. `grid.messages` overrides entries of it:
@@ -2140,6 +2320,7 @@ grid.messages = {
 | `editTooManyToClear` | `Too many cells are selected to clear at once; the limit is {max}` |
 | `editReadOnly` | `The cell is read-only` |
 | `editInvalid` | `{column}: {message}. Press Escape to discard the change.` |
+| `editCustomInvalid` | `The editor returned a value this cell cannot hold` |
 | `editNotChanged` | `{column}: the value could not be changed` |
 | `editAbandoned` | `{column}: editing ended because the cell is no longer shown` |
 | `editUndo` | `Undo: {cells} restored` |
@@ -2401,6 +2582,7 @@ grid.messages = {
 | `sideFilterCount` | `{count} columns filtered` |
 | `sideFilterCount#one` | `{count} column filtered` |
 | `sideFilterActive` | `{column}, filtered: {filter}` |
+| `statusItemsLabel` | `Status bar items` |
 | `sideFiltersCleared` | `All column filters cleared` |
 | **Calculated columns** | |
 | `formulaSyntax` | `The formula cannot be read` |
@@ -2643,6 +2825,8 @@ Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a 
 
 Cell renderers: `cell-link`, `cell-badge`, `cell-progress` (with `cell-progress-track` and `cell-progress-bar`), `cell-rating`, `cell-boolean`, `cell-image`, `cell-sparkline`, `cell-button`, `cell-custom`.
 
+[Components](#components): `editor-custom`, `filter-custom`, `header-custom`, `side-custom`, `status-items`, `status-custom` (next to `status-item`), `menu-custom`, `overlay-custom`.
+
 Richer editors: `editor-popup` (with `editor-listbox-popup` or `editor-calendar`), `editor-listbox`, `editor-option`, `editor-option-group`, `editor-list-status`, `editor-chips`, `editor-chip`, `editor-spin`, `editor-spin-button`, `editor-calendar-button`, `calendar-title`, `calendar-nav`, `calendar-day`.
 Advanced filter: `chrome` (the row that holds the bar and the side bar), `advanced-filter-bar`, `advanced-filter-input`, `advanced-filter-summary`, `advanced-filter-popup` (the builder dialog, also `popup`), `advanced-filter-builder`.
 
@@ -2773,6 +2957,7 @@ A model can write a whole grid as data. `@aetherui-kit/agent` validates and rend
 
 - **Limits.** A model-written grid may inline at most 200 columns, 5,000 rows and 100,000 cell values, 8 group levels, 1,000 toggled groups, 64 ranges and 200 options per select editor; the application can assign more rows itself. Every limit is at or below what the grid accepts. The limits of the newer features (pivot fields and generated columns, column groups, pinned rows, detail fields and heights, conditional rules, compound conditions, `flex`, textarea rows) are exactly the grid's, so a document is rejected where the grid alone would clamp or drop with a warning.
 - **Not in a document.** `remote` and `messages` are for the application to set: server-side rows need code in the page, and the grid's own labels are not a model's to write. `allowCustomCells`, `cell.kind: 'custom'` and `editor.asyncOptions` need code in the page as well, and `editor.multiple` would put a list into a cell, where a document has text, numbers, booleans and null. The nested grid of `detail` (`field`, `columns`, `rowId`) is left out as well: it is created with default copy options, so the formula guard below would not reach it. A document gets `detail: { template: 'keyValue', fields }`.
+- **Components.** The seven `allowCustom…` switches and the `AeGrid.register…` methods are for the page only and can never be in a document. The keys that name a component (`editor.kind: 'custom'`, `headerCell`, `filterPanel`, a `custom` filter, custom entries of `sideBar.panels`, `statusItems`, `overlays`, a menu item's `content`) are not in the document contract either; a grid that is given them without the switches shows its built-in behaviour.
 - **One thing at a time.** A document may not set `pivot` (or `view.pivot`) together with `group`, `tree` or `columnGroups`, or `detail` together with `tree`.
 - **Column ids.** Ids must be unique, and when the document has `columns`, every id used by a sort, filter, group, range or view must be one of them. (The grid alone ignores unknown ids with a warning.) Ids that start with `ae-grid:` or `pivot:` are reserved for the grid's own columns and rejected; the grid alone drops a column that uses one of its own ids. A sort, a range and the column state of a view may name the generated columns of a pivot.
 - **`view` and separate properties.** A document may set `view` and, next to it, a separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot` or `aggregates`: the renderer assigns the view first and the separate property after it. Only the same thing in both places is rejected, such as `view.sort` together with `sort`.
@@ -2789,11 +2974,11 @@ The contract is `agent-contract.mjs` in this package's repository folder; see th
 
 ## TypeScript
 
-The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, `AeGridContextMenu`, `AeGridContextMenuItem`, `AeGridContextMenuCustomItem`, `AeGridContextMenuSubmenu`, `AeGridContextMenuBuiltIn`, `AeGridFind`, `AeGridNote`, `AeGridRemote`, `AeGridRowsResponse`, `AeGridFilterValuesResponse`, `AeGridDetail`, `AeGridDetailField`, `AeGridPinnedRow`, `AeGridPinnedRows`, and one `…EventDetail` type per event.
+The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, `AeGridContextMenu`, `AeGridContextMenuItem`, `AeGridContextMenuCustomItem`, `AeGridContextMenuSubmenu`, `AeGridContextMenuBuiltIn`, `AeGridFind`, `AeGridNote`, `AeGridRemote`, `AeGridRowsResponse`, `AeGridFilterValuesResponse`, `AeGridDetail`, `AeGridDetailField`, `AeGridPinnedRow`, `AeGridPinnedRows`, `AeGridComponentRef`, `AeGridComponent`, `AeGridComponentContext`, `AeGridEditorComponent`, `AeGridEditorContext`, `AeGridFilterContext`, `AeGridHeaderContext`, `AeGridToolPanelContext`, `AeGridStatusItemContext`, `AeGridMenuItemContext`, `AeGridOverlayContext`, `AeGridCustomFilter`, `AeGridBuiltInFilter`, `AeGridSideBarCustomPanel`, `AeGridStatusItem`, `AeGridOverlays`, and one `…EventDetail` type per event.
 
 ## Not yet supported
 
-Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
+Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, and pinning rows from the UI. Of [components](#components): a filter component that tests rows with code of its own (it names a built-in filter instead), components for the headers of column groups and of pivot columns and for the cells of the filter row, an editor that opens outside its cell (a component may open a popover of its own), and custom content for the grid's built-in menu items and for the column menu. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
 
 ## Not supported together
 
