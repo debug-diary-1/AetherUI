@@ -3,6 +3,7 @@ import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { pivotLayer } from './pivot.js';
+import { statusBarLayer } from './status-bar.js';
 import { rangesLayer } from './ranges.js';
 
 /**
@@ -44,6 +45,9 @@ import { rangesLayer } from './ranges.js';
  *    rows above the column headers, and with them the number of header rows) also runs before the
  *    layers that read row indices from the DOM.
  *
+ * 5. `statusBarLayer` claims no keys and no presses and transforms nothing. It is last so that its
+ *    `afterPaint` reads the ranges and the view after every other layer has settled them.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
@@ -54,4 +58,5 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
+  statusBarLayer, // the status bar: last, it claims nothing and reads what the others left
 ];

@@ -476,6 +476,12 @@ export const gridStyles = css`
 
   /* ---- end grouping slice ---- */
 
+  /* ---- aggregates slice: a tree row with children shows the aggregate of its subtree ---- */
+
+  .cell[data-rollup] {
+    font-weight: var(--ae-grid-rollup-font-weight, 600);
+  }
+
   /* ---- aggregates slice: the total row stays at the bottom edge of the viewport. It is the one
      row in the flow, after a spacer as tall as the rows before it, and sticky from there. ---- */
 
@@ -514,6 +520,54 @@ export const gridStyles = css`
   }
 
   /* ---- end pivot slice ---- */
+
+  /* ---- status bar slice: a bar under the viewport; the viewport gives up the height ---- */
+
+  .base.has-status-bar {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .base.has-status-bar > .viewport {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+
+  .base.has-status-bar > .overlay {
+    bottom: var(--ae-grid-status-bar-height, 2rem);
+  }
+
+  .status-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    box-sizing: border-box;
+    height: var(--ae-grid-status-bar-height, 2rem);
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: hidden;
+    border-top: 1px solid var(--ae-grid-status-bar-border-color, var(--_border));
+    background: var(--ae-grid-status-bar-bg, var(--_bg));
+    color: var(--ae-grid-status-bar-fg, var(--_fg));
+    font-size: var(--ae-grid-status-bar-font-size, 0.8125rem);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .status-counts,
+  .status-range {
+    display: flex;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .status-label {
+    opacity: 0.75;
+  }
+
+  /* ---- end status bar slice ---- */
 
   /* --- cell editing: one editor element, placed inside the cell being edited */
 
@@ -798,6 +852,29 @@ export const gridStyles = css`
 
   .menu-item[aria-checked='true'] .menu-check::before {
     content: '✓';
+  }
+
+  /* Aggregates slice: a submenu opens under its item, indented. */
+  .menu-arrow {
+    margin-inline-start: auto;
+    padding-inline-start: 0.75rem;
+  }
+
+  .menu-arrow::before {
+    content: '▸';
+  }
+
+  .menu-item[aria-expanded='true'] .menu-arrow::before {
+    content: '▾';
+  }
+
+  .menu-submenu {
+    margin-inline-start: 1rem;
+    border-inline-start: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+  }
+
+  .menu-submenu[hidden] {
+    display: none;
   }
 
   .menu-separator {

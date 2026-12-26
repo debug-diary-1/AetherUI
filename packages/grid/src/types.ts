@@ -289,7 +289,16 @@ export interface AeGridGroupInfo {
 /** Tree data: each row names its parent row. */
 export interface AeGridTree {
   /** Field holding the id (`rowId` value, or the index without `rowId`) of the row's parent. */
-  parentField: string;
+  parentField?: string;
+  /**
+   * Aggregates slice: field holding the row's own path from the top of the tree, as an array of
+   * segments (`['docs', 'api', 'grid.md']`) or as one string with `pathDelimiter` between the
+   * segments (`'docs/api/grid.md'`). A row is the child of the row whose path is the longest
+   * proper prefix of its own. Used when `parentField` is not set.
+   */
+  pathField?: string;
+  /** Delimiter of a path given as a string: 1 to 8 characters, default `"/"`. */
+  pathDelimiter?: string;
 }
 
 /** Where a data row is in the tree, as reported by `getRow()` while `tree` is set. */
@@ -301,6 +310,11 @@ export interface AeGridTreeInfo {
   /** All rows below this one after filtering. */
   descendantCount: number;
   expanded: boolean;
+  /**
+   * Aggregates slice: for a row with children, the aggregates of the columns that have one,
+   * computed over the row and every row below it (after filtering), by column id.
+   */
+  aggregates?: Record<string, AeGridAggregateValue>;
   /** Id of the parent row, or `null` for a root. */
   parentId: AeGridRowId | null;
 }
@@ -470,6 +484,11 @@ export interface AeGridView {
    * `columnWidths`, `pinned` and `hidden` name the generated columns.
    */
   pivot?: AeGridPivot;
+  /**
+   * Aggregates slice: aggregates chosen for columns on top of their definitions, by column id
+   * (`null`: no aggregate). Present only when a column differs from its definition.
+   */
+  aggregates?: Record<string, AeGridAggregate | null>;
 }
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
@@ -804,4 +823,32 @@ export interface AeGridApplyEditsResult {
   applied: number;
   /** Edits that were not written (at most the first 1,000 are listed). */
   rejected: AeGridRejectedEdit[];
+}
+
+// ---------------------------------------------------------------- status bar slice
+
+/** The numbers among the selected cells, as the status bar shows them. */
+export interface AeGridRangeStats {
+  /** Cells in the selected ranges; a cell in several ranges counts once per range here. */
+  cellCount: number;
+  /** Cells that hold a finite number (each counted once). */
+  count: number;
+  /** `null` when `count` is 0. */
+  sum: number | null;
+  avg: number | null;
+  min: number | null;
+  max: number | null;
+  /** Whether the selection was larger than 2,000,000 cells and the rest was left out. */
+  truncated: boolean;
+}
+
+/** Detail of `ae-grid-status-change`: what the status bar shows. */
+export interface AeGridStatusEventDetail {
+  /** Rows in `data`. */
+  rowCount: number;
+  /** Rows that pass the filters. */
+  filteredRowCount: number;
+  selectedCount: number;
+  /** `null` while no cells are selected. */
+  range: AeGridRangeStats | null;
 }

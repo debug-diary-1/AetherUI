@@ -65,6 +65,32 @@ export function toBooleanKey(value: unknown): number {
   return NaN;
 }
 
+/** Aggregates slice: the delimiter of the path a tree's key column reads (see `buildTree`). */
+const pathDelimiters = new WeakMap<Col, string>();
+const PATH_SEPARATOR = '\u001f';
+const MAX_PATH_SEGMENTS = 64;
+const MAX_PATH_SEGMENT_LENGTH = 500;
+
+/**
+ * Aggregates slice: the path of a tree row as its segments joined by U+001F, or null when the
+ * value is not a path. A path is an array of strings or numbers, or one string with `delimiter`
+ * between the segments; empty segments are dropped, long paths and segments are cut.
+ */
+export function toPathKey(value: unknown, delimiter: string): string | null {
+  let parts: unknown[];
+  if (typeof value === 'string') parts = value.length > 100_000 ? [] : value.split(delimiter);
+  else if (Array.isArray(value)) parts = value;
+  else return null;
+  const segments: string[] = [];
+  for (let i = 0; i < parts.length && segments.length < MAX_PATH_SEGMENTS; i++) {
+    const part = parts[i];
+    if (typeof part !== 'string' && typeof part !== 'number' && typeof part !== 'bigint') continue;
+    const text = String(part).split(PATH_SEPARATOR).join(' ').slice(0, MAX_PATH_SEGMENT_LENGTH);
+    if (text !== '') segments.push(text);
+  }
+  return segments.length > 0 ? segments.join(PATH_SEPARATOR) : null;
+}
+
 export function toStringKey(value: unknown): string | null {
   switch (typeof value) {
     case 'string':
@@ -394,6 +420,17 @@ export class Pipeline {
     if (col.type === 'text') {
       // Filled front to back, so the array never has holes.
       const data: Array<string | null> = [];
+      // Aggregates slice: the path of a tree row, reduced to its segments.
+      const delimiter = pathDelimiters.get(col);
+      if (delimiter !== undefined) {
+        return {
+          key: { kind: 's', type: 'text', data },
+          pending: n > 0,
+          fill: (from, to) => {
+            for (let i = from; i < to; i++) data[i] = toPathKey(source.value(i, col), delimiter);
+          },
+        };
+      }
       return {
         key: { kind: 's', type: 'text', data },
         pending: n > 0,
@@ -672,7 +709,17 @@ export class Pipeline {
   }
 
   /** Translate a tree-data query: the parent ids (and the row ids they refer to) become key columns. */
-  private buildTree(parentField: string, needed: Map<string, Col>): CoreRequest['tree'] {
+  private buildTree(
+    tree: NonNullable<PipelineQuery['tree']>,
+    needed: Map<string, Col>,
+  ): CoreRequest['tree'] {
+    const parentField = tree.pathField ?? tree.parentField;
+    // Aggregates slice: roll-ups over the subtree of every row with children.
+    const aggs = tree.aggregates?.length
+      ? this.buildGroup({ levels: [], aggregates: tree.aggregates, items: [] }, needed).aggs.map(
+          (agg) => ({ ...agg, blank: true }),
+        )
+      : undefined;
     const source = this.source as RowSource;
     const idField = source.idField ?? '';
     const typed = (field: string) => {
@@ -680,9 +727,10 @@ export class Pipeline {
       return ArrayBuffer.isView(stored) && !isBigArray(stored) && !(stored instanceof DataView);
     };
     // Typed arrays are compared as numbers without copying; anything else by its text.
-    const type = typed(parentField) && (!idField || typed(idField)) ? 'number' : 'text';
-    const column = (field: string): Col => ({
-      id: `ae-grid:tree:${field}`,
+    const type =
+      !tree.pathField && typed(parentField) && (!idField || typed(idField)) ? 'number' : 'text';
+    const column = (field: string, id = `ae-grid:tree:${field}`): Col => ({
+      id,
       field,
       path: field.includes('.') ? field.split('.') : null,
       header: '',
@@ -704,12 +752,24 @@ export class Pipeline {
       editor: defaultEditor(type),
       readOnlyField: null,
     });
+    if (tree.pathField) {
+      // Aggregates slice: the key of a row is its path; the delimiter is part of the key
+      // column's identity, so another delimiter reads the paths again.
+      const delimiter = tree.pathDelimiter ?? '/';
+      const path = column(
+        parentField,
+        `ae-grid:tree-path:${JSON.stringify(delimiter)}:${parentField}`,
+      );
+      pathDelimiters.set(path, delimiter);
+      needed.set(keyId(path), path);
+      return { parent: keyId(path), id: null, path: true, aggs };
+    }
     const parent = column(parentField);
     needed.set(keyId(parent), parent);
-    if (!idField) return { parent: keyId(parent), id: null };
+    if (!idField) return { parent: keyId(parent), id: null, aggs };
     const id = column(idField);
     needed.set(keyId(id), id);
-    return { parent: keyId(parent), id: keyId(id) };
+    return { parent: keyId(parent), id: keyId(id), aggs };
   }
 
   // ---------------------------------------------------------------- pivot slice
@@ -866,7 +926,7 @@ export class Pipeline {
     // Pivot slice: pivoting takes precedence over tree data and grouping.
     if (query.pivot) request.pivot = this.buildPivot(query.pivot, needed);
     // Grouping slice
-    else if (query.tree) request.tree = this.buildTree(query.tree.parentField, needed);
+    else if (query.tree) request.tree = this.buildTree(query.tree, needed);
     else if (query.group) request.group = this.buildGroup(query.group, needed);
     return { request, needed, none };
   }
@@ -1125,7 +1185,13 @@ export class Pipeline {
     const { request, needed, none } = this.build(query);
     this.lastNeeded = new Set(needed.keys());
     // Grouping slice: what the result's group structure answers (a tree has no levels).
-    const group = query.pivot ? undefined : query.tree ? NO_GROUPS : query.group;
+    const group = query.pivot
+      ? undefined
+      : query.tree
+        ? query.tree.aggregates?.length
+          ? { levels: [], aggregates: query.tree.aggregates, items: [] }
+          : NO_GROUPS
+        : query.group;
     const pivot = query.pivot;
     if (none) {
       // A filter that cannot be evaluated matches nothing. Grouped and tree views still get

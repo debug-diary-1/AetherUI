@@ -164,7 +164,14 @@ export interface PipelineQuery {
   /** Grouping slice: set by the grouping layer in `extendQuery`. */
   group?: GroupQuery;
   /** Grouping slice: tree data, the field holding each row's parent id. Takes precedence over `group`. */
-  tree?: { parentField: string };
+  tree?: {
+    parentField: string;
+    /** Aggregates slice: the row's path instead of its parent (`parentField` is then `''`). */
+    pathField?: string;
+    pathDelimiter?: string;
+    /** Aggregates slice: computed for every row with children over the rows of its subtree. */
+    aggregates?: AggregateSpec[];
+  };
   /** Pivot slice: set by the pivot layer in `extendQuery`. Takes precedence over `tree` and `group`. */
   pivot?: PivotQuery;
 }
@@ -441,6 +448,10 @@ export interface GridHost {
   setFilters(filters: AeGridFilters, source: AeGridChangeSource): void;
   /** Change the group levels (`group` of the element); events and view state follow. */
   setGroup(group: AeGridGroupItem[], source: AeGridChangeSource): void;
+  /** Status bar slice: bumps when cell values or texts may have changed (data, edits, formats). */
+  readonly contentVersion: number;
+  /** Aggregates slice: choose the aggregate of a column (`null`: none), as `grid.aggregates` does. */
+  setAggregate(columnId: string, fn: AeGridAggregate | null, source: AeGridChangeSource): void;
   /** Column order, widths, pins and hidden columns. */
   columnState(): ColumnState;
   /** Replace column order, widths, pins and hidden columns; a view-change event follows. */

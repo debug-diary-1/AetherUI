@@ -49,6 +49,9 @@ export const MAX_TOGGLED = 2000;
 const MAX_KEY_TEXT = 500;
 /** Narrowest the label of a group row gets when aggregates follow it. */
 const MIN_LEAD_WIDTH = 160;
+/** Aggregates slice: what a value keeps of a column it shares with the label, and the label's least. */
+const SHARED_VALUE_WIDTH = 120;
+const MIN_SHARED_LEAD = 40;
 const NONE = 0xffffffff;
 /** CSS pixels in front of a tree cell's text that take a press as "toggle". */
 const TREE_TOGGLE_WIDTH = 26;
@@ -690,6 +693,8 @@ export function groupingLayer(): GroupingLayer {
     pinEnd.className = 'group-pin group-pin-end';
     const layout = state.layout;
     let firstX = Infinity;
+    let firstValue: HTMLElement | null = null;
+    let firstEnd = 0;
     for (const laid of layout.cols) {
       const fn = laid.col.aggregate;
       if (!fn) continue;
@@ -703,8 +708,12 @@ export function groupingLayer(): GroupingLayer {
           : laid.region === 1
             ? layout.leftWidth + laid.x
             : layout.leftWidth + layout.centerWidth + laid.x;
-      firstX = Math.min(firstX, x);
       const value = element('span', 'group-value');
+      if (x < firstX) {
+        firstX = x;
+        firstValue = value;
+        firstEnd = x + laid.width;
+      }
       value.setAttribute('data-column-id', laid.col.id);
       value.style.cssText =
         laid.region === 2
@@ -721,7 +730,19 @@ export function groupingLayer(): GroupingLayer {
     }
     if (pinStart.firstChild) children.unshift(pinStart);
     if (pinEnd.firstChild) children.push(pinEnd);
-    lead.style.maxWidth = firstX === Infinity ? '' : `${Math.max(MIN_LEAD_WIDTH, firstX)}px`;
+    // Aggregates slice: the label never covers a value. Up to the first value's column the label
+    // has the row to itself; when that column starts under the label (it is the first column, or
+    // close to it), the two share it: the value keeps the end of the column, to the size of a
+    // number, and the label is cut short in front of it.
+    let leadWidth = firstX === Infinity ? Infinity : Math.max(MIN_LEAD_WIDTH, firstX);
+    if (firstValue && firstX < leadWidth) {
+      const room = Math.min(SHARED_VALUE_WIDTH, Math.max(0, (firstEnd - firstX) * 0.6));
+      leadWidth = Math.max(MIN_SHARED_LEAD, firstEnd - room);
+      const style = (firstValue as HTMLElement).style;
+      style.paddingInlineStart = `${Math.max(0, leadWidth - firstX)}px`;
+      style.textAlign = 'end';
+    }
+    lead.style.maxWidth = leadWidth === Infinity ? '' : `${leadWidth}px`;
     cell.replaceChildren(...children);
   }
 
@@ -777,6 +798,7 @@ export function groupingLayer(): GroupingLayer {
     const treeSeen = new Set<HTMLElement>();
     const pin = syncPinned(d);
     let pinSeen = false;
+    const rollSeen = new Set<HTMLElement>();
     if (!d) {
       for (const row of decorated) undecorate(row);
       decorated.clear();
@@ -807,6 +829,19 @@ export function groupingLayer(): GroupingLayer {
               if (!cell.classList.contains('tree-cell')) cell.classList.add('tree-cell');
               if (cell.getAttribute('data-tree') !== value) cell.setAttribute('data-tree', value);
               treeSeen.add(cell);
+            }
+            // Aggregates slice: a row with children shows the aggregates of its subtree in the
+            // columns that have one. Like the tree cell, checked on every paint.
+            if (state !== 'leaf' && d.aggs.length > 0 && !d.paths) {
+              for (let a = 0; a < d.query.aggregates.length; a++) {
+                const rolled = h.cellElement(i, d.query.aggregates[a].col.id);
+                // A cell that is being edited holds its editor, not text.
+                if (!rolled || rolled.firstElementChild) continue;
+                const text = aggregateText(d, a, g, h);
+                if (rolled.textContent !== text) rolled.textContent = text;
+                if (!rolled.hasAttribute('data-rollup')) rolled.setAttribute('data-rollup', '');
+                rollSeen.add(rolled);
+              }
             }
           } else if (locOffset === 0) {
             kind = ROW_GROUP;
@@ -858,6 +893,19 @@ export function groupingLayer(): GroupingLayer {
         }
         if (parts[0] === 'data') row.style.removeProperty('--_level');
         else row.style.setProperty('--_level', parts[1]);
+      }
+    }
+    // Aggregates slice: cells that showed a roll-up and now belong to a row without one get
+    // their own text back.
+    for (const cell of h.body.querySelectorAll<HTMLElement>('[data-rollup]')) {
+      if (rollSeen.has(cell)) continue;
+      cell.removeAttribute('data-rollup');
+      const rowEl = cell.parentElement as HTMLElement;
+      const at = Number(rowEl.getAttribute('aria-rowindex')) - 1 - h.headerRows;
+      const laid = h.layout.byId.get(cell.getAttribute('data-column-id') ?? '');
+      const source = h.view.sourceAt(at);
+      if (laid && source >= 0 && !cell.firstElementChild) {
+        cell.textContent = h.text(source, laid.col);
       }
     }
     if (!pinSeen && pinSpacer) {
@@ -948,16 +996,22 @@ export function groupingLayer(): GroupingLayer {
         if (signature !== undefined && signature !== next) toggled.clear();
       }
       signature = next;
-      if (tree) {
-        if (cols.length > 0) warn('group is ignored while tree is set');
-        query.tree = { parentField: tree.parentField };
-        return;
-      }
-      if (cols.length === 0 && !grandTotal) return;
       const aggregates: AggregateSpec[] = [];
       for (const col of columns.all) {
         if (col.aggregate && !col.special) aggregates.push({ col, fn: col.aggregate });
       }
+      if (tree) {
+        if (cols.length > 0) warn('group is ignored while tree is set');
+        // Aggregates slice: rows with children show the aggregates of their subtree.
+        query.tree = {
+          parentField: tree.parentField ?? '',
+          pathField: tree.pathField,
+          pathDelimiter: tree.pathDelimiter,
+          aggregates,
+        };
+        return;
+      }
+      if (cols.length === 0 && !grandTotal) return;
       const levels: GroupLevelSpec[] = cols.map((col, k) => {
         const item = items[k];
         const sorted = query.sort.find((entry) => entry.col.id === col.id);
@@ -1225,15 +1279,24 @@ export function groupingLayer(): GroupingLayer {
     },
 
     get tree() {
-      return tree ? { parentField: tree.parentField } : null;
+      return tree ? { ...tree } : null;
     },
 
     setTree(input) {
       let next: AeGridTree | null = null;
       if (isObject(input) && typeof input.parentField === 'string' && input.parentField !== '') {
         next = { parentField: input.parentField.slice(0, 200) };
+      } else if (isObject(input) && typeof input.pathField === 'string' && input.pathField !== '') {
+        // Aggregates slice: rows that give their own path.
+        next = { pathField: input.pathField.slice(0, 200) };
+        const delimiter = input.pathDelimiter;
+        if (typeof delimiter === 'string' && delimiter.length >= 1 && delimiter.length <= 8) {
+          if (delimiter !== '/') next.pathDelimiter = delimiter;
+        } else if (delimiter !== undefined && delimiter !== null) {
+          warn('tree.pathDelimiter must be a string of 1 to 8 characters; using "/"');
+        }
       } else if (input !== null && input !== undefined) {
-        warn('tree must be { parentField: "<field>" } and was ignored');
+        warn('tree must be { parentField: "<field>" } or { pathField: "<field>" } and was ignored');
       }
       // Rows are identified differently in a tree: what was remembered for the groups or the
       // tree on display no longer applies. Before anything is on display (a saved view assigned
@@ -1263,6 +1326,10 @@ export function groupingLayer(): GroupingLayer {
         descendantCount: d.size[node] - 1,
         expanded: d.childCount[node] > 0 && open[node] === 1,
         parentId: parent < 0 ? null : d.source.rowId(rowAt(d, parent)),
+        // Aggregates slice
+        ...(d.childCount[node] > 0 && d.aggs.length > 0 && !d.paths
+          ? { aggregates: aggregatesOf(d, node) }
+          : null),
       };
     },
   };

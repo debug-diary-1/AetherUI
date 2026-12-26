@@ -92,6 +92,13 @@ export interface CoreTreeRequest {
   parent: string;
   /** Key column with each row's id, or null when a row's id is its index. */
   id: string | null;
+  /**
+   * Aggregates slice: `parent` holds each row's own path (segments joined by U+001F) instead of
+   * its parent's id; a row's parent is the row with the longest proper prefix of its path.
+   */
+  path?: boolean;
+  /** Aggregates slice: computed for every row with children over the rows of its subtree. */
+  aggs?: CoreAggregate[];
 }
 
 /**
@@ -1562,7 +1569,7 @@ export function pipelineCore(): PipelineCore {
     const spec = request.tree as CoreTreeRequest;
     const n = request.rowCount;
     const col = store[spec.parent];
-    const cacheKey = spec.id === null ? '' : spec.id;
+    const cacheKey = spec.path ? '\u001fpath' : spec.id === null ? '' : spec.id;
     if (col && col.parents && col.parentsFor === cacheKey && col.parents.length === n) {
       return col.parents;
     }
@@ -1570,7 +1577,30 @@ export function pipelineCore(): PipelineCore {
     parents.fill(-1);
     if (!col) return parents;
     const ids = spec.id === null ? null : store[spec.id];
-    if (!ids) {
+    if (spec.path) {
+      // Aggregates slice: rows name their own path. The first row with a path owns it.
+      const paths = col.data as ArrayLike<string | null>;
+      const rowOf = new Map<string, number>();
+      for (let i = 0; i < n; i++) {
+        const path = paths[i];
+        if (typeof path === 'string' && path !== '' && !rowOf.has(path)) rowOf.set(path, i);
+      }
+      for (let i = 0; i < n; i++) {
+        const path = paths[i];
+        if (typeof path !== 'string') continue;
+        for (
+          let cut = path.lastIndexOf('\u001f');
+          cut > 0;
+          cut = path.lastIndexOf('\u001f', cut - 1)
+        ) {
+          const p = rowOf.get(path.slice(0, cut));
+          if (p !== undefined && p !== i) {
+            parents[i] = p;
+            break;
+          }
+        }
+      }
+    } else if (!ids) {
       // A row's id is its index.
       for (let i = 0; i < n; i++) {
         const p = numAt(col, i);
@@ -1689,6 +1719,39 @@ export function pipelineCore(): PipelineCore {
       size[g]++;
       if (parent[g] >= 0) size[parent[g]] += size[g];
     }
+    // Aggregates slice: roll-ups. In pre-order the subtree of node g is the rows g .. g+size[g],
+    // so every row with children is aggregated from its own rows by the exact kernels (nothing is
+    // merged from rounded parts). The work is the sum of the subtree sizes: rows x depth. A tree
+    // deep enough to make that excessive gets no roll-ups rather than a long wait.
+    const treeSpec = request.tree as CoreTreeRequest;
+    let aggs: CoreAggValues[] = [];
+    if (treeSpec.aggs && treeSpec.aggs.length > 0 && m > 0) {
+      const span = new Uint32Array(m);
+      const starts = new Uint32Array(m);
+      let work = 0;
+      for (let g = 0; g < m; g++) {
+        starts[g] = g;
+        if (childCount[g] > 0) {
+          span[g] = size[g];
+          work += size[g];
+        }
+      }
+      if (work <= 64 * m + 1000000) {
+        const nodes = {
+          nodeCount: m,
+          level: level,
+          start: starts,
+          span: span,
+          rows: index,
+          rowCount: m,
+          sourceCount: n,
+          locale: request.locale,
+        };
+        aggs = treeSpec.aggs.map(function (agg) {
+          return aggregate(agg, -1, nodes);
+        });
+      }
+    }
     return {
       index: index,
       groups: {
@@ -1703,7 +1766,7 @@ export function pipelineCore(): PipelineCore {
         size: size,
         childCount: childCount,
         pos: pos,
-        aggs: [],
+        aggs: aggs,
       },
     };
   }
