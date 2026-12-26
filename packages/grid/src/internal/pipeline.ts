@@ -37,8 +37,13 @@ function keyId(col: Col): string {
   return `${col.type}|${col.field}`;
 }
 
+/**
+ * Id of the key column a number column with integers beyond 2^53 is ordered and compared by: its
+ * exact values (the `big|` column, see `bigKeyId`). The core ranks them itself, off the main
+ * thread; there is no separate rank column any more.
+ */
 function exactKeyId(col: Col): string {
-  return `exact|${col.field}`;
+  return `big|${col.field}`;
 }
 
 function maskKeyId(col: Col): string {
@@ -237,6 +242,8 @@ export class Pipeline {
   private edits = new Map<string, number>();
   /** Bumped whenever everything handed to the Worker so far is void (new source, Worker gone). */
   private epoch = 0;
+  /** Number columns being looked through for big integers, a slice at a time (see `scan`). */
+  private scans = new Map<string, Promise<boolean>>();
   /** Columns on their way to the Worker. */
   private uploads = new Map<string, Promise<boolean>>();
   private worker: Worker | null = null;
@@ -268,6 +275,7 @@ export class Pipeline {
     this.edits.clear();
     this.epoch++;
     this.uploads.clear();
+    this.scans.clear();
     this.local.reset();
     this.localCols.clear();
     this.workerCols.clear();
@@ -287,7 +295,9 @@ export class Pipeline {
 
   /** Cell editing: the keys behind an id changed; a hand-over that is under way starts over. */
   private edited(id: string): void {
-    if (this.uploads.has(id)) this.edits.set(id, (this.edits.get(id) ?? 0) + 1);
+    if (this.uploads.has(id) || this.scans.has(id)) {
+      this.edits.set(id, (this.edits.get(id) ?? 0) + 1);
+    }
   }
 
   /**
@@ -317,7 +327,7 @@ export class Pipeline {
     }
     // Exact ranks depend on every value of the column, exact values and exact filter masks are
     // read from the rows on the main thread: all three are rebuilt on demand.
-    const derived = [exactKeyId(col), bigKeyId(col)];
+    const derived = [bigKeyId(col)];
     for (const [id, mask] of this.masks) if (mask.field === col.field) derived.push(id);
     for (const id of derived) {
       if (this.lastNeeded.has(id)) affects = true;
@@ -527,65 +537,18 @@ export class Pipeline {
     };
   }
 
-  /**
-   * Exact sort keys for a number column that holds integers beyond 2^53: the rank of each value
-   * among the column's distinct values, compared as bigint and number without rounding.
-   */
-  private exactKeyColumn(col: Col): KeyColumn {
-    const id = exactKeyId(col);
-    let key = this.keys.get(id);
-    if (key) return key;
-    const source = this.source as RowSource;
-    const n = source.rowCount;
-    const values: Array<number | bigint | null> = [];
-    const ranks = new Map<number | bigint, number>();
-    const distinct: Array<number | bigint> = [];
-    for (let i = 0; i < n; i++) {
-      const raw = source.value(i, col);
-      const big = toBigInt(raw);
-      const number = big === null ? toNumber(raw) : NaN;
-      const value = big !== null ? big : number === number ? number : null;
-      values[i] = value;
-      if (value !== null && !ranks.has(value)) {
-        ranks.set(value, 0);
-        distinct.push(value);
-      }
-    }
-    distinct.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    let rank = 0;
-    for (let j = 0; j < distinct.length; j++) {
-      // 1 and 1n are different map keys but the same number: they share a rank.
-      if (j > 0 && distinct[j - 1] < distinct[j]) rank++;
-      ranks.set(distinct[j], rank);
-    }
-    const data = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const value = values[i];
-      data[i] = value === null ? NaN : (ranks.get(value) as number);
-    }
-    key = { kind: 'n', type: 'number', data };
-    this.keys.set(id, key);
-    return key;
-  }
-
   /** Start producing the key column behind an id. */
   private jobFor(id: string, col: Col): KeyJob {
     const done = this.keys.get(id);
     if (done) return { key: done, pending: false, fill: () => {} };
     if (id === maskKeyId(col)) return this.maskJob(id, col);
-    if (id === exactKeyId(col)) {
-      return { key: this.exactKeyColumn(col), pending: false, fill: () => {} };
-    }
-    // Grouping slice: the exact values of a big-integer column, for sums.
-    if (id === bigKeyId(col)) {
-      return { key: this.bigKeyColumn(col), pending: false, fill: () => {} };
-    }
+    // The exact values of a big-integer column: for sums, and for the core to rank.
+    if (id === bigKeyId(col)) return this.bigJob(col);
     return this.keyJob(col);
   }
 
   private columnFor(id: string, col: Col): KeyColumn {
     if (id === bigKeyId(col)) return this.bigKeyColumn(col);
-    if (id === exactKeyId(col)) return this.exactKeyColumn(col);
     if (id !== maskKeyId(col)) return this.keyColumn(col);
     let key = this.keys.get(id);
     if (!key) {
@@ -614,26 +577,46 @@ export class Pipeline {
 
   // ---------------------------------------------------------------- grouping slice
 
-  /** The exact values of a number column that holds big integers, so the core can sum them as BigInt. */
+  /**
+   * The exact values of a number column that holds big integers (bigint, number or null per
+   * row), so the core can sum them as BigInt and rank them for sorting, grouping, min, max and
+   * distinct counts. A BigInt array is used as it is; anything else is read a range of rows at
+   * a time, so a large column never blocks the main thread on its way to the Worker.
+   */
+  private bigJob(col: Col): KeyJob {
+    const source = this.source as RowSource;
+    const stored = source.column?.(col.field);
+    if (isBigArray(stored)) {
+      return {
+        key: { kind: 'b', type: 'number', data: stored as ArrayLike<unknown> },
+        pending: false,
+        fill: () => {},
+      };
+    }
+    // Filled front to back, so the array never has holes.
+    const data: Array<bigint | number | null> = [];
+    return {
+      key: { kind: 'b', type: 'number', data },
+      pending: source.rowCount > 0,
+      fill: (from, to) => {
+        for (let i = from; i < to; i++) {
+          const raw = source.value(i, col);
+          const big = toBigInt(raw);
+          const number = big === null ? toNumber(raw) : NaN;
+          data[i] = big !== null ? big : number === number ? number : null;
+        }
+      },
+    };
+  }
+
+  /** The exact values of a big-integer column, computed in one go and kept (small data). */
   private bigKeyColumn(col: Col): KeyColumn {
     const id = bigKeyId(col);
     let key = this.keys.get(id);
     if (key) return key;
-    const source = this.source as RowSource;
-    const stored = source.column?.(col.field);
-    if (isBigArray(stored)) {
-      key = { kind: 'b', type: 'number', data: stored as ArrayLike<unknown> };
-    } else {
-      const n = source.rowCount;
-      const data: Array<bigint | number | null> = Array.from({ length: n });
-      for (let i = 0; i < n; i++) {
-        const raw = source.value(i, col);
-        const big = toBigInt(raw);
-        const number = big === null ? toNumber(raw) : NaN;
-        data[i] = big !== null ? big : number === number ? number : null;
-      }
-      key = { kind: 'b', type: 'number', data };
-    }
+    const job = this.bigJob(col);
+    if (job.pending) job.fill(0, (this.source as RowSource).rowCount);
+    key = job.key;
     this.keys.set(id, key);
     return key;
   }
@@ -660,6 +643,7 @@ export class Pipeline {
         else if (spec.fn === 'min' || spec.fn === 'max' || spec.fn === 'countDistinct') {
           id = exactKeyId(spec.col);
         }
+        // (`exactKeyId` and `bigKeyId` name the same column: the core ranks the exact values.)
       }
       needed.set(id, spec.col);
       return { col: id, fn: spec.fn, collation: spec.col.collation };
@@ -971,7 +955,10 @@ export class Pipeline {
       this.epoch === epoch && this.worker === worker && this.masks.get(id) === mask;
     let job = this.jobFor(id, col);
     let key = job.key;
-    const text = key.kind === 's';
+    // Text, and big integers kept in a plain array, are posted a slice at a time: their
+    // structured clone is the expensive part. (`text` reads "goes over in parts".)
+    const text = key.kind === 's' || (key.kind === 'b' && Array.isArray(key.data));
+    const part = key.kind === 'b' ? 'b' : undefined;
     const n = (this.source as RowSource).rowCount;
     // Cell editing: cells of the column written while it is on its way make the rows already
     // sent stale, so the hand-over starts over with the keys as they are then.
@@ -985,8 +972,8 @@ export class Pipeline {
         const before = performance.now();
         if (job.pending) job.fill(at, to);
         if (text) {
-          const rows = (key.data as Array<string | null>).slice(at, to);
-          worker.postMessage({ t: 'part', id, n, at, rows });
+          const rows = (key.data as Array<unknown>).slice(at, to);
+          worker.postMessage({ t: 'part', id, n, at, rows, k: part });
         }
         at = to;
         const now = performance.now();
@@ -1007,7 +994,7 @@ export class Pipeline {
       }
       if (keyId(col) === id && col.type === 'number') this.scanned.add(id);
     }
-    if (n === 0 && text) worker.postMessage({ t: 'part', id, n, at: 0, rows: [] });
+    if (n === 0 && text) worker.postMessage({ t: 'part', id, n, at: 0, rows: [], k: part });
     // Structured clone copies the keys; the caller's buffers are never transferred away.
     if (!text) worker.postMessage({ t: 'col', id, col: key });
     this.workerCols.add(id);
@@ -1038,6 +1025,77 @@ export class Pipeline {
   }
 
   /**
+   * The number columns a query reads whose values have not been looked at yet. `build()` asks
+   * each whether it holds integers beyond 2^53 (`isBig`), which reads every row of the column.
+   */
+  private unscanned(query: PipelineQuery): Col[] {
+    const source = this.source as RowSource;
+    const out = new Map<string, Col>();
+    const add = (col: Col) => {
+      if (col.type !== 'number' || this.scanned.has(keyId(col))) return;
+      // A typed array answers at once.
+      if (ArrayBuffer.isView(source.column?.(col.field))) return;
+      out.set(keyId(col), col);
+    };
+    for (const spec of query.filters) if (spec.filter.kind === 'number') add(spec.col);
+    for (const item of query.sort) add(item.col);
+    if (query.group && !query.tree) {
+      for (const level of query.group.levels) add(level.col);
+      for (const spec of query.group.aggregates) add(spec.col);
+    }
+    return [...out.values()];
+  }
+
+  /**
+   * Reduce a number column to its keys a slice of rows at a time, noting on the way whether it
+   * holds integers beyond 2^53, so that `isBig()` never has to read a large column in one task.
+   * Resolves to false when the source was replaced meanwhile.
+   */
+  private scan(col: Col): Promise<boolean> {
+    const id = keyId(col);
+    let running = this.scans.get(id);
+    if (running) return running;
+    const source = this.source as RowSource;
+    const n = source.rowCount;
+    const work = async (): Promise<boolean> => {
+      const version = () => this.edits.get(id) ?? 0;
+      let seen = version();
+      let job = this.keyJob(col);
+      let size = 4096;
+      let started = performance.now();
+      for (let at = 0; at < n && job.pending;) {
+        const to = Math.min(n, at + size);
+        const before = performance.now();
+        job.fill(at, to);
+        at = to;
+        const now = performance.now();
+        if (now - before < SLICE_MS / 4) size = Math.min(size * 2, 1 << 17);
+        else if (now - before > SLICE_MS / 2) size = Math.max(size >> 1, 256);
+        if (now - started >= SLICE_MS && at < n) {
+          await pause();
+          if (this.source !== source) return false;
+          if (version() !== seen) {
+            // Cells of the column were edited: the keys read so far may be stale.
+            seen = version();
+            job = this.keyJob(col);
+            at = 0;
+          }
+          started = performance.now();
+        }
+      }
+      if (this.source !== source) return false;
+      if (!this.keys.has(id)) this.keys.set(id, job.key);
+      this.scanned.add(id);
+      return true;
+    };
+    running = work().finally(() => {
+      if (this.scans.get(id) === running) this.scans.delete(id);
+    });
+    this.scans.set(id, running);
+    return running;
+  }
+
+  /**
    * Compute the view for a query. Returns the view directly when it was computed synchronously,
    * otherwise a promise that resolves to the view, or to null if a newer request replaced it.
    */
@@ -1045,6 +1103,22 @@ export class Pipeline {
     this.cancel();
     const source = this.source;
     if (!source) return new IndexView(null, 0);
+    // Large data: columns that have to be read before the request can even be put together are
+    // read in slices first. (Without a Worker everything runs here anyway.)
+    const large = source.rowCount >= WORKER_ROW_THRESHOLD && this.ensureWorker() !== null;
+    const pending = large ? this.unscanned(query) : [];
+    if (pending.length === 0) return this.start(query);
+    const id = this.seq;
+    return Promise.all(pending.map((col) => this.scan(col))).then((done) => {
+      // A newer request, or new data, took over.
+      if (this.seq !== id || this.source !== source || done.includes(false)) return null;
+      return this.start(query);
+    });
+  }
+
+  /** Put the request together and run it, here or in the Worker. */
+  private start(query: PipelineQuery): RowView | Promise<RowView | null> {
+    const source = this.source as RowSource;
     const { request, needed, none } = this.build(query);
     this.lastNeeded = new Set(needed.keys());
     // Grouping slice: what the result's group structure answers (a tree has no levels).

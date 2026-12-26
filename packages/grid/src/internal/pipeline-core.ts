@@ -19,7 +19,8 @@
 export interface KeyColumn {
   /**
    * 'n': numbers, NaN for empty. 's': strings, null for empty. 'b' (grouping slice): exact values
-   * of a big-integer column (bigint, number or null), used only to sum them.
+   * of a big-integer column (bigint, number or null). The core sums them as BigInt and ranks
+   * them (`exactRanks`) wherever such a column is sorted, grouped or compared.
    */
   kind: 'n' | 's' | 'b';
   type: 'text' | 'number' | 'date' | 'boolean';
@@ -147,8 +148,17 @@ export interface CoreDistinct {
 
 export interface PipelineCore {
   setColumn(id: string, column: KeyColumn): void;
-  /** Receive rows `at..` of a text column that arrives in parts; `at` 0 starts the column. */
-  appendColumn(id: string, rowCount: number, at: number, rows: ArrayLike<string | null>): void;
+  /**
+   * Receive rows `at..` of a column that arrives in parts; `at` 0 starts the column. Text unless
+   * `kind` is 'b' (the exact values of a big-integer column).
+   */
+  appendColumn(
+    id: string,
+    rowCount: number,
+    at: number,
+    rows: ArrayLike<unknown>,
+    kind?: 'b',
+  ): void;
   reset(): void;
   run(request: CoreRequest): CoreResult;
   /** Count the distinct values of a key column and keep the `limit` most frequent. */
@@ -704,6 +714,75 @@ export function pipelineCore(): PipelineCore {
     return collator.compare;
   }
 
+  /**
+   * Exact ranks of a big-integer column ('b'): per row the position of its value among the
+   * column's distinct values, compared as bigint and number without rounding; NaN for empty.
+   * Equal values share a rank (1 and 1n too), so the ranks serve as sort keys, as group keys and
+   * as dense codes of the distinct values (`usize` of them).
+   */
+  function exactRanks(col: StoredColumn, rowCount: number): Float64Array {
+    if (col.rank && col.rankLocale === 'exact' && col.rank.length === rowCount) return col.rank;
+    const data = col.data as ArrayLike<bigint | number | null | undefined>;
+    const n = Math.min(rowCount, data.length);
+    const keys = new Float64Array(rowCount);
+    keys.fill(NaN);
+    const top = BigInt('9223372036854775808');
+    // Whether every value fits a signed 64-bit integer, which a typed array sorts natively.
+    let narrow = true;
+    let filled = 0;
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      if (v === null || v === undefined || v !== v) continue;
+      filled++;
+      if (narrow && (typeof v !== 'bigint' || v >= top || v < -top)) narrow = false;
+    }
+    let distinct: ArrayLike<bigint | number>;
+    let size = 0;
+    if (narrow) {
+      const sorted = new BigInt64Array(filled);
+      let m = 0;
+      for (let i = 0; i < n; i++) {
+        const v = data[i];
+        if (v !== null && v !== undefined) sorted[m++] = v as bigint;
+      }
+      sorted.sort();
+      for (let j = 0; j < filled; j++) {
+        if (j === 0 || sorted[j] !== sorted[j - 1]) sorted[size++] = sorted[j];
+      }
+      distinct = sorted;
+    } else {
+      const sorted: Array<bigint | number> = [];
+      for (let i = 0; i < n; i++) {
+        const v = data[i];
+        if (v !== null && v !== undefined && v === v) sorted.push(v);
+      }
+      // A bigint and a number compare exactly with < and >.
+      sorted.sort(function (a, b) {
+        return a < b ? -1 : a > b ? 1 : 0;
+      });
+      for (let j = 0; j < sorted.length; j++) {
+        if (j === 0 || sorted[j - 1] < sorted[j]) sorted[size++] = sorted[j];
+      }
+      distinct = sorted;
+    }
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      if (v === null || v === undefined || v !== v) continue;
+      let lo = 0;
+      let hi = size - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (distinct[mid] < v) lo = mid + 1;
+        else hi = mid;
+      }
+      keys[i] = lo;
+    }
+    col.rank = keys;
+    col.rankLocale = 'exact';
+    col.usize = size;
+    return keys;
+  }
+
   /** Numeric sort keys for a column: the values themselves, or collation ranks for strings. */
   function sortKeys(
     col: StoredColumn,
@@ -712,6 +791,7 @@ export function pipelineCore(): PipelineCore {
     collation: string,
   ): ArrayLike<number> {
     if (col.kind === 'n') return col.data as ArrayLike<number>;
+    if (col.kind === 'b') return exactRanks(col, rowCount);
     const rankKey = collation + '|' + (locale || '');
     if (col.rank && col.rankLocale === rankKey) return col.rank;
     const compare = textCompare(collation, locale);
@@ -957,6 +1037,7 @@ export function pipelineCore(): PipelineCore {
     locale: string | undefined,
     collation: string,
   ): ArrayLike<number> {
+    if (col.kind === 'b') return exactRanks(col, rowCount);
     if (col.kind !== 's') return col.data as ArrayLike<number>;
     const rankKey = collation + '|' + (locale || '');
     if (col.urank && col.urankLocale === rankKey) return col.urank;
@@ -999,6 +1080,12 @@ export function pipelineCore(): PipelineCore {
   ): ArrayLike<number> {
     if (col.kind === 's') {
       const ranks = groupKeys(col, rowCount, locale, collation);
+      codeSize = col.usize || 0;
+      return ranks;
+    }
+    if (col.kind === 'b') {
+      // Exact ranks are dense codes of the distinct values already.
+      const ranks = exactRanks(col, rowCount);
       codeSize = col.usize || 0;
       return ranks;
     }
@@ -1151,7 +1238,7 @@ export function pipelineCore(): PipelineCore {
     const rows = x.rows;
     const col = store[agg.col];
     const fn = agg.fn;
-    if (col && col.kind === 'b') {
+    if (col && col.kind === 'b' && (fn === 'sum' || fn === 'avg')) {
       const data = col.data as ArrayLike<bigint | number | null>;
       const big: Array<bigint | number | null> = [];
       for (let g = 0; g <= G; g++) big.push(null);
@@ -1175,7 +1262,7 @@ export function pipelineCore(): PipelineCore {
     const data = col.data as ArrayLike<unknown>;
     const filled = function (row: number): boolean {
       const v = data[row];
-      return text ? v !== null && v !== undefined && v !== '' : v === v;
+      return text ? v !== null && v !== undefined && v !== '' : v === v && v !== null;
     };
     let kernel: (from: number, to: number) => number;
     if (fn === 'sum' || fn === 'avg') {
@@ -1638,14 +1725,17 @@ export function pipelineCore(): PipelineCore {
     setColumn: function (id, column) {
       store[id] = column;
     },
-    appendColumn: function (id, rowCount, at, rows) {
+    appendColumn: function (id, rowCount, at, rows, kind) {
       let col = store[id];
       if (!col || at === 0) {
-        col = { kind: 's', type: 'text', data: [] };
+        col =
+          kind === 'b'
+            ? { kind: 'b', type: 'number', data: [] }
+            : { kind: 's', type: 'text', data: [] };
         store[id] = col;
       }
       // Parts arrive in order, so the column grows to `rowCount` without ever having holes.
-      const data = col.data as Array<string | null>;
+      const data = col.data as unknown[];
       for (let j = 0; j < rows.length && at + j < rowCount; j++) data[at + j] = rows[j];
     },
     reset: function () {
@@ -1680,7 +1770,7 @@ export function workerSource(): string {
     pipelineCore.toString() +
     ')();onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
-    'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows);' +
+    'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows,m.k);' +
     'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
     'else if(m.t==="drop")core.drop(m.id);' +
