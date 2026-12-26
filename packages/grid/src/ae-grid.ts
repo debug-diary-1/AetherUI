@@ -8,9 +8,11 @@ import {
   setColumnsHidden,
 } from './internal/column-ops.js';
 import type { ColumnOpsHost } from './internal/column-ops.js';
+import type { ColumnGroupsLayer } from './internal/column-groups.js';
 import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
+  CellDecor,
   CellRef,
   CellSelectedTest,
   Col,
@@ -33,6 +35,7 @@ import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import type { PivotLayer } from './internal/pivot.js';
 import { layerFactories } from './internal/layers.js';
+import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
 import { IdSelection } from './internal/remote.js';
@@ -59,6 +62,8 @@ import type {
   AeGridCellPosition,
   AeGridChangeSource,
   AeGridColumn,
+  AeGridColumnGroup,
+  AeGridColumnGroupToggleEventDetail,
   AeGridColumnResizeEventDetail,
   AeGridCopyOptions,
   AeGridCopyResult,
@@ -176,6 +181,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridPinnedRows} pinnedRows - Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
  * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
  * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce, timeout }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
+ * @property {AeGridColumnGroup[]} columnGroups - Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
+ * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
+ * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
+ * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -201,6 +210,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridDetailToggleEventDetail>} ae-grid-detail-toggle - The detail of a row was opened or closed
  * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
  * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
+ * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
+ * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -271,6 +282,16 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart detail-value - Value of a field in a `keyValue` detail
  * @csspart row-error - Message on a row whose block the server failed to deliver
  * @csspart retry-button - Button on such a row that asks for the rows again
+ * @csspart header-group-row - A header row of column groups, above the column header row
+ * @csspart header-group-cell - The header cell of a column group, spanning its columns
+ * @csspart header-group-label - Text of a column group header
+ * @csspart header-group-toggle - Collapse/expand chevron of a collapsible column group
+ * @csspart row-drag-handle - Handle in the row drag column that moves its row
+ * @csspart row-drop-indicator - Line that shows where a dragged row will be placed
+ * @csspart tooltip - Tooltip with the full text of a truncated cell
+ * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
+ * @csspart busy-label - Text of the busy indicator
+ * @csspart range-handle - Handle at a corner of a cell range on touch screens
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -335,6 +356,21 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-detail-label-fg - Color of the labels in a `keyValue` detail
  * @cssproperty --ae-grid-skeleton-color - Color of the placeholder bars in rows that are not loaded yet
  * @cssproperty --ae-grid-row-error-fg - Text color of a row that could not be loaded
+ * @cssproperty --ae-grid-header-group-bg - Background of column group header rows
+ * @cssproperty --ae-grid-header-group-fg - Text color of column group header rows
+ * @cssproperty --ae-grid-header-group-border-color - Border between column group header cells
+ * @cssproperty --ae-grid-row-number-fg - Text color of the row number column
+ * @cssproperty --ae-grid-row-drag-handle-color - Color of the row drag handles
+ * @cssproperty --ae-grid-tone-positive-color - Tint of cells with the conditional tone `positive`
+ * @cssproperty --ae-grid-tone-negative-color - Tint of cells with the conditional tone `negative`
+ * @cssproperty --ae-grid-tone-warning-color - Tint of cells with the conditional tone `warning`
+ * @cssproperty --ae-grid-tone-info-color - Tint of cells with the conditional tone `info`
+ * @cssproperty --ae-grid-tone-muted-fg - Text color of cells with the conditional tone `muted`
+ * @cssproperty --ae-grid-tone-strength - Share of the tone color mixed over the row background (default 14%)
+ * @cssproperty --ae-grid-tooltip-bg - Background of the cell tooltip
+ * @cssproperty --ae-grid-tooltip-fg - Text color of the cell tooltip
+ * @cssproperty --ae-grid-range-handle-color - Knob color of the range handles shown after touch input
+ * @cssproperty --ae-grid-busy-color - Color of the busy indicator
  *
  * @example
  * ```html
@@ -357,6 +393,14 @@ export class AeGrid extends LitElement {
 
   /** Version of `@aetherui-kit/grid` this class comes from. */
   static readonly version: string = '0.1.0';
+
+  /**
+   * Localisation slice: every message key with its default (English) text, as a frozen object.
+   * The keys are what `messages` accepts; start a translation from a copy of it.
+   */
+  static readonly defaultMessages: Readonly<Record<string, string>> = Object.freeze({
+    ...DEFAULT_MESSAGES,
+  });
 
   static properties = {
     columns: { type: Array, noAccessor: true },
@@ -398,6 +442,13 @@ export class AeGrid extends LitElement {
     detail: { attribute: false, noAccessor: true },
     // pinned rows slice
     pinnedRows: { attribute: false, noAccessor: true },
+    // Column groups slice
+    columnGroups: { attribute: false, noAccessor: true },
+    // Row features slice
+    rowNumbers: { type: Boolean, attribute: 'row-numbers', noAccessor: true },
+    rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
+    // Localisation slice
+    messages: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -434,6 +485,7 @@ export class AeGrid extends LitElement {
   private _pivoting = this._layers.find((layer) => layer.name === 'pivot') as PivotLayer;
   /** Number of ARIA header rows: more than 1 while a layer shows rows above the column headers. */
   private _headerRows = 1;
+  private _headerRowsBy = new Map<string, number>();
   // Aggregates slice: the row pinned to the bottom of the viewport and the height it covers.
   private _bandRow = -1;
   private _bandRowName: string | null = null;
@@ -506,6 +558,9 @@ export class AeGrid extends LitElement {
   private _gestureUntil = 0;
   /** The gesture is a touch, whose momentum keeps scrolling without further input events. */
   private _momentum = false;
+  /** Touch and pointer slice: pixels the events of the gesture under way asked for, not yet scrolled. */
+  private _gestureReach = 0;
+  private _touchY: number | null = null;
   private _scrollFrame = 0;
   private _seenTop = 0;
   private _seenLeft = 0;
@@ -528,6 +583,17 @@ export class AeGrid extends LitElement {
   private _keysSuspended = false;
   private _cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null = null;
 
+  // Column groups slice (the behavior lives in internal/column-groups.ts)
+  private _colGroups = this._layers.find(
+    (layer) => layer.name === 'column-groups',
+  ) as ColumnGroupsLayer;
+  // Localisation slice: the grid's messages.
+  private _messages = new MessageTable();
+  // Row features slice (the behavior lives in internal/row-features.ts)
+  private _rowNumbers = false;
+  private _rowDrag = false;
+  private _cellDecor: CellDecor | null = null;
+
   constructor() {
     super();
     this.loading = false;
@@ -535,6 +601,14 @@ export class AeGrid extends LitElement {
     this.statusBar = false;
     // Pivot slice: row and column keys are formatted like cells of their columns.
     this._pivoting.formatWith((value, col) => this._formatter.text(value, col));
+    // Column groups slice: a collapsed group leaves columns out of the layout.
+    this._userColumns.suppressor = (shown) => this._colGroups.suppressed(shown);
+    this._colGroups.onToggle = (detail) => {
+      this._userColumns.refresh();
+      this._viewFlag = { reason: 'column-groups', source: detail.source };
+      this.requestUpdate();
+      this._emit<AeGridColumnGroupToggleEventDetail>('ae-grid-column-group-toggle', detail);
+    };
   }
 
   // ---------------------------------------------------------------- properties
@@ -616,6 +690,7 @@ export class AeGrid extends LitElement {
     const old = this._locale;
     this._locale = typeof value === 'string' ? value : '';
     this._formatter.setLocale(this._locale);
+    this._messages.locale = this._formatter.resolvedLocale;
     this._contentVersion++;
     if (this._sort.length) this._pipelineDirty = true;
     this.requestUpdate('locale', old);
@@ -1175,6 +1250,110 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end pinned rows slice
+  // ---------------------------------------------------------------- column groups slice
+
+  /**
+   * Column groups: `[{ id, header, children: [columnId | group], collapsible?, collapsedShows? }]`.
+   * Each group is a header cell spanning its columns in a header row above the column headers;
+   * groups nest up to 5 levels. Reading returns the validated groups.
+   */
+  get columnGroups(): AeGridColumnGroup[] {
+    return this._colGroups.groups();
+  }
+
+  set columnGroups(value: AeGridColumnGroup[]) {
+    this._colGroups.setGroups(value);
+    this._userColumns.refresh();
+    this._viewBaseline = null;
+    this.requestUpdate();
+  }
+
+  /**
+   * Collapse a collapsible column group to the columns of its `collapsedShows` (default: its first
+   * shown column), or expand it again. Returns false for an unknown or not collapsible group and
+   * when nothing changed.
+   */
+  setColumnGroupCollapsed(groupId: string, collapsed: boolean): boolean {
+    return this._colGroups.setCollapsed(groupId, collapsed !== false, 'api');
+  }
+
+  // ---------------------------------------------------------------- end column groups slice
+
+  // ---------------------------------------------------------------- row features slice
+
+  /**
+   * Show a column, pinned to the inline start, with each row's position in the view (1 for the
+   * first row shown). It is not part of copies and exports unless an export asks for it.
+   */
+  get rowNumbers(): boolean {
+    return this._rowNumbers;
+  }
+
+  set rowNumbers(value: boolean) {
+    const old = this._rowNumbers;
+    this._rowNumbers = !!value;
+    this._syncRowColumns();
+    this.requestUpdate('rowNumbers', old);
+  }
+
+  /**
+   * Show a column of drag handles, pinned to the inline start. Dragging a handle, or
+   * Alt+ArrowUp/ArrowDown on a row, fires a cancelable `ae-grid-row-move`; with `editMode="apply"`
+   * the grid then moves the row in `data`. Rows cannot be moved while sorted, filtered or grouped.
+   */
+  get rowDrag(): boolean {
+    return this._rowDrag;
+  }
+
+  set rowDrag(value: boolean) {
+    const old = this._rowDrag;
+    this._rowDrag = !!value;
+    this._syncRowColumns();
+    this.requestUpdate('rowDrag', old);
+  }
+
+  /** The grid's own columns in front of the others, wide enough for the largest row number. */
+  private _syncRowColumns(): void {
+    const digits = String(Math.max(1, this._view.rowCount)).length;
+    this._userColumns.setRowColumns(
+      this._rowDrag ? this._messages.text('rowDragHeader') : null,
+      this._rowNumbers ? this._messages.text('rowNumberHeader') : null,
+      Math.max(44, 26 + digits * 9),
+    );
+  }
+
+  // ---------------------------------------------------------------- end row features slice
+
+  // ---------------------------------------------------------------- localisation slice
+
+  /**
+   * Overrides for the texts the grid shows and announces: `{ empty: 'Keine Zeilen', … }`. Keys are
+   * the message keys listed in the README; a text may contain the `{placeholders}` of its
+   * default. Plural variants are keyed `key#one`, `key#few`, …. Unknown keys and values that are
+   * not strings are ignored; text longer than 500 characters is cut. Reading returns the
+   * overrides in effect.
+   */
+  get messages(): Record<string, string> {
+    return this._messages.get();
+  }
+
+  set messages(value: Record<string, string>) {
+    this._messages.set(value);
+    this._syncRowColumns();
+    this._contentVersion++;
+    this.requestUpdate();
+    const renderer = this._renderer;
+    if (!renderer) return;
+    // Header cells are built once per column, with their labels: build them again, and keep the
+    // focus on the active cell when its element is one of those replaced.
+    const focused = (this.renderRoot as ShadowRoot).activeElement;
+    const cellHadFocus = !!focused && focused.classList.contains('cell');
+    renderer.resetHeader();
+    this._paint();
+    if (cellHadFocus) renderer.activeElement?.focus({ preventScroll: true });
+  }
+
+  // ---------------------------------------------------------------- end localisation slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -1670,6 +1849,8 @@ export class AeGrid extends LitElement {
     for (const layer of this._layers) {
       if (layer.applyView?.(view)) this._pipelineDirty = true;
     }
+    // Column groups slice: collapsed groups decide which columns are laid out.
+    this._userColumns.refresh();
     // After the layers: the ranges of a view may name rows and columns that only exist once the
     // rest of the view (a pivot, a grouping) has been computed, and `pending` now says so.
     if (Array.isArray(view.ranges)) this.ranges = view.ranges as AeGridRange[];
@@ -1830,17 +2011,19 @@ export class AeGrid extends LitElement {
         rowCount: this._dataView.rowCount,
         source,
       });
+      const msg = this._messages.text;
       announce(
         this._sort.length
-          ? `Sorted by ${this._sort
-              .map(
-                (item) =>
-                  `${this._columns.get(item.column)?.header ?? item.column} ${
-                    item.direction === 'asc' ? 'ascending' : 'descending'
-                  }`,
-              )
-              .join(', then ')}`
-          : 'Sorting cleared',
+          ? msg('sortedBy', {
+              columns: this._sort
+                .map((item) =>
+                  msg(item.direction === 'asc' ? 'sortAscending' : 'sortDescending', {
+                    column: this._columns.get(item.column)?.header ?? item.column,
+                  }),
+                )
+                .join(msg('listJoin')),
+            })
+          : msg('sortCleared'),
       );
     }
     const filterJson = JSON.stringify([this._filters, this._quickFilter]);
@@ -1855,7 +2038,12 @@ export class AeGrid extends LitElement {
         totalRowCount: this._source.rowCount,
         source,
       });
-      announce(`${this._dataView.rowCount} of ${this._source.rowCount} rows shown`);
+      announce(
+        this._messages.text('rowsShown', {
+          count: this._dataView.rowCount,
+          total: this._source.rowCount,
+        }),
+      );
     }
     if (this._viewFlag) {
       reason = this._viewFlag.reason;
@@ -2399,7 +2587,23 @@ export class AeGrid extends LitElement {
 
   /** A wheel or touch event: the scroll movements that follow are a gesture, not an assignment. */
   private _onScrollGesture = (event: Event): void => {
-    this._gestureUntil = performance.now() + GESTURE_WINDOW;
+    const now = performance.now();
+    // Touch and pointer slice: how far this gesture's own events can move the container. A
+    // movement within it is the gesture's, however many viewports long (see ScrollScale).
+    if (now >= this._gestureUntil) this._gestureReach = 0;
+    if (event.type === 'wheel') {
+      const wheel = event as WheelEvent;
+      // Ctrl+wheel zooms; lines and pages are converted generously, the reach is an upper bound.
+      const unit = wheel.deltaMode === 1 ? 120 : wheel.deltaMode === 2 ? this._bodyHeight + 120 : 1;
+      if (!wheel.ctrlKey) this._gestureReach += Math.abs(wheel.deltaY) * unit;
+    } else {
+      const touch = (event as TouchEvent).touches?.[0];
+      if (event.type === 'touchmove' && touch && this._touchY !== null) {
+        this._gestureReach += Math.abs(touch.clientY - this._touchY);
+      }
+      this._touchY = touch ? touch.clientY : null;
+    }
+    this._gestureUntil = now + GESTURE_WINDOW;
     this._momentum = event.type !== 'wheel';
   };
 
@@ -2419,7 +2623,13 @@ export class AeGrid extends LitElement {
     const precise = now < this._gestureUntil;
     if (precise && this._momentum) this._gestureUntil = now + GESTURE_WINDOW;
     const atEnd = top >= viewport.scrollHeight - viewport.clientHeight - 1;
-    const again = this._scale.scrolled(top, precise, atEnd);
+    // The reach has a little slack: browsers round scroll positions to device pixels.
+    // A fling has no events of its own: it is given three viewports per step.
+    const fling = this._momentum ? this._bodyHeight * 3 : 0;
+    const reach = precise ? Math.max(fling, this._gestureReach * 1.05 + 4) : 0;
+    const moved = Math.abs(top - this._scale.physicalTop);
+    const again = this._scale.scrolled(top, precise, atEnd, reach);
+    if (precise) this._gestureReach = Math.max(0, this._gestureReach - moved);
     if (again !== null) {
       this._applyScrollTop(again);
     }
@@ -2495,11 +2705,17 @@ export class AeGrid extends LitElement {
     this._canvas = root.querySelector('.canvas') as HTMLElement;
     this._body = root.querySelector('.body') as HTMLElement;
     this._renderer = new Renderer(root.querySelector('.header') as HTMLElement, this._body);
+    this._renderer.msg = this._messages.text;
     this._renderer.onHeaderCell = (cell, col) => {
       for (const layer of this._layers) layer.headerCell?.(cell, col);
     };
     this._renderer.headerCellAt = (row, colId) => this._headerCell(row, colId)?.el ?? null;
     this._viewport.addEventListener('scroll', this._onScrollEvent, { passive: true });
+    // Touch and pointer slice: a press on the scroll container itself is a press on its scrollbar;
+    // what it scrolls is a position, not the wheel or touch gesture that may just have ended.
+    this._viewport.addEventListener('pointerdown', (event) => {
+      if (event.target === this._viewport) this._gestureUntil = 0;
+    });
     for (const type of ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
       this._viewport.addEventListener(type, this._onScrollGesture, { passive: true });
     }
@@ -2549,6 +2765,8 @@ export class AeGrid extends LitElement {
 
   /** Size the scrollable area. Runs before every paint; does nothing when sizes are unchanged. */
   private _syncGeometry(): void {
+    // Row features slice: the row number column is as wide as the largest number needs.
+    if (this._rowNumbers) this._syncRowColumns();
     const layout = this._columns.layout;
     const count = this._view.rowCount;
     // Server-side rows slice: while the number of rows is unknown, `aria-rowcount` is -1.
@@ -2603,6 +2821,8 @@ export class AeGrid extends LitElement {
       `${this._headerHeight + this._headerExtra + this._headerLead}px`,
     );
     this._base.style.setProperty('--_hl', `${this._headerLead}px`);
+    // The column groups' styles know the same height as --_gh.
+    this._base.style.setProperty('--_gh', `${this._headerLead}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
     // Pinned rows slice: a band below the rows stays at the lower edge when the rows are few, and
@@ -2747,8 +2967,12 @@ export class AeGrid extends LitElement {
       get headerRows() {
         return grid._headerRows;
       },
-      setHeaderRows: (count) => {
-        const rows = Number.isFinite(count) ? Math.min(17, Math.max(1, Math.floor(count))) : 1;
+      setHeaderRows: (count, owner = '') => {
+        // Each layer that draws header rows says how many there are with its own; the header has
+        // as many as the one that has the most (only one of them draws at a time).
+        const asked = Number.isFinite(count) ? Math.min(17, Math.max(1, Math.floor(count))) : 1;
+        grid._headerRowsBy.set(owner, asked);
+        const rows = Math.max(...grid._headerRowsBy.values());
         if (rows === grid._headerRows) return;
         grid._headerRows = rows;
         renderer.setHeaderRows(rows);
@@ -2803,6 +3027,17 @@ export class AeGrid extends LitElement {
       band: (edge, name, order) => grid._band(edge, name, order),
       setBand: (name, height, rows) => grid._setBand(name, height, rows),
       bandRowIndex: (name) => grid._bandRowIndex(name),
+      // Column groups, row features, touch, localisation and busy slice
+      get headerOffset() {
+        return grid._headerLead;
+      },
+      columnGroupPath: (columnId) => grid._colGroups.pathOf(columnId),
+      msg: grid._messages.text,
+      setCellDecor: (decor) => {
+        grid._cellDecor = decor;
+      },
+      moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
+      setCellRanges: (ranges, source) => grid._ranges.setRanges(ranges, source),
     };
   }
 
@@ -2826,6 +3061,48 @@ export class AeGrid extends LitElement {
   // Pivot slice: the rows of a pivot are not rows of `data` and cannot be selected.
   private _isSelected = (sourceIndex: number): boolean =>
     !this._pivoting.shown && this._selection.has(sourceIndex);
+
+  /** Row features slice: text of a cell of one of the grid's own columns. */
+  private _specialText = (viewIndex: number, col: Col): string =>
+    col.special === 'rownum' ? String(viewIndex + 1) : '';
+
+  /**
+   * Row features slice: move a row inside `data` (apply mode). Source indices are the identity of
+   * rows for the selection and the active cell, so both are carried over by hand, and the source
+   * is replaced like for a new `data` (which also drops sort keys and the edit history).
+   */
+  private _moveSourceRow(from: number, to: number): boolean {
+    if (this._editMode !== 'apply' || !this._source.move) return false;
+    const moved = (index: number): number =>
+      index === from
+        ? to
+        : from < to
+          ? index > from && index <= to
+            ? index - 1
+            : index
+          : index >= to && index < from
+            ? index + 1
+            : index;
+    const selected = this._selection.count > 0 ? this._selection.indices() : [];
+    const anchor = this._selection.anchor;
+    const active = this._activeSource;
+    if (!this._source.move(from, to)) return false;
+    // Nothing is carried over by id: the old source would read ids at positions that moved.
+    this._selection.clear();
+    this._activeSource = -1;
+    this._heldActive = null;
+    this._setSource();
+    for (const index of selected) this._selection.set(moved(index), true);
+    this._selection.anchor = anchor >= 0 ? moved(anchor) : anchor;
+    this._selectionVersion++;
+    if (active >= 0) {
+      this._activeSource = moved(active);
+      if (this._activeRow >= 0) this._activeRow = this._view.viewIndexOf(this._activeSource);
+    }
+    this.requestUpdate();
+    this._paint();
+    return true;
+  }
 
   private _sortStateOf = (colId: string) => {
     const index = this._sortIndex.get(colId);
@@ -2869,6 +3146,8 @@ export class AeGrid extends LitElement {
           : 0,
       cellSelected: this._cellSelected ?? undefined,
       cellReadOnly: this._cellReadOnly,
+      specialText: this._specialText,
+      cellDecor: this._cellDecor,
     };
   }
 
@@ -2927,14 +3206,14 @@ export class AeGrid extends LitElement {
         ${
           empty
             ? html`<div class="overlay empty" part="empty">
-                <slot name="empty">No rows to show</slot>
+                <slot name="empty">${this._messages.text('empty')}</slot>
               </div>`
             : nothing
         }
         ${
           this.loading
             ? html`<div class="overlay loading" part="loading">
-                <slot name="loading">Loading…</slot>
+                <slot name="loading">${this._messages.text('loading')}</slot>
               </div>`
             : nothing
         }

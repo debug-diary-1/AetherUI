@@ -3,7 +3,9 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { ColumnState } from './columns.js';
+import type { ConditionalRule } from './conditional.js';
 import type { EditorSpec } from './edit-spec.js';
+import type { Msg } from './messages.js';
 import type { RowMetrics } from './viewport.js';
 import type {
   AeGridAggregate,
@@ -11,6 +13,7 @@ import type {
   AeGridFilters,
   AeGridGroupItem,
   AeGridGroupKey,
+  AeGridRange,
   AeGridViewChangeEventDetail,
   AeGridSortItem,
   AeGridColumnType,
@@ -38,9 +41,11 @@ export interface Col {
   readonly hidden: boolean;
   readonly format: AeGridFormat | null;
   readonly collation: 'natural' | 'locale' | 'binary';
-  /** Set for columns the grid adds itself (for example the selection checkbox column). */
-  /** Master/detail slice: `detail` is the column of the detail toggles. */
-  readonly special: 'select' | 'detail' | null;
+  /**
+   * Set for columns the grid adds itself: the selection checkbox column, the column of the detail
+   * toggles (master/detail), the row number column and the row drag handle column (row features).
+   */
+  readonly special: 'select' | 'detail' | 'rownum' | 'rowdrag' | null;
   /** Grouping slice: aggregate shown on group and total rows, or null. */
   readonly aggregate: AeGridAggregate | null;
   // --- cell editing
@@ -56,6 +61,11 @@ export interface Col {
    * the header cell and the header written by copy and export.
    */
   readonly headerLabel?: string;
+  // --- row features slice
+  /** Conditional formatting rules, first match wins; empty for none. */
+  readonly conditional: readonly ConditionalRule[];
+  /** Show the full text of a truncated cell in a tooltip on hover and on focus. */
+  readonly tooltip: boolean;
 }
 
 export const REGION_LEFT = 0;
@@ -123,6 +133,12 @@ export interface RowSource {
    * When present, `GridHost.distinct` goes here instead of to the pipeline.
    */
   distinct?(col: Col, limit: number): Promise<DistinctValues | null>;
+  /**
+   * Row features slice: move a row to another index in the caller's data, in place. False when
+   * the data cannot be reordered (a frozen array). The source must be replaced afterwards: source
+   * indices are identities, and they changed.
+   */
+  move?(fromIndex: number, toIndex: number): boolean;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -401,7 +417,25 @@ export interface RenderState {
   readonly bandRowHost?: HTMLElement | null;
   /** `aria-rowindex` of `bandRow`: it follows the rows of the bands above it. */
   readonly bandRowIndex?: number;
+  // ---- row features slice
+  /** Text of a body cell of a column the grid adds itself (the row number). */
+  specialText(viewIndex: number, col: Col): string;
+  /** Called for a data cell whenever it is (re)filled, after its text was written; null for none. */
+  readonly cellDecor: CellDecor | null;
 }
+
+/**
+ * Row features slice: decorate a data cell (tone, tooltip target, drag handle). It is called every
+ * time a cell is bound to a row or its content may have changed, also for recycled elements, so
+ * it must set and remove what it owns.
+ */
+export type CellDecor = (
+  cell: HTMLElement,
+  viewIndex: number,
+  sourceIndex: number,
+  col: Col,
+  text: string,
+) => void;
 
 /** Range selection slice: membership test for `aria-selected` on cells. */
 export type CellSelectedTest = (viewIndex: number, columnIndex: number) => boolean;
@@ -552,7 +586,7 @@ export interface GridHost {
    * and shift the row indices of everything below. The layer creates those rows itself as
    * children of `header`, before the row of column headers.
    */
-  setHeaderRows(count: number): void;
+  setHeaderRows(count: number, owner?: string): void;
 
   // ---- aggregates slice
   /**
@@ -631,6 +665,32 @@ export interface GridHost {
   setBand(name: string, height: number, rows: number): void;
   /** `aria-rowindex` of the first row of a band. */
   bandRowIndex(name: string): number;
+  // ---- column groups, row features, touch, localisation and busy slice
+  /** Height in CSS pixels of the header rows above the column header row. */
+  readonly headerOffset: number;
+  /** Group ancestry of a column, outermost first; empty for a column outside every group. */
+  columnGroupPath(columnId: string): readonly ColumnGroupRef[];
+  /** A message of the grid's message table (`grid.messages` over the defaults), placeholders filled. */
+  readonly msg: Msg;
+  /** Row features slice: register the decorator of data cells; null removes it. Repaint afterwards. */
+  setCellDecor(decor: CellDecor | null): void;
+  /**
+   * Row features slice: move a row of the data in place (source indices; they equal view indices
+   * while nothing sorts, filters or groups). Selection and the active cell follow the row. False,
+   * and nothing changes, unless the grid applies edits (`editMode="apply"`) and the data allows it.
+   */
+  moveSourceRow(fromIndex: number, toIndex: number): boolean;
+  /**
+   * Touch and pointer slice: replace the cell ranges, validated like an assignment of
+   * `grid.ranges`, and report the change with `source`.
+   */
+  setCellRanges(ranges: AeGridRange[], source: AeGridChangeSource): void;
+}
+
+/** Column groups slice: one ancestor group of a column. */
+export interface ColumnGroupRef {
+  readonly id: string;
+  readonly header: string;
 }
 
 // ---- column menus slice

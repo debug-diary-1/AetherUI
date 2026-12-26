@@ -317,6 +317,8 @@ function generated(
     path: null,
     header,
     headerLabel,
+    conditional: [],
+    tooltip: false,
     type,
     width: of ? 130 : 220,
     minWidth: 48,

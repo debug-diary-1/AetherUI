@@ -135,9 +135,13 @@ const EDGE_ROOM = 200_000;
  * - Someone else put the scroll container there (a `scrollTop` assignment, a scrollbar drag,
  *   `scrollTo`): the physical position is the truth and the virtual one is a pure proportional
  *   function of it. The grid never answers such a position by moving the container.
- * - A wheel or touch gesture moved it a little (`precise`): the content moves by the same number
- *   of pixels, the virtual position drifts away from the proportional one, and the container is
- *   re-anchored when the gesture reaches a physical end early or has stopped.
+ * - A wheel or touch gesture moved it (`precise`): the content moves by the same number of
+ *   pixels, the virtual position drifts away from the proportional one, and the container is
+ *   re-anchored when the gesture reaches a physical end early or has stopped. Whether a movement
+ *   belongs to the gesture is decided by its size: up to one viewport height always does, and
+ *   beyond that as far as the gesture's own events account for (`allowance`: the distance the
+ *   wheel events asked for, or the finger travelled), so one wheel step of several viewports is
+ *   still exact while a far jump assigned during a gesture is still a position.
  */
 export class ScrollScale {
   /** Height of all rows. */
@@ -243,14 +247,15 @@ export class ScrollScale {
 
   /**
    * The container is at `physical` and the grid did not put it there. `precise` says a wheel or
-   * touch gesture is under way; `atEnd` that the container cannot scroll further down.
+   * touch gesture is under way; `atEnd` that the container cannot scroll further down;
+   * `allowance` how far the events of that gesture can have moved it at most.
    * Returns a physical position to apply when a gesture needs re-anchoring, else null. It is
    * always null for a position that did not come from a gesture.
    */
-  scrolled(physical: number, precise = false, atEnd = false): number | null {
+  scrolled(physical: number, precise = false, atEnd = false, allowance = 0): number | null {
     if (physical === this.lastPhysical) return null;
     const delta = physical - this.lastPhysical;
-    if (!this.scaled || !precise || Math.abs(delta) > Math.max(this.viewportHeight, 1)) {
+    if (!this.scaled || !precise || Math.abs(delta) > Math.max(this.viewportHeight, allowance, 1)) {
       this.place(physical, atEnd);
       return null;
     }

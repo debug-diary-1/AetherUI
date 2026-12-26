@@ -1,6 +1,7 @@
 import type { AeGridAggregate, AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
+import { normalizeConditional } from './conditional.js';
 import { defaultEditor, normalizeEditor } from './edit-spec.js';
 import { normalizeFormat } from './format.js';
 import { describe, warn } from './warn.js';
@@ -17,6 +18,12 @@ const SELECT_COLUMN_WIDTH = 44;
 /** Master/detail slice: the column the grid adds for the detail toggles. */
 export const DETAIL_COLUMN_ID = 'ae-grid:detail';
 const DETAIL_COLUMN_WIDTH = 40;
+// Row features slice: the columns the grid adds for row numbers and the row drag handle.
+export const ROW_NUMBER_COLUMN_ID = 'ae-grid:rownum';
+export const ROW_DRAG_COLUMN_ID = 'ae-grid:rowdrag';
+const ROW_DRAG_COLUMN_WIDTH = 36;
+/** Ids starting with this are the grid's own. */
+const RESERVED_PREFIX = 'ae-grid:';
 
 const TYPES: readonly AeGridColumnType[] = ['text', 'number', 'date', 'boolean'];
 const ALIGNS = ['left', 'center', 'right', 'start', 'end'];
@@ -60,7 +67,7 @@ function normalizeColumn(input: unknown, position: number): Col | null {
         ? String(value)
         : '';
   const id = pick(raw.id) || pick(raw.field);
-  if (!id || id === SELECT_COLUMN_ID || id === DETAIL_COLUMN_ID) {
+  if (!id || id.startsWith(RESERVED_PREFIX)) {
     warn(`columns[${position}] has no usable id or field and was ignored`);
     return null;
   }
@@ -161,6 +168,9 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     // The editor description only matters, and is only validated, for editable columns.
     editor: editable ? normalizeEditor(raw.editor, id, type) : defaultEditor(type),
     readOnlyField,
+    // --- row features slice
+    conditional: normalizeConditional(raw.conditional, id, type),
+    tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
   };
 }
 
@@ -186,6 +196,8 @@ const SELECT_COLUMN: Col = {
   editable: false,
   editor: defaultEditor('boolean'),
   readOnlyField: null,
+  conditional: [],
+  tooltip: false,
 };
 
 /** Master/detail slice: its cells hold the toggle of a row and, while open, the row's detail. */
@@ -199,6 +211,26 @@ const DETAIL_COLUMN: Col = {
   special: 'detail',
   editor: defaultEditor('text'),
 };
+/** Row features slice: the row number column, for an export that asks for row numbers. */
+export function rowNumberColumn(header: string): Col {
+  return ownColumn(ROW_NUMBER_COLUMN_ID, 'rownum', header, 64);
+}
+
+/** Row features slice: a column the grid adds itself, pinned to the inline start. */
+function ownColumn(id: string, special: 'rownum' | 'rowdrag', header: string, width: number): Col {
+  return {
+    ...SELECT_COLUMN,
+    id,
+    header,
+    type: special === 'rownum' ? 'number' : 'text',
+    width,
+    minWidth: width,
+    maxWidth: width,
+    align: special === 'rownum' ? 'end' : 'center',
+    special,
+    editor: defaultEditor('text'),
+  };
+}
 
 function stringList(value: unknown, what: string): string[] | null {
   if (value === undefined || value === null) return null;
@@ -373,6 +405,28 @@ export class ColumnModel {
     this.invalidate();
   }
 
+  // ---- row features slice
+  private rowColumns: Col[] = [];
+  private rowColumnsKey = '';
+
+  /**
+   * The row drag handle column and the row number column, which come before every other column.
+   * `numberWidth` is the width the row numbers need; the header texts come from the messages.
+   */
+  setRowColumns(drag: string | null, numbers: string | null, numberWidth: number): void {
+    const key = `${drag}|${numbers}|${numberWidth}`;
+    if (key === this.rowColumnsKey) return;
+    this.rowColumnsKey = key;
+    this.rowColumns = [];
+    if (drag !== null) {
+      this.rowColumns.push(ownColumn(ROW_DRAG_COLUMN_ID, 'rowdrag', drag, ROW_DRAG_COLUMN_WIDTH));
+    }
+    if (numbers !== null) {
+      this.rowColumns.push(ownColumn(ROW_NUMBER_COLUMN_ID, 'rownum', numbers, numberWidth));
+    }
+    this.invalidate();
+  }
+
   /** Master/detail slice: show the column of detail toggles (after the selection column). */
   setDetailColumn(on: boolean): void {
     if (this.detailColumn === on) return;
@@ -391,6 +445,18 @@ export class ColumnModel {
   private invalidate(): void {
     this.cached = null;
     this.version = ++layoutVersions;
+  }
+
+  // ---- column groups slice
+  /**
+   * Columns to leave out of the layout without hiding them in the view (the columns a collapsed
+   * column group does not show). Called with the columns that are not hidden, in display order.
+   */
+  suppressor: ((shown: readonly Col[]) => ReadonlySet<string>) | null = null;
+
+  /** What `suppressor` answers changed: derive the layout again. */
+  refresh(): void {
+    this.invalidate();
   }
 
   private ordered(): Col[] {
@@ -435,12 +501,21 @@ export class ColumnModel {
 
   get layout(): ColumnLayout {
     if (this.cached) return this.cached;
-    const left: Col[] = this.selectColumn ? [SELECT_COLUMN] : [];
+    // The grid's own columns come first, in this order: row drag handle, row number, selection
+    // checkbox, detail toggle. Then the columns the application pinned.
+    const left: Col[] = [...this.rowColumns];
+    if (this.selectColumn) left.push(SELECT_COLUMN);
     if (this.detailColumn) left.push(DETAIL_COLUMN);
     const center: Col[] = [];
     const right: Col[] = [];
-    for (const col of this.ordered()) {
-      if (this.hiddenOf(col)) continue;
+    let shown = this.ordered().filter((col) => !this.hiddenOf(col));
+    // Column groups slice: a collapsed group shows only some of its columns.
+    const suppressed = this.suppressor ? this.suppressor(shown) : null;
+    if (suppressed && suppressed.size > 0) {
+      const rest = shown.filter((col) => !suppressed.has(col.id));
+      if (rest.length > 0) shown = rest;
+    }
+    for (const col of shown) {
       const pin = this.pinOf(col);
       (pin === 'left' ? left : pin === 'right' ? right : center).push(col);
     }

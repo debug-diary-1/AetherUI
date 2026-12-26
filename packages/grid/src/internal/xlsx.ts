@@ -444,9 +444,13 @@ export class XlsxWriter implements RowSink {
           })
           .join('')
       : '';
+    // Column groups slice: the group header rows are frozen with the header row.
+    const frozen =
+      (options.headers ? 1 : 0) +
+      (first && snapshot.groupLines ? snapshot.groupLines(first).length : 0);
     this.xml = `${XML}<worksheet xmlns="${NS}">${
-      options.headers
-        ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+      frozen
+        ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${frozen}" topLeftCell="A${frozen + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
         : ''
     }${widths ? `<cols>${widths}</cols>` : ''}<sheetData>`;
   }
@@ -461,14 +465,19 @@ export class XlsxWriter implements RowSink {
 
   /** Write the header row of a block. Called by `row` for the first block; call it directly when there are no rows. */
   header(block: Block): void {
-    if (this.headed || !this.options.headers) return;
+    if (this.headed) return;
     this.headed = true;
-    const r = ++this.rowNumber;
-    let xml = `<row r="${r}">`;
-    block.cols.forEach((col, index) => {
-      xml += stringCell(this.names[index] + r, col.header, ' s="1"');
-    });
-    this.xml += `${xml}</row>`;
+    // Column groups slice: the group header lines come first.
+    const lines = this.snapshot.groupLines ? this.snapshot.groupLines(block) : [];
+    if (this.options.headers) lines.push(block.cols.map((col) => col.header));
+    for (const texts of lines) {
+      const r = ++this.rowNumber;
+      let xml = `<row r="${r}">`;
+      texts.forEach((text, index) => {
+        if (text !== '') xml += stringCell(this.names[index] + r, text, ' s="1"');
+      });
+      this.xml += `${xml}</row>`;
+    }
   }
 
   row(sourceIndex: number, block: Block): boolean {

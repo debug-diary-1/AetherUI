@@ -108,13 +108,24 @@ interface Drag {
   target: { id: string; after: boolean } | null;
   scroll: number;
   frame: number;
+  /** Touch and pointer slice: a finger drags only after a long press; its timer, 0 for a mouse. */
+  hold: number;
+  touch: boolean;
+  /** The pointer moved after the drag started. */
+  moved: boolean;
 }
 
 interface ChooserItem extends CheckItem {
   id: string;
+  /** Column groups slice: for a group heading, the columns under it (in this run of the group). */
+  columns?: string[];
 }
 
 const DRAG_THRESHOLD = 6;
+/** Touch and pointer slice: how long a finger rests on a header before it drags the column (ms). */
+const TOUCH_HOLD = 450;
+/** Movement that makes a touch a pan instead (px). */
+const TOUCH_SLOP = 10;
 const SCROLL_ZONE = 40;
 const SCROLL_STEP = 16;
 const MIN_FILTER_ROW_HEIGHT = 28;
@@ -226,30 +237,38 @@ export function columnMenuLayer(): GridLayer {
     const items: Array<MenuItems[number]> = [];
     if (col.sortable) {
       items.push(
-        { id: 'sort-asc', label: 'Sort ascending', checked: sort?.direction === 'asc' },
-        { id: 'sort-desc', label: 'Sort descending', checked: sort?.direction === 'desc' },
-        { id: 'sort-clear', label: 'Clear sort', disabled: !sort },
+        {
+          id: 'sort-asc',
+          label: host.msg('menuSortAscending'),
+          checked: sort?.direction === 'asc',
+        },
+        {
+          id: 'sort-desc',
+          label: host.msg('menuSortDescending'),
+          checked: sort?.direction === 'desc',
+        },
+        { id: 'sort-clear', label: host.msg('menuClearSort'), disabled: !sort },
         null,
       );
     }
     if (col.filterable) {
       items.push(
-        { id: 'filter', label: 'Filter…', opensDialog: true },
-        { id: 'filter-clear', label: 'Clear filter', disabled: !grid.filters[col.id] },
+        { id: 'filter', label: host.msg('menuFilter'), opensDialog: true },
+        { id: 'filter-clear', label: host.msg('menuClearFilter'), disabled: !grid.filters[col.id] },
         null,
       );
     }
     items.push(
-      { id: 'pin-left', label: 'Pin left', checked: pin === 'left' },
-      { id: 'pin-right', label: 'Pin right', checked: pin === 'right' },
-      { id: 'unpin', label: 'Unpin', disabled: !pin },
+      { id: 'pin-left', label: host.msg('menuPinLeft'), checked: pin === 'left' },
+      { id: 'pin-right', label: host.msg('menuPinRight'), checked: pin === 'right' },
+      { id: 'unpin', label: host.msg('menuUnpin'), disabled: !pin },
       null,
     );
     // Grouping: tree data has its own hierarchy, so the item is left out there. Pivot slice: so
     // do the rows of a pivot.
     if (!grid.tree && !grid.pivot) {
       const grouped = grid.group.some((item) => item.column === col.id);
-      items.push({ id: 'group', label: grouped ? 'Ungroup' : 'Group by this column' }, null);
+      items.push({ id: 'group', label: host.msg(grouped ? 'menuUngroup' : 'menuGroup') }, null);
     }
     // Aggregates slice: what the column shows in group rows, the total row and tree parents.
     if (!grid.pivot && (grid.tree || grid.grandTotal || grid.group.length > 0)) {
@@ -271,16 +290,16 @@ export function columnMenuLayer(): GridLayer {
       );
     }
     items.push(
-      { id: 'autosize', label: 'Auto-size this column', disabled: !col.resizable },
-      { id: 'autosize-all', label: 'Auto-size all columns' },
+      { id: 'autosize', label: host.msg('menuAutoSize'), disabled: !col.resizable },
+      { id: 'autosize-all', label: host.msg('menuAutoSizeAll') },
       null,
       {
         id: 'hide',
-        label: 'Hide column',
+        label: host.msg('menuHide'),
         disabled: state.columnOrder.length - state.hidden.length <= 1,
       },
-      { id: 'choose', label: 'Choose columns…', opensDialog: true },
-      { id: 'reset', label: 'Reset columns' },
+      { id: 'choose', label: host.msg('menuChoose'), opensDialog: true },
+      { id: 'reset', label: host.msg('menuReset') },
     );
     return items;
   };
@@ -348,7 +367,7 @@ export function columnMenuLayer(): GridLayer {
           grouped ? group.filter((item) => item.column !== col.id) : [...group, { column: col.id }],
           'user',
         );
-        announce(grouped ? `No longer grouped by ${name}` : `Grouped by ${name}`);
+        announce(host.msg(grouped ? 'ungroupedBy' : 'groupedBy', { column: name }));
         break;
       }
       case 'pin-left':
@@ -356,12 +375,23 @@ export function columnMenuLayer(): GridLayer {
         const side = id === 'pin-left' ? 'left' : 'right';
         const pinned = host.columnState().pinned[side].includes(col.id);
         if (setColumnPinned(host, col.id, pinned ? null : side, 'user')) {
-          announce(pinned ? `${name} unpinned` : `${name} pinned ${side}`);
+          announce(
+            host.msg(
+              pinned
+                ? 'columnUnpinned'
+                : side === 'left'
+                  ? 'columnPinnedLeft'
+                  : 'columnPinnedRight',
+              { column: name },
+            ),
+          );
         }
         break;
       }
       case 'unpin':
-        if (setColumnPinned(host, col.id, null, 'user')) announce(`${name} unpinned`);
+        if (setColumnPinned(host, col.id, null, 'user')) {
+          announce(host.msg('columnUnpinned', { column: name }));
+        }
         break;
       case 'autosize':
         autoSizeColumns(host, [col.id], lastWindow, 'user');
@@ -370,10 +400,12 @@ export function columnMenuLayer(): GridLayer {
         autoSizeColumns(host, undefined, lastWindow, 'user');
         break;
       case 'hide':
-        if (setColumnsHidden(host, [col.id], true, 'user').length) announce(`${name} hidden`);
+        if (setColumnsHidden(host, [col.id], true, 'user').length) {
+          announce(host.msg('columnHidden', { column: name }));
+        }
         break;
       case 'reset':
-        if (resetColumnState(host, 'user')) announce('Columns reset');
+        if (resetColumnState(host, 'user')) announce(host.msg('columnsReset'));
         break;
     }
     focusHeader(col.id, index);
@@ -394,7 +426,7 @@ export function columnMenuLayer(): GridLayer {
       'menu',
       col.id,
       cell,
-      `${nameOf(col)} column menu`,
+      host.msg('columnMenuLabel', { column: nameOf(col) }),
       menu.el,
       point ? () => new DOMRect(point.x, point.y, 0, 0) : anchorOf(col.id, false),
       null,
@@ -417,10 +449,19 @@ export function columnMenuLayer(): GridLayer {
       distinct: () => host.distinct(col, MAX_SET_FILTER_VALUES),
       labelOf: (sourceIndex) => host.text(sourceIndex, col),
       locale: grid.locale || undefined,
+      msg: host.msg,
       close: () => closeCurrent(true),
       resized: () => current?.popup.reposition(),
     });
-    show('filter', col.id, cell, `Filter: ${nameOf(col)}`, panel.el, anchorOf(col.id, true), panel);
+    show(
+      'filter',
+      col.id,
+      cell,
+      host.msg('filterTitle', { column: nameOf(col) }),
+      panel.el,
+      anchorOf(col.id, true),
+      panel,
+    );
     panel.focus();
   }
 
@@ -441,57 +482,102 @@ export function columnMenuLayer(): GridLayer {
     const search = h('input', 'popup-input', {
       part: 'popup-input',
       type: 'search',
-      placeholder: 'Search columns',
-      'aria-label': 'Search columns',
+      placeholder: host.msg('chooserSearch'),
+      'aria-label': host.msg('chooserSearch'),
     });
     const showAll = h('input', '', { type: 'checkbox' });
-    const showAllLabel = h('span', '', undefined, 'Show all');
+    const showAllLabel = h('span', '', undefined, host.msg('chooserShowAll'));
     const showAllField = h('label', 'popup-check');
     showAllField.append(showAll, showAllLabel);
     const note = h('div', 'popup-note', { part: 'popup-note' });
-    const close = h('button', 'popup-button', { part: 'popup-button', type: 'button' }, 'Close');
+    const close = h(
+      'button',
+      'popup-button',
+      { part: 'popup-button', type: 'button' },
+      host.msg('close'),
+    );
     const actions = h('div', 'popup-actions');
     actions.appendChild(close);
 
     const all: ChooserItem[] = [];
+    // Column groups slice: the list shows the hierarchy. Columns are listed in column order;
+    // where a group starts (or starts again after other columns), a heading for it comes first.
+    const tree: ChooserItem[] = [];
+    const open: ChooserItem[] = [];
+    let previous: readonly { id: string }[] = [];
+    let headings = 0;
     for (const id of host.columnState().columnOrder) {
       const col = host.column(id);
-      if (col) all.push({ id, label: nameOf(col), checked: true });
+      if (!col) continue;
+      const path = host.columnGroupPath(id);
+      let same = 0;
+      while (same < path.length && same < previous.length && path[same].id === previous[same].id) {
+        same++;
+      }
+      open.length = same;
+      for (let level = same; level < path.length; level++) {
+        const heading: ChooserItem = {
+          id: `ae-grid:group:${++headings}`,
+          label: path[level].header,
+          detail: host.msg('chooserGroup'),
+          checked: true,
+          level,
+          columns: [],
+        };
+        open.push(heading);
+        tree.push(heading);
+      }
+      for (const heading of open) heading.columns?.push(id);
+      previous = path;
+      const item: ChooserItem = { id, label: nameOf(col), checked: true, level: path.length };
+      all.push(item);
+      tree.push(item);
     }
     let visible: ChooserItem[] = all;
     const syncState = () => {
       const hidden = new Set(host.columnState().hidden);
       for (const item of all) item.checked = !hidden.has(item.id);
+      for (const heading of tree) {
+        if (!heading.columns) continue;
+        const shown = heading.columns.filter((id) => !hidden.has(id)).length;
+        heading.checked = shown === heading.columns.length;
+        heading.mixed = shown > 0 && !heading.checked;
+      }
       const checked = visible.filter((item) => item.checked).length;
       showAll.checked = visible.length > 0 && checked === visible.length;
       showAll.indeterminate = checked > 0 && checked < visible.length;
       showAll.disabled = visible.length === 0;
-      note.textContent = `${all.length - hidden.size} of ${all.length} columns shown`;
+      note.textContent = host.msg('chooserCount', {
+        count: all.length - hidden.size,
+        total: all.length,
+      });
     };
     const change = (items: readonly ChooserItem[], checked: boolean) => {
-      const changed = setColumnsHidden(
-        host,
-        items.map((item) => item.id),
-        !checked,
-        'user',
-      );
+      const ids = new Set<string>();
+      for (const item of items) for (const id of item.columns ?? [item.id]) ids.add(id);
+      const changed = setColumnsHidden(host, [...ids], !checked, 'user');
       syncState();
       if (changed.length === 1) {
         const item = all.find((entry) => entry.id === changed[0]);
-        announce(`${item ? item.label : changed[0]} ${checked ? 'shown' : 'hidden'}`);
+        announce(
+          host.msg(checked ? 'columnShown' : 'columnHidden', {
+            column: item ? item.label : changed[0],
+          }),
+        );
       } else if (changed.length > 1) {
-        announce(`${changed.length} columns ${checked ? 'shown' : 'hidden'}`);
+        announce(host.msg(checked ? 'columnsShown' : 'columnsHidden', { count: changed.length }));
       } else if (!checked) {
-        announce('The last visible column cannot be hidden');
+        announce(host.msg('lastColumn'));
       }
     };
-    const list = createCheckList<ChooserItem>('Columns', change);
+    const list = createCheckList<ChooserItem>(host.msg('chooserTitle'), change);
     const showVisible = () => {
       const needle = search.value.trim().toLowerCase();
       visible = needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
-      showAllLabel.textContent = needle ? 'Show all search results' : 'Show all';
+      showAllLabel.textContent = host.msg(needle ? 'chooserShowAllResults' : 'chooserShowAll');
       syncState();
-      list.setItems(visible);
+      // A search lists the matching columns flat; otherwise groups are headings above them.
+      list.setItems(needle || headings === 0 ? visible : tree);
       current?.popup.reposition();
     };
     search.addEventListener('input', showVisible);
@@ -501,7 +587,7 @@ export function columnMenuLayer(): GridLayer {
     });
     close.addEventListener('click', () => closeCurrent(true));
     el.append(
-      h('div', 'popup-title', { part: 'popup-title' }, 'Columns'),
+      h('div', 'popup-title', { part: 'popup-title' }, host.msg('chooserTitle')),
       search,
       showAllField,
       list.el,
@@ -515,13 +601,13 @@ export function columnMenuLayer(): GridLayer {
         ? anchorOf(fromColumnId, false)
         : () => {
             const rect = host.overlay.getBoundingClientRect();
-            const y = rect.top + grid.headerHeight + headerExtra;
+            const y = rect.top + grid.headerHeight + headerExtra + host.headerOffset;
             return new DOMRect(isRtl() ? rect.left + 8 : rect.right - 8, y, 0, 0);
           };
     // The chooser does not belong to one column: when its owning header cell goes away (that
     // column was hidden), it moves to another one and stays open.
     const stable = () => anchor() ?? host.overlay.getBoundingClientRect();
-    show('chooser', fromColumnId ?? null, cell, 'Choose columns', el, stable, null);
+    show('chooser', fromColumnId ?? null, cell, host.msg('chooserLabel'), el, stable, null);
     search.focus({ preventScroll: true });
   }
 
@@ -557,7 +643,9 @@ export function columnMenuLayer(): GridLayer {
       descriptionHost.appendChild(description);
       descriptions.set(columnId, description);
     }
-    description.textContent = `Filtered: ${describeFilter(filter)}`;
+    description.textContent = host.msg('filtered', {
+      description: describeFilter(filter, host.msg),
+    });
     cell.setAttribute('aria-describedby', description.id);
   };
 
@@ -571,11 +659,15 @@ export function columnMenuLayer(): GridLayer {
     }
     if (parts.filter) return;
     const col = parts.col;
-    parts.filter = createFilterCell(col, {
-      apply: (filter) => setFilter(col.id, filter),
-      openPanel: () => openFilter(col.id),
-      leave: () => host.setActive(-1, col.id, true),
-    });
+    parts.filter = createFilterCell(
+      col,
+      {
+        apply: (filter) => setFilter(col.id, filter),
+        openPanel: () => openFilter(col.id),
+        leave: () => host.setActive(-1, col.id, true),
+      },
+      host.msg,
+    );
     parts.cell.appendChild(parts.filter.el);
     parts.filterKey = null;
   };
@@ -630,6 +722,12 @@ export function columnMenuLayer(): GridLayer {
     }
     if (columnId === null || !headers.has(columnId)) return;
     event.preventDefault();
+    // Touch and pointer slice: a long press with a finger starts a column drag; the menu opens
+    // when the finger is lifted without having moved (see onDragEnd).
+    if (drag && drag.touch) {
+      if (!drag.started) beginDrag();
+      return;
+    }
     if (current && current.kind === 'menu' && current.columnId === columnId) return;
     // A keyboard-made event has no pointer position; the menu then opens at the button.
     const pointer = event.button >= 0 && (event.clientX !== 0 || event.clientY !== 0);
@@ -650,7 +748,13 @@ export function columnMenuLayer(): GridLayer {
   const announceMove = (col: Col) => {
     const laid = host.layout.byId.get(col.id);
     if (laid) {
-      announce(`${nameOf(col)} moved to position ${laid.index + 1} of ${host.layout.cols.length}`);
+      announce(
+        host.msg('columnMoved', {
+          column: nameOf(col),
+          position: laid.index + 1,
+          count: host.layout.cols.length,
+        }),
+      );
     }
   };
 
@@ -660,7 +764,11 @@ export function columnMenuLayer(): GridLayer {
     const at = cols.indexOf(laid);
     const target = cols[at + step];
     if (!target) {
-      announce(`${nameOf(laid.col)} is already ${step < 0 ? 'first' : 'last'}`);
+      announce(
+        host.msg(step < 0 ? 'columnAlreadyFirst' : 'columnAlreadyLast', {
+          column: nameOf(laid.col),
+        }),
+      );
       return;
     }
     if (moveColumnBeside(host, laid.col.id, target.col.id, step > 0, 'user')) {
@@ -676,6 +784,7 @@ export function columnMenuLayer(): GridLayer {
     window.removeEventListener('pointercancel', onDragCancel);
     window.removeEventListener('keydown', onDragKey, true);
     cancelAnimationFrame(drag.frame);
+    clearTimeout(drag.hold);
     drag.ghost?.remove();
     drag.indicator?.remove();
     host.overlay.removeAttribute('data-reordering');
@@ -754,38 +863,64 @@ export function columnMenuLayer(): GridLayer {
     }
   }
 
+  /** The press became a drag: show what is dragged and where it would go. */
+  function beginDrag(): void {
+    if (!drag || drag.started) return;
+    const col = host.layout.byId.get(drag.id)?.col;
+    if (!col) {
+      endDrag();
+      return;
+    }
+    clearTimeout(drag.hold);
+    drag.hold = 0;
+    drag.started = true;
+    closeCurrent(false);
+    drag.ghost = h('div', 'drag-ghost', { part: 'drag-ghost' }, nameOf(col));
+    drag.indicator = h('div', 'drop-indicator', { part: 'drop-indicator' });
+    host.overlay.append(drag.indicator, drag.ghost);
+    // While this is set the touch layer keeps the browser from panning under a finger.
+    host.overlay.setAttribute('data-reordering', '');
+    updateDrag();
+  }
+
   function onDragMove(event: PointerEvent): void {
     if (!drag) return;
     drag.x = event.clientX;
     drag.y = event.clientY;
+    const moved = Math.abs(drag.x - drag.startX) + Math.abs(drag.y - drag.startY);
     if (!drag.started) {
-      const moved = Math.abs(drag.x - drag.startX) + Math.abs(drag.y - drag.startY);
-      if (moved < DRAG_THRESHOLD) return;
-      const col = host.layout.byId.get(drag.id)?.col;
-      if (!col) {
-        endDrag();
+      if (drag.touch) {
+        // A finger that moves before the long press is panning the grid.
+        if (moved > TOUCH_SLOP) endDrag();
         return;
       }
-      drag.started = true;
-      closeCurrent(false);
-      drag.ghost = h('div', 'drag-ghost', { part: 'drag-ghost' }, nameOf(col));
-      drag.indicator = h('div', 'drop-indicator', { part: 'drop-indicator' });
-      host.overlay.append(drag.indicator, drag.ghost);
-      host.overlay.setAttribute('data-reordering', '');
+      if (moved < DRAG_THRESHOLD) return;
+      beginDrag();
+      if (!drag) return;
     }
+    if (moved >= DRAG_THRESHOLD) drag.moved = true;
     event.preventDefault();
     updateDrag();
   }
 
   function onDragEnd(): void {
     if (!drag) return;
-    const { id, target, started } = drag;
+    const { id, target, started, touch, moved, x, y } = drag;
     endDrag();
     if (!started) return;
     // The click that ends a drag on the header must not sort.
     const swallow = (event: Event) => event.stopPropagation();
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+    if (touch && !moved) {
+      // A long press that went nowhere is what a right click is with a mouse. The menu opens
+      // once the browser is done with the touch: the mouse events it may still send for it
+      // would take the focus, and with it the menu, away again.
+      setTimeout(() => {
+        if (!drag && !current && headers.has(id)) openMenu(id, { x, y });
+      }, 0);
+      return;
+    }
     const col = host.layout.byId.get(id)?.col;
     if (!target || !col) return;
     if (moveColumnBeside(host, id, target.id, target.after, 'user')) {
@@ -840,6 +975,8 @@ export function columnMenuLayer(): GridLayer {
 
     headerCell(cell, laid) {
       const col = laid.col;
+      // The grid's own columns (row numbers, drag handles) have no menu, filter or move.
+      if (col.special) return;
       const name = nameOf(col);
       // The header is named by its text alone; the controls inside it have their own names.
       if (col.header) cell.setAttribute('aria-label', col.header);
@@ -852,7 +989,7 @@ export function columnMenuLayer(): GridLayer {
       const button = h('span', 'header-menu-button', {
         part: 'header-menu-button',
         role: 'button',
-        'aria-label': `${name} column menu`,
+        'aria-label': host.msg('columnMenuLabel', { column: name }),
         'aria-haspopup': 'menu',
         'aria-expanded': 'false',
       });
@@ -917,7 +1054,9 @@ export function columnMenuLayer(): GridLayer {
 
     pointerdown(event: PointerEvent, hit: CellRef | null) {
       if (!hit || hit.row !== -1 || hit.col.col.special) return false;
-      if (event.button !== 0 || event.pointerType === 'touch') return false;
+      if (event.button !== 0) return false;
+      const touch = event.pointerType === 'touch';
+      if (touch && !event.isPrimary) return false;
       for (const target of event.composedPath()) {
         if (target === host.overlay) break;
         if (!(target instanceof HTMLElement)) continue;
@@ -945,6 +1084,9 @@ export function columnMenuLayer(): GridLayer {
         target: null,
         scroll: 0,
         frame: 0,
+        hold: touch ? window.setTimeout(beginDrag, TOUCH_HOLD) : 0,
+        touch,
+        moved: false,
       };
       window.addEventListener('pointermove', onDragMove);
       window.addEventListener('pointerup', onDragEnd);

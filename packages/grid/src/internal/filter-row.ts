@@ -6,6 +6,7 @@
  */
 import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type { Col } from './contracts.js';
+import { defaultMsg, type Msg } from './messages.js';
 import { dateInputValue, describeFilter, numberOperand, orderOperands } from './filter-panel.js';
 import { h } from './popup.js';
 
@@ -118,9 +119,13 @@ export interface FilterCell {
   resume(state: { text: string | null }): void;
 }
 
-export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): FilterCell {
+export function createFilterCell(
+  col: Col,
+  callbacks: FilterCellCallbacks,
+  msg: Msg = defaultMsg,
+): FilterCell {
   const el = h('div', 'filter-cell', { part: 'filter-cell' });
-  const name = `Filter ${col.header || col.id}`;
+  const name = msg('filterRowLabel', { column: col.header || col.id });
   let mode: Mode | null = null;
   let control: HTMLInputElement | HTMLSelectElement | HTMLButtonElement | null = null;
   let filter: AeGridFilter | undefined;
@@ -191,10 +196,10 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
       const select = h('select', 'filter-input', attributes);
       const format = col.format && col.format.kind === 'boolean' ? col.format : null;
       select.append(
-        h('option', '', { value: '' }, 'All'),
+        h('option', '', { value: '' }, msg('filterAll')),
         h('option', '', { value: 'true' }, format?.trueText ?? 'true'),
         h('option', '', { value: 'false' }, format?.falseText ?? 'false'),
-        h('option', '', { value: 'blank' }, '(Blanks)'),
+        h('option', '', { value: 'blank' }, msg('filterBlanks')),
       );
       select.addEventListener('change', commit);
       control = select;
@@ -206,7 +211,7 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
       if (next === 'number') {
         input.maxLength = MAX_NUMBER_TEXT;
         input.inputMode = 'decimal';
-        input.title = 'A number, or > 5, >= 5, < 5, <= 5, != 5, 1..5';
+        input.title = msg('filterNumberHint');
       }
       input.addEventListener('input', () => {
         clearTimeout(timer);
@@ -232,7 +237,7 @@ export function createFilterCell(col: Col, callbacks: FilterCellCallbacks): Filt
         return value === null ? 'blank' : String(value);
       }
       default:
-        return describeFilter(filter);
+        return describeFilter(filter, msg);
     }
   };
 

@@ -28,7 +28,10 @@ import { warn } from './warn.js';
 export const WORKER_ROW_THRESHOLD = 50_000;
 
 /** Longest stretch of main-thread work (ms) while a column is handed to the Worker. */
-const SLICE_MS = 16;
+/** Responsiveness slice: how long a stretch of key slices may keep the main thread (ms). */
+const STRETCH_MS = 8;
+/** What one slice should cost (ms); the slice size follows the measured cost. */
+const SLICE_TARGET_MS = 3;
 /** Cell editing: above this many edited cells of one column its keys are extracted again instead of patched. */
 const PATCH_LIMIT = 20_000;
 const KEY_TYPES = ['text', 'number', 'date', 'boolean'] as const;
@@ -277,6 +280,8 @@ export class Pipeline {
   private epoch = 0;
   /** Columns on their way to the Worker. */
   private uploads = new Map<string, Promise<boolean>>();
+  /** Responsiveness slice: number columns being reduced to keys a slice at a time, by key id. */
+  private scans = new Map<string, Promise<boolean>>();
   private worker: Worker | null = null;
   private workerCols = new Set<string>();
   private workerBroken = false;
@@ -308,6 +313,7 @@ export class Pipeline {
     this.edits.clear();
     this.epoch++;
     this.uploads.clear();
+    this.scans.clear();
     this.local.reset();
     this.localCols.clear();
     this.workerCols.clear();
@@ -328,7 +334,9 @@ export class Pipeline {
 
   /** Cell editing: the keys behind an id changed; a hand-over that is under way starts over. */
   private edited(id: string): void {
-    if (this.uploads.has(id)) this.edits.set(id, (this.edits.get(id) ?? 0) + 1);
+    if (this.uploads.has(id) || this.scans.has(id)) {
+      this.edits.set(id, (this.edits.get(id) ?? 0) + 1);
+    }
   }
 
   /**
@@ -784,6 +792,8 @@ export class Pipeline {
       editable: false,
       editor: defaultEditor(type),
       readOnlyField: null,
+      conditional: [],
+      tooltip: false,
     });
     if (tree.pathField) {
       // Aggregates slice: the key of a row is its path; the delimiter is part of the key
@@ -1148,7 +1158,10 @@ export class Pipeline {
     const version = () => this.edits.get(id) ?? 0;
     let seen = version();
     if (job.pending || text) {
-      let size = 4096;
+      // Responsiveness slice: slices are sized by what they turn out to cost, towards a few
+      // milliseconds each, and a stretch of slices ends after STRETCH_MS. One slice more than
+      // planned, or one that costs twice the last, still leaves the task far below 50 ms.
+      let size = 1024;
       let started = performance.now();
       for (let at = 0; at < n;) {
         const to = Math.min(n, at + size);
@@ -1161,9 +1174,9 @@ export class Pipeline {
         at = to;
         const now = performance.now();
         // Aim for a few slices per stretch, whatever the rows cost.
-        if (now - before < SLICE_MS / 4) size = Math.min(size * 2, 1 << 17);
-        else if (now - before > SLICE_MS / 2) size = Math.max(size >> 1, 256);
-        if (now - started >= SLICE_MS && at < n) {
+        if (now - before < SLICE_TARGET_MS / 2) size = Math.min(size * 2, 1 << 16);
+        else if (now - before > SLICE_TARGET_MS) size = Math.max(size >> 1, 256);
+        if (now - started >= STRETCH_MS && at < n) {
           await pause();
           if (!current()) return false;
           if (version() !== seen) {
@@ -1185,6 +1198,90 @@ export class Pipeline {
     if (!this.localCols.has(id)) this.keys.delete(id);
     return true;
   }
+
+  // ---------------------------------------------------------------- responsiveness slice
+
+  /**
+   * The number columns of a query whose values have not been looked at yet. Building the request
+   * asks each of them whether it holds integers beyond 2^53 (`isBig`), which reads every row.
+   */
+  private unscanned(query: PipelineQuery): Col[] {
+    const source = this.source as RowSource;
+    const found = new Map<string, Col>();
+    const add = (col: Col) => {
+      if (col.type !== 'number') return;
+      const id = keyId(col);
+      if (this.scanned.has(id) || this.keys.has(id) || found.has(id)) return;
+      // A typed array is its own key column: nothing to read.
+      if (ArrayBuffer.isView(source.column?.(col.field))) return;
+      found.set(id, col);
+    };
+    for (const item of query.sort) add(item.col);
+    for (const spec of query.filters) if (spec.filter.kind === 'number') add(spec.col);
+    if (query.group && !query.tree) {
+      for (const level of query.group.levels) add(level.col);
+      for (const spec of query.group.aggregates) add(spec.col);
+    }
+    return [...found.values()];
+  }
+
+  /**
+   * Reduce number columns to keys without blocking: a few milliseconds of rows at a time, with a
+   * pause between. Afterwards `isBig()` and `keyColumn()` answer from what is cached. Resolves to
+   * false when the scan was abandoned (new source).
+   */
+  private scan(cols: readonly Col[]): Promise<boolean> {
+    const all = cols.map((col) => {
+      const id = keyId(col);
+      let running = this.scans.get(id);
+      if (!running) {
+        const started: Promise<boolean> = this.scanColumn(id, col).finally(() => {
+          if (this.scans.get(id) === started) this.scans.delete(id);
+        });
+        running = started;
+        this.scans.set(id, started);
+      }
+      return running;
+    });
+    return Promise.all(all).then((done) => done.every(Boolean));
+  }
+
+  private async scanColumn(id: string, col: Col): Promise<boolean> {
+    const epoch = this.epoch;
+    const source = this.source as RowSource;
+    const n = source.rowCount;
+    const version = () => this.edits.get(id) ?? 0;
+    let seen = version();
+    let job = this.keyJob(col);
+    let size = 1024;
+    let started = performance.now();
+    for (let at = 0; job.pending && at < n;) {
+      const to = Math.min(n, at + size);
+      const before = performance.now();
+      job.fill(at, to);
+      at = to;
+      const now = performance.now();
+      if (now - before < SLICE_TARGET_MS / 2) size = Math.min(size * 2, 1 << 16);
+      else if (now - before > SLICE_TARGET_MS) size = Math.max(size >> 1, 256);
+      if (now - started >= STRETCH_MS && at < n) {
+        await pause();
+        if (this.epoch !== epoch || this.source !== source) return false;
+        if (version() !== seen) {
+          // Cells of the column were written meanwhile: the rows read so far may be stale.
+          seen = version();
+          job = this.keyJob(col);
+          at = 0;
+        }
+        started = performance.now();
+      }
+    }
+    if (this.epoch !== epoch || this.source !== source) return false;
+    if (!this.keys.has(id)) this.keys.set(id, job.key);
+    this.scanned.add(id);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- end responsiveness slice
 
   /** Hand over the columns a request needs, then start it in the Worker. */
   private async send(
@@ -1215,6 +1312,39 @@ export class Pipeline {
     this.cancel();
     const source = this.source;
     if (!source) return new IndexView(null, 0);
+    // Responsiveness slice: with a Worker the request must not be built from a full pass over
+    // the rows on the main thread. Number columns are read in slices first.
+    if (source.rowCount >= WORKER_ROW_THRESHOLD && !this.workerBroken) {
+      const pending = this.unscanned(query);
+      if (pending.length > 0) {
+        const id = this.seq;
+        return new Promise<RowView | null>((resolve) => {
+          // A newer request, or a new source, settles this one with null through `cancel()`.
+          this.settle = resolve;
+          const proceed = () => {
+            if (this.seq !== id || this.settle !== resolve) return;
+            this.settle = null;
+            try {
+              resolve(this.compute(query));
+            } catch (error) {
+              // Never leave the grid busy: show the rows as they are and report the failure.
+              resolve(new IndexView(null, source.rowCount));
+              setTimeout(() => {
+                throw error;
+              });
+            }
+          };
+          // An abandoned or failed scan leaves the columns to the request itself, as before.
+          this.scan(pending).then(proceed, proceed);
+        });
+      }
+    }
+    return this.compute(query);
+  }
+
+  /** `run()` once nothing stands in the way of building the request. */
+  private compute(query: PipelineQuery): RowView | Promise<RowView | null> {
+    const source = this.source as RowSource;
     const { request, needed, none } = this.build(query);
     this.lastNeeded = new Set(needed.keys());
     // Grouping slice: what the result's group structure answers (a tree has no levels).

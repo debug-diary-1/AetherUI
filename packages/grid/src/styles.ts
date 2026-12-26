@@ -93,7 +93,7 @@ export const gridStyles = css`
 
   .header-row {
     position: relative;
-    /* Pivot slice: header rows above this one take --_hl of the header's height. */
+    /* Header rows above this one (a pivot's, or column groups) take --_hl of the header's height. */
     height: calc(100% - var(--_hl, 0px));
     font-weight: var(--ae-grid-header-font-weight, 600);
     color: var(--ae-grid-header-fg, var(--_fg));
@@ -687,6 +687,309 @@ export const gridStyles = css`
     }
   }
 
+  /* ---------------------------------------------------------------- column groups slice */
+
+  .header-group-row {
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    min-width: 100%;
+    height: var(--_ghr);
+    font-weight: var(--ae-grid-header-font-weight, 600);
+    color: var(--ae-grid-header-group-fg, var(--ae-grid-header-fg, var(--_fg)));
+    background: var(
+      --ae-grid-header-group-bg,
+      var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
+    );
+  }
+
+  /* Zero-width holders stuck to the pinned edges; the pinned group cells are placed inside them. */
+  .header-group-pin,
+  .header-group-fill {
+    position: sticky;
+    flex: none;
+    width: 0;
+    height: 100%;
+    background: inherit;
+  }
+
+  .header-group-pin {
+    z-index: 3;
+  }
+
+  .header-group-fill {
+    z-index: 2;
+  }
+
+  .header-group-pin-start,
+  .header-group-fill-start {
+    inset-inline-start: 0;
+  }
+
+  .header-group-pin-end {
+    inset-inline-end: 0;
+    margin-inline-start: auto;
+  }
+
+  .header-group-fill-end {
+    inset-inline-end: 0;
+  }
+
+  /* Backdrop of a pinned region over all group rows: unpinned group cells scroll under it. */
+  .header-group-fill::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    width: var(--_w, 0);
+    height: var(--_h, 0);
+    background: inherit;
+  }
+
+  .header-group-fill-start::before {
+    inset-inline-start: 0;
+    box-sizing: border-box;
+    border-inline-end: 1px solid var(--ae-grid-pinned-border-color, var(--_border));
+  }
+
+  .header-group-fill-end::before {
+    inset-inline-end: 0;
+    box-sizing: border-box;
+    border-inline-start: 1px solid var(--ae-grid-pinned-border-color, var(--_border));
+  }
+
+  .header-group-cell {
+    position: absolute;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: clip;
+    white-space: nowrap;
+    background: inherit;
+    border-block-end: 1px solid var(--ae-grid-header-border-color, var(--_border));
+    border-inline-end: 1px solid
+      var(--ae-grid-header-group-border-color, var(--ae-grid-header-border-color, var(--_border)));
+    outline: none;
+    user-select: none;
+  }
+
+  .header-group-cell:focus {
+    z-index: 4;
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  .header-group-label {
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A group wider than the viewport keeps its label in sight while its columns scroll. */
+  .header-group-cell.center .header-group-label {
+    position: sticky;
+    inset-inline-start: calc(var(--_lw, 0px) + var(--ae-grid-cell-padding-x, 0.75rem));
+  }
+
+  .header-group-toggle {
+    display: none;
+    position: relative;
+    width: 1rem;
+    height: 1rem;
+    margin-inline-end: 0.25rem;
+    vertical-align: middle;
+    cursor: pointer;
+  }
+
+  .header-group-cell.collapsible .header-group-toggle {
+    display: inline-block;
+  }
+
+  .header-group-toggle::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-block-end: 2px solid currentColor;
+    border-inline-end: 2px solid currentColor;
+    /* Expanded: points back towards the start ("collapse"). */
+    transform: translate(-30%, -50%) rotate(135deg);
+  }
+
+  .header-group-toggle:dir(rtl)::before {
+    transform: translate(-70%, -50%) rotate(-135deg);
+  }
+
+  .header-group-cell[aria-expanded='false'] .header-group-toggle::before {
+    transform: translate(-70%, -50%) rotate(-45deg);
+  }
+
+  .header-group-cell[aria-expanded='false'] .header-group-toggle:dir(rtl)::before {
+    transform: translate(-30%, -50%) rotate(45deg);
+  }
+
+  /* ---------------------------------------------------------------- row features slice */
+
+  .rownum-cell {
+    font-variant-numeric: tabular-nums;
+    color: var(
+      --ae-grid-row-number-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+    user-select: none;
+  }
+
+  .header-cell.rownum-cell {
+    justify-content: flex-end;
+  }
+
+  .header-cell.rowdrag-cell,
+  .header-cell.rownum-cell {
+    cursor: default;
+  }
+
+  /* The handle fills its cell: a target of at least 36 x row height, also for a finger. */
+  .row-drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: var(--ae-grid-row-drag-handle-color, currentColor);
+    opacity: 0.6;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .row-drag-handle::before {
+    content: '';
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow:
+      5px 0 0 currentColor,
+      0 -5px 0 currentColor,
+      5px -5px 0 currentColor,
+      0 5px 0 currentColor,
+      5px 5px 0 currentColor;
+    transform: translateX(-2.5px);
+  }
+
+  .row:hover .row-drag-handle,
+  .cell:focus .row-drag-handle {
+    opacity: 1;
+  }
+
+  .row-drag-handle[aria-disabled='true'] {
+    opacity: 0.25;
+    cursor: not-allowed;
+  }
+
+  .base[data-row-dragging] {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  .row-drop-indicator {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    z-index: 3;
+    height: 2px;
+    background: var(--ae-grid-drop-indicator-color, var(--_accent));
+    pointer-events: none;
+  }
+
+  .row-drop-indicator[hidden] {
+    display: none;
+  }
+
+  /*
+   * Conditional formatting. The text keeps the cell's own color, so its contrast is the grid's;
+   * the tone is a tint laid over the background (an inset shadow, so pinned cells stay opaque)
+   * plus a mark in front of the value, which is what is left in forced colors.
+   */
+  .cell[data-bold] {
+    font-weight: var(--ae-grid-tone-bold-weight, 700);
+  }
+
+  .cell[data-tone]::before {
+    content: var(--_mark);
+    display: inline-block;
+    margin-inline-end: 0.375em;
+    font-size: 0.75em;
+    font-weight: 700;
+    color: var(--_tone-fg, currentColor);
+  }
+
+  .cell[data-tone] {
+    box-shadow: inset 0 0 0 100vmax
+      color-mix(in srgb, var(--_tone) var(--ae-grid-tone-strength, 14%), transparent);
+  }
+
+  .cell[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+    --_tone-fg: var(--ae-grid-tone-positive-fg);
+    --_mark: '▲';
+  }
+
+  .cell[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+    --_tone-fg: var(--ae-grid-tone-negative-fg);
+    --_mark: '▼';
+  }
+
+  .cell[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+    --_tone-fg: var(--ae-grid-tone-warning-fg);
+    --_mark: '!';
+  }
+
+  .cell[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+    --_tone-fg: var(--ae-grid-tone-info-fg);
+    --_mark: 'i';
+  }
+
+  /* Muted has no tint: less ink and an italic face. */
+  .cell[data-tone='muted'] {
+    --_tone: transparent;
+    --_mark: none;
+    font-style: italic;
+    color: var(--ae-grid-tone-muted-fg, color-mix(in srgb, var(--_fg) 72%, var(--_bg)));
+  }
+
+  .tooltip {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    max-width: min(28rem, calc(100vw - 8px));
+    margin: 0;
+    padding: 0.375rem 0.5rem;
+    overflow: visible;
+    font: inherit;
+    font-size: 0.8125rem;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 1.35;
+    text-align: start;
+    text-indent: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ae-grid-tooltip-fg, var(--ae-text-inverse, Canvas));
+    background: var(--ae-grid-tooltip-bg, var(--ae-text-primary, CanvasText));
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+  }
+
   /* ---------------------------------------------------------------- column menus slice */
 
   .header-menu-button {
@@ -1024,6 +1327,16 @@ export const gridStyles = css`
     content: '✓';
   }
 
+  /* Column groups slice: a group heading of the column chooser with some columns hidden. */
+  .check-option[data-mixed] .option-check {
+    background: var(--_accent);
+    border-color: var(--_accent);
+  }
+
+  .check-option[data-mixed] .option-check::after {
+    content: '–';
+  }
+
   .option-label {
     flex: 1 1 auto;
     min-width: 0;
@@ -1356,6 +1669,228 @@ export const gridStyles = css`
     .row.loading-row .cell:not(.check-cell)::after {
       forced-color-adjust: none;
       background: GrayText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- touch and pointer slice */
+
+  /* Handles at two corners of the last cell range, shown after touch input. */
+  .range-handle {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    touch-action: none;
+    cursor: nwse-resize;
+  }
+
+  .range-handle[hidden] {
+    display: none;
+  }
+
+  .range-handle::before {
+    content: '';
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(
+      --ae-grid-range-handle-color,
+      var(--ae-grid-range-border-color, var(--_accent))
+    );
+    border: 2px solid var(--_bg);
+  }
+
+  /* While a finger drags a range, a column or a row, nothing under it is selected or called out. */
+  .base[data-touch-select],
+  .base[data-reordering],
+  .base[data-row-dragging] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /*
+   * Coarse pointers: every control in the header is at least 24 x 24 CSS pixels (WCAG 2.5.8) and
+   * the resize handle has room of its own, so it does not lie over the menu button.
+   */
+  @media (pointer: coarse) {
+    .resize-handle {
+      width: 24px;
+    }
+
+    .header-cell:has(> .resize-handle) {
+      padding-inline-end: 24px;
+    }
+
+    .header-menu-button {
+      width: 1.75rem;
+      height: 1.75rem;
+    }
+
+    .filter-indicator {
+      width: 1rem;
+      height: 1rem;
+    }
+
+    /* The chevron keeps its size; the area that takes the press grows around it. */
+    .header-group-toggle::after {
+      content: '';
+      position: absolute;
+      inset: -0.375rem;
+    }
+  }
+
+  /* ---------------------------------------------------------------- responsiveness slice */
+
+  /*
+   * Busy indicator: a bar under the header and a small label, both outside the flow and
+   * transparent to the pointer, so showing them moves nothing and blocks nothing.
+   */
+  .busy {
+    position: absolute;
+    inset-block-start: var(--_hh);
+    inset-inline: 0;
+    z-index: 4;
+    height: 3px;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--ae-grid-busy-color, var(--_accent)) 25%, transparent);
+  }
+
+  .busy::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 30%;
+    background: var(--ae-grid-busy-color, var(--_accent));
+    animation: ae-grid-busy 1.2s ease-in-out infinite alternate;
+  }
+
+  .busy-label {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-end: 0.75rem;
+    padding: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-popup-bg, var(--_bg));
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: 999px;
+  }
+
+  @keyframes ae-grid-busy {
+    from {
+      inset-inline-start: 0;
+    }
+    to {
+      inset-inline-start: 70%;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .busy,
+    .busy::before {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .busy {
+      background: Canvas;
+      border-block-end: 1px solid CanvasText;
+    }
+  }
+
+  /* Without motion the bar is whole: still a sign of work, nothing moves. */
+  @media (prefers-reduced-motion: reduce) {
+    .busy::before {
+      width: 100%;
+      animation: none;
+    }
+  }
+
+  /* The grid has no animation that carries meaning; what there is stops for those who ask. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /*
+   * Forced colors (Windows high contrast): backgrounds and shadows are replaced by the system's,
+   * so every state that was a tint is drawn as an outline or border in a system color.
+   */
+  @media (forced-colors: active) {
+    .cell:focus,
+    .header-group-cell:focus {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .row.selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .range {
+      border: 2px solid Highlight;
+    }
+
+    .range.cut-start {
+      border-inline-start-color: transparent;
+    }
+
+    .range.cut-end {
+      border-inline-end-color: transparent;
+    }
+
+    .editor {
+      outline: 2px solid Highlight;
+    }
+
+    .editor.invalid {
+      outline: 3px double CanvasText;
+    }
+
+    .check[aria-checked='true'],
+    .check[aria-checked='mixed'] {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .row-drop-indicator,
+    .range-handle::before {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .range-handle::before {
+      border-color: Canvas;
+    }
+
+    .row-drag-handle::before {
+      forced-color-adjust: none;
+      color: CanvasText;
+    }
+
+    .cell[data-tone]::before {
+      color: CanvasText;
+    }
+
+    .tooltip {
+      border-color: CanvasText;
     }
   }
 `;

@@ -31,6 +31,40 @@ export interface CellSnapshot {
   summary?(viewIndex: number, block: Block): boolean;
   /** Value of a cell of the row last accepted by `summary`. */
   summaryValue?(col: Col): unknown;
+  /**
+   * Column groups slice: the lines of column group headers a writer puts above a block's column
+   * headers, outermost level first, one text per column of the block. Absent: none.
+   */
+  groupLines?(block: Block): string[][];
+  /**
+   * Row features slice: one-based position of the row being written among the rows written. The
+   * walkers keep it up to date; it is the value of a cell of the row number column.
+   */
+  rowNumber?: number;
+}
+
+/**
+ * Column groups slice: one line per group level for these columns. A group's header stands in
+ * the first column of each run of adjacent columns of that group; the other cells are empty.
+ */
+export function groupHeaderLines(
+  cols: readonly Col[],
+  pathOf: (columnId: string) => readonly { id: string; header: string }[],
+): string[][] {
+  const paths = cols.map((col) => pathOf(col.id));
+  let depth = 0;
+  for (const path of paths) if (path.length > depth) depth = path.length;
+  const lines: string[][] = [];
+  for (let level = 0; level < depth; level++) {
+    const line: string[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const group = paths[i][level];
+      const before = i > 0 ? paths[i - 1][level] : undefined;
+      line.push(group && (!before || before.id !== group.id) ? group.header : '');
+    }
+    lines.push(line);
+  }
+  return lines;
 }
 
 /** Source index the walkers give a sink for a row accepted by `CellSnapshot.summary`. */
@@ -38,6 +72,8 @@ export const SUMMARY_ROW = -1;
 
 /** Value of a cell, for a data row or for a row accepted by `CellSnapshot.summary`. */
 export function cellValue(snapshot: CellSnapshot, sourceIndex: number, col: Col): unknown {
+  // Row features slice: the row number column has no field; its value is the row's position.
+  if (col.special === 'rownum') return sourceIndex === SUMMARY_ROW ? undefined : snapshot.rowNumber;
   if (sourceIndex !== SUMMARY_ROW) return snapshot.source.value(sourceIndex, col);
   return snapshot.summaryValue ? snapshot.summaryValue(col) : undefined;
 }
@@ -98,6 +134,7 @@ export function walkSync(snapshot: CellSnapshot, sink: RowSink, maxRows = Infini
           if (!snapshot.summary || !snapshot.summary(v, block)) continue;
           sourceIndex = SUMMARY_ROW;
         }
+        snapshot.rowNumber = rows + 1;
         if (rows >= maxRows || sink.row(sourceIndex, block) === false) {
           return { rows, stopped: true };
         }
@@ -133,6 +170,7 @@ export async function walkChunked(
           if (!snapshot.summary || !snapshot.summary(v, block)) continue;
           sourceIndex = SUMMARY_ROW;
         }
+        snapshot.rowNumber = rows + 1;
         if (rows >= maxRows || sink.row(sourceIndex, block) === false) {
           return { rows, stopped: true };
         }

@@ -1,6 +1,54 @@
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { playwrightLauncher } from '@web/test-runner-playwright';
 
+/**
+ * Real input for the tests that need it (test/input.ts): wheel steps and touch points are sent
+ * through the browser's input pipeline, and media features are emulated, which synthetic DOM
+ * events cannot do. Commands are `ae-grid-input` with a `type`.
+ */
+function realInputPlugin() {
+  const sessions = new WeakMap();
+  const cdp = async (page) => {
+    let session = sessions.get(page);
+    if (!session) {
+      session = await page.context().newCDPSession(page);
+      sessions.set(page, session);
+    }
+    return session;
+  };
+  return {
+    name: 'ae-grid-real-input',
+    async executeCommand({ command, payload, session }) {
+      if (command !== 'ae-grid-input' || session.browser.type !== 'playwright') return undefined;
+      const page = session.browser.getPage(session.id);
+      const input = payload ?? {};
+      if (input.type === 'wheel') {
+        await page.mouse.move(input.x, input.y);
+        await page.mouse.wheel(input.deltaX ?? 0, input.deltaY ?? 0);
+      } else if (input.type === 'touch') {
+        const client = await cdp(page);
+        await client.send('Emulation.setTouchEmulationEnabled', {
+          enabled: true,
+          maxTouchPoints: 1,
+        });
+        await client.send('Input.dispatchTouchEvent', {
+          type: input.phase,
+          touchPoints: input.phase === 'touchEnd' ? [] : [{ x: input.x, y: input.y }],
+        });
+      } else if (input.type === 'media') {
+        await page.emulateMedia({
+          forcedColors: input.forcedColors ?? null,
+          reducedMotion: input.reducedMotion ?? null,
+          colorScheme: input.colorScheme ?? null,
+        });
+      } else {
+        throw new Error(`Unknown input type ${input.type}`);
+      }
+      return true;
+    },
+  };
+}
+
 export default {
   files: 'test/**/*.test.ts',
   port: 8017,
@@ -16,6 +64,7 @@ export default {
     }),
   ],
   plugins: [
+    realInputPlugin(),
     esbuildPlugin({
       ts: true,
       tsconfig: './tsconfig.json',

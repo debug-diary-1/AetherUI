@@ -1,3 +1,5 @@
+import { busyLayer } from './busy.js';
+import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
 import { detailLayer } from './detail.js';
 import type { GridLayer } from './contracts.js';
@@ -8,6 +10,8 @@ import { statusBarLayer } from './status-bar.js';
 import { pinnedRowsLayer } from './pinned-rows.js';
 import { rangesLayer } from './ranges.js';
 import { remoteLayer } from './remote.js';
+import { rowFeaturesLayer } from './row-features.js';
+import { touchLayer } from './touch.js';
 
 /**
  * The feature layers of `<ae-grid>`. Each feature slice (cell editing, range selection, grouping,
@@ -61,6 +65,24 @@ import { remoteLayer } from './remote.js';
  *
  * 5. `statusBarLayer` claims no keys and no presses and transforms nothing. It is last so that its
  *    `afterPaint` reads the ranges and the view after every other layer has settled them.
+ * `columnGroupsLayer` sits between editing and the column menu. Its only claim through `keydown`
+ * is plain ArrowUp on a column header that has a group above it (focus then goes to the group's
+ * header cell, which is the layer's own element and handles its own keys), so it is as narrow as
+ * the column menu's and disjoint from it. It goes BEFORE the column menu because its `afterPaint`
+ * reserves the group rows' height, which the column menu's popups and the ranges overlay are
+ * placed under.
+ *
+ * `rowFeaturesLayer` claims Alt+ArrowUp/ArrowDown on a data row while `rowDrag` is on (no other
+ * layer and not the grid use Alt with the vertical arrows on a body row), presses on its own drag
+ * handle column, and Escape only while its tooltip shows. That last claim is why it must come
+ * before ranges: Escape first dismisses the tooltip, and only the next one clears a range.
+ *
+ * `touchLayer` claims no key and no press (a touch on a cell is watched for a long press and
+ * left to the grid). It is last because its `afterPaint` places the range handles from the ranges
+ * that `rangesLayer` resolved in the same paint.
+ *
+ * `busyLayer` has no hooks besides `connect` and `disconnect` (it watches `aria-busy`), so its
+ * place does not matter; it is last.
  *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
@@ -72,8 +94,12 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   remoteLayer, // server-side rows: block requests, placeholders, error rows with retry
   detailLayer, // master/detail: toggle column, taller rows, nested grid or field list
   editingLayer, // cell editors, edits, undo and redo
+  columnGroupsLayer, // column groups: header rows above the column headers
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   pinnedRowsLayer, // pinned rows: bands above and below the scrolling rows
+  rowFeaturesLayer, // row drag handles and row moves, conditional formatting, cell tooltips
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
-  statusBarLayer, // the status bar: last, it claims nothing and reads what the others left
+  touchLayer, // long-press cell ranges and range handles for touch
+  statusBarLayer, // the status bar: it claims nothing and reads what the others left
+  busyLayer, // the visible busy indicator while the pipeline works
 ];

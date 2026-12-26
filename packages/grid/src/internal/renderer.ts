@@ -1,3 +1,4 @@
+import { defaultMsg, type Msg } from './messages.js';
 import { centerRange, SELECT_COLUMN_ID } from './columns.js';
 import type { ColumnLayout, LaidCol, RenderState, RenderWindow, RowPainter } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, ROW_DATA } from './contracts.js';
@@ -80,6 +81,7 @@ export class Renderer {
   private painters = new Map<number, RowPainter>();
   private activeEl: HTMLElement | null = null;
   private headerContent = -1;
+  /** Column groups slice: header rows above the column header row (shifts every `aria-rowindex`). */
   /** Called when a header cell is created, so layers can add controls. */
   onHeaderCell: ((cell: HTMLElement, col: LaidCol) => void) | null = null;
   window: RenderWindow = { firstRow: 0, lastRow: -1, firstCol: 0, lastCol: -1 };
@@ -143,10 +145,14 @@ export class Renderer {
     return row;
   }
 
+  /** Localisation slice: the grid's messages (set by the element). */
+  msg: Msg = defaultMsg;
+
   private createCell(owner: RowRec, laid: LaidCol): CellRec {
     const header = owner === this.header;
     const special = laid.col.special;
     let rec = !header && !special ? this.freeCells.pop() : undefined;
+    // (Cells of the grid's own columns are never pooled: layers put controls into them.)
     if (rec) {
       rec.owner = owner;
       rec.laid = laid;
@@ -174,7 +180,7 @@ export class Renderer {
         check.setAttribute('part', 'checkbox');
         check.setAttribute('role', 'checkbox');
         check.setAttribute('aria-checked', 'false');
-        check.setAttribute('aria-label', header ? 'Select all rows' : 'Select row');
+        check.setAttribute('aria-label', this.msg(header ? 'selectAllRows' : 'selectRow'));
         el.appendChild(check);
         rec.check = check;
       } else if (special === 'detail') {
@@ -235,7 +241,10 @@ export class Renderer {
       if (laid.x === 0) cls += ' pinned-edge';
       style = `inset-inline-end:${this.rightWidth - laid.x - laid.width}px;order:${SPACER_ORDER + 1 + laid.index};${align}`;
     }
-    if (laid.col.special) cls += ' check-cell';
+    const special = laid.col.special;
+    if (special === 'select' || special === 'rowdrag') cls += ' check-cell';
+    // Row features slice: the row number and drag handle columns.
+    if (special && special !== 'select') cls += ` ${special}-cell`;
     if (header && laid.col.sortable) cls += ' sortable';
     if (rec.el === this.activeEl) cls += ' active';
     rec.el.className = cls;
@@ -265,6 +274,13 @@ export class Renderer {
     ) {
       this.freeCells.push(rec);
     }
+  }
+
+  /** Localisation slice: drop the header cells, so the next paint builds them with new labels. */
+  resetHeader(): void {
+    for (const [id, rec] of this.header.cells) this.releaseCell(this.header, id, rec);
+    this.header.layoutVersion = -1;
+    this.headerContent = -1;
   }
 
   /** Make a row hold exactly the pinned cells, the center cells in range, and `keepId`. Returns whether cells were added. */
@@ -342,13 +358,27 @@ export class Renderer {
       }
       if (rec.check) {
         rec.check.setAttribute('aria-checked', row.selected ? 'true' : 'false');
+        // Localisation slice: the name follows the messages (cells are reused).
+        const label = this.msg('selectRow');
+        if (rec.shown !== label) {
+          rec.check.setAttribute('aria-label', label);
+          rec.shown = label;
+        }
         continue;
       }
-      const text = source < 0 ? '' : state.text(source, rec.laid.col);
+      const col = rec.laid.col;
+      const text =
+        source < 0
+          ? ''
+          : col.special
+            ? state.specialText(row.viewIndex, col)
+            : state.text(source, col);
       if (text !== rec.shown) {
         rec.text.data = text;
         rec.shown = text;
       }
+      // Row features slice: tone, tooltip target and drag handle of the cell.
+      if (state.cellDecor) state.cellDecor(rec.el, row.viewIndex, source, col, text);
       // Cell editing: non-editable cells of an editable grid say so.
       const readOnly =
         state.cellReadOnly !== null && source >= 0 && state.cellReadOnly(source, rec.laid.col);
@@ -473,7 +503,8 @@ export class Renderer {
       if (rec.check) {
         rec.check.setAttribute('aria-checked', state.headerCheck ?? 'false');
         rec.check.hidden = state.headerCheck === null;
-        rec.el.setAttribute('aria-label', 'Row selection');
+        rec.el.setAttribute('aria-label', this.msg('rowSelection'));
+        rec.check.setAttribute('aria-label', this.msg('selectAllRows'));
         continue;
       }
       // Pivot slice: the leaf of a multi-row header shows a shorter text than the column's name.

@@ -150,12 +150,16 @@ await grid.whenIdle();
 | `remote` | – | `AeGridRemote \| null` | `null` | Server-side rows: the page provides rows in blocks on request. See [Server-side rows](#server-side-rows). |
 | `detail` | – | `AeGridDetail \| null` | `null` | Master/detail: what a row shows under its cells when it is opened. See [Master/detail](#masterdetail). |
 | `pinnedRows` | – | `{ top?, bottom? }` | `{ top: [], bottom: [] }` | Rows that stay in view above and below the scrolling rows. See [Pinned rows](#pinned-rows). |
+| `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
+| `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
+| `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
+| `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
 
-Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
+Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
 Give the grid an accessible name with `aria-label` or `aria-labelledby` on the host. The host carries `role="grid"`, `aria-rowcount`, `aria-colcount`, `aria-multiselectable` and `aria-busy`.
 
-Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (default 36). Overscan is fixed at 4 rows above and below and 2 columns on each side. There are no animations.
+Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (default 36). Overscan is fixed at 4 rows above and below and 2 columns on each side. The only animation is the [busy indicator](#busy-indicator); it and any transition you add through parts stop under `prefers-reduced-motion: reduce`.
 
 ## Methods
 
@@ -204,6 +208,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
 | `getPivotColumns()` | `AeGridPivotColumn[]` | The columns generated for the pivot on display: `{ id, kind, keys, column, aggregate, header }`. Empty outside pivot mode. See [Pivot](#pivot). |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
+| `setColumnGroupCollapsed(groupId, collapsed)` | `boolean` | Collapses a collapsible column group to its `collapsedShows` columns, or expands it. `false` for an unknown or not collapsible group and when nothing changed. |
 
 ## Columns
 
@@ -230,6 +235,8 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `editable` | `boolean` | `false` | `true`: users can edit the column's cells. See [Editing](#editing). |
 | `editor` | object | an editor for `type` | The control and its validation rules, see [Editors](#editors). |
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
+| `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
+| `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
 
 ### Value types
 
@@ -383,11 +390,99 @@ The controls are not tab stops (the grid stays one tab stop). F2 on a header cel
 
 ### Reordering columns
 
-Drag a header to move its column; a line shows where it will be placed and the unpinned columns scroll when the pointer nears their edge. From the keyboard, Ctrl+Shift+ArrowLeft/ArrowRight (⌘ on macOS) on a header cell moves the column one place and announces the new position. Both move a column only among the columns of its own region (left-pinned, unpinned or right-pinned); use the menu to change the region. `grid.moveColumn(columnId, toIndex)` moves to any position of `view.columnOrder`. Escape cancels a drag. Dragging needs a mouse or pen; on touch screens use the menu and the chooser.
+Drag a header to move its column; a line shows where it will be placed and the unpinned columns scroll when the pointer nears their edge. From the keyboard, Ctrl+Shift+ArrowLeft/ArrowRight (⌘ on macOS) on a header cell moves the column one place and announces the new position. Both move a column only among the columns of its own region (left-pinned, unpinned or right-pinned); use the menu to change the region. `grid.moveColumn(columnId, toIndex)` moves to any position of `view.columnOrder`. Escape cancels a drag. With a finger, a drag starts after a long press on the header (see [Touch](#touch)).
 
 ### Column chooser
 
 `grid.openColumnChooser()`, or "Choose columns…" in a column menu, opens a searchable list of all columns with a checkbox each. It is a `role="listbox"` with one tab stop: ArrowUp/ArrowDown, Home/End, PageUp/PageDown move, Space or Enter toggles, Ctrl+A toggles all; "Show all" applies to the search results. Only the options in view are rendered, so it stays usable with thousands of columns. The last visible column cannot be hidden.
+
+## Column groups
+
+`grid.columnGroups` puts spanning header cells above the columns. It is plain JSON, like the columns:
+
+```js
+grid.columnGroups = [
+  { id: 'person', header: 'Person', children: ['id', 'name'] },
+  {
+    id: 'facts',
+    header: 'Facts',
+    collapsible: true,
+    collapsedShows: ['joined'], // what stays while the group is collapsed
+    children: ['amount', { id: 'status', header: 'Status', children: ['joined', 'active'] }],
+  },
+];
+```
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | Required, unique among the groups (at most 200 characters). |
+| `header` | `string` | Text of the header cell. Defaults to `id`. |
+| `children` | `(string \| AeGridColumnGroup)[]` | Column ids and nested groups, in any mix. |
+| `collapsible` | `boolean` | Default `false`. The user can collapse the group. |
+| `collapsedShows` | `string[]` | Columns of the group that stay while it is collapsed. Default: its first shown column. |
+
+What it renders: one header row per group level above the column header row. Each group cell is a `role="columnheader"` with `aria-colindex` and `aria-colspan` over its columns, in a `role="row"` of the header row group, so a screen reader in a body cell reads the group and the column. A group with nothing deeper below it spans the remaining group rows (`aria-rowspan`). The header grows by `headerHeight` per group level; `aria-rowindex` of the column header row and of every body row, and `aria-rowcount`, count the group rows (a body row's view index is `aria-rowindex − 2 − number of group rows`).
+
+Rules:
+
+- **A group follows its columns, not the other way round.** The order of the columns is `view.columnOrder`, as without groups; `children` only says which columns belong to a group. A group gets one header cell per run of adjacent columns of the group inside one region. So a group whose columns are pinned to different edges, or between whose columns the user dragged another column, shows as two cells with the same text. Dragging, the keyboard move and `moveColumn()` are not restricted by groups.
+- **A column is in one group**: the first that names it. Columns in no group have no group cell above them. Ids that match no column are kept and take effect when such a column appears.
+- **Collapsing is not hiding.** A collapsed group leaves its other columns out of the layout; `view.hidden` and the column chooser are untouched, and expanding brings back exactly what was there. A collapsed group always keeps one column (when all of `collapsedShows` are hidden, its first shown column), so there is always a cell to expand it from.
+- **Limits**: 5 levels, 500 groups; deeper or further groups are ignored with one console warning. Wrong types, repeated ids, cyclic or enormous input are ignored the same way; nothing in the JSON is executed and header text is set as text.
+
+Keyboard: ArrowUp on a column header moves to the group cell above it, ArrowUp again to that group's parent; ArrowDown returns the same way to the same column. On a group cell, ArrowLeft/ArrowRight (mirrored right-to-left) move to the header cell covering the neighbouring column at that level (the column's own header when it has no group there), Home/End to the first/last column's, and Enter or Space collapses or expands a collapsible group, which is announced. The grid stays one tab stop: while a group cell has focus it is the tab stop. A click on the chevron of a collapsible group toggles it; a click on a group cell does not sort.
+
+The collapsed groups are view state: `view.collapsedColumnGroups` lists their ids (the key is absent when none is collapsed), `setColumnGroupCollapsed(groupId, collapsed)` changes one, and every change fires `ae-grid-column-group-toggle` and `ae-grid-view-change` with reason `'column-groups'`. `columnGroups` itself is a definition, like `columns`, and not part of the view.
+
+The column chooser lists groups as indented headings above their columns; checking a heading shows or hides all its columns. `exportCsv`, `exportXlsx` and `copy` take `groupHeaders: true` to write one line per group level above the column headers, with a group's text in the first column of each run of its columns (XLSX freezes these rows with the header row; cells are not merged). The filter row and the column menus work as without groups: they belong to the column header cells.
+
+## Row numbers
+
+`grid.rowNumbers = true` (or the `row-numbers` attribute) adds a column pinned at the inline start that shows each row's position in the view: the first row on display is 1, whatever the sort and filters. Group and total rows count as rows. The column is as wide as the largest number needs, has no menu, cannot be sorted, moved or resized, and is not part of `columns`, `view`, cell ranges, copies or exports. `exportCsv({ rowNumbers: true })` and `exportXlsx({ rowNumbers: true })` write the numbers as a first column, counted over the rows written, whether or not the column is shown.
+
+Column ids that start with `ae-grid:` are the grid's own; a column of yours with such an id is ignored with a warning.
+
+## Moving rows
+
+`grid.rowDrag = true` (or the `row-drag` attribute) adds a column of drag handles, pinned at the inline start. A row moves in two ways:
+
+- **Pointer:** drag the handle. A line (`part="row-drop-indicator"`) shows where the row will go, the grid scrolls when the pointer nears the top or bottom edge, and Escape cancels.
+- **Keyboard:** Alt+ArrowUp and Alt+ArrowDown on any cell of a data row move it by one row. The result is announced ("Row moved to position 4 of 10").
+
+Both fire a cancelable `ae-grid-row-move` with `{ rowId, fromIndex, toIndex, beforeRowId, source }`: the row, its position in the view before and after, and the id of the row it lands in front of (`null` at the end). What happens next follows `editMode`, like for an edit (see [Who writes the data](#who-writes-the-data)):
+
+- **`editMode="request"` (default): the grid never changes your data.** Move the row in your own store and assign `data` again.
+- **`editMode="apply"`:** unless a listener called `preventDefault()`, the grid moves the row inside `data` (the array of row objects, or every column of a columnar source, in place), keeps the selection and the active cell with their rows, and repaints. Like any change of `data`, this empties the undo history. Frozen arrays cannot be reordered; the event still fires.
+
+```js
+grid.addEventListener('ae-grid-row-move', (event) => {
+  const { fromIndex, toIndex } = event.detail;
+  rows.splice(toIndex, 0, ...rows.splice(fromIndex, 1));
+  grid.data = rows;
+});
+```
+
+A row has a position of its own only in the order of `data`. While the grid is sorted, filtered (column filters or the quick filter), grouped or showing a tree, rows cannot be moved: the handles are `aria-disabled`, and a drag or Alt+Arrow announces "Rows cannot be moved while the grid is sorted, filtered or grouped". Without `rowId`, a row's id is its index in `data`, so the ids in the event are the positions before the move.
+
+## Conditional formatting
+
+`column.conditional` marks cells by their value, as data:
+
+```js
+{ id: 'change', type: 'number', conditional: [
+  { when: { op: 'blank' }, tone: 'muted' },
+  { when: { op: 'gte', value: 100 }, tone: 'positive', bold: true },
+  { when: { op: 'lt', value: 0 }, tone: 'negative' },
+] }
+```
+
+`when` is a [column filter](#filtering) (`kind` defaults to the column's type; conditions and `{ kind: 'set', values }` both work) and is evaluated with the same rules as filtering: text is compared without case, a date-only bound covers its whole day, blank cells match only `blank`. The first rule a value satisfies applies; a rule has a `tone` (`'positive'`, `'negative'`, `'warning'`, `'info'`, `'muted'`), `bold: true`, or both. At most 20 rules per column are used; rules that are not understood are ignored with a warning. Boolean columns compare `true` and `false` with `equals`.
+
+A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data-bold`. **Tone is never color alone:** a mark stands in front of the value (▲ positive, ▼ negative, `!` warning, `i` info; muted text is italic), and the cell is described to assistive technology by the tone's name (`aria-describedby`; the names are the messages `tonePositive` … `toneMuted`). The text keeps the grid's own color, so its contrast stays the grid's: the tone is a 14% tint of `--ae-grid-tone-<tone>-color` over the row background (4.5:1 or better with the default tokens in light and dark). Raise `--ae-grid-tone-strength` only as far as your colors keep that contrast. Formatting is display only: it is not exported or copied.
+
+## Cell tooltips
+
+With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. Escape closes the tooltip and nothing else; moving on, scrolling, a press or leaving the grid close it too. The pointer can move onto the tooltip without closing it. Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
 
 ## Grouping and aggregation
 
@@ -739,6 +834,7 @@ The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row
   // pivot: { rows: [...], columns: [...], values: [...] }       only in pivot mode; the column keys above then name generated columns
   // detailExpanded: ['row-3']                                   only while some detail is open
   // pinnedRows: { top: ['row-17'], bottom: [] }                 only while rows are pinned by id
+  // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
 }
 ```
 
@@ -803,7 +899,7 @@ With `cellSelection="range"` (the default) people select ranges like in a spread
 | Ctrl/⌘+drag | Start a further range (up to 64). Without row selection, Ctrl/⌘+press alone adds the pressed cell. |
 | Press | Clear the ranges and make the cell active |
 
-While a range is extended, the **active cell stays where it is and keeps DOM focus**: it is the corner the range grows from, and the next plain arrow key moves from it. The other corner is scrolled into view, and the size of the selection is announced ("3 rows by 2 columns selected"). Touch input scrolls and does not select ranges. `cell-selection="none"` turns the keyboard and pointer behaviour off; `ranges` can still be assigned, and copy, paste and export keep working.
+While a range is extended, the **active cell stays where it is and keeps DOM focus**: it is the corner the range grows from, and the next plain arrow key moves from it. The other corner is scrolled into view, and the size of the selection is announced ("3 rows by 2 columns selected"). With a finger, a long press starts a range (see [Touch](#touch)). `cell-selection="none"` turns the keyboard and pointer behaviour off; `ranges` can still be assigned, and copy, paste and export keep working.
 
 Rules:
 
@@ -1094,6 +1190,260 @@ grid.readOnlyField = 'locked';                       // rows with locked: true a
 
 In a grid with at least one visible editable column, every data cell that cannot be edited has `aria-readonly="true"`, as the ARIA grid pattern asks; editable cells have no `aria-readonly`. A grid without editable columns has none at all.
 
+## Localisation
+
+Every text the grid shows or announces comes from one table: menu items, filter panels and the filter row, validation messages, tooltips of controls, status texts and what the live region says. `grid.messages` overrides entries of it:
+
+```js
+grid.locale = 'de';
+grid.messages = {
+  empty: 'Keine Zeilen',
+  menuSortAscending: 'Aufsteigend sortieren',
+  rowsShown: '{count} von {total} Zeilen',
+  nRows: '{count} Zeilen',
+  'nRows#one': '{count} Zeile',
+};
+```
+
+- **It is data.** An object of strings by message key; no functions and no markup (text is always set as text). Unknown keys, values that are not strings and anything that is not a plain object are ignored with a console warning; text longer than 500 characters is cut. Reading `grid.messages` returns a copy of the overrides in effect; assigning `{}` returns to the defaults.
+- **Keys** are listed below and, with their default English texts, in the frozen object `AeGrid.defaultMessages`. Start a translation from a copy of it.
+- **Placeholders** are `{name}` and are replaced by the values named in the default text of the same key (`{count}`, `{column}`, …). A placeholder the message has no value for is left as written. Numbers arrive formatted the way the default shows them (grouped for `grid.locale` where the default groups them).
+- **Plural forms.** A message that counts can have variants keyed `key#one`, `key#few`, `key#many`, `key#zero`, `key#two` (the categories of `Intl.PluralRules` for `grid.locale`); the plain key is used when the category has no variant. Overriding a plain key also replaces the default's own `#one` variant.
+- Column headers, group headers, cell values and `editor.patternMessage` are your data and are shown as given. Booleans, numbers and dates are formatted by `format` and `locale`.
+- Assigning `messages` repaints the grid and rebuilds the header controls; popups that are open keep their texts until they are opened again.
+
+**Right to left.** Set `dir="rtl"` on the grid or an ancestor. Everything is laid out with logical properties: `pin: 'left'` is the inline start (the right edge in a right-to-left grid) and `pin: 'right'` the inline end, and the menu items "Pin left" / "Pin right" mean the same (rename them with `menuPinLeft` / `menuPinRight`, for example to "Pin at start"). ArrowLeft moves to the next column and ArrowRight to the previous one, as the APG grid pattern prescribes; Home and End stay first and last column. Horizontal scroll positions are zero or negative in a right-to-left container (`scrollElement.scrollLeft`), which the grid accounts for; `scrollToColumn` and the keyboard are the portable way to move.
+
+<details>
+<summary>All message keys and their default texts</summary>
+
+| Key | Default text |
+| --- | --- |
+| **Core** | |
+| `empty` | `No rows to show` |
+| `loading` | `Loading…` |
+| `selectAllRows` | `Select all rows` |
+| `selectRow` | `Select row` |
+| `rowSelection` | `Row selection` |
+| `sortedBy` | `Sorted by {columns}` |
+| `sortAscending` | `{column} ascending` |
+| `sortDescending` | `{column} descending` |
+| `listJoin` | `, then ` |
+| `sortCleared` | `Sorting cleared` |
+| `rowsShown` | `{count} of {total} rows shown` |
+| `nRows` | `{count} rows` |
+| `nRows#one` | `{count} row` |
+| `nColumns` | `{count} columns` |
+| `nColumns#one` | `{count} column` |
+| `nCells` | `{count} cells` |
+| `nCells#one` | `{count} cell` |
+| **Busy indicator** | |
+| `working` | `Working…` |
+| `workingAnnounce` | `Working, please wait` |
+| **Column menu** | |
+| `menuSortAscending` | `Sort ascending` |
+| `menuSortDescending` | `Sort descending` |
+| `menuClearSort` | `Clear sort` |
+| `menuFilter` | `Filter…` |
+| `menuClearFilter` | `Clear filter` |
+| `menuPinLeft` | `Pin left` |
+| `menuPinRight` | `Pin right` |
+| `menuUnpin` | `Unpin` |
+| `menuGroup` | `Group by this column` |
+| `menuUngroup` | `Ungroup` |
+| `menuAutoSize` | `Auto-size this column` |
+| `menuAutoSizeAll` | `Auto-size all columns` |
+| `menuHide` | `Hide column` |
+| `menuChoose` | `Choose columns…` |
+| `menuReset` | `Reset columns` |
+| `columnMenuLabel` | `{column} column menu` |
+| `groupedBy` | `Grouped by {column}` |
+| `ungroupedBy` | `No longer grouped by {column}` |
+| `columnPinnedLeft` | `{column} pinned left` |
+| `columnPinnedRight` | `{column} pinned right` |
+| `columnUnpinned` | `{column} unpinned` |
+| `columnHidden` | `{column} hidden` |
+| `columnShown` | `{column} shown` |
+| `columnsHidden` | `{count} columns hidden` |
+| `columnsShown` | `{count} columns shown` |
+| `columnsReset` | `Columns reset` |
+| `lastColumn` | `The last visible column cannot be hidden` |
+| `columnMoved` | `{column} moved to position {position} of {count}` |
+| `columnAlreadyFirst` | `{column} is already first` |
+| `columnAlreadyLast` | `{column} is already last` |
+| `chooserTitle` | `Columns` |
+| `chooserLabel` | `Choose columns` |
+| `chooserSearch` | `Search columns` |
+| `chooserShowAll` | `Show all` |
+| `chooserShowAllResults` | `Show all search results` |
+| `chooserCount` | `{count} of {total} columns shown` |
+| `chooserGroup` | `group` |
+| `close` | `Close` |
+| `clear` | `Clear` |
+| **Filter panel and filter row** | |
+| `filterTitle` | `Filter: {column}` |
+| `filterRowLabel` | `Filter {column}` |
+| `filtered` | `Filtered: {description}` |
+| `filterBy` | `Filter by` |
+| `filterModeCondition` | `Condition` |
+| `filterModeValues` | `Values` |
+| `filterCondition` | `Condition` |
+| `filterValue` | `Value` |
+| `filterFrom` | `From` |
+| `filterTo` | `To` |
+| `filterMatchCase` | `Match case` |
+| `filterSearchValues` | `Search values` |
+| `filterSelectAll` | `Select all` |
+| `filterSelectAllResults` | `Select all search results` |
+| `filterValuesLabel` | `Values` |
+| `filterLoadingValues` | `Loading values…` |
+| `filterValuesGone` | `The values are not available because the data changed.` |
+| `filterTooMany` | `Too many values: the {listed} most frequent of {distinct} are listed. Only checked values are kept.` |
+| `filterBlanks` | `(Blanks)` |
+| `filterAll` | `All` |
+| `filterNumberHint` | `A number, or > 5, >= 5, < 5, <= 5, != 5, 1..5` |
+| `filterIsInvalid` | `not a valid filter, so no rows match` |
+| `filterIsValues` | `{count} values selected` |
+| `filterIsValues#one` | `one value selected` |
+| `filterIsContains` | `contains "{value}"` |
+| `filterIsNotContains` | `does not contain "{value}"` |
+| `filterIsEquals` | `equals "{value}"` |
+| `filterIsNotEquals` | `does not equal "{value}"` |
+| `filterIsStartsWith` | `starts with "{value}"` |
+| `filterIsEndsWith` | `ends with "{value}"` |
+| `filterIsBlank` | `is blank` |
+| `filterIsNotBlank` | `is not blank` |
+| `filterIsNumEquals` | `= {value}` |
+| `filterIsNumNotEquals` | `≠ {value}` |
+| `filterIsLt` | `< {value}` |
+| `filterIsLte` | `≤ {value}` |
+| `filterIsGt` | `> {value}` |
+| `filterIsGte` | `≥ {value}` |
+| `filterIsBetween` | `between {value} and {valueTo}` |
+| `filterIsOn` | `on {value}` |
+| `filterIsNotOn` | `not on {value}` |
+| `filterIsBefore` | `before {value}` |
+| `filterIsAfter` | `after {value}` |
+| `opContains` | `Contains` |
+| `opNotContains` | `Does not contain` |
+| `opEquals` | `Equals` |
+| `opNotEquals` | `Does not equal` |
+| `opStartsWith` | `Starts with` |
+| `opEndsWith` | `Ends with` |
+| `opBlank` | `Is blank` |
+| `opNotBlank` | `Is not blank` |
+| `opLt` | `Less than` |
+| `opLte` | `Less than or equal to` |
+| `opGt` | `Greater than` |
+| `opGte` | `Greater than or equal to` |
+| `opBetween` | `Between` |
+| `opOn` | `On` |
+| `opNotOn` | `Not on` |
+| `opBefore` | `Before` |
+| `opAfter` | `After` |
+| **Grouping** | |
+| `total` | `Total` |
+| `groupEmpty` | `(empty)` |
+| `groupLabel` | `{column}: {value}` |
+| `groupCount` | `({count})` |
+| `aggregateLabel` | `{column} {aggregate}: ` |
+| `aggSum` | `sum` |
+| `aggAvg` | `average` |
+| `aggMin` | `minimum` |
+| `aggMax` | `maximum` |
+| `aggCount` | `count` |
+| `aggCountDistinct` | `distinct count` |
+| `aggFirst` | `first` |
+| `aggLast` | `last` |
+| `groupedByLevels` | `Grouped by {columns}` |
+| `groupingCleared` | `Grouping cleared` |
+| `allGroupsExpanded` | `All groups expanded` |
+| `allGroupsCollapsed` | `All groups collapsed` |
+| `allRowsExpanded` | `All rows expanded` |
+| `allRowsCollapsed` | `All rows collapsed` |
+| **Ranges, clipboard, export** | |
+| `selectionCleared` | `Selection cleared` |
+| `rangeSelected` | `{rows} by {columns} selected` |
+| `copied` | `Copied {rows} and {columns}` |
+| `copyFailed` | `Copy failed: the browser did not allow access to the clipboard` |
+| `copyTruncated` | `Copied the first {count} rows; the selection is too large to copy whole` |
+| `copying` | `Copying {count} rows…` |
+| `pasteLimited` | `Paste was limited to {count} cells` |
+| `pasted` | `{cells} pasted` |
+| `pastedSkipped` | `{cells} pasted; {count} could not be changed` |
+| `pasteRejected` | `{count} pasted values do not fit the column and were skipped` |
+| `pasteRejected#one` | `{count} pasted value does not fit the column and was skipped` |
+| `exported` | `Exported {count} rows to {format}` |
+| `exported#one` | `Exported {count} row to {format}` |
+| `exportTruncated` | `Exported the first {count} rows to {format}; the rest did not fit` |
+| **Editing** | |
+| `editDateIncomplete` | `Enter a complete date` |
+| `editRequired` | `A value is required` |
+| `editNotAChoice` | `Not one of the choices` |
+| `editNotStored` | `The value could not be stored` |
+| `editCannotStore` | `This value cannot be stored` |
+| `editNumber` | `Enter a number` |
+| `editWholeNumber` | `Enter a whole number` |
+| `editDate` | `Enter a date` |
+| `editMin` | `Must be at least {min}` |
+| `editMax` | `Must be at most {max}` |
+| `editStep` | `Must be a multiple of {step}` |
+| `editDateMin` | `Must be {min} or later` |
+| `editDateMax` | `Must be {max} or earlier` |
+| `editMaxLength` | `Must be at most {max} characters` |
+| `editPattern` | `Does not match the required format` |
+| `editTooManyToClear` | `Too many cells are selected to clear at once; the limit is {max}` |
+| `editReadOnly` | `The cell is read-only` |
+| `editInvalid` | `{column}: {message}. Press Escape to discard the change.` |
+| `editNotChanged` | `{column}: the value could not be changed` |
+| `editAbandoned` | `{column}: editing ended because the cell is no longer shown` |
+| `editUndo` | `Undo: {cells} restored` |
+| `editRedo` | `Redo: {cells} changed` |
+| `editCleared` | `{cells} cleared` |
+| `editClearedRefused` | `{cells} cleared; {count} must have a value` |
+| **Column groups** | |
+| `columnGroupCollapsed` | `{group} collapsed, {shown} of {count} columns shown` |
+| `columnGroupExpanded` | `{group} expanded` |
+| **Row features** | |
+| `rowNumberHeader` | `#` |
+| `rowNumberLabel` | `Row number` |
+| `rowDragHeader` | `↕` |
+| `rowDragLabel` | `Move row` |
+| `rowDragHandle` | `Move row {row}` |
+| `rowMoved` | `Row moved to position {position} of {count}` |
+| `rowMoveRequested` | `Requested to move row to position {position} of {count}` |
+| `rowMoveBlocked` | `Rows cannot be moved while the grid is sorted, filtered or grouped` |
+| `rowMoveFirst` | `The row is already first` |
+| `rowMoveLast` | `The row is already last` |
+| `tonePositive` | `positive` |
+| `toneNegative` | `negative` |
+| `toneWarning` | `warning` |
+| `toneInfo` | `information` |
+| `toneMuted` | `muted` |
+| **Touch** | |
+| `touchSelectionStarted` | `Selection started; drag to extend` |
+
+</details>
+
+## Touch
+
+A finger scrolls the grid, and a tap makes a cell active (and selects its row, as a click does). Beyond that:
+
+| Gesture | Effect |
+| --- | --- |
+| Long press on a data cell (about half a second), then drag | Starts a cell range at that cell, announces "Selection started; drag to extend", and extends the range to the cell under the finger. Held near an edge, the grid scrolls. Needs `cellSelection="range"`. |
+| Drag a range handle | After touch input the last range has a handle at its first and last corner (`part="range-handle"`, a 44 px target). Dragging one moves that corner; the opposite corner stays. A mouse press removes the handles. |
+| Drag a resize handle | Resizes the column, as with a mouse. |
+| Long press on a column header, then drag | Moves the column (a drag that starts at once pans the columns instead). |
+| Long press on a column header, then lift | Opens the column menu, like a right click. |
+| Drag a row handle (`rowDrag`) | Moves the row, see [Moving rows](#moving-rows). |
+
+Under a coarse pointer (`@media (pointer: coarse)`) the header controls grow to at least 24 × 24 CSS pixels: the resize handle is 24 px wide and has room of its own beside the menu button, which is 28 px.
+
+Handles are not exposed to assistive technology; with a screen reader or a keyboard, ranges are extended with Shift+arrow keys. While a finger drags a range, a column or a row, the grid cancels `touchmove` so the page does not pan; at all other times it does not interfere with scrolling.
+
+**Forced colors (Windows high contrast).** States that are tints elsewhere are drawn with system colors: the active cell, selected rows, cell ranges and the open editor have a 2 px `Highlight` outline or border (an invalid editor a double one), checked boxes are `Highlight`/`HighlightText`, and drop indicators, range handles and drag handles keep a visible system color. Conditional tones keep their mark in front of the value; the tint is gone.
+
 ## Keyboard
 
 The grid is a single tab stop: the active cell has `tabindex="0"`, every other cell `-1`, and DOM focus is on the cell itself. (Open [details](#masterdetail) add one tab stop each.) The active row is kept in the DOM while it is scrolled out of the window, so focus is never lost; the next key continues from that cell and scrolls it back into view.
@@ -1105,8 +1455,12 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Ctrl+Home / Ctrl+End | First cell of the first row / last cell of the last row |
 | PageUp / PageDown | Move by one page of rows |
 | Enter or Space on a header | Cycle the column's sort; with Shift (or Ctrl/⌘) add it as a further sort key |
+| ArrowUp on a column header under a column group | Move to the group's header cell; ArrowUp again to its parent group. ArrowDown returns to the same column. |
+| ArrowLeft / ArrowRight, Home / End on a group header cell | Move along that header row |
+| Enter or Space on a collapsible group header cell | Collapse or expand the column group |
 | Alt+ArrowRight / Alt+ArrowLeft on a header | Resize the column by 16 px |
 | Alt+ArrowDown, Shift+F10 or ContextMenu on a header | Open the [column menu](#column-menu) |
+| Alt+ArrowUp / Alt+ArrowDown on a data row (`rowDrag`) | Move the row up or down by one, see [Moving rows](#moving-rows) |
 | F2 on a header | Move into the column's filter: the filter row control, or the filter panel |
 | Ctrl/⌘+Shift+ArrowLeft / ArrowRight on a header | Move the column one place within its pinned region |
 | Escape in a menu, panel or filter control | Close it and return to the header cell |
@@ -1114,7 +1468,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+Space | Select the range from the last toggled row (`multiple`) |
 | Ctrl/⌘+A | Select all cells as a range; with `multiple` row selection also all rows |
 | Shift+Arrow keys, Shift+Home/End, Shift+PageUp/PageDown | Extend a cell range from the active cell (add Ctrl/⌘ to go to the edge) |
-| Escape | Clear the cell ranges (an open popup or editor takes Escape first) |
+| Escape | Clear the cell ranges (an open popup, editor or cell tooltip takes Escape first) |
 | Ctrl/⌘+C | Copy the ranges, or the active cell |
 | Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`; written by the grid with `editMode="apply"`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
@@ -1164,7 +1518,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-column-move` | `{ columnId, fromIndex, toIndex, columnOrder, source }` | A column moved. Indices are positions in `view.columnOrder`. |
 | `ae-grid-column-visibility` | `{ columnId, visible, hidden, source }` | A column was shown or hidden; `hidden` lists all hidden ids. One event per column. |
 | `ae-grid-column-pin` | `{ columnId, pin, pinned, source }` | A column was pinned (`'left'`, `'right'`) or unpinned (`null`); `pinned` is `{ left, right }`. |
-| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'`, `'aggregate'` (`aggregates`), `'pivot'` or `'view'` (assignment of `view`). |
+| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'`, `'aggregate'` (`aggregates`), `'pivot'`, `'column-groups'` (a column group was collapsed or expanded), `'detail'`, `'pinned-rows'` or `'view'` (assignment of `view`). |
 | `ae-grid-pivot` | `{ pivot, rowCount, columnCount, totalColumnCount, truncated, source }` | A pivot was computed and is on display, or pivot mode ended (`pivot: null`). `columnCount` is the number of generated value and total columns, `totalColumnCount` what there would be without `maxColumns`. |
 | `ae-grid-status-change` | `{ rowCount, filteredRowCount, selectedCount, range }` | With `statusBar`: the row counts or the numbers of the selected cells changed (`range` is `null` without selected cells). |
 | `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
@@ -1181,6 +1535,8 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-detail-toggle` | `{ rowId, rowIndex, expanded, source }` | The detail of a row was opened or closed. `rowIndex` is the row's display position, `-1` when it is not on display. |
 
 `ae-grid-view-change` also has the reasons `'detail'` (a detail was opened or closed) and `'pinned-rows'`.
+| `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
+| `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 
 ## Rendered DOM
 
@@ -1223,11 +1579,11 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 
 - `aria-level` is 1 for the outermost groups; `aria-posinset`/`aria-setsize` give a group's position among its siblings and a row's position in its group.
 - An aggregate's text is preceded by a visually hidden name (`Total sum: `), so `textContent` of a `group-value` is, for example, `Total sum: $56,184.94`.
-- `aria-rowindex` numbers the rows in reading order: the header rows (one, or more in pivot mode), the rows pinned at the top, the rows of the view, the rows pinned at the bottom, and last the grand-total row when there is one. So a row's position in the view is `aria-rowindex - 2` only in a grid without extra header rows and without rows pinned at the top, and never for the total row (`grid.rowCount - 1`). `data-row-id` is the row's id; `grid.getCellElement(index, columnId)` goes from a view index to the element.
+- `aria-rowindex` numbers the rows in reading order: the header rows (one, or more with [column groups](#column-groups) and in pivot mode), the rows pinned at the top, the rows of the view, the rows pinned at the bottom, and last the grand-total row when there is one. So a row's position in the view is `aria-rowindex - 2` only in a grid without extra header rows and without rows pinned at the top, and never for the total row (`grid.rowCount - 1`). `data-row-id` is the row's id; `grid.getCellElement(index, columnId)` goes from a view index to the element.
 - The grand-total row is a row of the view that is shown below the scrolling rows: its element is in a `role="rowgroup"` after the body (`[data-band="total"]`, after `[part="pinned-bottom"]`), not in `[part="body"]`. Find it with `[part~="total-row"]`.
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Elements are recycled and positioned with transforms, so DOM order is not visual order; use the indices.
-- With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels, while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
+- With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels (a wheel step moves the rows by its delta whatever its size, also several viewports at once; a touch pan or fling by its own distance as long as one scroll step stays under three viewport heights), while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
 - A header cell also contains its controls: `[part="filter-indicator"]`, `[part="header-menu-button"]` (`role="button"`) and, with `filterRow`, `[part="filter-cell"]` holding a `[part="filter-input"]` or `[part="filter-summary"]`. The header cell is named by its text through `aria-label` and has `aria-haspopup="menu"`.
 - A popup (`[part~="popup"]`: column menu, filter panel, column chooser) is a child of a header cell in the shadow root, because `role="grid"` may only own rows; it is drawn in the browser's top layer (`popover`), so it is not clipped by the grid and flips to stay inside the window. While one is open, `textContent` of that header cell includes the popup's text; with `filterRow` it also includes the option labels of a boolean column's select and the text of a summary button. Read `[part="header-label"]` for the header text alone.
 - Sort and filter results are announced through one visually hidden `aria-live="polite"` element appended to `document.body` (`[data-ae-grid-announcer]`), because a live region is not a valid child of `role="grid"`.
@@ -1246,6 +1602,11 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `group-toggle`, `group-label`, `group-count`, `group-value`.
 
 Pivot: `header-group-row` (in addition to `header-row`), `header-group-cell`, `header-group-label`. Status bar: `status-bar`, `status-counts`, `status-range`, `status-item`. Column menu: `menu-submenu`.
+Column groups: `header-group-row`, `header-group-cell`, `header-group-label`, `header-group-toggle`.
+
+Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-positive`, `tone-negative`, `tone-warning`, `tone-info`, `tone-muted` (in addition to `cell`).
+
+Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -1268,6 +1629,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-font-family`, `--ae-grid-font-size` | Typography (default inherit, `0.875rem`) |
 | `--ae-grid-accent-color` | Focus ring, sort indicator, selection tint, checkboxes |
 | `--ae-grid-header-bg`, `--ae-grid-header-fg`, `--ae-grid-header-font-weight`, `--ae-grid-header-border-color` | Header |
+| `--ae-grid-header-group-bg`, `--ae-grid-header-group-fg`, `--ae-grid-header-group-border-color` | Column group header rows (default: the header's colors) |
 | `--ae-grid-row-bg`, `--ae-grid-row-alt-bg`, `--ae-grid-row-hover-bg`, `--ae-grid-row-selected-bg`, `--ae-grid-row-border-color` | Rows (`row-alt` is every second row) |
 | `--ae-grid-cell-padding-x` | Inline cell padding (default `0.75rem`) |
 | `--ae-grid-cell-border-color` | Border between columns (default transparent) |
@@ -1292,6 +1654,14 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-header-group-border-color` | Border between the header cells above the column headers in pivot mode (default: the header border) |
 | `--ae-grid-rollup-font-weight` | Weight of a tree row's roll-up aggregate (default `600`) |
 | `--ae-grid-status-bar-height`, `--ae-grid-status-bar-bg`, `--ae-grid-status-bar-fg`, `--ae-grid-status-bar-border-color`, `--ae-grid-status-bar-font-size` | Status bar (defaults `2rem`, the grid's background and text color, the grid border, `0.8125rem`) |
+| `--ae-grid-row-number-fg`, `--ae-grid-row-drag-handle-color` | Row number text and row drag handle |
+| `--ae-grid-tone-positive-color`, `--ae-grid-tone-negative-color`, `--ae-grid-tone-warning-color`, `--ae-grid-tone-info-color` | Tint of [conditionally formatted](#conditional-formatting) cells (defaults `--ae-color-success`, `--ae-color-error`, `--ae-color-warning`, `--ae-color-info`) |
+| `--ae-grid-tone-strength` | How much of the tone color is mixed over the row background (default `14%`) |
+| `--ae-grid-tone-positive-fg`, `--ae-grid-tone-negative-fg`, `--ae-grid-tone-warning-fg`, `--ae-grid-tone-info-fg`, `--ae-grid-tone-muted-fg` | Color of the mark in front of the value (default: the text color); for `muted`, of the text |
+| `--ae-grid-tone-bold-weight` | Weight of `bold` cells (default `700`) |
+| `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
+| `--ae-grid-range-handle-color` | Knob of the range handles on touch screens (default: the range border color) |
+| `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 | `--ae-grid-skeleton-color` | Skeleton bar in the cells of rows that are loading |
@@ -1313,7 +1683,8 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 ## Performance notes
 
 - Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on. The Worker is created from an inline Blob; if that is not possible (for example a Content Security Policy without `worker-src blob:`) or the Worker fails, the grid warns once and does the work on the main thread.
-- The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them. The hand-over is done in slices of about 16 ms with a pause for input and painting in between, so a million strings do not block the page.
+- The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them. Both the reading of the rows (also the look at a number column that decides whether it holds integers beyond 2^53) and the hand-over are done in slices of a few milliseconds, at most about 8 ms in a row, with a pause for input and painting in between, so a million values do not block the page. The aim is that no task of the grid around a Worker operation reaches 50 ms; rendering the result is one paint of the visible rows.
+- While the Worker is busy the grid has `aria-busy="true"`, and after 150 ms a [busy indicator](#busy-indicator) shows.
 - Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again is immediate.
 - Text filters and the quick filter decide once per distinct value for columns with repeated values. The quick filter does not look at columns whose text cannot contain a word (a letter in a number, say), searches the numbers and dates of a column as one text, and stops at the first column that contains the word.
 - Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting; an exact number filter on such a column is evaluated on the main thread (in slices when it runs for the Worker).
@@ -1321,6 +1692,12 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
+
+### Busy indicator
+
+A sort, filter, quick filter or grouping that runs in the Worker (from 50,000 rows) sets `aria-busy="true"` on the grid at once. If it is still running 150 ms later, a thin bar appears under the header (`part="busy"`) with a small label (`part="busy-label"`, "Working…"), and the live region says "Working, please wait" once; the result is announced as usual when it arrives. Operations that finish sooner show nothing, so quick ones do not flash. The indicator is positioned over the grid: it takes no space, moves nothing and does not intercept the pointer, and the rows stay usable underneath. With `prefers-reduced-motion: reduce` the bar is whole and still. The `loading` property keeps its own overlay; the indicator is for the grid's own work.
+
+The texts are the messages `working` and `workingAnnounce`; the color is `--ae-grid-busy-color` (default: the accent color).
 
 ## AI-generated UI
 
@@ -1341,7 +1718,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, column groups for ordinary columns (multi-row headers exist in pivot mode only), rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+A fill handle for cell ranges, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 
