@@ -3829,10 +3829,10 @@ export class AeGrid extends LitElement {
       },
       // Fill, batch editing, richer editors and cell renderers slice
       idleAfter: (work) => {
-        const pass = work.then(
-          () => grid._passes.delete(pass),
-          () => grid._passes.delete(pass),
-        );
+        const done = (): void => {
+          grid._passes.delete(pass);
+        };
+        const pass: Promise<void> = work.then(done, done);
         grid._passes.add(pass);
       },
       checkUserEdit: (edit) =>
