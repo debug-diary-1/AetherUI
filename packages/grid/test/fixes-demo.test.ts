@@ -450,3 +450,62 @@ describe('ae-grid fixes: a cell range across open details', () => {
     expect(csv.trim().split(/\r?\n/).length).to.equal(5);
   });
 });
+
+describe('ae-grid fixes: the width of the scrolling area', () => {
+  const headerWidth = (grid: AeGrid) =>
+    [
+      ...root(grid).querySelectorAll<HTMLElement>(
+        '[part="header"] > .header-row [role="columnheader"]',
+      ),
+    ].reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+  const widest = (grid: AeGrid) =>
+    Math.max(
+      ...[...root(grid).querySelectorAll<HTMLElement>('[role="row"]')].map((el) => el.scrollWidth),
+    );
+  const settle = async (grid: AeGrid) => {
+    await grid.whenIdle();
+    await wait(60);
+    await grid.whenIdle();
+  };
+
+  it('is that of the columns again after a pivot, with group rows and a total row', async () => {
+    const grid = await mount(
+      {
+        columns: orderColumns.map((column) => ({ ...column, width: 200 })),
+        data: orders(300).map((order, i) => ({ ...order, name: `Name ${i % 40}` })),
+        rowId: 'id',
+        group: [{ column: 'city' }],
+        grandTotal: true,
+      },
+      { width: 502, height: 400 },
+    );
+    await settle(grid);
+    expect(viewport(grid).scrollWidth).to.equal(800);
+    grid.expandAll();
+    await settle(grid);
+    // Forty generated columns: far wider than the four columns of the data.
+    grid.pivot = {
+      rows: [{ column: 'city' }],
+      columns: [{ column: 'name' }],
+      values: [{ column: 'total', aggregate: 'sum' }],
+    };
+    await settle(grid);
+    expect(viewport(grid).scrollWidth).to.be.greaterThan(3000);
+    viewport(grid).scrollLeft = 2000;
+    await settle(grid);
+    grid.pivot = null as never;
+    await settle(grid);
+    expect(Math.round(headerWidth(grid))).to.equal(800);
+    expect(widest(grid), 'no row is wider than the columns').to.be.at.most(800);
+    expect(viewport(grid).scrollWidth).to.equal(800);
+
+    // Fewer columns under group rows that were rows of data a moment ago.
+    grid.collapseAll();
+    grid.setColumnVisible('name', false);
+    grid.setColumnVisible('total', false);
+    await settle(grid);
+    expect(Math.round(headerWidth(grid))).to.equal(400);
+    expect(widest(grid), 'no row is wider than the viewport').to.be.at.most(500);
+    expect(viewport(grid).scrollWidth).to.equal(viewport(grid).clientWidth);
+  });
+});

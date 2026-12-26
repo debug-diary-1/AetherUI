@@ -450,6 +450,9 @@ export class Renderer {
       }
       row.full.setAttribute('aria-colspan', String(Math.max(1, state.layout.cols.length)));
       row.el.style.width = `${state.layout.totalWidth}px`;
+      // The spacer still has the width it had when this element last showed a row of cells,
+      // under another layout perhaps: a wider one would make the row, and the grid, scroll.
+      row.spacer.style.width = `${state.layout.centerWidth}px`;
       row.el.removeAttribute('aria-selected');
       row.el.classList.remove('selected');
       row.selected = null;
