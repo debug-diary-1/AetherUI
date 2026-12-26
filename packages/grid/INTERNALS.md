@@ -215,7 +215,7 @@ Feature slices are built **against `internal/contracts.ts` only**. A slice adds 
 | --- | --- | --- |
 | Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
 | Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `dataView` (every filtered data row, also those of collapsed groups), `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()` (optionally cancelable), `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `setGroup()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `suspendKeys()`, `setCellReadOnly()`, `cellsChanged()`, `applyUserEdits()`; `scrollBy()`, `viewChanged()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
-| Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
+| Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)`, `GridLayer.navigated()` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
 | Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
 | Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
 | View | `GridLayer.transformView(view)` + `GridHost.refreshView()` | Turn the pipeline's `RowView` into the one shown, with rows of other kinds (`kindAt`, `payloadAt`). The grouping layer is the working example. |
@@ -256,10 +256,12 @@ export function notesLayer(): GridLayer {
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
-| grouping | Enter, Space, ArrowLeft, ArrowRight without modifiers, on a group row or on the tree cell of a tree row; presses on non-data rows | Before editing, so Enter on a group row toggles it and never starts an edit; before ranges, so the plain arrows there are not navigation. |
+| grouping | Enter, Space, ArrowLeft, ArrowRight without modifiers, on a group row or on the tree cell of a tree row; the backward arrow on the first cell of a row inside a group (to its group row); presses on non-data rows | Before editing, so Enter on a group row toggles it and never starts an edit; before ranges, so the plain arrows there are not navigation. |
 | editing | Enter, F2, Backspace, Delete and printable keys on a data cell (`begin()` refuses rows that are not `ROW_DATA`); Ctrl/⌘+Z/Y anywhere; everything while an editor is open (through `suspendKeys`, so no layer is even asked) | Before ranges, which would take Escape and Ctrl+A and clear the range on navigation. |
 | column menu | Chords on the header row only (Alt+ArrowDown, Shift+F10, ContextMenu, F2, Ctrl/⌘+Shift+ArrowLeft/Right) | Before ranges, so a keyboard column move is not read as a range extension, and so its `afterPaint` has reserved the filter row's height before ranges positions its rectangles. Popups and filter inputs stop their own key events. |
 | ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last: the only claims not tied to a kind of row. |
+
+A layer that answers a plain navigation key (an arrow, Home, End or a page key without modifiers) by moving the active cell keeps that key from the layers after it. `_onKeyDown` then calls `navigated()` on those layers; ranges clears its range there, as it does for navigation it sees itself. Keys that toggle (Enter, Space, an arrow that opens or closes) do not move the active cell and leave ranges alone.
 
 Layers do not import each other. Where one needs another, it goes through the element's public interface or through `GridHost`:
 

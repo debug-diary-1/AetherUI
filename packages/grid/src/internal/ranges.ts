@@ -1378,6 +1378,11 @@ export function rangesLayer(): GridLayer & RangesApi {
     keydown,
     pointerdown,
 
+    /** Plain navigation leaves no range behind, also when a layer before this one took the key. */
+    navigated(): void {
+      if (host && mode === 'range' && stored.length > 0) clear('user');
+    },
+
     afterPaint(): void {
       if (!host) return;
       const key = resolvedKey;

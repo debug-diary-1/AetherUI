@@ -88,6 +88,12 @@ const REANCHOR_DELAY = 160;
 const GESTURE_WINDOW = 400;
 const KEYBOARD_RESIZE_STEP = 16;
 const HEADER_ROW = -1;
+/** Keys that move the active cell when pressed without a modifier. */
+const PLAIN_NAVIGATION = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
+
+function hasModifier(event: KeyboardEvent): boolean {
+  return event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
+}
 
 type SelectionMode = 'none' | 'single' | 'multiple';
 type ViewChangeReason = AeGridViewChangeEventDetail['reason'];
@@ -1634,11 +1640,20 @@ export class AeGrid extends LitElement {
     if (event.defaultPrevented || this._keysSuspended) return;
     this._validateActive();
     const active = this._activeRef();
-    for (const layer of this._layers) {
-      if (layer.keydown && layer.keydown(event, active)) {
-        event.preventDefault();
-        return;
+    const layers = this._layers;
+    for (let i = 0; i < layers.length; i++) {
+      const layer = layers[i];
+      if (!layer.keydown || !layer.keydown(event, active)) continue;
+      event.preventDefault();
+      // A layer that answers a plain navigation key by moving the active cell (from a row to its
+      // group row, say) has navigated; the layers after it did not see the key, so tell them.
+      const moved =
+        active !== null &&
+        (this._activeRow !== active.row || this._activeColId !== active.col.col.id);
+      if (moved && PLAIN_NAVIGATION.test(event.key) && !hasModifier(event)) {
+        for (let j = i + 1; j < layers.length; j++) layers[j].navigated?.();
       }
+      return;
     }
     if (!active) return;
     const layout = this._columns.layout;

@@ -1406,6 +1406,67 @@ async function grouped(extra: Record<string, unknown> = {}): Promise<AeGrid> {
 }
 
 describe('ae-grid integration: ranges, copy and export over group rows', () => {
+  it('clears the range when a plain arrow leads from a row to its group row or parent row', async () => {
+    // Grouping answers ArrowLeft on the first cell of a row: it is navigation like any other.
+    const grid = await grouped();
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    const first = groupedColumns[0].id;
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    grid.focusCell(2, first);
+    press(grid, 'ArrowDown', { shiftKey: true });
+    press(grid, 'ArrowRight', { shiftKey: true });
+    expect(grid.ranges.length).to.equal(1);
+    expect(press(grid, 'ArrowLeft')).to.equal(false);
+    expect(grid.activeCell?.rowIndex).to.equal(0);
+    expect(grid.getRowKind(0)).to.equal('group');
+    expect(grid.ranges).to.deep.equal([]);
+    expect(changes[changes.length - 1].source).to.equal('user');
+    expect(changes[changes.length - 1].cellCount).to.equal(0);
+    expect(shownRanges(grid).length).to.equal(0);
+    // Toggling the group is not navigation: a range set meanwhile stays.
+    grid.ranges = [{ startRow: 1, endRow: 2, startColumn: first }];
+    const before = changes.length;
+    press(grid, 'ArrowRight'); // already open: moves into the group
+    expect(grid.ranges).to.deep.equal([]);
+    grid.ranges = [{ startRow: 1, endRow: 2, startColumn: first }];
+    grid.focusCell(0, first);
+    press(grid, 'Enter'); // collapses; the rows under the range change, the key is not navigation
+    await grid.whenIdle();
+    expect(grid.getRowKind(1)).to.equal('group');
+    expect(grid.ranges.length).to.equal(1);
+    expect(changes.length).to.be.above(before);
+
+    const tree = await mount({
+      columns: [
+        { id: 'id', width: 140 },
+        { id: 'parent', width: 90 },
+      ],
+      data: [
+        { id: 'a', parent: null },
+        { id: 'b', parent: 'a' },
+        { id: 'c', parent: 'a' },
+      ],
+      rowId: 'id',
+      tree: { parentField: 'parent' },
+    });
+    await tree.whenIdle();
+    tree.expandAll();
+    await tree.whenIdle();
+    tree.focusCell(1, 'id');
+    press(tree, 'ArrowDown', { shiftKey: true });
+    expect(tree.ranges.length).to.equal(1);
+    press(tree, 'ArrowLeft');
+    expect(tree.activeCell?.rowId).to.equal('a');
+    expect(tree.ranges).to.deep.equal([]);
+    // Collapsing with the arrow on the parent's tree cell does not move the active cell.
+    tree.ranges = [{ startRow: 0, startColumn: 'parent' }];
+    press(tree, 'ArrowLeft');
+    await tree.whenIdle();
+    expect(tree.rowCount).to.equal(1);
+    expect(tree.ranges.length).to.equal(1);
+  });
+
   it('extends a range across group rows and the total row from the keyboard and by dragging', async () => {
     const grid = await grouped();
     grid.setRowExpanded(0, true);

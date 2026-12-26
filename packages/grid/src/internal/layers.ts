@@ -14,10 +14,11 @@ import { rangesLayer } from './ranges.js';
  * **the narrower a layer's claim, the earlier it goes; the layer that claims keys everywhere goes
  * last.**
  *
- * 1. `groupingLayer` claims Enter, Space, ArrowLeft and ArrowRight, but only while the
- *    active row is a group row. It must be asked before editing (Enter must toggle the group, not
- *    start an edit) and before ranges (ArrowLeft/ArrowRight must collapse/expand, and Shift+Arrow
- *    on a group row has no cell to extend to).
+ * 1. `groupingLayer` claims Enter, Space, ArrowLeft and ArrowRight without modifiers on a group
+ *    row, and the backward arrow on the first cell of a row inside a group (it leads to the group
+ *    row). It must be asked before editing (Enter must toggle the group, not start an edit) and
+ *    before ranges (ArrowLeft/ArrowRight must collapse/expand, and Shift+Arrow on a group row has
+ *    no cell to extend to).
  * 2. `editingLayer` claims Enter, F2, Delete, Backspace and printable keys, but only on data cells, and
  *    every key while an editor is open. It must be asked before ranges, which would otherwise
  *    take Escape (clear the range instead of cancelling the edit), Ctrl+A and the navigation keys.
@@ -31,9 +32,14 @@ import { rangesLayer } from './ranges.js';
  *    navigation), so everything more specific has had its turn before it.
  *
  * Rows 1 to 3 are almost disjoint by where the active cell is (group row, data cell, header). The
- * one overlap is the tree cell of a tree row with children, a data cell on which grouping takes
- * Enter, Space and the plain arrows before editing sees them (F2 and typing still edit). Apart
- * from that their order among each other documents intent; all of them must precede ranges.
+ * overlap is the tree cell of a tree row, a data cell on which grouping takes Enter and Space (on
+ * a row with children) and the plain arrows that open, close or lead to the parent, before editing
+ * sees them (F2 and typing still edit). Apart from that their order among each other documents
+ * intent; all of them must precede ranges.
+ *
+ * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
+ * its group row or parent row) keeps the key from the layers after it. The grid then calls their
+ * `navigated()`, which is how ranges still clears its range on that navigation.
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data

@@ -927,7 +927,7 @@ The range keys are described under [Cell ranges](#cell-ranges); with `cell-selec
 
 When several features could take a key, the more specific one wins:
 
-- A group row (and the tree cell of a tree row with children) keeps Enter, Space, ArrowLeft and ArrowRight. No key starts an edit there.
+- A group row (and the tree cell of a tree row with children) keeps Enter, Space, ArrowLeft and ArrowRight. No key starts an edit on a group row; on a tree cell F2 and typing do. The arrow that leads from the first cell of a row to its group row or parent row is navigation, and clears the cell ranges like any other plain navigation key.
 - On a data cell, Enter, F2, Backspace, Delete and printable keys belong to editing when the grid has editable columns; Shift with the navigation keys, Ctrl/⌘+A and Escape belong to the cell ranges; plain navigation keys move the active cell.
 - On a header cell, no key starts an edit: Enter and Space sort, F2 goes to the column's filter, and the column menu has its own chords.
 - While a cell editor, a filter input or a popup has focus, every key and every clipboard event is that control's. Escape closes it first; the next Escape clears the cell ranges.

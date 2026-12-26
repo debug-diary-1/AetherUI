@@ -468,6 +468,11 @@ export interface GridLayer {
   transformView?(view: RowView): RowView;
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
+  /**
+   * A layer asked before this one answered a plain navigation key (an arrow, Home, End or a page
+   * key without modifiers) by moving the active cell. This layer was not offered the key.
+   */
+  navigated?(): void;
   /** Return true when the pointer event was handled. */
   pointerdown?(event: PointerEvent, hit: CellRef | null): boolean;
   /** Called after every paint with the rendered range. */
