@@ -2497,4 +2497,152 @@ describe('ae-grid second and third wave together', () => {
       await expect(grid).to.be.accessible();
     });
   });
+
+  describe('formula guard behind white space, over the text sources of the third wave', () => {
+    it('guards calculated text, choices, renderer values, boolean words and pending values in every flavour', async () => {
+      // White space and zero-width characters a spreadsheet skips before the first character.
+      // (Line breaks and every other character of the list are covered where the guard itself
+      // is tested; this test is about the sources.)
+      const leading = [' ', '\u00a0', '\u200b', '\ufeff', '\u3000', ' \u200b\u00a0'];
+      const starts = ['=', '+', '-', '@'];
+      const risky = leading.flatMap((space) => starts.map((start) => `${space}${start}1+1`));
+      const rows = risky.map((text, i) => ({
+        id: `r${i}`,
+        text,
+        site: text,
+        open: text,
+        state: text,
+        flag: i % 2 === 0,
+        pick: text,
+        tags: [text, 'b'],
+      }));
+      const grid = await mount(
+        {
+          columns: [
+            { id: 'id', header: 'ID', width: 50 },
+            { id: 'text', header: `${leading[2]}=Text`, width: 100, editable: true },
+            {
+              id: 'site',
+              width: 90,
+              cell: { kind: 'link', hrefTemplate: 'https://example.com/{id}' },
+            },
+            { id: 'open', width: 90, cell: { kind: 'button', label: ' =Open', action: 'go' } },
+            { id: 'state', width: 90, cell: { kind: 'badge' } },
+            {
+              id: 'flag',
+              type: 'boolean',
+              width: 80,
+              format: { kind: 'boolean', trueText: '\u00a0+yes', falseText: '\u200b-no' },
+              cell: { kind: 'boolean' },
+            },
+            {
+              id: 'pick',
+              width: 90,
+              editable: true,
+              editor: {
+                kind: 'richSelect',
+                // A copy writes the stored choice; its label is display.
+                options: risky.map((text, i) => ({ value: text, label: `Choice ${i}` })),
+              },
+            },
+            {
+              id: 'tags',
+              width: 110,
+              editable: true,
+              editor: { kind: 'richSelect', multiple: true, options: [...risky, 'b'] },
+            },
+            // Calculated text that keeps the white space of its input, plain and as a badge.
+            { id: 'made', type: 'text', width: 100, formula: 'CONCAT([text], "")' },
+            {
+              id: 'shown',
+              type: 'text',
+              width: 100,
+              formula: 'CONCAT([text], "!")',
+              cell: { kind: 'badge' },
+            },
+          ] as never,
+          data: rows,
+          rowId: 'id',
+          editMode: 'apply',
+          editBatch: true,
+          cellSelection: 'range',
+          notes: [{ rowId: 'r0', columnId: 'text', text: ' =HYPERLINK("https://example.com")' }],
+          clipboardOptions: { guardFormulas: true, headers: true },
+        },
+        { width: 1300, height: 300 },
+      );
+      // A pending value is what leaves, guarded like a stored one.
+      grid.focusCell(1, 'text');
+      grid.paste('\u3000@staged');
+      expect(grid.pendingCount).to.equal(1);
+
+      const formula = /^[\s\u0085\u180e\u200b-\u200d\u2060]*[=+\-@]/;
+      const unguarded = (fields: string[]) => fields.filter((field) => formula.test(field));
+      const all = grid.columns.map((column) => column.id);
+      const tableOf = (html: string) =>
+        [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tr')].map((tr) =>
+          [...tr.querySelectorAll('td,th')].map((cell) => cell.textContent ?? ''),
+        );
+      const copyBoth = () => {
+        const transfer = new DataTransfer();
+        (root(grid).activeElement ?? grid).dispatchEvent(
+          new ClipboardEvent('copy', {
+            clipboardData: transfer,
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+          }),
+        );
+        return { text: transfer.getData('text/plain'), html: transfer.getData('text/html') };
+      };
+      grid.focusCell(0, 'id');
+      press(grid, 'a', { ctrlKey: true });
+      const copied = copyBoth();
+      const lines = copied.text.split('\n').map((line) => line.split('\t'));
+      expect(lines.length).to.equal(rows.length + 1);
+      expect(tableOf(copied.html)).to.deep.equal(lines);
+      expect(unguarded(lines.flat())).to.deep.equal([]);
+      const at = (line: number, id: string) => lines[line][all.indexOf(id)];
+      expect(at(0, 'text')).to.equal(`'${leading[2]}=Text`);
+      risky.forEach((text, i) => {
+        const line = i + 1;
+        expect(at(line, 'text'), `text ${i}`).to.equal(i === 1 ? "'\u3000@staged" : `'${text}`);
+        expect(at(line, 'site'), `link ${i}`).to.equal(`'${text}`);
+        expect(at(line, 'open'), `button ${i}`).to.equal(`'${text}`);
+        expect(at(line, 'state'), `badge ${i}`).to.equal(`'${text}`);
+        expect(at(line, 'pick'), `choice ${i}`).to.equal(`'${text}`);
+        expect(at(line, 'tags'), `join ${i}`).to.equal(`'${text}, b`);
+        expect(at(line, 'made'), `calculated ${i}`).to.equal(`'${text}`);
+        expect(at(line, 'shown'), `calculated badge ${i}`).to.equal(`'${text}!`);
+        expect(at(line, 'flag'), `boolean ${i}`).to.equal(
+          i % 2 === 0 ? "'\u00a0+yes" : "'\u200b-no",
+        );
+      });
+      expect(copied.text).to.not.contain('Open');
+      expect(copied.text).to.not.contain('HYPERLINK');
+      // CSV.
+      const csv = (await (await grid.exportCsv({ delimiter: '\t' } as never)).text())
+        .split('\r\n')
+        .slice(0, -1)
+        .map((line) => line.split('\t'));
+      expect(csv.length).to.equal(rows.length + 1);
+      expect(unguarded(csv.flat())).to.deep.equal([]);
+      expect(csv[3][all.indexOf('made')]).to.equal(`'${risky[2]}`);
+      expect(csv[2][all.indexOf('text')]).to.equal("'\u3000@staged");
+      // A cut writes the same guarded text before it empties the cells.
+      grid.ranges = [{ startRow: 2, endRow: 3, startColumn: 'text', endColumn: 'made' }] as never;
+      const cut = await grid.cut();
+      const cutLines = cut.text.split('\n').map((line) => line.split('\t'));
+      expect(unguarded(cutLines.flat())).to.deep.equal([]);
+      expect(cutLines[1][0]).to.equal(`'${risky[2]}`);
+      expect(cutLines[1][cutLines[1].length - 1]).to.equal(`'${risky[2]}`);
+      // Without the guard the texts leave as they are.
+      grid.discardEdits();
+      grid.clipboardOptions = { headers: false };
+      grid.ranges = [{ startRow: 0, endRow: 0, startColumn: 'text', endColumn: 'made' }] as never;
+      const open = (await grid.copy()).text.split('\t');
+      expect(open[0]).to.equal(risky[0]);
+      expect(open[open.length - 1]).to.equal(risky[0]);
+    });
+  });
 });
