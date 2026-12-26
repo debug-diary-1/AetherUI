@@ -641,6 +641,24 @@ Hierarchical list with expand/collapse.
 
 ---
 
+### Data Grid (separate package)
+
+#### **ae-grid** (`@aetherui-kit/grid`)
+Virtualized data grid for very large data sets. It is one custom element; rows and cells are pooled plain elements inside its shadow root rather than custom elements of their own.
+
+**Features**:
+- Row and column windowing with scaled scrolling (millions of rows, hundreds of columns)
+- Pinned columns, sticky header, column resizing
+- Sorting and filtering as index arrays over the caller's rows, in a Worker for large data
+- Columns, formats, filters, sort and view state as plain JSON, validated on assignment
+- Row selection and the ARIA grid keyboard model with a roving tab stop
+
+**Events**: `ae-grid-sort`, `ae-grid-filter`, `ae-grid-select`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `ae-grid-column-resize`, `ae-grid-view-change`, `ae-grid-render`
+
+**File**: `/packages/grid/src/ae-grid.ts:1`; module map and extension seams in `/packages/grid/INTERNALS.md`
+
+---
+
 ## Development Workflow
 
 ### 1. Component Creation

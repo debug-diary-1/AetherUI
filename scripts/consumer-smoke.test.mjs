@@ -9,7 +9,7 @@ import { chromium, expect } from '@playwright/test';
 import { build } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const packages = ['tokens', 'core', 'accordion', 'datatable', 'agent', 'mcp'];
+const packages = ['tokens', 'core', 'accordion', 'datatable', 'grid', 'agent', 'mcp'];
 let directory;
 let browser;
 
@@ -258,10 +258,16 @@ test('public packages keep implementation helpers internal', async (t) => {
     import * as autocomplete from '@aetherui-kit/core/autocomplete';
     import * as combo from '@aetherui-kit/core/combo';
     import * as table from '@aetherui-kit/datatable';
-    window.exportNames = [...Object.keys(core), ...Object.keys(autocomplete), ...Object.keys(combo), ...Object.keys(table)];
+    import * as grid from '@aetherui-kit/grid';
+    window.gridExportNames = Object.keys(grid);
+    window.exportNames = [...Object.keys(core), ...Object.keys(autocomplete), ...Object.keys(combo), ...Object.keys(table), ...Object.keys(grid)];
   `,
   );
   const names = await page.evaluate(() => window.exportNames);
+  assert.deepEqual((await page.evaluate(() => window.gridExportNames)).sort(), [
+    'AeGrid',
+    'defineAeGrid',
+  ]);
   assert.deepEqual(
     names.filter((name) => /(?:Controller|Manager)$/.test(name)),
     [],
@@ -685,4 +691,135 @@ test('alert registration is synchronous in a split ESM consumer', async (t) => {
   `,
   );
   assert.equal(await page.evaluate(() => window.registeredImmediately), true);
+});
+
+test('the grid README quick start registers and renders <ae-grid>', async (t) => {
+  const readme = await readFile(join(root, 'packages/grid/README.md'), 'utf8');
+  const example = readme.match(/## Quick start[\s\S]*?```html\n([\s\S]*?)```/)?.[1];
+  assert.ok(example, 'missing grid README quick start');
+  const script = example.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, 'missing module script');
+  const page = await consumer(t, script, 1, example.replace(/<script[\s\S]*?<\/script>/g, ''));
+  const grid = page.locator('ae-grid');
+  // One of the two rows passes the example's filter; the header row counts as a row.
+  await expect(grid).toHaveAttribute('aria-rowcount', '2');
+  await expect(grid).toHaveAttribute('role', 'grid');
+  await expect(page.getByRole('columnheader', { name: 'Total' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+  const cells = page.locator('ae-grid [role="row"][aria-rowindex="2"] [role="gridcell"]');
+  await expect(cells).toHaveCount(5);
+  await expect(page.getByRole('gridcell', { name: 'Ada Lovelace' })).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: '$120.50' })).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: 'Yes', exact: true })).toBeVisible();
+  assert.equal(
+    await grid.evaluate((el) => el.constructor.version),
+    JSON.parse(await readFile(join(root, 'packages/grid/package.json'), 'utf8')).version,
+  );
+});
+
+const gridExample = `
+  import { defineAeGrid } from '@aetherui-kit/grid';
+  defineAeGrid();
+  const grid = document.createElement('ae-grid');
+  grid.setAttribute('aria-label', 'People');
+  grid.style.height = '300px';
+  grid.columns = [{ id: 'name', header: 'Name' }, { id: 'age', header: 'Age', type: 'number' }];
+  grid.data = [{ name: 'Grace', age: 85 }, { name: 'Ada', age: 36 }, { name: 'Linus', age: 54 }];
+  window.focusEvents = [];
+  grid.addEventListener('ae-grid-cell-focus', (event) =>
+    window.focusEvents.push([event.detail.rowIndex, event.detail.columnId, event.detail.value ?? null]));
+  document.querySelector('#surface').append(grid);
+`;
+
+test('grid keyboard navigation and header sorting work from a packed tarball', async (t) => {
+  // Two bundles on one page: registration must stay idempotent.
+  const page = await consumer(t, gridExample, 2);
+  await expect(page.locator('ae-grid')).toHaveCount(2);
+  const grid = page.locator('ae-grid').first();
+  const cell = (row, column) =>
+    grid.locator(`[role="row"][aria-rowindex="${row}"] [aria-colindex="${column}"]`);
+  await page.keyboard.press('Tab');
+  await expect(cell(1, 1)).toBeFocused();
+  await expect(cell(1, 1)).toHaveText('Name');
+  await page.keyboard.press('Enter');
+  await expect(cell(1, 1)).toHaveAttribute('aria-sort', 'ascending');
+  await expect(cell(2, 1)).toHaveText('Ada');
+  await expect(cell(4, 1)).toHaveText('Linus');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(cell(2, 2)).toBeFocused();
+  await expect(cell(2, 2)).toHaveText('36');
+  await page.keyboard.press('Control+End');
+  await expect(cell(4, 2)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(cell(4, 1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(cell(1, 1)).toBeFocused();
+  assert.deepEqual(await page.evaluate(() => window.focusEvents), [
+    [0, 'name', 'Ada'],
+    [0, 'age', 36],
+    [2, 'age', 54],
+    [2, 'name', 'Linus'],
+    [1, 'name', 'Grace'],
+    [0, 'name', 'Ada'],
+    [-1, 'name', null],
+  ]);
+  // One tab stop: the next Tab leaves the first grid for the second.
+  await page.keyboard.press('Tab');
+  await expect(
+    page.locator('ae-grid').last().locator('[role="row"][aria-rowindex="1"] [aria-colindex="1"]'),
+  ).toBeFocused();
+});
+
+test('grid sorts and filters 60,000 rows in its worker from a minified bundle', async (t) => {
+  const page = await consumer(
+    t,
+    `
+    import '@aetherui-kit/grid/define';
+    const n = 60000;
+    const value = new Float64Array(n);
+    const label = [];
+    for (let i = 0; i < n; i++) {
+      value[i] = (i * 7919) % n;
+      label.push('n' + (i % 100));
+    }
+    const grid = document.createElement('ae-grid');
+    grid.setAttribute('aria-label', 'Numbers');
+    grid.style.height = '300px';
+    grid.columns = [{ id: 'value', type: 'number' }, { id: 'label' }];
+    grid.data = { columns: { value, label }, rowCount: n };
+    document.querySelector('#surface').append(grid);
+    window.warnings = [];
+    console.warn = (...args) => window.warnings.push(String(args[0]));
+    grid.sort = [{ column: 'label', direction: 'desc' }, { column: 'value', direction: 'asc' }];
+    grid.filters = { value: { kind: 'number', op: 'lt', value: 30000 } };
+    window.result = grid.updateComplete.then(() => {
+      const busy = grid.getAttribute('aria-busy');
+      return grid.whenIdle().then(() => ({
+        busy,
+        rows: grid.rowCount,
+        first: grid.getRowIds(0, 5),
+        last: grid.getRowIds(grid.rowCount - 2),
+        warnings: window.warnings,
+      }));
+    });
+  `,
+  );
+  const n = 60000;
+  const expected = [];
+  for (let i = 0; i < n; i++) if ((i * 7919) % n < 30000) expected.push(i);
+  expected.sort((a, b) => (b % 100) - (a % 100) || ((a * 7919) % n) - ((b * 7919) % n) || a - b);
+  assert.deepEqual(await page.evaluate(() => window.result), {
+    // aria-busy while the worker runs shows the work left the main thread.
+    busy: 'true',
+    rows: expected.length,
+    first: expected.slice(0, 5),
+    last: expected.slice(-2),
+    // A worker that failed to start or run would have warned and fallen back.
+    warnings: [],
+  });
 });
