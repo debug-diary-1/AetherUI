@@ -460,9 +460,6 @@ export class Renderer {
       }
     } else {
       let y = state.metrics.top(viewIndex) - state.scrollOffset;
-      // A row before the page (the first row of a merged cell that reaches into the page) lies
-      // above it, out of sight.
-      if (state.metrics.above) y -= state.metrics.above(viewIndex);
       // Cell spanning slice: such a row stays near the viewport (see `SPAN_ROW_REACH`).
       if (reaching) y = Math.max(y, state.virtualTop - state.scrollOffset - SPAN_ROW_REACH);
       if (row.y !== y) {

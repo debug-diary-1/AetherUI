@@ -203,7 +203,10 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
     let el = docks[placement];
     if (!el) {
       el = h('div', 'chart-dock', { part: 'chart-dock', 'data-placement': placement });
-      chrome.cell(`charts-${placement}`, placement === 'side').appendChild(el);
+      // The charts below are the last thing in the grid, in the order of the page as well.
+      chrome
+        .cell(`charts-${placement}`, placement === 'side', placement === 'below')
+        .appendChild(el);
       docks[placement] = el;
     }
     return el;

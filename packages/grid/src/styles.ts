@@ -3679,6 +3679,7 @@ export const gridStyles = css`
     height: 100%;
     padding: 0 0.5rem;
     white-space: nowrap;
+    font-size: var(--ae-grid-pager-font-size, inherit);
     font-variant-numeric: tabular-nums;
   }
 

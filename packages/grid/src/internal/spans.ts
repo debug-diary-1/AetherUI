@@ -34,7 +34,12 @@ interface Mark {
   sig: string;
 }
 
-function inputOf(h: GridHost, view?: RowView, source?: RowSource): SpanInput {
+/**
+ * What a resolver reads. Without `view`: the rows on display, where a merged cell ends with the
+ * page. With `view`: those rows as a whole (an export, a copy), without pages; `whole` says that
+ * they are the rows on display, so their geometry holds (a row with an open detail).
+ */
+function inputOf(h: GridHost, view?: RowView, source?: RowSource, whole = false): SpanInput {
   return {
     get view() {
       return view ?? h.view;
@@ -47,7 +52,12 @@ function inputOf(h: GridHost, view?: RowView, source?: RowSource): SpanInput {
     },
     get metrics() {
       // The rows of another view (an export of every filtered row) have no geometry.
+      if (whole) return h.metrics.whole ?? h.metrics;
       return view ? null : h.metrics;
+    },
+    get page() {
+      const page = view ? undefined : h.metrics.page;
+      return page && page.last >= page.first ? page : null;
     },
     get rowHeight() {
       return h.rowHeight;
@@ -106,8 +116,11 @@ export function spansLayer(): GridLayer {
       cutAbove: (row, left, right) => r.cutAbove(row, left, right),
       cutBelow: (row, left, right) => r.cutBelow(row, left, right),
       over(view, source) {
-        if (main && view === h.view) return this;
-        return lookup(h, new SpanResolver(inputOf(h, view, source)), false);
+        if (view !== h.view) return lookup(h, new SpanResolver(inputOf(h, view, source)), false);
+        // The rows on display. With pages, what is written (an export, a copy) holds the merged
+        // cells of all rows: the page a cell is cut at is a matter of the display.
+        if (main && !h.metrics.page) return this;
+        return lookup(h, new SpanResolver(inputOf(h, view, source, true)), false);
       },
     };
   }
@@ -353,13 +366,8 @@ export function spansLayer(): GridLayer {
       }
       // Merged over rows: only the part near the viewport is drawn (a cell of thousands of rows
       // is taller than an element can be), with the text held at the top of what is in view.
-      // With pages a merged cell shows the part of it that is on the page: its first row may
-      // lie above the page (and is placed there, see `RowMetrics.above`), and it ends with the
-      // last row of the page at the latest.
-      const page = metrics.page;
-      const spanTop = metrics.top(cell.top) - (metrics.above ? metrics.above(cell.top) : 0);
-      const spanBottom =
-        metrics.top(page ? Math.min(cell.bottom, page.last) : cell.bottom) + rowHeight;
+      const spanTop = metrics.top(cell.top);
+      const spanBottom = metrics.top(cell.bottom) + rowHeight;
       let drawTop = Math.max(spanTop, viewTop - MARGIN);
       let drawBottom = Math.min(spanBottom, viewBottom + MARGIN);
       if (drawBottom < drawTop + rowHeight) {

@@ -129,6 +129,13 @@ export function createFill(): FillPart {
     }
     const active = h.active;
     if (!active || active.row < 0 || active.row >= rows || active.col.col.special) return null;
+    // Cell spanning: the active cell is a whole cell, so the handle stands at the corner of the
+    // merged cell and a fill continues after its last row (or column).
+    const spans = h.spans;
+    if (spans && spans.active) {
+      const cell = spans.cellAt(active.row, active.col.index);
+      return { top: cell.top, bottom: cell.bottom, left: cell.left, right: cell.right };
+    }
     return {
       top: active.row,
       bottom: active.row,

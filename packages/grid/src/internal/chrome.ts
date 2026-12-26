@@ -38,9 +38,10 @@ export interface Chrome {
    * A further cell of the chrome row with a name of its own (class `chrome-<name>`), created
    * hidden on first use: a layer that puts something else around the rows owns its cell.
    * `beside`: the cell stands beside the rows at their end, next to the side bar; what runs
-   * under the side bar (the status bar) runs under it too.
+   * under the side bar (the status bar) runs under it too. `after`: the cell is in the row after
+   * the rows, behind the pager, so that Tab reaches what stands under the rows after them.
    */
-  cell(name: string, beside?: boolean): HTMLElement;
+  cell(name: string, beside?: boolean, after?: boolean): HTMLElement;
   /** Show or hide such a cell. */
   show(name: string, on: boolean): void;
   /** Set (or with null remove) a custom property on the chrome row and the root wrapper. */
@@ -97,8 +98,13 @@ export function chromeOf(host: GridHost): Chrome {
   const extra = new Map<string, HTMLElement>();
   const sync = () => {
     let hidden = bar.hidden && side.hidden && dialogs.hidden;
-    for (const cell of extra.values()) hidden = hidden && cell.hidden;
+    let behind = foot.hidden;
+    for (const cell of extra.values()) {
+      if (cell.parentNode === after) behind = behind && cell.hidden;
+      else hidden = hidden && cell.hidden;
+    }
     row.hidden = hidden;
+    after.hidden = behind;
   };
   const setVar = (name: string, value: string | null) => {
     for (const el of [row, after, base]) {
@@ -136,10 +142,9 @@ export function chromeOf(host: GridHost): Chrome {
   const chrome: Chrome = {
     foot,
     setFoot(height) {
-      foot.hidden = after.hidden = height === null;
+      foot.hidden = height === null;
       setVar('--_foot', height);
-      if (height === null) after.style.removeProperty('--_foot');
-      else after.style.setProperty('--_foot', height);
+      sync();
     },
     bar,
     side,
@@ -161,12 +166,12 @@ export function chromeOf(host: GridHost): Chrome {
       dialogs.hidden = !open;
       sync();
     },
-    cell(name, atEnd = false) {
+    cell(name, atEnd = false, behind = false) {
       let cell = extra.get(name);
       if (!cell) {
         cell = h('div', `chrome-${name}`, { role: 'gridcell' });
         cell.hidden = true;
-        row.appendChild(cell);
+        (behind ? after : row).appendChild(cell);
         extra.set(name, cell);
         if (atEnd) {
           beside.add(cell);

@@ -189,6 +189,11 @@ export interface SpanInput {
   readonly layout: ColumnLayout;
   /** Row geometry; only looked at when rows differ in height (a row with an open detail ends a merged cell). */
   readonly metrics: RowMetrics | null;
+  /**
+   * With pagination, the view rows of the page on display: a merged cell ends with the page, so
+   * every cell of a page is whole on that page. Null: no pages (or all rows, for an export).
+   */
+  readonly page: { readonly first: number; readonly last: number } | null;
   readonly rowHeight: number;
   readonly contentVersion: number;
   /** Value of a cell as it is shown. */
@@ -230,6 +235,8 @@ export class SpanResolver {
   private rowCount = -1;
   private content = -1;
   private metrics: RowMetrics | null = null;
+  private pageFirst = -1;
+  private pageLast = -1;
   private plans: Array<RowPlan | null> = [];
   /** Layout indices of the columns with a row plan, ascending. */
   private planned: number[] = [];
@@ -248,8 +255,10 @@ export class SpanResolver {
 
   /** Bring the plan and the caches in line with the input. Cheap when nothing changed. */
   private sync(): void {
-    const { layout, view, metrics, contentVersion } = this.input;
+    const { layout, view, metrics, contentVersion, page } = this.input;
     const tall = metrics && metrics.variable ? metrics : null;
+    const pageFirst = page ? page.first : -1;
+    const pageLast = page ? page.last : -1;
     if (layout.version !== this.layoutVersion) {
       this.layoutVersion = layout.version;
       this.named.clear();
@@ -283,10 +292,14 @@ export class SpanResolver {
       view === this.view &&
       view.rowCount === this.rowCount &&
       contentVersion === this.content &&
-      tall === this.metrics
+      tall === this.metrics &&
+      pageFirst === this.pageFirst &&
+      pageLast === this.pageLast
     ) {
       return;
     }
+    this.pageFirst = pageFirst;
+    this.pageLast = pageLast;
     this.view = view;
     this.rowCount = view.rowCount;
     this.content = contentVersion;
@@ -440,8 +453,17 @@ export class SpanResolver {
     };
     const tall = this.metrics;
     const height = input.rowHeight;
-    const blockTop = viewIndex - (viewIndex % MAX_ROW_SPAN);
-    const blockEnd = Math.min(this.rowCount - 1, blockTop + MAX_ROW_SPAN - 1);
+    let blockTop = viewIndex - (viewIndex % MAX_ROW_SPAN);
+    let blockEnd = Math.min(this.rowCount - 1, blockTop + MAX_ROW_SPAN - 1);
+    // A merged cell ends with the page: nothing reaches into the page or out of it.
+    if (this.pageFirst >= 0) {
+      if (viewIndex < this.pageFirst) blockEnd = Math.min(blockEnd, this.pageFirst - 1);
+      else if (viewIndex > this.pageLast) blockTop = Math.max(blockTop, this.pageLast + 1);
+      else {
+        blockTop = Math.max(blockTop, this.pageFirst);
+        blockEnd = Math.min(blockEnd, this.pageLast);
+      }
+    }
     let top = viewIndex;
     // A row with an open detail is taller than its cells: nothing merges across the detail.
     while (top > blockTop && !(tall && tall.height(top - 1) !== height) && joins(top - 1)) top--;

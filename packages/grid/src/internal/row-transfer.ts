@@ -783,6 +783,10 @@ export function rowTransferLayer(): RowTransferLayer {
       if (!h || !active || event.key !== 'ArrowRight' || !event.altKey) return false;
       if (event.ctrlKey || event.metaKey || event.shiftKey) return false;
       if (!grid().rowDrag || active.row < 0 || h.view.kindAt(active.row) !== ROW_DATA) return false;
+      // On a sparkline whose points can be read, Alt with a horizontal arrow walks the points
+      // (the sheet layer, later in the order): rows are sent from any other cell of the row.
+      const spec = active.col.col.cell;
+      if (spec && spec.kind === 'sparkline' && spec.tip) return false;
       event.preventDefault();
       openMenu(active);
       return true;

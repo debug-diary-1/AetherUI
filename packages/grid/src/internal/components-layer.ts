@@ -44,6 +44,10 @@ interface GridElement extends HTMLElement {
   readonly totalRowCount: number;
   readonly filteredRowCount: number;
   readonly selectedCount: number;
+  readonly remote: object | null;
+  readonly quickFilter: string;
+  readonly advancedFilter: object | null;
+  readonly rowFilter: object | null;
   openColumnMenu(columnId: string): void;
   openColumnFilter(columnId: string): void;
 }
@@ -493,7 +497,14 @@ export function componentsLayer(): ComponentsLayer {
     const state = {
       state: kind,
       totalRowCount: el.totalRowCount,
-      filtered: el.filteredRowCount < el.totalRowCount,
+      // A server filters before it answers, so the rows it left out are not counted here:
+      // with `remote`, a filter is why there are no rows whenever one is set.
+      filtered: el.remote
+        ? Object.keys(el.filters).length > 0 ||
+          el.quickFilter !== '' ||
+          el.advancedFilter !== null ||
+          el.rowFilter !== null
+        : el.filteredRowCount < el.totalRowCount,
     };
     const key = `${kind}|${gc.versionOf('overlay')}|${overlayVersion}`;
     if (key !== overlayKey) {

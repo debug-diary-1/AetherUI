@@ -68,12 +68,6 @@ export class PageRowMetrics implements RowMetrics {
     return index < this.page.first || index > this.page.last ? 0 : this.whole.height(index);
   }
 
-  above(index: number): number {
-    const { first, last } = this.page;
-    if (last < first || index >= first) return 0;
-    return this.whole.top(first) - this.whole.top(index);
-  }
-
   indexAt(y: number): number {
     const { first, last } = this.page;
     if (last < first) return first;
