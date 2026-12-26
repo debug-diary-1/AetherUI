@@ -43,6 +43,28 @@ const panel = (grid: AeGrid, index: number) =>
 /** Whether two computed colors are the same color. */
 const sameColor = (a: string, b: string) => a.replace(/\s/g, '') === b.replace(/\s/g, '');
 
+/**
+ * Where a chevron drawn as two borders of a rotated box points, in degrees clockwise from "up":
+ * the corner between its two borders, turned by the rotation of its transform.
+ */
+function chevronDirection(el: Element): number {
+  const style = getComputedStyle(el, '::before');
+  const has = (side: string) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0;
+  const corner =
+    has('bottom') && has('right')
+      ? 135
+      : has('bottom') && has('left')
+        ? 225
+        : has('top') && has('left')
+          ? 315
+          : has('top') && has('right')
+            ? 45
+            : NaN;
+  const matrix = new DOMMatrixReadOnly(style.transform);
+  const rotation = (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI;
+  return Math.round((((corner + rotation) % 360) + 360) % 360);
+}
+
 describe('ae-grid fixes: the detail toggle', () => {
   it('has a hit area of at least 24 by 24 pixels, centred in its row, and takes a press', async () => {
     const grid = await mount({
@@ -148,6 +170,44 @@ describe('ae-grid fixes: the detail toggle', () => {
       ).to.equal(false);
     } finally {
       await media({});
+    }
+  });
+
+  it('points to the inline end while closed and down while open, in both directions', async () => {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      const grid = await mount({
+        columns: orderColumns,
+        data: orders(20),
+        rowId: 'id',
+        detail: fieldsDetail,
+        group: [],
+      });
+      grid.dir = dir;
+      await grid.whenIdle();
+      const closed = dir === 'ltr' ? 90 : 270;
+      expect(chevronDirection(toggle(grid, 1)), `${dir}, closed`).to.equal(closed);
+      grid.setDetailExpanded('o1', true);
+      await grid.whenIdle();
+      expect(chevronDirection(toggle(grid, 1)), `${dir}, open`).to.equal(180);
+      expect(chevronDirection(toggle(grid, 2)), `${dir}, the next row is closed`).to.equal(closed);
+      grid.remove();
+
+      // The reference: the toggle of a group row.
+      const grouped = await mount({
+        columns: orderColumns,
+        data: orders(20),
+        rowId: 'id',
+        group: [{ column: 'city' }],
+      });
+      grouped.dir = dir;
+      await grouped.whenIdle();
+      const groupToggle = () =>
+        row(grouped, 0)?.querySelector('[part="group-toggle"]') as HTMLElement;
+      expect(chevronDirection(groupToggle()), `${dir}, closed group`).to.equal(closed);
+      grouped.expandAll();
+      await grouped.whenIdle();
+      expect(chevronDirection(groupToggle()), `${dir}, open group`).to.equal(180);
+      grouped.remove();
     }
   });
 });

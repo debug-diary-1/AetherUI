@@ -1582,18 +1582,23 @@ export const gridStyles = css`
     left: 50%;
     width: 0.375rem;
     height: 0.375rem;
+    /* The corner between the block-end and the inline-end border: bottom right, or bottom
+       left in a right-to-left grid. It is turned to the inline end, or down. */
     border-block-end: 2px solid currentColor;
     border-inline-end: 2px solid currentColor;
     transform: translate(-65%, -50%) rotate(-45deg);
   }
 
   .detail-toggle:dir(rtl)::before {
-    transform: translate(-35%, -50%) rotate(135deg);
+    transform: translate(-35%, -50%) rotate(45deg);
   }
 
-  .detail-toggle[aria-expanded='true']::before,
-  .detail-toggle[aria-expanded='true']:dir(rtl)::before {
+  .detail-toggle[aria-expanded='true']::before {
     transform: translate(-50%, -70%) rotate(45deg);
+  }
+
+  .detail-toggle[aria-expanded='true']:dir(rtl)::before {
+    transform: translate(-50%, -70%) rotate(-45deg);
   }
 
   /* As wide as the viewport and stuck to its start: the toggle cell is pinned, the detail rides on it. */
