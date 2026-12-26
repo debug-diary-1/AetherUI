@@ -1943,4 +1943,42 @@ describe('ae-grid third wave together', () => {
       ).to.be.lessThan(100);
     });
   });
+
+  describe('moving rows', () => {
+    it('is refused while the advanced filter or the row filter hides rows', async () => {
+      const { grid, data } = await mountOrders(12, { rowDrag: true });
+      const order = () => data.map((row) => row.id).join();
+      const start = order();
+      const moves = collect<unknown>(grid, 'ae-grid-row-move');
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [{ column: 'total', kind: 'number', op: 'gte', value: 50 }],
+      };
+      await grid.whenIdle();
+      grid.focusCell(1, 'id');
+      expect(press(grid, 'ArrowDown', { altKey: true })).to.equal(false);
+      await grid.whenIdle();
+      expect(order()).to.equal(start);
+      expect(live()).to.contain('sorted, filtered or grouped');
+      grid.advancedFilter = null;
+      grid.rowFilter = { ids: ['o0', 'o1', 'o5', 'o7'] };
+      await grid.whenIdle();
+      grid.focusCell(1, 'id');
+      press(grid, 'ArrowDown', { altKey: true });
+      await grid.whenIdle();
+      expect(order()).to.equal(start);
+      expect(moves.length).to.equal(0);
+      // Without them the row moves.
+      grid.rowFilter = null;
+      await grid.whenIdle();
+      grid.focusCell(1, 'id');
+      press(grid, 'ArrowDown', { altKey: true });
+      await grid.whenIdle();
+      expect(moves.length).to.equal(1);
+      expect(data.slice(0, 3).map((row) => row.id)).to.deep.equal(['o0', 'o2', 'o1']);
+      // The calculated column and the renderer cells follow the row.
+      expect(textAt(grid, 2, 'total')).to.equal(String(total(data[2])));
+      expect(widgetOf(grid, 2, 'name')?.textContent).to.equal('Order 1');
+    });
+  });
 });
