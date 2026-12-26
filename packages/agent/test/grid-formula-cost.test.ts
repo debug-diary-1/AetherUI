@@ -247,6 +247,32 @@ describe('@aetherui-kit/agent with <ae-grid>: the cost of formulas', () => {
         },
         true,
       ],
+      // Operators read what they join: a sum of 65 columns of 32,000 characters takes
+      // 64,003 + 63 * 32,010 = 2,080,633 steps for a row, and one more part goes over.
+      [
+        'a sum of 65 long texts',
+        {
+          columns: [
+            { id: 't' },
+            { id: 'a', type: 'text', formula: join(16, 't') },
+            { id: 'c', formula: list(65, () => '[a]').join('+') },
+          ],
+          data: [{ t: 'x'.repeat(2000) }],
+        },
+        false,
+      ],
+      [
+        'a sum of 66 long texts',
+        {
+          columns: [
+            { id: 't' },
+            { id: 'a', type: 'text', formula: join(16, 't') },
+            { id: 'c', formula: list(66, () => '[a]').join('+') },
+          ],
+          data: [{ t: 'x'.repeat(2000) }],
+        },
+        true,
+      ],
       // The same as columns of values.
       [
         'five changes of case, rows given as columns',
@@ -265,6 +291,36 @@ describe('@aetherui-kit/agent with <ae-grid>: the cost of formulas', () => {
       expect(refusedByValidator(props), `validator: ${label}`).to.equal(refused);
       expect(await refusedByGrid(props), `grid: ${label}`).to.equal(refused);
     }
+  });
+
+  it('counts comparisons, signs, NOT, AND and OR as the grid does', async function () {
+    this.timeout(120_000);
+    // Each term reads [a], 32,000 characters, once or twice; more and more of them are joined
+    // until one row is more than the grid computes. Wherever that is, both must say so.
+    const terms = ['[a] = [a]', '-[a] > 1', 'NOT [a] <> "x"', '+[a] <= [a]', '[a] % 2 >= 1'];
+    const formulaOf = (count: number) =>
+      list(count, (index) => {
+        const term = terms[index % terms.length];
+        return index === 0 ? term : `${index % 2 === 1 ? 'AND' : 'OR'} ${term}`;
+      }).join(' ');
+    const answers: boolean[] = [];
+    for (let count = 30; count <= 60; count += 2) {
+      const props: Props = {
+        columns: [
+          { id: 't' },
+          { id: 'a', type: 'text', formula: `CONCAT(${list(16, () => '[t]').join(',')})` },
+          { id: 'c', formula: formulaOf(count) },
+        ],
+        data: [{ t: 'x'.repeat(2000) }],
+      };
+      const byValidator = refusedByValidator(props);
+      expect(byValidator, `${count} terms`).to.equal(await refusedByGrid(props));
+      answers.push(byValidator);
+    }
+    // The bound is crossed once, somewhere inside the series.
+    expect(answers[0], 'the shortest').to.equal(false);
+    expect(answers[answers.length - 1], 'the longest').to.equal(true);
+    expect(answers.join(',')).to.equal([...answers].sort().join(','));
   });
 
   it('accepts no formulas over many rows that the grid refuses to compute', async function () {
