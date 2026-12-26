@@ -116,9 +116,18 @@ export interface RowTransferLayer extends GridLayer {
 const isRow = (value: unknown): value is Row =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** The element under a point and its ancestors, through shadow roots. */
-function* chain(x: number, y: number): Generator<Element> {
+/**
+ * The element under a point and its ancestors, through shadow roots: from the innermost element
+ * there is (a grid inside the detail of another grid is found before the outer one) outwards.
+ */
+export function* chain(x: number, y: number): Generator<Element> {
   let node: Node | null = document.elementFromPoint(x, y);
+  // `elementFromPoint` of a document answers with the host of a shadow tree.
+  for (let el = node as Element | null; el && el.shadowRoot;) {
+    const inner: Element | null = el.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === el || !el.shadowRoot.contains(inner)) break;
+    node = el = inner;
+  }
   while (node) {
     if (node instanceof Element) yield node;
     node = node.parentNode ?? (node instanceof ShadowRoot ? node.host : null);
@@ -554,12 +563,14 @@ export function rowTransferLayer(): RowTransferLayer {
       const found = sites.get(node as HTMLElement);
       if (found) {
         if (found.accepts()) next = found;
-        // A grid that takes no rows is not offered them as an element either.
+        // A grid that takes no rows is not offered them as an element either, and nothing
+        // inside a grid is.
+        element = null;
         break;
       }
       element ??= node;
     }
-    if (own || next) element = null;
+    if (own) element = null;
     if (w.site && w.site !== next) w.site.mark(null);
     w.site = next;
     if (next) w.slot = next.mark(w.y);

@@ -6,7 +6,13 @@
 
 type Input =
   | { type: 'wheel'; x: number; y: number; deltaX?: number; deltaY?: number }
-  | { type: 'touch'; phase: 'touchStart' | 'touchMove' | 'touchEnd'; x?: number; y?: number }
+  | {
+      type: 'touch';
+      phase: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel';
+      x?: number;
+      y?: number;
+    }
+  | { type: 'pointer'; phase: 'down' | 'move' | 'up'; x?: number; y?: number; steps?: number }
   | { type: 'mouse'; x: number; y: number; button?: 'left' | 'right' | 'none'; count?: 2 }
   | { type: 'drag'; x: number; y: number; toX: number; toY: number; steps?: number }
   | { type: 'key'; key: string }
@@ -48,6 +54,20 @@ export const touchMove = (x: number, y: number) =>
   send({ type: 'touch', phase: 'touchMove', x: Math.round(x), y: Math.round(y) });
 
 export const touchEnd = () => send({ type: 'touch', phase: 'touchEnd' });
+
+/** The system takes the touch away (a gesture of its own began): `pointercancel`, no release. */
+export const touchCancel = () => send({ type: 'touch', phase: 'touchCancel' });
+
+/** Press the real left mouse button at a point of the page and keep it down. */
+export const mouseDown = (x: number, y: number) =>
+  send({ type: 'pointer', phase: 'down', x: Math.round(x), y: Math.round(y) });
+
+/** Move the real mouse to a point, in steps, with the buttons as they are. */
+export const mouseTo = (x: number, y: number, steps = 1) =>
+  send({ type: 'pointer', phase: 'move', x: Math.round(x), y: Math.round(y), steps });
+
+/** Release the real left mouse button where the pointer is. */
+export const mouseUp = () => send({ type: 'pointer', phase: 'up' });
 
 /** Move a finger that is down from one point to another in steps, a frame apart. */
 export async function touchDrag(

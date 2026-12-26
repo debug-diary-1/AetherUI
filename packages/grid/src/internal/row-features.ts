@@ -19,10 +19,18 @@ import { matchConditional } from './conditional.js';
 import { describe, warn } from './warn.js';
 import type { CellRef, Col, GridHost, GridLayer } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
+import { chain } from './row-transfer.js';
 
 const DRAG_THRESHOLD = 4;
 /** Distance from the top or bottom edge of the body at which a row drag scrolls. */
 const SCROLL_ZONE = 28;
+/**
+ * How long the pointer rests at an edge before the grid scrolls, in milliseconds, and how far
+ * it may go on towards the outside meanwhile and still be resting, in pixels: a row that is
+ * dragged out of the grid crosses the edge without scrolling the rows it leaves.
+ */
+const EDGE_DWELL = 150;
+const EDGE_REST = 6;
 const TOOLTIP_DELAY = 500;
 const MAX_TOOLTIP_TEXT = 1000;
 const TONE_MESSAGE = {
@@ -59,11 +67,24 @@ interface Drag {
   from: number;
   colId: string;
   startY: number;
+  x: number;
   y: number;
   started: boolean;
   slot: number;
   frame: number;
   indicator: HTMLElement | null;
+  /** The pointer is over this grid and the rows are not bound for another place. */
+  inside: boolean;
+  /**
+   * The edge the pointer is at (-1 the top, 1 the bottom, 0 none), where and since when it
+   * rests there, and whether the rows have begun to scroll.
+   */
+  edge: number;
+  edgeY: number;
+  edgeSince: number;
+  rolling: boolean;
+  /** How far the drag has scrolled the rows, in pixels of the rows. */
+  scrolled: number;
 }
 
 interface Tip {
@@ -255,16 +276,41 @@ export function rowFeaturesLayer(): GridLayer {
     return false;
   }
 
-  function endDrag(): void {
+  /**
+   * End the drag. `landed`: the row was dropped inside the grid. Otherwise (Escape, a cancelled
+   * pointer, a release outside the grid, rows that went to another place) the rows are put back
+   * where they were when the drag began, as far as the drag itself scrolled them; a position
+   * the drag did not change is not written.
+   */
+  function endDrag(landed = false): void {
     if (!drag) return;
+    const h = host as GridHost;
     window.removeEventListener('pointermove', onDragMove);
     window.removeEventListener('pointerup', onDragEnd);
-    window.removeEventListener('pointercancel', endDrag);
+    window.removeEventListener('pointercancel', onDragCancel);
     window.removeEventListener('keydown', onDragKey, true);
     cancelAnimationFrame(drag.frame);
     drag.indicator?.remove();
-    (host as GridHost).overlay.removeAttribute('data-row-dragging');
+    h.overlay.removeAttribute('data-row-dragging');
+    const scrolled = drag.scrolled;
     drag = null;
+    if (!landed && scrolled !== 0) h.scrollBy(0, -scrolled);
+  }
+
+  function onDragCancel(): void {
+    endDrag();
+  }
+
+  /**
+   * Whether the row can land here: the pointer is over this grid (its rows, header, status bar
+   * or pager; not something of the page that lies over it) and the rows are not bound for
+   * another grid or element (the row transfer layer says so on the overlay).
+   */
+  function pointerInside(): boolean {
+    const h = host as GridHost;
+    if (!drag || h.overlay.hasAttribute('data-row-transfer')) return false;
+    for (const node of chain(drag.x, drag.y)) if (node === h.element) return true;
+    return false;
   }
 
   /** Where the pointer says the row should go: a slot between rows, from the row metrics. */
@@ -272,6 +318,18 @@ export function rowFeaturesLayer(): GridLayer {
     const h = host as GridHost;
     const viewport = grid().scrollElement;
     if (!drag || !viewport || !drag.indicator) return;
+    drag.inside = pointerInside();
+    if (!drag.inside) {
+      // Outside the grid nothing shows where the row would go, because it goes nowhere, and
+      // the rows do not scroll: scrolling at an edge serves a move inside the grid.
+      drag.indicator.hidden = true;
+      drag.slot = drag.from;
+      drag.edge = 0;
+      drag.rolling = false;
+      cancelAnimationFrame(drag.frame);
+      drag.frame = 0;
+      return;
+    }
     const rect = viewport.getBoundingClientRect();
     const bodyTop = rect.top + viewport.clientHeight - h.bodyHeight;
     const y = h.virtualTop + (drag.y - bodyTop);
@@ -292,12 +350,33 @@ export function rowFeaturesLayer(): GridLayer {
     drag.indicator.hidden = slot === drag.from || slot === drag.from + 1;
     const local = drag.y - bodyTop;
     const direction = local < SCROLL_ZONE ? -1 : local > h.bodyHeight - SCROLL_ZONE ? 1 : 0;
+    if (direction !== drag.edge) {
+      drag.edge = direction;
+      drag.edgeY = drag.y;
+      drag.edgeSince = performance.now();
+      drag.rolling = false;
+    } else if (direction !== 0 && !drag.rolling && (drag.y - drag.edgeY) * direction > EDGE_REST) {
+      // Still on its way towards the outside: it is crossing the edge, not resting at it.
+      drag.edgeY = drag.y;
+      drag.edgeSince = performance.now();
+    }
     if (direction !== 0 && drag.frame === 0) {
       drag.frame = requestAnimationFrame(() => {
         if (!drag) return;
         drag.frame = 0;
+        if (drag.edge === 0) return;
+        // Not yet: the pointer may only be crossing the edge on its way out.
+        if (!drag.rolling && performance.now() - drag.edgeSince < EDGE_DWELL) {
+          updateDrag();
+          return;
+        }
+        drag.rolling = true;
+        const before = h.virtualTop;
         // Less than a viewport per frame, exact also where scrolling is scaled.
-        if (h.scrollBy(0, direction * Math.max(8, Math.round(h.bodyHeight / 12)))) updateDrag();
+        if (h.scrollBy(0, drag.edge * Math.max(8, Math.round(h.bodyHeight / 12)))) {
+          drag.scrolled += h.virtualTop - before;
+          updateDrag();
+        }
       });
     }
   }
@@ -305,6 +384,7 @@ export function rowFeaturesLayer(): GridLayer {
   function onDragMove(event: PointerEvent): void {
     const h = host as GridHost;
     if (!drag) return;
+    drag.x = event.clientX;
     drag.y = event.clientY;
     if (!drag.started) {
       if (Math.abs(drag.y - drag.startY) < DRAG_THRESHOLD) return;
@@ -321,10 +401,15 @@ export function rowFeaturesLayer(): GridLayer {
     updateDrag();
   }
 
-  function onDragEnd(): void {
+  function onDragEnd(event: PointerEvent): void {
     if (!drag) return;
-    const { from, slot, started, colId } = drag;
-    endDrag();
+    // Where the button was released decides, not where the pointer last moved.
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (drag.started) updateDrag();
+    const { from, slot, started, colId, inside } = drag;
+    // A release outside the grid, over nothing that takes rows, does nothing: the row stays.
+    endDrag(started && inside && slot !== from && slot !== from + 1);
     if (!started) return;
     // The click that ends a drag must not select a row.
     const swallow = (event: Event) => event.stopPropagation();
@@ -609,15 +694,22 @@ export function rowFeaturesLayer(): GridLayer {
         from: hit.row,
         colId: hit.col.col.id,
         startY: event.clientY,
+        x: event.clientX,
         y: event.clientY,
         started: false,
         slot: hit.row,
         frame: 0,
         indicator: null,
+        inside: true,
+        edge: 0,
+        edgeY: 0,
+        edgeSince: 0,
+        rolling: false,
+        scrolled: 0,
       };
       window.addEventListener('pointermove', onDragMove);
       window.addEventListener('pointerup', onDragEnd);
-      window.addEventListener('pointercancel', endDrag);
+      window.addEventListener('pointercancel', onDragCancel);
       window.addEventListener('keydown', onDragKey, true);
       return true;
     },
