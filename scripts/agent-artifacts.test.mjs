@@ -440,6 +440,16 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
     () => checkAgentContract({ tagName: 'ae-x', defaults: { open: true } }, 'x.mjs'),
     /defaults\.open needs a schema/,
   );
+  for (const assignLast of [['a', 'a'], ['missing'], 'a']) {
+    assert.throws(
+      () =>
+        checkAgentContract(
+          { tagName: 'ae-x', properties: { a: { type: 'boolean' } }, assignLast },
+          'x.mjs',
+        ),
+      /assignLast must be a list/,
+    );
+  }
   const flag = { type: 'boolean' };
   for (const conflicts of [
     [{ property: 'view', with: ['sort'] }],
@@ -671,6 +681,7 @@ test('the catalog marks id properties and conflicting properties for the validat
   }
   const grid = contracts.find((component) => component.tagName === 'ae-grid');
   assert.deepEqual(grid.conflicts, gridContract.conflicts);
+  assert.deepEqual(grid.assignLast, ['view', 'selectedRowIds', 'ranges']);
   assert.deepEqual(
     gridContract.conflicts.filter((conflict) => !conflict.key).flatMap((conflict) => conflict.with),
     ['sort', 'filters', 'quickFilter', 'group', 'grandTotal'],

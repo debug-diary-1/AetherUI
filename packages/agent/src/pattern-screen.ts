@@ -6,7 +6,11 @@
  * agent package cannot import the grid, which is an optional peer; `test/grid.test.ts` checks
  * the two against each other.
  *
- * Stricter than the grid in three ways:
+ * Stricter than the grid in four ways:
+ * - The budget for combinations is 2^15 where the grid allows 2^20: two open-ended repetitions
+ *   that can trade characters with what follows them, not four. A repetition whose end is
+ *   forced (see `isSafePattern`) does not count while nothing before it is ambiguous, so
+ *   `\w+@\w+\.\w+` passes. The grid's own count is applied as well.
  * - The pattern must compile in unicode mode. Without the `u` flag `\u{1,}` means "one or more
  *   u" and `a{,5}` is literal text, so a scanner that reads braces as escape arguments or skips
  *   them misses the repetition: `(\u{1,})+$` would pass and backtrack exponentially.
@@ -17,7 +21,9 @@
 
 const MAX_PATTERN = 256;
 /** Combinations of repetition lengths and alternatives a pattern may have. */
-const MAX_PATTERN_WAYS = 2 ** 18;
+const MAX_PATTERN_WAYS = 2 ** 15;
+/** The grid's own budget, counted its way: every repetition, forced or not. */
+const MAX_GRID_PATTERN_WAYS = 2 ** 20;
 /** What an open-ended or wide repetition counts as: text checked against a pattern is short. */
 const WIDE_REPETITION = 64;
 const MAX_GROUP_DEPTH = 16;
@@ -56,15 +62,60 @@ function compiles(source: string): boolean {
   }
 }
 
+/** Characters that are syntax outside a class in unicode mode; any other is itself. */
+const SYNTAX = new Set('\\^$.*+?()[]{}|/');
+
+/**
+ * The literal character a pattern requires at `at`, if that is what stands there: a plain
+ * character or an escaped syntax character, not made optional by a quantifier.
+ */
+function mandatoryLiteralAt(source: string, at: number): string | undefined {
+  let literal: string;
+  let end: number;
+  if (source[at] === '\\') {
+    literal = source[at + 1];
+    if (literal === undefined || !SYNTAX.has(literal)) return undefined;
+    end = at + 2;
+  } else {
+    const point = source.codePointAt(at);
+    if (point === undefined) return undefined;
+    literal = String.fromCodePoint(point);
+    if (SYNTAX.has(literal)) return undefined;
+    end = at + literal.length;
+  }
+  const quantifier = quantifierAt(source, end);
+  if (source[end] === '{' && !quantifier) return undefined;
+  return quantifier && quantifier.min === 0 ? undefined : literal;
+}
+
+/**
+ * Whether a repetition of `atom` must end where the text has `literal`: true when the atom
+ * cannot match that character, so giving one back never lets the literal match instead.
+ */
+function endsAt(atom: string, literal: string): boolean {
+  try {
+    return !new RegExp(`^${atom}$`, 'u').test(literal);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether a pattern is a valid regular expression that can be matched in bounded time.
  *
  * A backtracking matcher can try every combination of the lengths its optional and repeated
  * parts may take, so the check multiplies those choices and refuses a pattern whose product
- * exceeds 2^18 (three open-ended repetitions and nothing more; the grid allows four times
- * that): a part that may repeat counts once per length it can take (`a?` 2,
+ * exceeds 2^15: a part that may repeat counts once per length it can take (`a?` 2,
  * `\d{1,3}` 3), an open-ended or wide one (`+`, `*`, `{2,}`) as 64, a group once per
- * alternative. Refused outright: a repeated group that contains a repetition of variable length
+ * alternative. That is two open-ended repetitions and three optional parts; text is at most
+ * 256 characters, so the slowest accepted pattern takes a few milliseconds to fail.
+ *
+ * A repetition is not counted when its end is forced and nothing before it was counted: it
+ * repeats one character matcher and is followed by a required literal that the matcher cannot
+ * match, as each `\w+` in `\w+@\w+\.\w+`. Giving characters back can then never produce
+ * another match, and the matcher runs through such a part once.
+ *
+ * Refused outright: a repeated group that contains a repetition of variable length
  * or an alternation (`(a+)+`, `(a|ab)*`), backreferences, lookarounds and named groups,
  * repetition counts of more than six digits, patterns longer than 256 characters, and patterns
  * that do not compile in unicode mode.
@@ -77,9 +128,12 @@ export function isSafePattern(source: string): boolean {
     { variable: false, alternatives: 1 },
   ];
   let ways = 1;
+  let gridWays = 1;
   let i = 0;
   const top = () => groups[groups.length - 1];
-  const afterAtom = (groupVariable: boolean | null): boolean => {
+  /** `atomStart` is where a single character matcher began; it is absent after a group. */
+  const afterAtom = (groupVariable: boolean | null, atomStart?: number): boolean => {
+    const atomEnd = i;
     const quantifier = quantifierAt(source, i);
     if (!quantifier) {
       // A brace here is a quantifier this scanner cannot read: refuse it instead of skipping it.
@@ -90,9 +144,16 @@ export function isSafePattern(source: string): boolean {
     i += quantifier.length;
     if (groupVariable && quantifier.max > 1) return false;
     const lengths = quantifier.max - quantifier.min + 1;
-    ways *= lengths > WIDE_REPETITION ? WIDE_REPETITION : lengths;
+    const counted = lengths > WIDE_REPETITION ? WIDE_REPETITION : lengths;
+    gridWays *= counted;
+    const literal =
+      atomStart !== undefined && ways === 1 && groups.length === 1 && counted > 1
+        ? mandatoryLiteralAt(source, i)
+        : undefined;
+    const forced = literal !== undefined && endsAt(source.slice(atomStart, atomEnd), literal);
+    if (!forced) ways *= counted;
     if (quantifier.min !== quantifier.max || groupVariable) top().variable = true;
-    return ways <= MAX_PATTERN_WAYS;
+    return ways <= MAX_PATTERN_WAYS && gridWays <= MAX_GRID_PATTERN_WAYS;
   };
 
   while (i < source.length) {
@@ -101,6 +162,7 @@ export function isSafePattern(source: string): boolean {
       const next = source[i + 1];
       if (next === undefined) return false;
       if ((next >= '1' && next <= '9') || next === 'k') return false;
+      const start = i;
       i += 2;
       // \p{..} and \u{..}: skip the braced argument so it is not read as a quantifier.
       if ((next === 'p' || next === 'P' || next === 'u') && source[i] === '{') {
@@ -108,13 +170,14 @@ export function isSafePattern(source: string): boolean {
         if (close < 0) return false;
         i = close + 1;
       }
-      if (!afterAtom(null)) return false;
+      if (!afterAtom(null, start)) return false;
     } else if (ch === '[') {
+      const start = i;
       i += 1;
       while (i < source.length && source[i] !== ']') i += source[i] === '\\' ? 2 : 1;
       if (i >= source.length) return false;
       i += 1;
-      if (!afterAtom(null)) return false;
+      if (!afterAtom(null, start)) return false;
     } else if (ch === '(') {
       i += 1;
       if (source[i] === '?') {
@@ -129,6 +192,7 @@ export function isSafePattern(source: string): boolean {
       i += 1;
       const group = groups.pop() as { variable: boolean; alternatives: number };
       ways *= group.alternatives;
+      gridWays *= group.alternatives;
       if (!afterAtom(group.variable)) return false;
     } else if (ch === '|') {
       top().variable = true;
@@ -138,9 +202,15 @@ export function isSafePattern(source: string): boolean {
       // A quantifier with nothing to repeat, or a stray brace: not valid in unicode mode.
       return false;
     } else {
-      i += 1;
-      if (!afterAtom(null)) return false;
+      // A whole character: a quantifier after a surrogate pair repeats the pair.
+      const start = i;
+      i += (source.codePointAt(i) as number) > 0xffff ? 2 : 1;
+      if (!afterAtom(null, start)) return false;
     }
   }
-  return groups.length === 1 && ways * groups[0].alternatives <= MAX_PATTERN_WAYS;
+  return (
+    groups.length === 1 &&
+    ways * groups[0].alternatives <= MAX_PATTERN_WAYS &&
+    gridWays * groups[0].alternatives <= MAX_GRID_PATTERN_WAYS
+  );
 }

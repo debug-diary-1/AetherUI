@@ -14,7 +14,15 @@ import { AgentUiValidationError } from './types.js';
 export const AGENT_UI_ACTION_EVENT = 'aetherui-agent-action';
 
 const ID_PREFIX = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-let renderCount = 0;
+/** One counter for the page, so two bundled copies of this module never hand out the same prefix. */
+const RENDER_COUNT = Symbol.for('@aetherui-kit/agent.renderCount');
+function nextRender(): number {
+  const shared = globalThis as { [RENDER_COUNT]?: unknown };
+  const previous = shared[RENDER_COUNT];
+  const next = (typeof previous === 'number' && Number.isSafeInteger(previous) ? previous : 0) + 1;
+  shared[RENDER_COUNT] = next;
+  return next;
+}
 
 const contracts = new Map(
   (componentCatalog as readonly AgentUiComponentContract[]).map((component) => [
@@ -78,11 +86,10 @@ export function renderAgentUi(
 
   const { root } = validation.document;
   const requested = options.idPrefix;
-  renderCount += 1;
   const idPrefix =
     requested === '' || (typeof requested === 'string' && ID_PREFIX.test(requested))
       ? requested
-      : `aeui-${renderCount}-`;
+      : `aeui-${nextRender()}-`;
   const ids = declaredIds(root);
   const domId = (id: string): string => (ids.has(id) ? `${idPrefix}${id}` : id);
   const documentId = (value: unknown): unknown =>
@@ -114,6 +121,11 @@ export function renderAgentUi(
       if (!property.idRole || typeof value !== 'string') continue;
       props[property.name] =
         property.idRole === 'id' ? domId(value) : value.split(/(\s+)/).map(domId).join('');
+      // An element that reflects its id only after an update would be invisible to
+      // getElementById until then, and a sibling that looks it up now would miss it.
+      if (property.idRole === 'id' && property.attribute) {
+        element.setAttribute(property.attribute, props[property.name] as string);
+      }
     }
     // Contract defaults apply where the document is silent; its keys win inside an object.
     for (const [name, fallback] of Object.entries(contract?.defaults ?? {})) {
@@ -123,8 +135,17 @@ export function renderAgentUi(
         props[name] = { ...fallback, ...given };
       }
     }
-    for (const [name, value] of Object.entries(props)) {
-      (element as unknown as Record<string, unknown>)[name] = value;
+    // Catalog order, then the properties that depend on others: never the document's key order.
+    const last = contract?.assignLast ?? [];
+    const order = [
+      ...(contract?.properties ?? []).map((property) => property.name),
+      ...last,
+    ].filter((name, index, names) =>
+      last.includes(name) ? names.lastIndexOf(name) === index : true,
+    );
+    for (const name of order) {
+      if (!Object.hasOwn(props, name)) continue;
+      (element as unknown as Record<string, unknown>)[name] = props[name];
     }
 
     for (const [eventName, actionId] of Object.entries(node.actions ?? {})) {

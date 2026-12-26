@@ -1861,6 +1861,11 @@ export const componentCatalog = [
           "ranges"
         ]
       }
+    ],
+    "assignLast": [
+      "view",
+      "selectedRowIds",
+      "ranges"
     ]
   },
   {

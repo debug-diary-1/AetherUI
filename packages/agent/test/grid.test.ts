@@ -794,14 +794,27 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       );
     });
 
-    it('refuses optional parts next to three open-ended repetitions', () => {
-      // Each of these took 50 to 120 ms to fail on 256 characters; three repetitions alone take 20.
+    it('allows two repetitions that can trade characters, and any number whose end is forced', () => {
+      // Three such repetitions took 20 to 120 ms to fail on 256 characters.
       const slow = [
+        'a*a*a*b',
         'a*a*a*a?a?b',
         '.*.*.*.?.?x',
         '[\\s\\S]*[\\s\\S]*[\\s\\S]*(?:a|b)(?:a|b)x',
-        'a*a*a*a{0,3}b',
         'a+a+a+a?b',
+        '\\w{0,}\\w+\\w{1,}x',
+        '.*a.*b.*c',
+        'a*b*c*',
+        'a*a*a?a?a?a?b',
+        // A literal the repetition can match itself forces nothing.
+        '\\w+a\\w+b\\w+c',
+        '.+@.+\\..+',
+        '\u{1F600}+\u{1F600}\u{1F600}+\u{1F600}\u{1F600}+\u{1F600}',
+        // Four open-ended repetitions are more than the grid itself keeps, forced or not.
+        '\\d+\\.\\d+\\.\\d+\\.\\d+',
+        // Nor does an optional literal, or one inside a group.
+        '\\d+-?\\d+-?\\d+',
+        '(?:\\d+-)\\d+\\d+\\d+',
       ];
       for (const pattern of slow) {
         expect(rejection(withPattern(pattern)), pattern).to.equal(
@@ -810,17 +823,26 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       }
       const fine = [
         '\\w+@\\w+\\.\\w+',
-        'a*a*a*b',
+        '[^@\\s]+@[^@\\s]+\\.[^@\\s]+',
+        '\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}',
+        '[A-Z]+-\\d+-[a-z]+',
+        '\\d+\\.?\\d*',
+        'a*a*b',
+        '.*foo.*',
         '[A-Z]{2}-[0-9]{4}',
         'a?b?c?d?e?f?',
-        '\\d+\\.?\\d*',
+        '\\+?\\d[\\d -]{7,}\\d',
+        'https?://\\S+',
       ];
-      const text = `${'a'.repeat(255)}!`;
+      const texts = ['a', 'ab', '1', '1.', 'a@', 'a.', 'A-1-', ' '].map(
+        (unit) => `${unit.repeat(256).slice(0, 255)}!`,
+      );
       for (const pattern of fine) {
         expect(rejection(withPattern(pattern)), pattern).to.equal('');
+        const compiled = new RegExp(`^(?:${pattern})$`, 'u');
         const started = performance.now();
-        new RegExp(`^(?:${pattern})$`, 'u').test(text);
-        expect(performance.now() - started, pattern).to.be.lessThan(200);
+        for (const text of texts) compiled.test(text);
+        expect(performance.now() - started, pattern).to.be.lessThan(250);
       }
     });
 

@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing';
+import { defineAeButton, defineAeTabs } from '@aetherui-kit/core';
 import { defineAeGrid } from '@aetherui-kit/grid';
 import type { AeGrid } from '@aetherui-kit/grid';
 import {
@@ -10,6 +11,8 @@ import {
 import type { AgentUiAction, AgentUiPolicy, AgentUiValidationIssue } from '../src/index';
 
 defineAeGrid();
+defineAeTabs();
+defineAeButton();
 
 const node = (component: string, extra: Record<string, unknown> = {}) => ({ component, ...extra });
 const doc = (root: unknown) => ({ version: '1', root });
@@ -26,13 +29,6 @@ const rejection = (input: unknown, policy?: AgentUiPolicy): string =>
   issuesOf(input, policy)
     .map((issue) => `${issue.code} ${issue.path}`)
     .join('; ');
-
-/** Milliseconds a call takes. Limits here are generous: they catch seconds, not milliseconds. */
-function timed(run: () => void): number {
-  const started = performance.now();
-  run();
-  return performance.now() - started;
-}
 
 describe('@aetherui-kit/agent hardening', () => {
   let surface: HTMLElement;
@@ -150,32 +146,58 @@ describe('@aetherui-kit/agent hardening', () => {
       );
     });
 
-    it('lists the keys of a huge object once and does nothing else with them', () => {
-      const keys = many(1_000_000);
-      // Listing a million keys is the floor for a live object; the old validator took over a second
-      // here and reported a million issues.
-      const listing = timed(() => Object.keys(keys));
-      let issues: AgentUiValidationIssue[] = [];
-      const validation = timed(() => {
-        issues = issuesOf(button({ props: keys }));
-      });
-      expect(issues).to.have.length(1);
-      expect(validation).to.be.lessThan(listing * 3 + 50);
+    it('lists the keys of a huge object once and reads none of its values', () => {
+      // Counted, not timed: what bounds the work is that nothing is done per key.
+      const count = (target: Record<string, number>) => {
+        const calls = { ownKeys: 0, get: 0 };
+        const proxy = new Proxy(target, {
+          ownKeys(object) {
+            calls.ownKeys += 1;
+            return Reflect.ownKeys(object);
+          },
+          get(object, key, receiver) {
+            calls.get += 1;
+            return Reflect.get(object, key, receiver);
+          },
+        });
+        return { proxy, calls };
+      };
+      const props = count(many(5000));
+      expect(rejection(button({ props: props.proxy }))).to.equal('limit-exceeded $.root.props');
+      expect(props.calls).to.deep.equal({ ownKeys: 1, get: 0 });
+
+      const row = count(many(5000));
+      expect(rejection(grid({ data: [row.proxy] }))).to.equal(
+        'limit-exceeded $.root.props.data[0]',
+      );
+      expect(row.calls).to.deep.equal({ ownKeys: 1, get: 0 });
+
+      const item = count(many(5000));
+      expect(rejection(doc(node('ae-treeview', { props: { data: [item.proxy] } })))).to.equal(
+        'limit-exceeded $.root.props.data[0]',
+      );
+      expect(item.calls).to.deep.equal({ ownKeys: 1, get: 0 });
+
+      // A hundred thousand keys still give one issue.
+      expect(issuesOf(button({ props: many(100_000) }))).to.have.length(1);
     });
 
-    it('refuses the same object as JSON text without parsing it', () => {
-      const text = JSON.stringify(button({ props: many(200_000) }));
-      let result = validateAgentUiJson('{}');
-      const elapsed = timed(() => {
-        result = validateAgentUiJson(text);
-      });
+    it('refuses an oversized object in JSON text without parsing the rest', () => {
+      const keys = Array.from({ length: 1001 }, (_, index) => `"k${index}":1`).join(',');
+      // Not JSON after the 1,001st key: a parser would report a syntax error instead.
+      const text = `{"version":"1","root":{"component":"ae-button","props":{${keys},<<< not JSON`;
+      const result = validateAgentUiJson(text);
       expect(result.ok).to.equal(false);
       if (!result.ok) {
         expect(result.issues).to.have.length(1);
         expect(result.issues[0]).to.include({ code: 'limit-exceeded', path: '$' });
         expect(result.issues[0].message).to.match(/more than 1000 keys/);
       }
-      expect(elapsed).to.be.lessThan(20);
+      const atLimit = Array.from({ length: 1000 }, (_, index) => `"k${index}":1`).join(',');
+      const fits = validateAgentUiJson(
+        `{"version":"1","root":{"component":"ae-treeview","props":{"data":[{${atLimit}}]}}}`,
+      );
+      expect(fits.ok).to.equal(true);
     });
 
     it('validates JSON text like the object it describes', () => {
@@ -199,12 +221,10 @@ describe('@aetherui-kit/agent hardening', () => {
 
     it('reports at most 100 issues for a document and then stops', () => {
       const children = Array.from({ length: 5000 }, () => node('ae-nothing'));
-      let issues: AgentUiValidationIssue[] = [];
-      const elapsed = timed(() => {
-        issues = issuesOf(doc(node('ae-alert', { children })), { maxNodes: 10_000 });
-      });
+      const issues = issuesOf(doc(node('ae-alert', { children })), { maxNodes: 10_000 });
       expect(issues).to.have.length(100);
-      expect(elapsed).to.be.lessThan(50);
+      // It stopped at the hundredth unknown element: the last issue is about child 99.
+      expect(issues[99].path).to.equal('$.root.children[99].component');
 
       const unknown = Object.fromEntries(
         Array.from({ length: 900 }, (_, index) => [`p${index}`, 1]),
@@ -284,6 +304,84 @@ describe('@aetherui-kit/agent hardening', () => {
           }),
         ),
       ).to.deep.equal([]);
+    });
+
+    it('renders separate properties the same whatever the order of the keys', async () => {
+      const props: Record<string, unknown> = {
+        ariaLabel: 'Sales',
+        rowId: 'region',
+        selectionMode: 'multiple',
+        columns,
+        data,
+        sort: [{ column: 'amount', direction: 'desc' }],
+        filters: { amount: { kind: 'number', op: 'gt', value: 1 } },
+        quickFilter: 't',
+        group: [{ column: 'region' }],
+        grandTotal: true,
+        selectedRowIds: ['West'],
+      };
+      const names = Object.keys(props);
+      const orders = [
+        names,
+        [...names].reverse(),
+        [
+          'sort',
+          'filters',
+          'group',
+          'grandTotal',
+          'selectedRowIds',
+          'quickFilter',
+          'columns',
+          'data',
+          'rowId',
+          'selectionMode',
+          'ariaLabel',
+        ],
+        [
+          'data',
+          'selectedRowIds',
+          'grandTotal',
+          'group',
+          'quickFilter',
+          'filters',
+          'sort',
+          'ariaLabel',
+          'selectionMode',
+          'rowId',
+          'columns',
+        ],
+      ];
+      const seen: string[] = [];
+      for (const order of orders) {
+        expect(order.length).to.equal(names.length);
+        const ordered = Object.fromEntries(order.map((name) => [name, props[name]]));
+        const rendered = renderAgentUi(surface, grid(ordered));
+        const element = rendered.element as AeGrid;
+        await element.whenIdle();
+        const rows = [
+          ...(element.shadowRoot as ShadowRoot).querySelectorAll('[part="body"] [role="row"]'),
+        ]
+          .sort(
+            (a, b) =>
+              Number(a.getAttribute('aria-rowindex')) - Number(b.getAttribute('aria-rowindex')),
+          )
+          .map((row) => row.textContent?.replace(/\s+/g, ' ').trim());
+        seen.push(
+          JSON.stringify({
+            rows,
+            view: element.getView({ selection: true }),
+            rowCount: element.getAttribute('aria-rowcount'),
+          }),
+        );
+        rendered.dispose();
+      }
+      expect(new Set(seen).size, seen.join('\n')).to.equal(1);
+      const { view } = JSON.parse(seen[0]);
+      expect(view.sort).to.deep.equal([{ column: 'amount', direction: 'desc' }]);
+      expect(view.group).to.deep.equal([{ column: 'region' }]);
+      expect(view.grandTotal).to.equal(true);
+      expect(view.quickFilter).to.equal('t');
+      expect(view.selection).to.deep.equal(['West']);
     });
 
     it('renders the same grid whatever the order of the keys', async () => {
@@ -471,6 +569,87 @@ describe('@aetherui-kit/agent hardening', () => {
       } finally {
         second.remove();
       }
+    });
+
+    it('keeps tabs and labels working in registered components', async () => {
+      const actions: AgentUiAction[] = [];
+      const withSlots = doc(
+        node('ae-tabs', {
+          id: 'settings',
+          props: { label: 'Settings', value: 'profile' },
+          actions: { 'ae-tab-change': 'tab-changed' },
+          children: [
+            node('ae-tab', { slot: 'tab', props: { id: 'profile' }, children: ['Profile'] }),
+            node('ae-tab', { slot: 'tab', props: { id: 'billing' }, children: ['Billing'] }),
+            node('ae-tab-panel', {
+              slot: 'panel',
+              children: [
+                node('ae-button', { id: 'save-label', children: ['Save profile'] }),
+                node('ae-button', {
+                  id: 'save',
+                  props: { ariaLabelledBy: 'save-label' },
+                  children: ['*'],
+                }),
+              ],
+            }),
+            node('ae-tab-panel', { slot: 'panel', children: ['Billing settings'] }),
+          ],
+        }),
+      );
+      const { element, idPrefix } = renderAgentUi(surface, withSlots, {
+        onAction: (action) => actions.push(action),
+      });
+      const tabs = element as HTMLElement & { updateComplete: Promise<unknown>; value: string };
+      await tabs.updateComplete;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const [profile, billing] = [...tabs.querySelectorAll('ae-tab')] as HTMLElement[];
+      const [profilePanel, billingPanel] = [
+        ...tabs.querySelectorAll('ae-tab-panel'),
+      ] as HTMLElement[];
+
+      // The selected tab is the one the document named, under its prefixed id.
+      expect(profile.id).to.equal(`${idPrefix}profile`);
+      expect(profile.getAttribute('aria-selected')).to.equal('true');
+      expect(billing.getAttribute('aria-selected')).to.equal('false');
+      expect(profilePanel.hidden).to.equal(false);
+      expect(billingPanel.hidden).to.equal(true);
+      // Every ARIA reference resolves to an element of this render.
+      for (const [from, attribute] of [
+        [profile, 'aria-controls'],
+        [billing, 'aria-controls'],
+        [profilePanel, 'aria-labelledby'],
+        [billingPanel, 'aria-labelledby'],
+      ] as const) {
+        const target = document.getElementById(from.getAttribute(attribute)!);
+        expect(target, attribute).to.not.equal(null);
+        expect(element.contains(target), attribute).to.equal(true);
+      }
+      expect(profilePanel.getAttribute('aria-labelledby')).to.equal(profile.id);
+
+      // The button is named by its sibling, found through the prefixed id.
+      const save = surface.querySelector(`#${idPrefix}save`) as HTMLElement & {
+        updateComplete: Promise<unknown>;
+      };
+      await save.updateComplete;
+      const inner = save.shadowRoot!.querySelector('button')!;
+      const label = surface.querySelector(`#${idPrefix}save-label`);
+      const named =
+        'ariaLabelledByElements' in inner
+          ? (inner as unknown as { ariaLabelledByElements: Element[] | null })
+              .ariaLabelledByElements
+          : null;
+      if (named) expect(named).to.deep.equal([label]);
+      else expect(inner.getAttribute('aria-label')).to.equal('Save profile');
+
+      // A real click on the second tab selects it and reports the document's id.
+      billing.click();
+      await tabs.updateComplete;
+      expect(tabs.value).to.equal(`${idPrefix}billing`);
+      expect(billing.getAttribute('aria-selected')).to.equal('true');
+      expect(billingPanel.hidden).to.equal(false);
+      expect(
+        actions.map((action) => [action.actionId, action.componentId, action.detail]),
+      ).to.deep.equal([['tab-changed', 'settings', { tab: 'billing' }]]);
     });
 
     it('lets the host choose the prefix or turn it off', () => {

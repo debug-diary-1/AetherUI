@@ -176,6 +176,16 @@ export function checkAgentContract(contract, file) {
     if (!Object.hasOwn(contract.properties ?? {}, name))
       fail(`defaults.${name} needs a schema under properties`);
   }
+  if (contract.assignLast !== undefined) {
+    const names = contract.assignLast;
+    const valid =
+      Array.isArray(names) &&
+      new Set(names).size === names.length &&
+      names.every(
+        (name) => typeof name === 'string' && Object.hasOwn(contract.properties ?? {}, name),
+      );
+    if (!valid) fail('assignLast must be a list of distinct properties of the contract');
+  }
   if (contract.conflicts !== undefined) {
     const known = (name) =>
       typeof name === 'string' && Object.hasOwn(contract.properties ?? {}, name);

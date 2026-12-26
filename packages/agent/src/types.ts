@@ -107,6 +107,12 @@ export interface AgentUiComponentContract {
     readonly [name: string]: AgentUiJsonValue | { readonly [key: string]: AgentUiJsonValue };
   };
   /**
+   * Properties the renderer assigns after all others, in this order, because the element reads
+   * other properties when they are set. Every other property is assigned in catalog order, so
+   * the order of the keys in a document never matters.
+   */
+  assignLast?: readonly string[];
+  /**
    * Properties that may not be set together: `property` (or, with `key`, `property` holding
    * that key) excludes each property named in `with`.
    */
