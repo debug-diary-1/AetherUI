@@ -1617,8 +1617,9 @@ export const AgentDocument = {
     const grid = gridIn(canvasElement);
     await grid.whenIdle();
 
-    // The document's props were assigned as properties after validation.
-    await expect(grid.id).toBe('sales');
+    // The document's props were assigned as properties after validation. The renderer puts a
+    // per-render prefix in front of every document id, so it cannot collide with the page's ids.
+    await expect(grid.id).toMatch(/^aeui-\d+-sales$/);
     await expect(grid).toHaveAttribute('aria-label', 'Sales by region');
     await expect(grid.columns).toHaveLength(6);
     await expect(grid.totalRowCount).toBe(7);

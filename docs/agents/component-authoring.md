@@ -23,6 +23,8 @@ A property that takes structured JSON (a list of columns, a view object) is only
 - for a value that is a regular expression, `x-safePattern`; for an id other values refer to, `x-defines` on the id and `x-ref` on each reference; for a field name, `x-keyPath`;
 - `nonActionEvents` for events that fire many times per gesture, and `defaults` for values the renderer should set when a document is silent (a safe default the element itself does not have).
 
+The renderer assigns properties in catalog order; list under `assignLast` the ones that read other properties when they are set. The contract can also name `conflicts`, pairs of properties a document must not set together because the outcome would depend on assignment order, and mark an id schema with `x-reservedPrefixes` for ids the component keeps for itself. Every string on a node (id, slot, action identifier, text) and every object already has a limit in the validator; a new property with only type text inherits them.
+
 Register the module in `sources` in `scripts/generate-agent-artifacts.mjs`. The generator refuses unbounded or unsupported schemas, and a property without an attribute joins the agent contract only when it has a schema. Functions and renderers are never part of a contract.
 
 ## Implementation

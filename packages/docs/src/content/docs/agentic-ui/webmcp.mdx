@@ -38,7 +38,9 @@ const registered = await registerAgentUiTools(document.querySelector('#agent-sur
 | `aetherui_get_ui_state` | With `shareState: true`. Read-only. Returns the current `value`, `checked`, `selected`, `expanded`, `open`, and similar values of rendered components that have an `id`. |
 | `aetherui_wait_for_action` | With `shareActions: true`. Read-only. Returns the next declared action the user triggers, or a reason (`timeout`, `replaced`, `unregistered`, `nothing-rendered`). Accepts `timeoutSeconds` (1–300, default 60). |
 
-The render tool's input schema is [`agent-ui.schema.json`](../../agent-ui.schema.json) with `component` narrowed to `allowedComponents`. Each call replaces the previous render and releases its event listeners.
+The render tool's input schema is [`agent-ui.schema.json`](../../agent-ui.schema.json) with `component` narrowed to `allowedComponents`; it lists the properties and action events each allowed component accepts. Each call replaces the previous render and releases its event listeners.
+
+Ids in a document are unique and made of letters, digits, `_` and `-`. In the page they carry a prefix that changes with every render, so an agent cannot address or shadow the host's own elements; state and actions report the ids as the agent wrote them.
 
 ## Two-way flows
 

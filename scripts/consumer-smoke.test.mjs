@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -132,9 +133,21 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       '-e',
       `
       import assert from 'node:assert/strict';
-      import { createAetherUiMcpServer } from '@aetherui-kit/mcp';
-      import { validateAgentUi } from '@aetherui-kit/agent';
+      import * as mcp from '@aetherui-kit/mcp';
+      import * as agent from '@aetherui-kit/agent';
+      const { createAetherUiMcpServer } = mcp;
+      const { validateAgentUi, validateAgentUiJson } = agent;
       assert.equal(typeof createAetherUiMcpServer, 'function');
+      assert.deepEqual(Object.keys(mcp), ['createAetherUiMcpServer']);
+      assert.deepEqual(Object.keys(agent).sort(), [
+        'AGENT_UI_ACTION_EVENT',
+        'AgentUiValidationError',
+        'componentCatalog',
+        'renderAgentUi',
+        'validateAgentUi',
+        'validateAgentUiJson',
+      ]);
+      await assert.rejects(import('@aetherui-kit/mcp/dist/stdin-guard.js'));
       assert.equal(validateAgentUi({version: '1', root: {component: 'ae-alert'}}).ok, true);
       const grid = (props) => ({version: '1', root: {component: 'ae-grid', props}});
       assert.equal(validateAgentUi(grid({ariaLabel: 'People', columns: [{id: 'name'}], data: [{name: 'Ada'}]})).ok, true);
@@ -155,10 +168,102 @@ test('the packed MCP server and validator import in Node without a DOM', () => {
       assert.deepEqual(codes({columns: [{id: 'name', editor: {pattern: '(a+)+$'}}]}), ['unsafe-pattern']);
       assert.deepEqual(codes({columns: [{id: 'name'}], group: [{column: 'team'}]}), ['unknown-reference']);
       assert.deepEqual(codes({filters: {name: {kind: 'invalid'}}}), ['invalid-property']);
+      assert.deepEqual(codes({columns: [{id: 'ae-grid:select'}]}), ['reserved-id']);
+      assert.deepEqual(codes({sort: [], view: {}}), ['conflicting-properties']);
+      assert.deepEqual(codes({locale: 'en_US'}), ['invalid-property']);
+      const button = (extra) => ({version: '1', root: {component: 'ae-button', ...extra}});
+      const valid = validateAgentUi(button({id: 'save', children: ['Save']}));
+      assert.equal(valid.ok && Object.isFrozen(valid.document.root), true);
+      for (const extra of [{id: 'x'.repeat(201)}, {slot: 'x'.repeat(201)}, {children: ['x'.repeat(20001)]}, {actions: {'ae-button-click': 'x'.repeat(201)}}]) {
+        assert.deepEqual(validateAgentUi(button(extra)).issues.map((issue) => issue.code), ['limit-exceeded']);
+      }
+      assert.deepEqual(validateAgentUi(button({id: 'my id'})).issues.map((issue) => issue.code), ['invalid-node']);
+      assert.equal(validateAgentUiJson(JSON.stringify(button({id: 'save'}))).ok, true);
+      const keys = Array.from({length: 100000}, (_, index) => '"k' + index + '":1').join(',');
+      const wide = validateAgentUiJson('{"version":"1","root":{"component":"ae-button","props":{' + keys + '}}}');
+      assert.deepEqual(wide.issues.map((issue) => issue.code), ['limit-exceeded']);
     `,
     ],
     { cwd: directory, stdio: 'pipe' },
   );
+});
+
+test('the packed MCP command answers large requests and refuses oversized ones', async (t) => {
+  const child = spawn(
+    process.execPath,
+    [join(directory, 'node_modules/@aetherui-kit/mcp/dist/cli.js')],
+    { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  t.after(() => child.kill('SIGKILL'));
+  const exited = once(child, 'exit');
+  const answers = new Map();
+  const waiting = new Map();
+  let buffered = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    buffered += chunk;
+    for (let end = buffered.indexOf('\n'); end !== -1; end = buffered.indexOf('\n')) {
+      const message = JSON.parse(buffered.slice(0, end));
+      buffered = buffered.slice(end + 1);
+      answers.set(message.id, message);
+      waiting.get(message.id)?.(message);
+    }
+  });
+  const answer = (id) =>
+    answers.get(id) ??
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`No answer to request ${id}`)), 60_000);
+      waiting.set(id, (message) => {
+        clearTimeout(timer);
+        resolve(message);
+      });
+      exited.then(() => reject(new Error(`The server exited before answering request ${id}`)));
+    });
+  const send = (message) =>
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const validate = (id, document) =>
+    send({
+      id,
+      method: 'tools/call',
+      params: { name: 'validate_agent_ui', arguments: { document } },
+    });
+  const grid = (rows, length) => {
+    const columns = Array.from({ length: 20 }, (_, index) => ({ id: `c${index}` }));
+    const row = Object.fromEntries(columns.map(({ id }) => [id, 'x'.repeat(length)]));
+    return {
+      version: '1',
+      root: {
+        component: 'ae-grid',
+        props: { columns, data: Array.from({ length: rows }, () => row) },
+      },
+    };
+  };
+
+  send({
+    id: 0,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'consumer-smoke', version: '1.0.0' },
+    },
+  });
+  assert.equal((await answer(0)).result.serverInfo.name, 'aetherui');
+  send({ method: 'notifications/initialized' });
+
+  // Over 10 MiB of valid inline data: the documented row and cell limits at 100 characters a cell.
+  validate(1, grid(5000, 100));
+  assert.deepEqual((await answer(1)).result.structuredContent, { ok: true, nodeCount: 1 });
+  // Over the 32 MiB request limit: an error for that request, and the next one is answered.
+  validate(2, grid(5000, 400));
+  const refused = await answer(2);
+  assert.equal(refused.error.code, -32600);
+  assert.equal(refused.error.data.reason, 'too-large');
+  validate(3, grid(1, 1));
+  assert.deepEqual((await answer(3)).result.structuredContent, { ok: true, nodeCount: 1 });
+
+  child.stdin.end();
+  assert.deepEqual(await exited, [0, null]);
 });
 
 test('the README React example receives a real button activation', async (t) => {

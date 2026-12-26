@@ -142,7 +142,9 @@ describe('@aetherui-kit/agent', () => {
     if (!result.ok) expect(result.issues[0]?.code).to.equal('limit-exceeded');
   });
 
-  it('validates deeply shared DAGs without revisiting every path', () => {
+  it('refuses deeply shared objects by their size as data, without visiting every path', () => {
+    // 24 levels that share their children are 16 million values once written out as JSON,
+    // and an element would visit every one of them.
     let shared: Record<string, unknown> = {};
     for (let index = 0; index < 24; index += 1) shared = { left: shared, right: shared };
 
@@ -152,8 +154,25 @@ describe('@aetherui-kit/agent', () => {
       root: { component: 'ae-treeview', props: { data: [shared] } },
     });
 
-    expect(result.ok).to.equal(true);
+    expect(result.ok).to.equal(false);
+    if (!result.ok) {
+      expect(result.issues.map((issue) => `${issue.code} ${issue.path}`)).to.deep.equal([
+        'limit-exceeded $.root.props.data',
+      ]);
+    }
     expect(performance.now() - started).to.be.lessThan(500);
+  });
+
+  it('accepts a small value that shares an object and copies it as data', () => {
+    const shared = { label: 'Shared' };
+    const result = validateAgentUi({
+      version: '1',
+      root: { component: 'ae-treeview', props: { data: [shared, shared] } },
+    });
+    expect(result.ok).to.equal(true);
+    if (result.ok) {
+      expect(result.document.root.props?.data).to.deep.equal([shared, shared]);
+    }
   });
 
   it('enforces document size and depth limits', () => {
@@ -236,7 +255,8 @@ describe('@aetherui-kit/agent', () => {
     });
 
     expect(rendered.element.tagName).to.equal('AE-BUTTON');
-    expect(rendered.element.id).to.equal('save');
+    expect(rendered.idPrefix).to.match(/^aeui-\d+-$/);
+    expect(rendered.element.id).to.equal(`${rendered.idPrefix}save`);
     expect((rendered.element as HTMLElement & { variant: string }).variant).to.equal('primary');
     expect(rendered.element.textContent).to.equal('Save');
 
@@ -280,7 +300,7 @@ describe('@aetherui-kit/agent', () => {
     );
 
     rendered.element
-      .querySelector('#child')!
+      .querySelector(`#${rendered.idPrefix}child`)!
       .dispatchEvent(new CustomEvent('ae-tree-item-select', { bubbles: true, composed: true }));
 
     expect(actions.map((action) => action.actionId)).to.deep.equal(['select-child']);

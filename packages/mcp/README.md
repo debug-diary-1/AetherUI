@@ -22,3 +22,41 @@ Configure an MCP host to spawn the published binary:
 ```
 
 The server writes only MCP protocol messages to stdout. It does not render UI, execute model output, or mutate projects.
+
+## Limits
+
+`validate_agent_ui` applies every limit of `@aetherui-kit/agent`: 200 characters for an id, a slot or an action identifier, 20,000 for a text child or text property, 200,000 characters of node text per document, 1,000 keys per object, 100 issues per answer, and the grid limits above.
+
+A request is one line of JSON. The server reads lines of at most **32 MiB**. That covers the grid's largest inline data (5,000 rows, 100,000 cells) up to about 300 characters a cell. A host that needs the documented maximum of 2,000 characters in every cell (about 200 MB of JSON) sets the environment variable `AETHERUI_MCP_MAX_REQUEST_BYTES`, a whole number of bytes from 1024 to 268435456 (256 MiB); the server refuses to start with a value it cannot use.
+
+```json
+{
+  "mcpServers": {
+    "aetherui": {
+      "command": "npx",
+      "args": ["-y", "@aetherui-kit/mcp"],
+      "env": { "AETHERUI_MCP_MAX_REQUEST_BYTES": "268435456" }
+    }
+  }
+}
+```
+
+A request that is too large is not read into memory. It is answered with a JSON-RPC error, and the server goes on serving:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "error": {
+    "code": -32600,
+    "message": "Request is larger than 32 MiB and was not read. Send less inline data, or have the host raise AETHERUI_MCP_MAX_REQUEST_BYTES.",
+    "data": { "reason": "too-large", "maxBytes": 33554432 }
+  }
+}
+```
+
+The same error, with `reason` `too-many-keys`, answers a request that has an object of more than 100,000 keys; such a request is refused before it is parsed. That is far beyond what a document may contain (1,000 keys), so every request below it is answered by `validate_agent_ui` itself with the same issues `validateAgentUi` reports, for example `limit-exceeded` at `$.root.props` for an object of 1,001 keys. Deep nesting is never refused unread: it is parsed in linear time and answered with the validator's depth issue. The `id` is the request's own when it is a top-level member near the start or at the end of the line, otherwise `null`.
+
+The process exits with code 0 when the client closes its input. If it has to stop for any other reason, such as a client that no longer reads its answers, it writes the reason to stderr as `aetherui-mcp: ...` and exits with code 1.
+
+The package declares Node.js 24 or later in `engines`. It also runs on Node.js 22, which is not tested in this repository.

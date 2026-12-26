@@ -3,7 +3,6 @@ import { boundedEventDetail } from './event-detail.js';
 import { renderAgentUi } from './render.js';
 import type {
   AgentUiAction,
-  AgentUiDocument,
   AgentUiNode,
   AgentUiRenderOptions,
   AgentUiRenderResult,
@@ -166,11 +165,12 @@ export async function registerAgentUiTools(
   };
   const { node } = inputSchema.$defs;
   node.properties.component.enum = tagNames;
-  // Keep the structured-property schemas of allowed components only.
+  // Keep the property and action schemas of allowed components only.
   const propertyRules = (node.allOf ?? []).filter((rule) => {
     const tagName = rule.if.properties.component.const;
     if (allowed.has(tagName)) return true;
     delete inputSchema.$defs[`${tagName}.props`];
+    delete inputSchema.$defs[`${tagName}.actions`];
     return false;
   });
   if (propertyRules.length > 0) node.allOf = propertyRules;
@@ -180,6 +180,16 @@ export async function registerAgentUiTools(
     componentCatalog.map((component) => [
       component.tagName,
       component.properties.map(({ name }) => name).filter((name) => STATE_PROPERTIES.has(name)),
+    ]),
+  );
+
+  /** State that holds an element id (the selected tab of `ae-tabs`), by component. */
+  const idProperties = new Map<string, ReadonlySet<string>>(
+    componentCatalog.map((component) => [
+      component.tagName,
+      new Set(
+        component.properties.filter((property) => 'idRole' in property).map(({ name }) => name),
+      ),
     ]),
   );
 
@@ -220,9 +230,19 @@ export async function registerAgentUiTools(
       const state: Record<string, unknown> = {};
       for (const name of stateProperties.get(component) ?? []) {
         const raw = (element as unknown as Record<string, unknown>)[name];
-        const value = BOUNDED_STATE_PROPERTIES.has(name)
+        let value = BOUNDED_STATE_PROPERTIES.has(name)
           ? boundedEventDetail(raw).detail
           : toJsonSafe(raw);
+        // The agent wrote ids without the prefix the renderer adds, and reads them back that way.
+        const { idPrefix } = current.result;
+        if (
+          typeof value === 'string' &&
+          idPrefix !== '' &&
+          value.startsWith(idPrefix) &&
+          idProperties.get(component)?.has(name)
+        ) {
+          value = value.slice(idPrefix.length);
+        }
         if (value !== undefined) state[name] = value;
       }
       components[id] = { component, state };
@@ -287,10 +307,7 @@ export async function registerAgentUiTools(
           const result = renderAgentUi(surface, input, renderOptions);
           current = {
             result,
-            identified: identifiedComponents(
-              (input as unknown as AgentUiDocument).root,
-              result.element,
-            ),
+            identified: identifiedComponents(result.document.root, result.element),
           };
           queuedActions = [];
           endWaits('replaced');

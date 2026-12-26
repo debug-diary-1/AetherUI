@@ -397,11 +397,10 @@ importers:
         version: 8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(yaml@2.9.1)
 
   packages/agent:
-    dependencies:
-      '@aetherui-kit/core':
-        specifier: workspace:^0.4.1
-        version: link:../core
     devDependencies:
+      '@aetherui-kit/core':
+        specifier: workspace:^
+        version: link:../core
       '@aetherui-kit/grid':
         specifier: workspace:^
         version: link:../grid

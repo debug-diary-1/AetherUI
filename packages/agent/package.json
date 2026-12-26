@@ -56,6 +56,7 @@
     "test": "web-test-runner --config web-test-runner.config.mjs"
   },
   "devDependencies": {
+    "@aetherui-kit/core": "workspace:^",
     "@aetherui-kit/grid": "workspace:^",
     "@open-wc/testing": "catalog:",
     "@types/node": "catalog:",
