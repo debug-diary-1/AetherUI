@@ -71,6 +71,24 @@ async function exported(grid: AeGrid, ids: string[]): Promise<string[][]> {
     );
 }
 
+/** The raw values of one column for a range of displayed rows. */
+async function exportedRange(
+  grid: AeGrid,
+  id: string,
+  from: number,
+  to: number,
+): Promise<string[]> {
+  grid.ranges = [{ startRow: from, endRow: to, startColumn: id, endColumn: id }];
+  const blob = await grid.exportCsv({
+    scope: 'range',
+    headers: false,
+    delimiter: '\t',
+    guardFormulas: false,
+  } as never);
+  grid.ranges = [];
+  return (await blob.text()).split('\r\n').slice(0, -1);
+}
+
 async function warnings(run: () => Promise<void>): Promise<string[]> {
   const seen: string[] = [];
   const original = console.warn;
@@ -86,6 +104,39 @@ async function warnings(run: () => Promise<void>): Promise<string[]> {
 }
 
 const n0 = (value: number | null) => value ?? 0;
+
+/** Ids of the displayed rows from `from` up to `to`. */
+function rowIds(grid: AeGrid, from = 0, to = grid.rowCount): unknown[] {
+  const out: unknown[] = [];
+  for (let i = from; i < Math.min(to, grid.rowCount); i++) out.push(grid.getRow(i)?.rowId);
+  return out;
+}
+
+/** Replace the browser clipboard for one test, recording what is written. */
+function fakeClipboard() {
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
+  const written: { text: string | null; html: string | null } = { text: null, html: null };
+  const fake = {
+    async write(items: ClipboardItem[]) {
+      const item = items[0];
+      written.text = await (await item.getType('text/plain')).text();
+      written.html = item.types.includes('text/html')
+        ? await (await item.getType('text/html')).text()
+        : null;
+    },
+    async writeText(text: string) {
+      written.text = text;
+    },
+  };
+  Object.defineProperty(navigator, 'clipboard', { value: fake, configurable: true });
+  return {
+    written,
+    restore() {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+      if (original) Object.defineProperty(Navigator.prototype, 'clipboard', original);
+    },
+  };
+}
 const day = 86_400_000;
 
 describe('ae-grid calculated columns', () => {
@@ -517,6 +568,645 @@ describe('ae-grid calculated columns', () => {
       });
       expect(seen.length).to.be.greaterThan(0);
       expect(marker in globalThis).to.equal(false);
+    });
+  });
+
+  describe('like any other column', () => {
+    const data = orders(400);
+    const net = (row: Order) => n0(row.price) * n0(row.qty) * (1 - n0(row.discount));
+    const band = (row: Order) => (net(row) >= 500 ? 'high' : net(row) > 0 ? 'low' : 'none');
+    const columns: AeGridColumn[] = [
+      ...base,
+      { id: 'net', header: 'Net', formula: '[price] * [qty] * (1 - [discount])', aggregate: 'sum' },
+      {
+        id: 'band',
+        header: 'Band',
+        type: 'text',
+        formula: 'IF([net] >= 500, "high", IF([net] > 0, "low", "none"))',
+      },
+    ];
+    const index = (row: Order) => Number(row.id.slice(1));
+
+    it('sorts, filters and is found by the quick filter', async () => {
+      const grid = await mount({ columns, data, rowId: 'id' });
+      grid.sort = [
+        { column: 'net', direction: 'desc' },
+        { column: 'id', direction: 'asc' },
+      ];
+      await grid.whenIdle();
+      const sorted = [...data].sort((a, b) => net(b) - net(a) || index(a) - index(b));
+      expect(rowIds(grid)).to.deep.equal(sorted.map((row) => row.id));
+      grid.filters = {
+        net: { kind: 'number', op: 'between', value: 100, valueTo: 600 },
+        band: { kind: 'set', values: ['high'] },
+      };
+      await grid.whenIdle();
+      const kept = sorted.filter(
+        (row) => net(row) >= 100 && net(row) <= 600 && band(row) === 'high',
+      );
+      expect(kept.length).to.be.greaterThan(3);
+      expect(rowIds(grid)).to.deep.equal(kept.map((row) => row.id));
+      // The quick filter finds the text of calculated cells.
+      grid.filters = {};
+      grid.sort = [];
+      grid.quickFilter = 'none';
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => band(row) === 'none').map((row) => row.id),
+      );
+      // The advanced filter too.
+      grid.quickFilter = '';
+      grid.advancedFilter = {
+        op: 'or',
+        conditions: [
+          { column: 'net', kind: 'number', op: 'gt', value: 900 },
+          { column: 'band', kind: 'text', op: 'equals', value: 'NONE' },
+        ],
+      };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => net(row) > 900 || band(row) === 'none').map((row) => row.id),
+      );
+      // The view carries it like any column.
+      grid.sort = [{ column: 'band', direction: 'asc' }];
+      await grid.whenIdle();
+      const saved = JSON.parse(JSON.stringify(grid.view));
+      const other = await mount({ columns, data, rowId: 'id', view: saved });
+      expect(rowIds(other)).to.deep.equal(rowIds(grid));
+      expect(JSON.parse(JSON.stringify(other.view))).to.deep.equal(saved);
+    });
+
+    it('groups and aggregates', async () => {
+      const grid = await mount({
+        columns,
+        data,
+        rowId: 'id',
+        group: [{ column: 'band' }],
+        grandTotal: true,
+      });
+      const sums: Record<string, number> = { high: 0, low: 0, none: 0 };
+      const counts: Record<string, number> = { high: 0, low: 0, none: 0 };
+      for (const row of data) {
+        // Multiples of 1/32 this small add up exactly in any order.
+        sums[band(row)] += net(row);
+        counts[band(row)]++;
+      }
+      const seen: Record<string, [number, number]> = {};
+      for (let i = 0; i < grid.rowCount; i++) {
+        const info = grid.getRow(i) as unknown as {
+          kind?: string;
+          count: number;
+          aggregates: Record<string, number>;
+          group?: { key: string; count: number; aggregates: Record<string, number> };
+        };
+        if (info.kind === 'group' && info.group) {
+          seen[info.group.key] = [info.group.count, info.group.aggregates.net];
+        } else if (info.kind === 'total') seen.total = [info.count, info.aggregates.net];
+      }
+      expect(seen).to.deep.equal({
+        high: [counts.high, sums.high],
+        low: [counts.low, sums.low],
+        none: [counts.none, sums.none],
+        total: [400, sums.high + sums.low + sums.none],
+      });
+      // Assigning the same definitions again (as the Values zone of the side bar does) keeps the results.
+      let issues = 0;
+      grid.addEventListener('ae-grid-formula-issues', () => issues++);
+      grid.columns = columns.map((column) =>
+        column.id === 'net' ? { ...column, aggregate: 'max' as const } : { ...column },
+      );
+      await grid.whenIdle();
+      expect(issues).to.equal(0);
+      const first = grid.getRow(0) as unknown as {
+        group: { key: string; aggregates: { net: number } };
+      };
+      expect(first.group.aggregates.net).to.equal(
+        Math.max(...data.filter((row) => band(row) === first.group.key).map(net)),
+      );
+    });
+
+    it('guards text results in copies and exports, and leaves numbers alone', async () => {
+      const rows = [
+        { id: 'a', sign: '=', n: -5 },
+        { id: 'b', sign: '+', n: 2 },
+        { id: 'c', sign: '-', n: 0 },
+        { id: 'd', sign: '@', n: null },
+        { id: 'e', sign: 'x', n: 7 },
+      ];
+      const grid = await mount({
+        columns: [
+          { id: 'id' },
+          { id: 'sign' },
+          { id: 'n', type: 'number' },
+          { id: 'made', type: 'text', formula: 'CONCAT([sign], "1+1")' },
+          { id: 'pick', type: 'text', formula: 'IF([n] < 0, "-cmd", LEFT("@x", 1))' },
+          { id: 'num', formula: '[n] * 3' },
+          { id: 'err', formula: '1 / [n]' },
+        ],
+        data: rows,
+        rowId: 'id',
+      });
+      const ids = ['sign', 'made', 'pick', 'num', 'err'];
+      const guarded = [
+        ["'=", "'=1+1", "'-cmd", '-15', '-0.2'],
+        ["'+", "'+1+1", "'@", '6', '0.5'],
+        ["'-", "'-1+1", "'@", '0', '#DIV/0!'],
+        ["'@", "'@1+1", "'@", '0', '#DIV/0!'],
+        ['x', 'x1+1', "'@", '21', String(1 / 7)],
+      ];
+      const plain = guarded.map((line) => line.map((field) => field.replace(/^'/, '')));
+      // CSV guards by default.
+      const csv = async (options: Record<string, unknown>) =>
+        (
+          await (
+            await grid.exportCsv({
+              columns: ids,
+              headers: false,
+              delimiter: '\t',
+              ...options,
+            } as never)
+          ).text()
+        )
+          .split('\r\n')
+          .slice(0, -1)
+          .map((line) => line.split('\t'));
+      expect(await csv({})).to.deep.equal(guarded);
+      expect(await csv({ guardFormulas: false })).to.deep.equal(plain);
+      // A copy guards when asked, in both flavours.
+      grid.ranges = [{ startRow: 0, endRow: 4, startColumn: 'sign', endColumn: 'err' }];
+      const clipboard = fakeClipboard();
+      try {
+        const copied = await grid.copy({ values: 'raw', guardFormulas: true });
+        expect(
+          copied.text.split('\n').map((line) => line.split('\t').filter((_, i) => i !== 1)),
+        ).to.deep.equal(guarded);
+        const cells = [
+          ...new DOMParser()
+            .parseFromString(clipboard.written.html ?? '', 'text/html')
+            .querySelectorAll('tr'),
+        ].map((tr) =>
+          [...tr.querySelectorAll('td')]
+            .map((td) => td.textContent ?? '')
+            .filter((_, i) => i !== 1),
+        );
+        expect(cells).to.deep.equal(guarded);
+        const open = await grid.copy({ values: 'raw' });
+        expect(open.text.split('\n')[0].split('\t')[2]).to.equal('=1+1');
+      } finally {
+        clipboard.restore();
+      }
+    });
+  });
+
+  describe('edits', () => {
+    const net = (row: Order) => n0(row.price) * n0(row.qty) * (1 - n0(row.discount));
+    const columns: AeGridColumn[] = [
+      { id: 'id', header: 'ID', width: 80 },
+      { id: 'price', header: 'Price', type: 'number', width: 90, editable: true },
+      { id: 'qty', header: 'Qty', type: 'number', width: 70, editable: true },
+      { id: 'discount', header: 'Discount', type: 'number', width: 90 },
+      { id: 'name', header: 'Name', width: 100 },
+      { id: 'net', header: 'Net', formula: '[price] * [qty] * (1 - [discount])', aggregate: 'sum' },
+      { id: 'double', header: 'Double', formula: '[net] * 2', aggregate: 'max' },
+      { id: 'tag', header: 'Tag', type: 'text', formula: 'CONCAT([name], "/", [double])' },
+    ];
+
+    /** Count, sum of net and max of double of every group, and of the total row. */
+    function summary(grid: AeGrid): Record<string, [number, number, number]> {
+      const out: Record<string, [number, number, number]> = {};
+      for (let i = 0; i < grid.rowCount; i++) {
+        const info = grid.getRow(i) as unknown as {
+          kind?: string;
+          count: number;
+          aggregates: Record<string, number>;
+          group?: { text: string; count: number; aggregates: Record<string, number> };
+        };
+        if (info.kind === 'group' && info.group) {
+          out[info.group.text] = [
+            info.group.count,
+            info.group.aggregates.net,
+            info.group.aggregates.double,
+          ];
+        } else if (info.kind === 'total') {
+          out.total = [info.count, info.aggregates.net, info.aggregates.double];
+        }
+      }
+      return out;
+    }
+
+    function expectedSummary(data: Order[]): Record<string, [number, number, number]> {
+      const out: Record<string, [number, number, number]> = { total: [0, 0, -Infinity] };
+      for (const row of data) {
+        for (const key of [row.name ?? '(Blanks)', 'total']) {
+          const entry = (out[key] ??= [0, 0, -Infinity]);
+          entry[0]++;
+          entry[1] += net(row);
+          entry[2] = Math.max(entry[2], net(row) * 2);
+        }
+      }
+      return out;
+    }
+
+    it('follows an edited input into the cell, its dependents, the group aggregates and the total', async () => {
+      const data = orders(300);
+      const grid = await mount({
+        columns,
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+        group: [{ column: 'name' }],
+        grandTotal: true,
+      });
+      const blank = (
+        summary(grid)['(Blanks)'] ? '(Blanks)' : Object.keys(summary(grid))[0]
+      ) as string;
+      expect(blank).to.be.a('string');
+      const reference = () => {
+        const expected = expectedSummary(data);
+        const shown = summary(grid);
+        // The grid names the group of blank names in its own words; compare by content.
+        const names = Object.keys(shown).filter((key) => !(key in expected));
+        expect(names.length).to.be.at.most(1);
+        if (names.length === 1) {
+          expected[names[0]] = expected['(Blanks)'];
+          delete expected['(Blanks)'];
+        }
+        expect(shown).to.deep.equal(expected);
+      };
+      reference();
+      const row = data[7];
+      expect(grid.applyEdits([{ rowId: row.id, columnId: 'price', value: 4000 }])).to.deep.equal({
+        applied: 1,
+        rejected: [],
+      });
+      await grid.whenIdle();
+      expect(row.price).to.equal(4000);
+      reference();
+      // Several rows and columns at once.
+      const qtyBefore = data[7].qty;
+      grid.applyEdits([
+        { rowId: data[1].id, columnId: 'qty', value: 3 },
+        { rowId: data[2].id, columnId: 'qty', value: null },
+        { rowId: data[3].id, columnId: 'price', value: 0.125 },
+        { rowId: data[7].id, columnId: 'qty', value: n0(qtyBefore) + 1 },
+      ]);
+      await grid.whenIdle();
+      expect(data[7].qty).to.equal(n0(qtyBefore) + 1);
+      reference();
+      grid.group = [];
+      grid.grandTotal = false;
+      await grid.whenIdle();
+      const rows = await exported(grid, ['net', 'double', 'tag']);
+      expect(rows).to.deep.equal(
+        data.map((entry) => [
+          String(net(entry)),
+          String(net(entry) * 2),
+          `${entry.name ?? ''}/${net(entry) * 2}`,
+        ]),
+      );
+      // Undo and redo are followed too.
+      expect(grid.undo()).to.equal(true);
+      await grid.whenIdle();
+      expect(data[7].qty).to.equal(qtyBefore);
+      expect((await exported(grid, ['net'])).map((line) => line[0])).to.deep.equal(
+        data.map((entry) => String(net(entry))),
+      );
+      expect(grid.redo()).to.equal(true);
+      await grid.whenIdle();
+      expect((await exported(grid, ['double'])).map((line) => line[0])).to.deep.equal(
+        data.map((entry) => String(net(entry) * 2)),
+      );
+    });
+
+    it('moves an edited row when the view is sorted or filtered by a calculated column', async () => {
+      const data = orders(120);
+      const grid = await mount({
+        columns,
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+        sort: [
+          { column: 'net', direction: 'desc' },
+          { column: 'id', direction: 'asc' },
+        ],
+      });
+      const order = () =>
+        [...data]
+          .sort((a, b) => net(b) - net(a) || Number(a.id.slice(1)) - Number(b.id.slice(1)))
+          .map((row) => row.id);
+      expect(rowIds(grid)).to.deep.equal(order());
+      const last = grid.getRow(grid.rowCount - 1)?.rowId as string;
+      grid.applyEdits([
+        { rowId: last, columnId: 'price', value: 99999 },
+        { rowId: last, columnId: 'qty', value: 6 },
+      ]);
+      await grid.whenIdle();
+      expect(grid.getRow(0)?.rowId).to.equal(last);
+      expect(rowIds(grid)).to.deep.equal(order());
+      grid.filters = { double: { kind: 'number', op: 'gt', value: 100000 } };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal([last]);
+      grid.applyEdits([{ rowId: last, columnId: 'qty', value: 0 }]);
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(0);
+    });
+
+    it('shows a typed value in the calculated cells of the row', async () => {
+      const data = orders(40);
+      const grid = await mount({ columns, data, rowId: 'id', editMode: 'apply' });
+      expect(grid.startEditing(3, 'qty')).to.equal(true);
+      const input = root(grid).querySelector(
+        '[part="editor"] [part="editor-input"]',
+      ) as HTMLInputElement;
+      input.value = '5';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      await grid.whenIdle();
+      expect(data[3].qty).to.equal(5);
+      const shown = (grid.getCellElement(3, 'tag') as HTMLElement).textContent;
+      expect(shown).to.equal(`${data[3].name ?? ''}/${net(data[3]) * 2}`);
+      // A calculated cell cannot be edited or written.
+      expect(grid.startEditing(3, 'net')).to.equal(false);
+      const result = grid.applyEdits([{ rowId: data[3].id, columnId: 'net', value: 1 }]);
+      expect(result.applied).to.equal(0);
+      expect(result.rejected.length).to.equal(1);
+      expect((await exported(grid, ['net']))[3]).to.deep.equal([String(net(data[3]))]);
+    });
+
+    it('stops computing when an input gets an integer beyond 2^53', async () => {
+      const data = orders(30);
+      const grid = await mount({ columns, data, rowId: 'id', editMode: 'apply' });
+      expect(grid.formulaIssues).to.deep.equal([]);
+      const changed = nextEvent<{ issues: AeGridFormulaIssue[] }>(grid, 'ae-grid-formula-issues');
+      grid.applyEdits([{ rowId: data[0].id, columnId: 'price', value: 12345678901234567890n }]);
+      const issues = (await changed).detail.issues;
+      expect(issues.map((issue) => [issue.columnId, issue.code])).to.deep.equal([
+        ['net', 'big-integer'],
+        ['double', 'depends-on-error'],
+        ['tag', 'depends-on-error'],
+      ]);
+      await grid.whenIdle();
+      const rows = await exported(grid, ['net', 'double', 'tag']);
+      expect(rows.every((row) => row.join() === '#NUM!,#REF!,#REF!')).to.equal(true);
+    });
+
+    it('rejects big integers in the data from the start', async () => {
+      const grid = await mount({
+        columns: [
+          { id: 'n', type: 'number' },
+          { id: 'twice', formula: '[n] * 2' },
+        ],
+        data: [{ n: 1 }, { n: 9007199254740993n }, { n: '12345678901234567890' }],
+      });
+      expect(grid.formulaIssues.map((issue) => issue.code)).to.deep.equal(['big-integer']);
+      expect(grid.formulaIssues[0].message).to.equal(
+        'The formula reads a column with integers beyond 2^53',
+      );
+      expect((await exported(grid, ['twice'])).flat()).to.deep.equal(['#NUM!', '#NUM!', '#NUM!']);
+      expect(
+        (grid.getCellElement(0, 'twice') as HTMLElement).getAttribute('aria-description'),
+      ).to.equal('The formula reads a column with integers beyond 2^53');
+    });
+
+    it('keeps working after the grid was removed and inserted again', async () => {
+      const data = orders(60);
+      const grid = await mount({
+        columns,
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+        group: [{ column: 'name' }],
+        grandTotal: true,
+      });
+      const parent = grid.parentElement as HTMLElement;
+      grid.remove();
+      parent.append(grid);
+      await grid.whenIdle();
+      const counts: Record<string, number> = {};
+      for (const name of ['ae-grid-cell-edit', 'ae-grid-formula-issues', 'ae-grid-render']) {
+        counts[name] = 0;
+        grid.addEventListener(name, () => counts[name]++);
+      }
+      const total = () =>
+        (grid.getRow(grid.rowCount - 1) as unknown as { aggregates: Record<string, number> })
+          .aggregates;
+      grid.expandAll();
+      await grid.whenIdle();
+      // A real edit: the editor on a price cell.
+      let at = -1;
+      for (let i = 0; i < grid.rowCount && at < 0; i++) if (grid.getRowKind(i) === 'data') at = i;
+      const id = grid.getRow(at)?.rowId as string;
+      const row = data.find((entry) => entry.id === id) as Order;
+      expect(grid.startEditing(at, 'price')).to.equal(true);
+      const input = root(grid).querySelector(
+        '[part="editor"] [part="editor-input"]',
+      ) as HTMLInputElement;
+      input.value = '2048';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      await grid.whenIdle();
+      expect(row.price).to.equal(2048);
+      expect(counts['ae-grid-cell-edit']).to.equal(1);
+      expect(counts['ae-grid-formula-issues']).to.equal(0);
+      const sum = data.reduce((all, entry) => all + net(entry), 0);
+      expect(total().net).to.equal(sum);
+      expect(total().double).to.equal(Math.max(...data.map((entry) => net(entry) * 2)));
+      const where = grid.indexOfRow(id);
+      expect(
+        (grid.getCellElement(where, 'net') as HTMLElement).textContent?.replace(/[^\d.]/g, ''),
+      ).to.equal(String(net(row)));
+      // The group of the row has the new sum.
+      const groupSum = data
+        .filter((entry) => entry.name === row.name)
+        .reduce((all, entry) => all + net(entry), 0);
+      let found = false;
+      for (let i = 0; i < grid.rowCount; i++) {
+        const info = grid.getRow(i) as unknown as {
+          kind?: string;
+          group?: { key: unknown; aggregates: { net: number } };
+        };
+        if (info.kind === 'group' && info.group && info.group.key === row.name) {
+          expect(info.group.aggregates.net).to.equal(groupSum);
+          found = true;
+        }
+      }
+      expect(found).to.equal(true);
+    });
+  });
+
+  describe('large data', () => {
+    it('computes above the Worker threshold from row objects and agrees with the reference', async function () {
+      this.timeout(120000);
+      const data = orders(60_000);
+      const net = (row: Order) => n0(row.price) * n0(row.qty) * (1 - n0(row.discount));
+      let grid!: AeGrid;
+      const seen = await warnings(async () => {
+        grid = await mount({
+          columns: [
+            ...base,
+            { id: 'net', formula: '[price] * [qty] * (1 - [discount])', aggregate: 'sum' },
+            { id: 'tag', type: 'text', formula: 'CONCAT(UPPER([name]), ":", [net])' },
+            { id: 'ratio', formula: '[price] / [qty]' },
+          ],
+          data,
+          rowId: 'id',
+          editMode: 'apply',
+        });
+        const rows = await exported(grid, ['net', 'tag', 'ratio']);
+        expect(rows.length).to.equal(60_000);
+        for (const i of [0, 1, 2, 77, 30_000, 59_998, 59_999]) {
+          const row = data[i];
+          expect(rows[i], String(i)).to.deep.equal([
+            String(net(row)),
+            `${(row.name ?? '').toUpperCase()}:${net(row)}`,
+            n0(row.qty) === 0 ? '#DIV/0!' : String(n0(row.price) / n0(row.qty)),
+          ]);
+        }
+        let wrong = 0;
+        for (let i = 0; i < data.length; i++) if (rows[i][0] !== String(net(data[i]))) wrong++;
+        expect(wrong).to.equal(0);
+        // Sorted and filtered by the calculated columns, in the Worker.
+        grid.sort = [
+          { column: 'net', direction: 'desc' },
+          { column: 'id', direction: 'asc' },
+        ];
+        grid.filters = { tag: { kind: 'text', op: 'startsWith', value: 'ada:' } };
+        await grid.whenIdle();
+        const expected = data
+          .filter((row) => (row.name ?? '').toUpperCase() === 'ADA')
+          .sort((a, b) => net(b) - net(a) || Number(a.id.slice(1)) - Number(b.id.slice(1)))
+          .map((row) => row.id);
+        expect(grid.rowCount).to.equal(expected.length);
+        expect(rowIds(grid, 0, 200)).to.deep.equal(expected.slice(0, 200));
+        expect(rowIds(grid, expected.length - 200)).to.deep.equal(expected.slice(-200));
+        // An edit moves its row.
+        const last = expected[expected.length - 1];
+        grid.applyEdits([
+          { rowId: last, columnId: 'price', value: 1_000_000 },
+          { rowId: last, columnId: 'qty', value: 6 },
+          { rowId: last, columnId: 'discount', value: 0 },
+        ]);
+        await grid.whenIdle();
+        expect(grid.getRow(0)?.rowId).to.equal(last);
+        expect((await exportedRange(grid, 'net', 0, 0))[0]).to.equal('6000000');
+      });
+      expect(seen).to.deep.equal([]);
+    });
+
+    it('computes three calculated columns over a million rows off the main thread', async function () {
+      this.timeout(240000);
+      const n = 1_000_000;
+      const price = new Float64Array(n);
+      const qty = new Float64Array(n);
+      const discount = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const h = (Math.imul(i + 1, 2654435761) >>> 0) % 100000;
+        price[i] = h % 13 === 0 ? NaN : h % 1000;
+        qty[i] = h % 7;
+        discount[i] = (h % 4) / 8;
+      }
+      const total = (i: number) => (price[i] === price[i] ? price[i] : 0) * qty[i];
+      const net = (i: number) => total(i) - total(i) * discount[i];
+      const band = (i: number) => (net(i) >= 3000 ? 'high' : 'low');
+      let grid!: AeGrid;
+      const seen = await warnings(async () => {
+        grid = await mount({
+          columns: [
+            { id: 'price', type: 'number', width: 90 },
+            { id: 'qty', type: 'number', width: 70 },
+            { id: 'discount', type: 'number', width: 90 },
+            { id: 'total', formula: '[price] * [qty]', aggregate: 'sum' },
+            { id: 'net', formula: '[total] - [total] * [discount]' },
+            { id: 'band', type: 'text', formula: 'IF([net] >= 3000, "high", "low")' },
+          ],
+          data: { columns: { price, qty, discount }, rowCount: n },
+        });
+        expect(grid.formulaIssues).to.deep.equal([]);
+        // While the columns are computed the page stays responsive: timers keep firing.
+        grid.data = { columns: { price, qty, discount }, rowCount: n };
+        let ticks = 0;
+        let longest = 0;
+        let before = performance.now();
+        const timer = setInterval(() => {
+          const now = performance.now();
+          longest = Math.max(longest, now - before);
+          before = now;
+          ticks++;
+        }, 4);
+        // Assigned twice in a row: results for the first assignment are not shown for the second.
+        grid.data = { columns: { price, qty, discount }, rowCount: n };
+        await grid.whenIdle();
+        clearInterval(timer);
+        expect(ticks).to.be.greaterThan(0);
+        expect(longest).to.be.lessThan(1000);
+        for (const [from, to] of [
+          [0, 299],
+          [500_000, 500_299],
+          [n - 300, n - 1],
+        ]) {
+          const totals = await exportedRange(grid, 'total', from, to);
+          const nets = await exportedRange(grid, 'net', from, to);
+          const bands = await exportedRange(grid, 'band', from, to);
+          for (let i = from; i <= to; i++) {
+            expect(totals[i - from], `total ${i}`).to.equal(String(total(i)));
+            expect(nets[i - from], `net ${i}`).to.equal(String(net(i)));
+            expect(bands[i - from], `band ${i}`).to.equal(band(i));
+          }
+        }
+        // Filter, sort, group and aggregate on calculated columns against the reference.
+        grid.filters = { band: { kind: 'set', values: ['high'] } };
+        grid.sort = [{ column: 'net', direction: 'desc' }];
+        await grid.whenIdle();
+        const high: number[] = [];
+        for (let i = 0; i < n; i++) if (band(i) === 'high') high.push(i);
+        expect(grid.filteredRowCount).to.equal(high.length);
+        high.sort((a, b) => net(b) - net(a) || a - b);
+        const top = rowIds(grid, 0, 300) as number[];
+        expect(top.map(net)).to.deep.equal(high.slice(0, 300).map(net));
+        const bottom = rowIds(grid, high.length - 300) as number[];
+        expect(bottom.map(net)).to.deep.equal(high.slice(-300).map(net));
+        grid.filters = {};
+        grid.sort = [];
+        grid.group = [{ column: 'band' }];
+        grid.grandTotal = true;
+        await grid.whenIdle();
+        // Integers: the sums are exact whatever the order of addition.
+        const sums: Record<string, number> = { high: 0, low: 0 };
+        const counts: Record<string, number> = { high: 0, low: 0 };
+        for (let i = 0; i < n; i++) {
+          sums[band(i)] += total(i);
+          counts[band(i)]++;
+        }
+        expect(grid.rowCount).to.equal(3);
+        const info = (i: number) =>
+          grid.getRow(i) as unknown as {
+            count: number;
+            aggregates: { total: number };
+            group: { key: string; count: number; aggregates: { total: number } };
+          };
+        for (const i of [0, 1]) {
+          const group = info(i).group;
+          expect(group.count).to.equal(counts[group.key]);
+          expect(group.aggregates.total).to.equal(sums[group.key]);
+        }
+        expect(info(2).aggregates.total).to.equal(sums.high + sums.low);
+        expect(root(grid).querySelectorAll('[role="gridcell"]').length).to.be.lessThan(400);
+      });
+      expect(seen).to.deep.equal([]);
     });
   });
 
