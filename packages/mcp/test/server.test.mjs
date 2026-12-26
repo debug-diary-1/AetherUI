@@ -250,10 +250,74 @@ test('returns the grid contract with schemas, limits and a valid example documen
     for (const name of ['rowNumbers', 'rowDrag', 'statusBar', 'autoColumns', 'emptyValues']) {
       assert.ok(property(name), name);
     }
-    for (const name of ['remote', 'messages', 'treeIssues']) {
+    for (const name of ['remote', 'messages', 'treeIssues', 'allowCustomCells', 'formulaIssues']) {
       assert.equal(property(name), undefined, name);
     }
-    assert.deepEqual(Object.keys(component.agent.hostOnly), ['remote', 'messages']);
+    assert.deepEqual(Object.keys(component.agent.hostOnly), [
+      'remote',
+      'messages',
+      'allowCustomCells',
+    ]);
+    // The third wave: data properties, the rules between columns and rows, and their events.
+    for (const name of [
+      'contextMenu',
+      'find',
+      'notes',
+      'fillHandle',
+      'editBatch',
+      'advancedFilter',
+      'advancedFilterBar',
+      'rowFilter',
+      'sideBar',
+    ]) {
+      assert.ok(property(name), name);
+    }
+    const columnKeys = property('columns').schema.items.properties;
+    assert.equal(columnKeys.formula['x-formula'], true);
+    assert.deepEqual(
+      columnKeys.cell.oneOf.map((variant) => variant.properties.kind.const),
+      ['text', 'link', 'badge', 'progress', 'rating', 'boolean', 'image', 'sparkline', 'button'],
+    );
+    assert.equal(columnKeys.editor.properties.asyncOptions, undefined);
+    assert.equal(columnKeys.editor.properties.multiple, undefined);
+    assert.deepEqual(component.agent.columnRules.formulas, {
+      key: 'formula',
+      maxColumns: 64,
+      maxDepth: 16,
+      maxWork: 100000000,
+    });
+    assert.deepEqual(
+      component.agent.columnRules.addresses.map((rule) => `${rule.kind} ${rule.accepts}`),
+      ['link link', 'image inline-image'],
+    );
+    assert.deepEqual(
+      {
+        notes: property('notes').schema.maxItems,
+        rowFilterIds: property('rowFilter').schema.properties.ids.maxItems,
+        menuItems: property('contextMenu').schema.properties.items['x-maxListItems'],
+        advancedEntries: property('advancedFilter').schema['x-maxObjects'],
+      },
+      { notes: 1000, rowFilterIds: 10000, menuItems: 100, advancedEntries: 199 },
+    );
+    const offered = component.events.filter((event) => event.action !== false);
+    for (const name of [
+      'ae-grid-context-menu-action',
+      'ae-grid-cell-action',
+      'ae-grid-note-change',
+      'ae-grid-edits-commit',
+      'ae-grid-fill',
+      'ae-grid-find',
+      'ae-grid-formula-issues',
+      'ae-grid-aggregate-change',
+    ]) {
+      assert.ok(
+        offered.some((event) => event.name === name),
+        name,
+      );
+    }
+    for (const name of ['ae-grid-context-menu', 'ae-grid-editor-options-request']) {
+      assert.ok(!offered.some((event) => event.name === name), name);
+    }
     assert.match(component.agent.hostOnly.remote, /row requests/);
     assert.deepEqual(
       {
@@ -284,7 +348,10 @@ test('returns the grid contract with schemas, limits and a valid example documen
     assert.match(component.agent.notes.join('\n'), /Only the host application can set `remote`/);
     const column = property('columns').schema.items.properties;
     assert.equal(column.editor.properties.pattern['x-safePattern'], 'grid');
-    assert.equal(column.editor.properties.options.maxItems, 200);
+    // A searchable list takes a thousand choices, a native select two hundred.
+    assert.equal(column.editor.properties.options.maxItems, 1000);
+    assert.deepEqual(column.editor.if.properties, { kind: { enum: ['select'] } });
+    assert.equal(column.editor.then.properties.options.maxItems, 200);
     assert.equal(property('group').schema.maxItems, 8);
     assert.equal(property('ranges').schema.maxItems, 64);
     assert.deepEqual(component.agent.defaults, { clipboardOptions: { guardFormulas: true } });
@@ -357,6 +424,75 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       'invalid-property $.root.props.clipboardOptions.guardFormulas',
     ],
     [grid({ remote: { blockSize: 100 } }), 'unknown-property $.root.props.remote'],
+    [grid({ allowCustomCells: true }), 'unknown-property $.root.props.allowCustomCells'],
+    [
+      grid({ columns: [{ id: 'n', cell: { kind: 'custom', name: 'x' } }] }),
+      'invalid-property $.root.props.columns[0].cell.kind',
+    ],
+    [
+      grid({
+        columns: [{ id: 'logo', cell: { kind: 'image' } }],
+        data: [{ logo: 'https://tracker.example/pixel.gif' }],
+      }),
+      'unsafe-url $.root.props.data[0].logo',
+    ],
+    [
+      grid({
+        columns: [{ id: 'n', cell: { kind: 'link', hrefTemplate: 'javascript:alert({n})' } }],
+      }),
+      'unsafe-url $.root.props.columns[0].cell.hrefTemplate',
+    ],
+    [
+      grid({
+        columns: [{ id: 'n', cell: { kind: 'link' } }],
+        data: [{ n: 'data:text/html,<script>alert(1)</script>' }],
+      }),
+      'unsafe-url $.root.props.data[0].n',
+    ],
+    [
+      grid({ columns: [{ id: 'n' }, { id: 'f', formula: '=SUM(A1:A9)' }] }),
+      'invalid-property $.root.props.columns[1].formula',
+    ],
+    [
+      grid({ columns: [{ id: 'n' }, { id: 'f', formula: `${'('.repeat(60)}1${')'.repeat(60)}` }] }),
+      'limit-exceeded $.root.props.columns[1].formula',
+    ],
+    [
+      grid({ columns: [{ id: 'b' }, { id: 'a', formula: '[a] + [b]' }] }),
+      'invalid-property $.root.props.columns[1].formula',
+    ],
+    [
+      grid({
+        columns: [
+          { id: 't' },
+          { id: 'long', type: 'text', formula: `CONCAT(${Array(16).fill('[t]').join(',')})` },
+          { id: 'f', formula: Array(100).fill('[long]').join('+') },
+        ],
+        data: Array.from({ length: 100 }, () => ({ t: `${'1'.repeat(1999)}x` })),
+      }),
+      'limit-exceeded $.root.props.columns[2].formula',
+    ],
+    [
+      grid({
+        columns: [{ id: 'n', editable: true, editor: { kind: 'richSelect', asyncOptions: true } }],
+      }),
+      'unknown-property $.root.props.columns[0].editor.asyncOptions',
+    ],
+    [
+      grid({ contextMenu: { items: [{ id: 'run', label: 'Run', onSelect: 'alert(1)' }] } }),
+      'unknown-property $.root.props.contextMenu.items[0].onSelect',
+    ],
+    [
+      grid({
+        columns: [{ id: 'n' }],
+        notes: Array.from({ length: 1001 }, () => ({ rowId: 1, columnId: 'n', text: 'x' })),
+      }),
+      'limit-exceeded $.root.props.notes',
+    ],
+    [
+      grid({ rowFilter: { ids: Array.from({ length: 10001 }, (_, id) => id) } }),
+      'limit-exceeded $.root.props.rowFilter.ids',
+    ],
     [grid({ messages: { menuSortAsc: 'x' } }), 'unknown-property $.root.props.messages'],
     [
       grid({ detail: { template: 'keyValue', fields: ['n'], columns: [{ id: 'n' }] } }),

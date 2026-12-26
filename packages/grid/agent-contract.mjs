@@ -21,6 +21,14 @@
  * the application's), and the nested grid of `detail` (it is built by the grid without the copy
  * guard this contract forces on, and its rows would have to be nested in `data`).
  *
+ * The third wave (context menu, find, notes, fill, batch editing, richer editors, cell renderers,
+ * advanced filter, row filter, side bar, calculated columns) is data as well. Kept out:
+ * `allowCustomCells` and `cell.kind: "custom"` (they run code the page registered),
+ * `editor.asyncOptions` (the page has to answer the editor's requests), `editor.multiple` (the
+ * cell would hold a list, and a cell of a document holds text, a number, a boolean or null),
+ * and every image address that is not a `data:image` URL: a remote address written by a model
+ * would make the page send a request its reader never chose (`columnRules` below).
+ *
  * Schemas use the JSON Schema subset documented in `packages/agent/README.md`.
  */
 
@@ -74,6 +82,46 @@ export const limits = {
   maxFlex: 1000,
   maxEditorRows: 20,
   maxPathDelimiterLength: 8,
+  // Third wave. Where the grid takes far more than a document should carry (100,000 notes,
+  // 1,000,000 row ids, 100,000 choices), the limit is the document's and says so.
+  /** Choices of a `richSelect` editor in a document; the grid itself lists 100,000. */
+  maxRichOptions: 1000,
+  /** Lists of dependent choices (`optionsFrom.map`) in a document; the grid takes 1,000. */
+  maxOptionLists: 200,
+  maxOptionDescriptionLength: 300,
+  maxPrecision: 15,
+  maxMenuItems: 100,
+  maxMenuDepth: 3,
+  maxMenuLabelLength: 100,
+  maxMenuIdLength: 64,
+  maxFindColumns: 1000,
+  /** Notes in a document; the grid itself takes 100,000. */
+  maxNotes: 1000,
+  maxNoteAuthorLength: 100,
+  /** Ids of a row filter in a document; the grid itself takes 1,000,000. */
+  maxRowFilterIds: 10_000,
+  maxAdvancedDepth: 5,
+  maxAdvancedEntries: 200,
+  maxFormulaLength: 1000,
+  maxFormulaParts: 500,
+  maxFormulaNesting: 48,
+  maxFormulaArguments: 50,
+  maxFormulaColumns: 64,
+  maxFormulaDepth: 16,
+  /**
+   * What the calculated columns of a document may cost over all its rows, in steps: the grid
+   * computes every row of every formula before it draws, and a formula that joins and
+   * re-reads long text costs a thousand times one that adds two numbers.
+   */
+  maxFormulaWork: 100_000_000,
+  maxToneMapEntries: 200,
+  maxLinkLength: 2048,
+  maxButtonLabelLength: 100,
+  maxCellActionLength: 64,
+  maxRating: 10,
+  minImageSize: 12,
+  maxImageSize: 96,
+  maxProgressBound: 1e15,
 };
 
 const boolean = { type: 'boolean' };
@@ -203,27 +251,74 @@ const dateValue = { type: ['string', 'number'], maxLength: 64 };
  * whole number beyond 2^53 (`"9007199254740993"`). JSON has no BigInt, so a document writes
  * the digits. `rows` is the height of the `textarea` editor in lines.
  */
+const tone = { enum: ['positive', 'negative', 'warning', 'info', 'muted'] };
+/** One choice. `description`, `group` and `tone` are shown by a `richSelect` editor. */
+const editorOption = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['value'],
+  properties: {
+    value: {
+      type: ['string', 'number', 'boolean', 'null'],
+      maxLength: limits.maxNameLength,
+    },
+    label: text(limits.maxNameLength),
+    description: text(limits.maxOptionDescriptionLength),
+    group: text(limits.maxNameLength),
+    tone,
+  },
+};
+const optionList = (maxItems) => ({ type: 'array', maxItems, items: editorOption });
+/**
+ * `richSelect` is a combobox over up to `maxRichOptions` choices in a document, `select` a
+ * native list of up to `maxEditorOptions`. `optionsFrom` makes the choices depend on another
+ * field of the row: `map` has one list per value of `field`, each a list of choices or of
+ * plain values. `datetime` and `time` take `min` and `max` as an instant and as `HH:mm`.
+ */
 const editor = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    kind: { enum: ['text', 'textarea', 'number', 'date', 'boolean', 'select'] },
-    options: {
-      type: 'array',
-      maxItems: limits.maxEditorOptions,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['value'],
-        properties: {
-          value: {
-            type: ['string', 'number', 'boolean', 'null'],
-            maxLength: limits.maxNameLength,
+    kind: {
+      enum: [
+        'text',
+        'textarea',
+        'number',
+        'date',
+        'boolean',
+        'select',
+        'richSelect',
+        'datetime',
+        'time',
+        'checkbox',
+      ],
+    },
+    options: optionList(limits.maxRichOptions),
+    optionsFrom: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['field', 'map'],
+      properties: {
+        field: fieldName,
+        map: {
+          type: 'object',
+          maxProperties: limits.maxOptionLists,
+          propertyNames: { maxLength: limits.maxNameLength },
+          additionalProperties: {
+            type: 'array',
+            maxItems: limits.maxEditorOptions,
+            items: {
+              ...editorOption,
+              type: ['string', 'number', 'boolean', 'null', 'object'],
+              maxLength: limits.maxNameLength,
+            },
           },
-          label: text(limits.maxNameLength),
         },
       },
     },
+    allowCustom: boolean,
+    spinner: boolean,
+    precision: { type: 'integer', minimum: 0, maximum: limits.maxPrecision },
     min: dateValue,
     max: dateValue,
     step: { type: 'number', exclusiveMinimum: 0 },
@@ -238,6 +333,9 @@ const editor = {
     },
     patternMessage: text(limits.maxNameLength),
   },
+  ...whenOneOf('kind', ['select'], {
+    properties: { options: optionList(limits.maxEditorOptions) },
+  }),
 };
 
 /**
@@ -408,12 +506,54 @@ const conditional = {
     properties: {
       when,
       of: columnId,
-      tone: { enum: ['positive', 'negative', 'warning', 'info', 'muted'] },
+      tone,
       bold: boolean,
     },
     dependentSchemas: { of: { properties: { when: relativeWhen } } },
   },
 };
+
+/**
+ * How a column draws its values, as data. The value is untouched: sorting, filters, copies and
+ * exports work on it. `custom` (a renderer registered in code) is not one of the kinds.
+ *
+ * A `link` reads its address from `hrefField` (default: the cell's value) or fills
+ * `hrefTemplate`; an `image` reads it from `srcField` (default: the cell's value). What those
+ * addresses may be is checked against the rows: see `columnRules`.
+ */
+const cell = oneOfKind(
+  variant('text', [], {}),
+  variant('link', [], {
+    hrefField: fieldName,
+    hrefTemplate: { type: 'string', minLength: 1, maxLength: limits.maxLinkLength },
+    target: { enum: ['_blank', '_self'] },
+  }),
+  variant('badge', [], {
+    toneMap: {
+      type: 'object',
+      maxProperties: limits.maxToneMapEntries,
+      propertyNames: { maxLength: limits.maxNameLength },
+      additionalProperties: tone,
+    },
+    tone,
+  }),
+  variant('progress', [], {
+    min: { type: 'number', minimum: -limits.maxProgressBound, maximum: limits.maxProgressBound },
+    max: { type: 'number', minimum: -limits.maxProgressBound, maximum: limits.maxProgressBound },
+  }),
+  variant('rating', [], { max: { type: 'integer', minimum: 1, maximum: limits.maxRating } }),
+  variant('boolean', [], {}),
+  variant('image', [], {
+    srcField: fieldName,
+    altField: fieldName,
+    size: { type: 'number', minimum: limits.minImageSize, maximum: limits.maxImageSize },
+  }),
+  variant('sparkline', [], { variant: { enum: ['line', 'bar', 'area'] } }),
+  variant('button', [], {
+    label: text(limits.maxButtonLabelLength),
+    action: { type: 'string', minLength: 1, maxLength: limits.maxCellActionLength },
+  }),
+);
 
 const column = {
   type: 'object',
@@ -442,6 +582,14 @@ const column = {
     readOnlyField: fieldName,
     conditional,
     tooltip: boolean,
+    // A formula in the grid's own small language, never code; read by `columnRules.formulas`.
+    formula: {
+      type: 'string',
+      minLength: 1,
+      maxLength: limits.maxFormulaLength,
+      'x-formula': true,
+    },
+    cell,
   },
 };
 
@@ -687,6 +835,206 @@ const columnGroups = {
   items: columnGroupAt(1),
 };
 
+/** The items the grid's own cell menu can hold, by id. */
+const menuBuiltIns = [
+  'copy',
+  'copyWithHeaders',
+  'cut',
+  'paste',
+  'export',
+  'exportCsv',
+  'exportXlsx',
+  'editCell',
+  'clearCells',
+  'fillDown',
+  'fillRight',
+  'commitEdits',
+  'discardEdits',
+  'selectAll',
+  'showNote',
+  'editNote',
+  'deleteNote',
+  'expand',
+  'collapse',
+  'expandAll',
+  'collapseAll',
+  'pin',
+  'pinLeft',
+  'pinRight',
+  'unpin',
+  'hideColumn',
+  'autoSizeColumn',
+  'sort',
+  'sortAscending',
+  'sortDescending',
+  'clearSort',
+  'filterByValue',
+  'clearColumnFilter',
+  'groupByColumn',
+  'separator',
+];
+/** The glyphs the grid draws itself; any other icon name would be an empty box. */
+const menuIcon = { enum: ['open', 'info', 'star', 'flag', 'link', 'delete'] };
+const menuLabel = { type: 'string', minLength: 1, maxLength: limits.maxMenuLabelLength };
+/** An item of the application: choosing it fires `ae-grid-context-menu-action` with its id. */
+const menuCustomItem = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'label'],
+  properties: {
+    id: { type: 'string', minLength: 1, maxLength: limits.maxMenuIdLength },
+    label: menuLabel,
+    icon: menuIcon,
+    disabled: boolean,
+  },
+};
+/**
+ * The items of one menu: a built-in id, a custom item, or a submenu (an object with `items`).
+ * Menus nest `maxMenuDepth` levels, so the last level has no submenu.
+ */
+const menuItemsAt = (level) => ({
+  type: 'array',
+  maxItems: limits.maxMenuItems,
+  items: {
+    oneOf: [
+      { type: 'string', enum: menuBuiltIns },
+      menuCustomItem,
+      ...(level < limits.maxMenuDepth
+        ? [
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['label', 'items'],
+              properties: { label: menuLabel, icon: menuIcon, items: menuItemsAt(level + 1) },
+            },
+          ]
+        : []),
+    ],
+    discriminator: { propertyName: 'items' },
+  },
+});
+/** `true`: the grid's own menu. `false`: none. `{ items }`: this menu, 100 entries in all. */
+const contextMenu = {
+  type: ['boolean', 'object'],
+  additionalProperties: false,
+  required: ['items'],
+  properties: { items: { ...menuItemsAt(1), 'x-maxListItems': limits.maxMenuItems } },
+};
+
+/** What to find in the text the cells display. With a pivot, `columns` names generated columns. */
+const find = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['query'],
+  properties: {
+    query: text(limits.maxFilterTextLength),
+    matchCase: boolean,
+    wholeCell: boolean,
+    columns: { type: 'array', maxItems: limits.maxFindColumns, items: shownColumnId },
+    expandGroups: boolean,
+  },
+};
+
+/** Notes on cells. `rowId` is a value of the `rowId` field, or the row's index without one. */
+const notes = {
+  type: 'array',
+  maxItems: limits.maxNotes,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['rowId', 'columnId', 'text'],
+    properties: {
+      rowId,
+      columnId,
+      text: text(limits.maxCellTextLength),
+      author: text(limits.maxNoteAuthorLength),
+      time: dateValue,
+    },
+  },
+};
+
+/** Rows kept (`include`, the default) or left out (`exclude`) by id. */
+const rowFilter = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['ids'],
+  properties: {
+    ids: { type: 'array', maxItems: limits.maxRowFilterIds, items: rowId },
+    mode: { enum: ['include', 'exclude'] },
+  },
+};
+
+const sideBarPanel = { enum: ['columns', 'filters'] };
+const sideBar = {
+  type: ['boolean', 'object'],
+  additionalProperties: false,
+  properties: {
+    panels: { type: 'array', minItems: 1, maxItems: 2, items: sideBarPanel },
+    open: { enum: ['columns', 'filters', null] },
+    position: { enum: ['start', 'end'] },
+  },
+};
+
+/**
+ * One condition of an advanced filter: a column filter plus the column it tests. `kind` may be
+ * left out and is then the column's type. `top` and `bottom` are statements about all rows and
+ * a `compound` filter is written as a group, so neither is a condition.
+ */
+const withColumn = (filterVariant) => ({
+  ...filterVariant,
+  required: ['column', ...filterVariant.required],
+  properties: { column: columnId, ...filterVariant.properties },
+});
+const advancedCondition = oneOfKind(
+  withColumn(textFilter),
+  withColumn(numberCondition),
+  withColumn(dateFilter),
+  withColumn(setFilter),
+  {
+    type: 'object',
+    additionalProperties: false,
+    required: ['column'],
+    properties: {
+      column: columnId,
+      op: { enum: [...new Set([...textOps, ...numberOps, ...dateOps])] },
+      value: { type: ['string', 'number', 'boolean'], maxLength: limits.maxFilterTextLength },
+      valueTo: { type: ['string', 'number'], maxLength: limits.maxNumberTextLength },
+      caseSensitive: boolean,
+      values: setFilter.properties.values,
+    },
+  },
+);
+/**
+ * A group of an advanced filter: `and`, `or` or, below the outermost group, `not`. An entry
+ * with `conditions` is a group, any other a condition. Groups nest `maxAdvancedDepth` levels,
+ * written out once per level; the innermost holds conditions only.
+ */
+const advancedGroupAt = (level) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['op', 'conditions'],
+  properties: {
+    op: { enum: level === 1 ? ['and', 'or'] : ['and', 'or', 'not'] },
+    conditions: {
+      type: 'array',
+      maxItems: limits.maxAdvancedEntries,
+      items:
+        level < limits.maxAdvancedDepth
+          ? {
+              oneOf: [advancedGroupAt(level + 1), advancedCondition],
+              discriminator: { propertyName: 'conditions' },
+            }
+          : // A group here would be a sixth level: it gets one clear issue.
+            { oneOf: [advancedCondition], discriminator: { propertyName: 'conditions' } },
+    },
+  },
+});
+/** The grid counts the outermost group as one of its 200 entries. */
+const advancedFilter = {
+  ...advancedGroupAt(1),
+  'x-maxObjects': limits.maxAdvancedEntries - 1,
+};
+
 const view = {
   type: 'object',
   additionalProperties: false,
@@ -721,6 +1069,13 @@ const view = {
       maxItems: limits.maxColumnGroups,
       items: { ...columnGroupId, 'x-ref': 'column-group' },
     },
+    advancedFilter,
+    // Only the open panel is view state; the panels and the side are set with `sideBar`.
+    sideBar: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { open: sideBar.properties.open },
+    },
   },
 };
 
@@ -745,7 +1100,7 @@ const data = {
 export const publicTypes = {
   AeGridColumn: column,
   AeGridEditor: editor,
-  AeGridEditorOption: editor.properties.options.items,
+  AeGridEditorOption: editorOption,
   AeGridNumberFormat: format.oneOf[0],
   AeGridCurrencyFormat: format.oneOf[1],
   AeGridPercentFormat: format.oneOf[2],
@@ -772,17 +1127,22 @@ export const publicTypes = {
   AeGridDetailField: detail.properties.fields.items,
   AeGridPinnedRows: pinnedRows,
   AeGridColumnGroup: columnGroups.items,
+  AeGridContextMenu: contextMenu,
+  AeGridContextMenuCustomItem: menuCustomItem,
+  AeGridContextMenuSubmenu: contextMenu.properties.items.items.oneOf[2],
+  AeGridFind: find,
+  AeGridNote: notes.items,
+  AeGridAdvancedFilter: advancedFilter,
+  AeGridAdvancedGroup: advancedFilter.properties.conditions.items.oneOf[0],
+  AeGridRowFilter: rowFilter,
+  AeGridSideBar: sideBar,
 };
 
 /**
  * Keys described here before the type in `src/types.ts` of this checkout has them, with the
  * reason. The comparison of keys skips them. An entry is removed once the type has the key.
  */
-export const aheadOfTypes = {
-  AeGridConditionalRule: {
-    of: 'Added to the grid on a branch that is merged after this one; described from its documentation.',
-  },
-};
+export const aheadOfTypes = {};
 
 /**
  * Interfaces of `src/types.ts` that a document never sets (the grid reports them). Event detail
@@ -823,6 +1183,17 @@ export const outputTypes = [
   'AeGridRemote',
   'AeGridRowsResponse',
   'AeGridFilterValuesResponse',
+  // What the grid reports about a menu, staged edits, a fill, a row filter and formulas.
+  'AeGridContextMenuTarget',
+  'AeGridPendingEdit',
+  'AeGridRejectedPending',
+  'AeGridCommitResult',
+  'AeGridFillChange',
+  'AeGridFillSkipped',
+  'AeGridRowFilterInfo',
+  'AeGridFormulaIssue',
+  // The argument of a renderer registered in code, which a document cannot name.
+  'AeGridCustomCellContext',
 ];
 
 const count = (value) => value.toLocaleString('en-US');
@@ -860,7 +1231,18 @@ export default {
     `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it is not valid in unicode mode (the \`u\` flag: escape only syntax characters, write every \`{\` and \`}\` that is not a quantifier as \`\\{\` and \`\\}\`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than two open-ended repetitions (\`+\`, \`*\`, \`{2,}\`) that could trade characters with what follows them. A repetition that ends at a character it cannot match does not count, so \`\\w+@\\w+\\.\\w+\` and \`a*b*c*\` pass and \`a*a*a*b\` and \`.+@.+\\..+\` do not; four open-ended repetitions never pass. Example: \`[A-Z]{2}-[0-9]{4}\`.`,
     '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is applied after it and changes that one aspect. Only the same thing in both places is rejected (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and so on for `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. A conflict is decided by the keys that are present, whatever their values.',
     'Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.',
-    '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer.',
+    '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request`, `ae-grid-filter-values-request` and `ae-grid-editor-options-request`, which only the page can answer, and `ae-grid-context-menu`, which fires before the menu opens (map `ae-grid-context-menu-action` instead).',
+    `More editors: \`richSelect\` is a searchable list of at most ${count(limits.maxRichOptions)} \`options\` (\`{ value, label, description, group, tone }\`), with \`allowCustom: true\` for free text; \`datetime\`, \`time\` (\`min\` and \`max\` as \`"HH:mm"\`) and \`checkbox\`; a number editor takes \`spinner: true\` and \`precision\` (0 to ${limits.maxPrecision} decimals). \`optionsFrom: { field, map }\` makes the choices of a \`select\` or \`richSelect\` depend on another field of the row: \`map\` has at most ${limits.maxOptionLists} lists of at most ${limits.maxEditorOptions} choices, keyed by the value of \`field\`. \`asyncOptions\` and \`multiple\` are not available: choices loaded on demand need code in the page, and a cell of a document holds one value.`,
+    `Cell renderers: \`cell: { kind }\` on a column draws its values as \`text\`, \`link\`, \`badge\` (\`toneMap: { value: tone }\`, \`tone\`), \`progress\` (\`min\`, \`max\`), \`rating\` (\`max\` up to ${limits.maxRating}), \`boolean\`, \`image\`, \`sparkline\` (the cell holds numbers as text, \`"3,5,4,8"\`; \`variant\`: \`line\`, \`bar\`, \`area\`) or \`button\` (\`label\`, \`action\`; a press fires \`ae-grid-cell-action\` with \`{ rowId, columnId, action }\`). \`kind: "custom"\` and \`allowCustomCells\` are not available: they run code registered in the page.`,
+    `Links: a \`link\` cell points to the address in \`hrefField\` (default: the cell's own value) or to \`hrefTemplate\`, such as \`"https://shop.example/orders/{id}"\`, with row fields in braces. Addresses must be http, https or mailto (\`unsafe-url\` otherwise): a template starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows is checked.`,
+    `Images: an \`image\` cell shows only pictures carried by the document itself: every value of \`srcField\` (default: the cell's own value) is a \`data:image/png|jpeg|gif|webp|avif;base64,...\` URL of at most ${count(limits.maxCellTextLength)} characters, or empty. An address the page would have to fetch is rejected (\`unsafe-url\`), and so are an image column with a \`formula\` and an image address in an editable column.`,
+    `Calculated columns: \`formula\` on a column computes its values from other columns, such as \`"[price] * [qty]"\` or \`"IF([net] >= 1000, \\"large\\", \\"small\\")"\`. The language has numbers, text in double quotes, column ids in brackets, \`+ - * / % ^\`, comparisons, \`AND\`, \`OR\`, \`NOT\`, \`TRUE\`, \`FALSE\` and the functions ROUND, FLOOR, CEIL, ABS, MIN, MAX, IF, COALESCE, LEN, LOWER, UPPER, TRIM, CONCAT, LEFT, RIGHT, MID, YEAR, MONTH, DAY, DATEDIFF and ISBLANK; it is not a spreadsheet (no \`=\`, no \`A1\`, no SUM over rows: use \`aggregate\`). At most ${count(limits.maxFormulaLength)} characters, ${limits.maxFormulaParts} values, operators and calls, ${limits.maxFormulaColumns} calculated columns, ${limits.maxFormulaDepth} building on one another, no circles. Set \`type\` for a result that is not a number.`,
+    `Calculated columns are computed for every row: all formulas of a document together take at most ${count(limits.maxFormulaWork)} steps (per row, each value, operator and call counts 1 plus the length of the text it reads, a date function 100). Arithmetic on 5,000 rows fits many times over; joining and re-reading long text does not.`,
+    `Advanced filter: \`advancedFilter: { op: "and" | "or", conditions: [...] }\`, where an entry is a condition \`{ column, kind, op, value, ... }\` (a column filter plus its column; no \`top\`, \`bottom\` or \`compound\`) or a group \`{ op: "and" | "or" | "not", conditions }\`. Groups nest ${limits.maxAdvancedDepth} levels and hold ${limits.maxAdvancedEntries - 1} entries in all. It applies together with the column filters; \`advancedFilterBar: true\` shows it as text above the grid. Set it as a property or in \`view\`, not both.`,
+    `\`rowFilter: { ids, mode: "include" | "exclude" }\` keeps or leaves out rows by \`rowId\` value (at most ${count(limits.maxRowFilterIds)} ids). \`sideBar: true\` or \`{ panels: ["columns", "filters"], open, position }\` adds a tool panel; \`view.sideBar: { open }\` is its open panel. \`find: { query, matchCase, wholeCell, columns }\` highlights matches in the displayed text and reports them through \`ae-grid-find\`.`,
+    `Cell menu: \`contextMenu: { items }\` replaces the grid's own right-click menu (\`false\` turns it off). An item is a built-in id (\`copy\`, \`copyWithHeaders\`, \`cut\`, \`paste\`, \`export\`, \`exportCsv\`, \`exportXlsx\`, \`editCell\`, \`clearCells\`, \`fillDown\`, \`fillRight\`, \`commitEdits\`, \`discardEdits\`, \`selectAll\`, the note, expand, pin, sort, filter and group items, \`separator\`), a custom item \`{ id, label, icon, disabled }\` or a submenu \`{ label, items }\`; at most ${limits.maxMenuItems} entries over ${limits.maxMenuDepth} levels. A custom item does nothing by itself: map \`ae-grid-context-menu-action\`, whose detail has the item's \`id\`, the row and the column.`,
+    `Notes: \`notes: [{ rowId, columnId, text, author, time }]\` (at most ${count(limits.maxNotes)}, text up to ${count(limits.maxCellTextLength)} characters) marks cells; \`ae-grid-note-change\` reports a note the user wrote, changed or deleted. With \`editMode: "apply"\` the grid updates its notes itself; in request mode the application does.`,
+    `Batch editing: \`editBatch: true\` stages edits instead of writing them; the built-in menu items \`commitEdits\` and \`discardEdits\` (or the application) end the batch, and \`ae-grid-edits-commit\` carries the staged cells. Use it with \`editMode: "apply"\`: an action detail holds about 1,250 edits, and with \`editMode: "request"\` the grid lets go of the batch when it is committed, so a larger batch would be lost. \`fillHandle: true\` lets the user drag a value over neighbouring cells (\`ae-grid-fill\`).`,
   ],
 
   /** Standard element properties a document may set although the class does not declare them. */
@@ -879,8 +1261,14 @@ export default {
    * no attribute; a property-only field that is not listed stays out of the agent contract.
    */
   properties: {
+    advancedFilter: { ...advancedFilter, type: ['object', 'null'] },
     aggregates,
     cellSelection: { enum: ['range', 'none'] },
+    contextMenu,
+    find,
+    notes,
+    rowFilter,
+    sideBar,
     clipboardOptions,
     columnGroups,
     columns: {
@@ -923,6 +1311,8 @@ export default {
     'view',
     'aggregates',
     'filters',
+    'advancedFilter',
+    'rowFilter',
     'grandTotal',
     'group',
     'pivot',
@@ -931,6 +1321,9 @@ export default {
     'pinnedRows',
     'selectedRowIds',
     'ranges',
+    // Notes name rows and columns; a find runs over the view the properties above describe.
+    'notes',
+    'find',
   ],
 
   /**
@@ -949,6 +1342,7 @@ export default {
     { property: 'view', key: 'selection', with: ['selectedRowIds'] },
     { property: 'view', key: 'ranges', with: ['ranges'] },
     { property: 'view', key: 'pinnedRows', with: ['pinnedRows'] },
+    { property: 'view', key: 'advancedFilter', with: ['advancedFilter'] },
     // A pivot is shown instead of groups, a tree or column groups: the grid keeps those and
     // does not apply them, so a document that sets both asks for something it will not get.
     {
@@ -985,6 +1379,38 @@ export default {
       "Server-side rows need code in the page that answers the grid's row requests; a document is data and inlines its rows in `data`.",
     messages:
       "The texts of the grid's own controls and announcements belong to the application, not to a model.",
+    allowCustomCells:
+      'It lets columns run cell renderers registered in code; a document is data and has the built-in cell kinds.',
+  },
+
+  /**
+   * What holds between the columns and the rows (`packages/agent/src/column-rules.ts`).
+   * Formulas: readable, naming columns of the document, without a circle, within the grid's
+   * limits. Addresses: a link resolves to http, https or mailto, and an image is a `data:image`
+   * URL carried by the document, in `data` and in pinned row objects alike; an image column is
+   * not calculated and its address is not editable, so nothing a document says can make the
+   * page fetch an address.
+   */
+  columnRules: {
+    columns: 'columns',
+    rows: ['data'],
+    rowObjects: { pinnedRows: ['top', 'bottom'] },
+    formulas: {
+      key: 'formula',
+      maxColumns: limits.maxFormulaColumns,
+      maxDepth: limits.maxFormulaDepth,
+      maxWork: limits.maxFormulaWork,
+    },
+    addresses: [
+      {
+        property: 'cell',
+        kind: 'link',
+        field: 'hrefField',
+        template: 'hrefTemplate',
+        accepts: 'link',
+      },
+      { property: 'cell', kind: 'image', field: 'srcField', accepts: 'inline-image' },
+    ],
   },
 
   /**
@@ -1009,6 +1435,11 @@ export default {
     // Requests of server-side rows (`remote`, host-only): only code in the page can answer them.
     'ae-grid-rows-request',
     'ae-grid-filter-values-request',
+    // Asks the page for the choices of an editor (`editor.asyncOptions`, not in documents).
+    'ae-grid-editor-options-request',
+    // Fires before the menu opens, to be canceled, which an action cannot do. What the user
+    // chose in the menu is `ae-grid-context-menu-action`.
+    'ae-grid-context-menu',
   ],
 
   /**
@@ -1022,6 +1453,12 @@ export default {
         'The nested grid is created by the grid itself with default copy options, so the formula guard this contract forces on (`clipboardOptions.guardFormulas`) would not cover text copied from it; and its rows would have to be lists inside the cells of `data`, which hold text, numbers, booleans and null only.',
       columns: 'Part of the nested grid: see `field`.',
       rowId: 'Part of the nested grid: see `field`.',
+    },
+    AeGridEditor: {
+      asyncOptions:
+        'The editor asks the page for its choices (`ae-grid-editor-options-request`) and only code in the page can answer with `provideEditorOptions()`.',
+      multiple:
+        'The cell would hold a list of values, and a cell of a document holds text, a number, a boolean or null.',
     },
   },
 

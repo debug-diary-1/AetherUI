@@ -29,6 +29,8 @@ A document that agent-ui.schema.json accepts is refused by `validateAgentUi` and
 - `unique-ids`: An element id (a node `id` or an id property) is used once in a document, and so is every id a property declares with "x-defines", such as a grid column id.
 - `references`: Text marked "x-ref" (and a key under a `propertyNames` with "x-ref") names an id that the same node declares with "x-defines" of that kind, unless it starts with one of the "x-generatedPrefixes". Checked only when the node declares ids of that kind.
 - `safe-patterns`: Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with "input" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input.
+- `formulas`: Text marked "x-formula" is a formula of the grid's formula language (numbers, text in quotes, column ids in brackets, + - * / and comparisons, AND, OR, NOT and its listed functions): at most 500 values, operators and calls, nested at most 48 deep, 50 arguments to a function. Its column ids are columns of the same grid; calculated columns do not refer to each other in a circle, build on one another at most 16 deep, and number at most 64.
+- `cell-addresses`: A grid column drawn as links (`cell.kind: "link"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: "image"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own and its address field belongs to no editable column.
 - `intl`: Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts.
 - `value-budgets`: "x-maxValues", "x-maxObjects" and "x-maxListItems" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together.
 - `document-values`: All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option).
@@ -424,6 +426,8 @@ Ctrl+Z and Ctrl+Y undo and redo writes the grid made.
 Package: `@aetherui-kit/grid`
 
 Properties:
+- `advancedFilter` (AeGridAdvancedFilter): A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
+- `advancedFilterBar` (boolean): Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
 - `aggregates` (Record<string, AeGridAggregate|null>): Aggregates chosen for columns on top of their definitions (`null`: none)
 - `ariaLabel` (string): Accessible name of the grid. Required for assistive technology.
 - `autoColumns` (boolean): Generate columns from the data while `columns` is empty (default true; attribute `auto-columns="false"` turns it off)
@@ -432,34 +436,43 @@ Properties:
 - `clipboardOptions` (AeGridCopyOptions): How Ctrl/⌘+C and `copy()` write cells (raw values, headers, HTML, formula guard)
 - `columnGroups` (AeGridColumnGroup[]): Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
 - `columns` (AeGridColumn[]): Column definitions as JSON (also accepted as a JSON attribute)
+- `contextMenu` (boolean|AeGridContextMenu): The cell context menu: `true` (default) for the built-in menu, `false` for none, or `{ items }` as JSON
 - `data` (ReadonlyArray<Record<string, unknown>> | AeGridColumnarData): Row objects, or `{ columns, rowCount }` with one array per field
 - `detail` (AeGridDetail): Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
+- `editBatch` (boolean): Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
 - `editMode` ('request'|'apply'): `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
 - `emptyValues` ('blank'|'sql'): What counts as no value in aggregates, group keys and sorting: `blank` (default) also `''`; `sql` only `null`/`undefined`, and the sum of no values is `null`
+- `fillHandle` (boolean): Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
 - `filterRow` (boolean, default false): Show a compact filter input under every column header
 - `filters` (Record<string, AeGridFilter>): Column filters keyed by column id
+- `find` (AeGridFind|null): What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
 - `grandTotal` (boolean): Show a last row with the aggregates of all rows
 - `group` (AeGridGroupItem[]): Group levels, outermost first; rows are shown under expandable group rows
 - `headerHeight` (number): Header height in CSS pixels, 16–400 (default 36)
 - `loading` (boolean, default false): Show the loading state and set `aria-busy`
 - `locale` (string): BCP 47 tag for formatting and text sorting
+- `notes` (AeGridNote[]): Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
 - `pinnedRows` (AeGridPinnedRows): Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
 - `pivot` (AeGridPivot): Pivot mode: `{ rows, columns, values }`; `null` (default) shows the data as rows
 - `quickFilter` (string): Words that every row must contain in some column
 - `ranges` (AeGridRange[]): Selected cell ranges as JSON: view row indices and column ids
 - `readOnlyField` (string): Field holding a boolean per row; rows where it is `true` cannot be edited
 - `rowDrag` (boolean): Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
+- `rowFilter` (AeGridRowFilter): Rows kept or left out by id: `{ ids, mode }`, the data form of a callback filter
 - `rowHeight` (number): Row height in CSS pixels, 16–400 (default 32)
 - `rowId` (string): Field that identifies a row; default is the row's index in `data`
 - `rowNumbers` (boolean): Show a pinned column with each row's position in the view
 - `selectedRowIds` (AeGridRowId[]): Ids of selected rows
 - `selectionMode` ('none'|'single'|'multiple'): Row selection (default `none`)
+- `sideBar` (boolean | AeGridSideBar): A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
 - `sort` (AeGridSortItem[]): Sort keys in order of precedence
 - `statusBar` (boolean, default false): Show a bar under the rows with the row counts and the count, sum, average, minimum and maximum of the selected cells
 - `tree` (AeGridTree): Tree data: `{ parentField }` names the field with each row's parent id
 - `view` (AeGridView): The complete serializable view; assign to restore
 
 Events:
+- `ae-grid-aggregate-change` (CustomEvent<AeGridAggregateChangeEventDetail>): The user set or removed the aggregate of a column (the column menu's Aggregate submenu, the Values zone of the Columns tool panel)
+- `ae-grid-cell-action` (CustomEvent<AeGridCellActionEventDetail>): The button of a `cell: { kind: 'button' }` column was pressed (click, or Enter or Space on its cell)
 - `ae-grid-cell-click` (CustomEvent<AeGridCellClickEventDetail>): A body cell was clicked
 - `ae-grid-cell-edit` (CustomEvent<AeGridCellEditEventDetail>): A cell value is about to change (editor commit, Delete, undo, redo); cancelable
 - `ae-grid-cell-focus` (CustomEvent<AeGridCellFocusEventDetail>): The active cell changed
@@ -468,16 +481,25 @@ Events:
 - `ae-grid-column-pin` (CustomEvent<AeGridColumnPinEventDetail>): A column was pinned or unpinned
 - `ae-grid-column-resize` (CustomEvent<AeGridColumnResizeEventDetail>): A column was resized
 - `ae-grid-column-visibility` (CustomEvent<AeGridColumnVisibilityEventDetail>): A column was shown or hidden
+- `ae-grid-context-menu` (CustomEvent<AeGridContextMenuEventDetail>): The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
+- `ae-grid-context-menu-action` (CustomEvent<AeGridContextMenuActionEventDetail>): An item of the context menu was chosen; cancelable (a built-in item then does nothing)
 - `ae-grid-copy` (CustomEvent<AeGridCopyEventDetail>): Cells were copied, or the browser refused the clipboard
 - `ae-grid-cut` (CustomEvent<AeGridCutEventDetail>): Cells were cut: copied, and the editable ones emptied or asked to be
 - `ae-grid-detail-toggle` (CustomEvent<AeGridDetailToggleEventDetail>): The detail of a row was opened or closed
+- `ae-grid-editor-options-request` (CustomEvent<AeGridEditorOptionsRequestEventDetail>): A `richSelect` editor with `asyncOptions` asks for its choices; answer with `provideEditorOptions(detail.requestId, options)`
+- `ae-grid-edits-commit` (CustomEvent<AeGridEditsCommitEventDetail>): `commitEdits()` is about to commit the staged edits in `detail.edits`; cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise persist them yourself
 - `ae-grid-expand` (CustomEvent<AeGridExpandEventDetail>): A group, or all groups, were expanded or collapsed
 - `ae-grid-export` (CustomEvent<AeGridExportEventDetail>): An export finished
 - `ae-grid-export-progress` (CustomEvent<AeGridExportProgressEventDetail>): Progress of a long export or copy
+- `ae-grid-fill` (CustomEvent<AeGridFillEventDetail>): Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
 - `ae-grid-filter` (CustomEvent<AeGridFilterEventDetail>): Filters or the quick filter changed and were applied
 - `ae-grid-filter-values-request` (CustomEvent<AeGridFilterValuesRequestEventDetail>): Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
+- `ae-grid-find` (CustomEvent<AeGridFindEventDetail>): A find finished, or its current match changed
+- `ae-grid-formula-issues` (CustomEvent<AeGridFormulaIssuesEventDetail>): The list of calculated columns that cannot be computed changed (see `formulaIssues`)
 - `ae-grid-group` (CustomEvent<AeGridGroupEventDetail>): The group levels changed and were applied
+- `ae-grid-note-change` (CustomEvent<AeGridNoteChangeEventDetail>): The user added, changed or deleted a note; cancelable. With `editMode="apply"` the grid then updates `notes`
 - `ae-grid-paste` (CustomEvent<AeGridPasteEventDetail>): Text was pasted; `detail.changes` lists the cells to change. Cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise it does not change data
+- `ae-grid-pending-change` (CustomEvent<AeGridPendingChangeEventDetail>): The staged edits of batch editing changed; `detail.count` is how many cells are staged
 - `ae-grid-pivot` (CustomEvent<AeGridPivotEventDetail>): A pivot was computed and is on display, or pivot mode ended
 - `ae-grid-range-change` (CustomEvent<AeGridRangeChangeEventDetail>): The cell ranges, or the number of cells in them, changed
 - `ae-grid-render` (CustomEvent<AeGridRenderEventDetail>): The rendered window or its content changed
@@ -494,14 +516,33 @@ Slots:
 - `loading`: Content shown while `loading` is set (default: "Loading…")
 
 CSS parts:
+- `advanced-filter-bar`: The bar above the header that shows the advanced filter
+- `advanced-filter-builder`: Content of the advanced filter builder
+- `advanced-filter-input`: The typed expression in the advanced filter bar (also has `popup-input`)
+- `advanced-filter-popup`: The advanced filter builder dialog (also has `popup`)
+- `advanced-filter-summary`: The advanced filter in words, or the error of a typed expression
 - `base`: Root wrapper
 - `body`: Body row group
 - `busy`: Bar shown under the header while a sort, filter or grouping takes longer than a moment
 - `busy-label`: Text of the busy indicator
+- `calendar-day`: A day of the calendar
+- `calendar-title`: Month and year of the calendar; `calendar-nav` are its previous and next buttons
 - `cell`: A data cell
+- `cell-badge`: Pill of a `badge` cell
+- `cell-boolean`: Mark of a `boolean` cell
+- `cell-button`: Button of a `button` cell
+- `cell-custom`: Element a registered renderer fills
+- `cell-image`: Image of an `image` cell
+- `cell-link`: Link of a `link` cell
+- `cell-pending`: A body cell with a staged change (batch editing), in addition to `cell`
+- `cell-progress`: Progress bar of a `progress` cell (`cell-progress-track`, `cell-progress-bar` inside)
+- `cell-rating`: Stars of a `rating` cell
+- `cell-sparkline`: Chart of a `sparkline` cell
 - `checkbox`: Row and select-all checkboxes
 - `chooser-popup`: The column chooser popup
+- `chrome`: The row that holds the advanced filter bar, the side bar and their dialogs
 - `column-chooser`: Content of the column chooser popup
+- `context-menu`: The cell context menu popup (also has `popup` and `menu`)
 - `detail`: The detail of a row, under its cells
 - `detail-fields`: The list of fields of a `keyValue` detail
 - `detail-grid`: The nested grid of a detail
@@ -511,15 +552,31 @@ CSS parts:
 - `drag-ghost`: Label that follows the pointer while a header is dragged
 - `drop-indicator`: Line that shows where a dragged column will be placed
 - `editor`: The cell editor, inside the cell being edited
+- `editor-calendar-button`: Button of a date editor that opens the calendar
+- `editor-chips`: The chosen values of a `multiple` editor; each is an `editor-chip`
 - `editor-input`: The control of the editor (`input` or `select`)
+- `editor-list-status`: "No matches" or "Loading…" in that popup
+- `editor-listbox`: The listbox of a `richSelect` editor
 - `editor-message`: Validation message of the editor
+- `editor-option`: A choice in that listbox; `editor-option-group` is a group heading
+- `editor-popup`: Popup of an editor: the list of a `richSelect` (`editor-listbox-popup`) or the calendar (`editor-calendar`)
+- `editor-spin`: The two step buttons of a number editor with `spinner`; each is an `editor-spin-button`
 - `empty`: Empty-state overlay
+- `fill-handle`: Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
+- `fill-preview`: Outline of the cells a drag of the fill handle would fill
 - `filter-cell`: Area under a header label that holds the floating filter (`filterRow`)
 - `filter-indicator`: Mark in the header of a filtered column
 - `filter-input`: Input or select of a floating filter
 - `filter-panel`: Content of the filter popup
 - `filter-popup`: The filter panel popup
 - `filter-summary`: Button shown in place of a floating filter input for filters it cannot edit
+- `find-bar`: The find bar (also has `popup`)
+- `find-button`: Previous, next and close buttons of the find bar
+- `find-count`: The "n of m" text of the find bar
+- `find-current`: Matching text in the cell that is the current match (also has `find-match`)
+- `find-input`: Text field of the find bar
+- `find-match`: Text of a cell that matches the find
+- `find-option`: A toggle of the find bar (match case, whole cell)
 - `group-count`: Number of rows of a group or of the total
 - `group-label`: Column header and key of a group, or "Total"
 - `group-lead`: Toggle, label and count of a group or total row
@@ -539,9 +596,15 @@ CSS parts:
 - `list-option`: One option of such a list
 - `loading`: Loading overlay
 - `menu`: The column menu popup
+- `menu-icon`: Icon of a menu item; also has `menu-icon-<name>` for the item's icon name
 - `menu-item`: An item of the column menu
 - `menu-separator`: Separator between groups of menu items
-- `menu-submenu`: A submenu of a column menu, under its item
+- `note`: The popover that shows a note
+- `note-editor`: The note editor popup (also has `popup`)
+- `note-input`: Text area of the note editor
+- `note-marker`: Corner mark of a cell that has a note
+- `note-meta`: Author and time of a note
+- `note-text`: Text of a note
 - `pinned-bottom`: The band of rows pinned below the scrolling rows
 - `pinned-cell`: A cell of a pinned row
 - `pinned-row`: A pinned row
@@ -559,11 +622,23 @@ CSS parts:
 - `row-drag-handle`: Handle in the row drag column that moves its row
 - `row-drop-indicator`: Line that shows where a dragged row will be placed
 - `row-error`: Message on a row whose block the server failed to deliver
+- `side-bar`: The side bar: its tabs and the open tool panel
+- `side-chip`: A column listed in a zone
+- `side-panel`: The open tool panel of the side bar
+- `side-panel-content`: Content of a tool panel
+- `side-section`: One column's section of the Filters tool panel
+- `side-section-head`: The button that opens or closes a section
+- `side-sections`: The list of sections of the Filters tool panel
+- `side-tab`: A tab of the side bar
+- `side-tabs`: The tab list of the side bar
+- `side-tree`: The tree of columns in the Columns tool panel
+- `side-zone`: A zone of the Columns tool panel (row groups, values, pivot columns)
 - `sort-indicator`: Sort arrow and, for multi-sort, the key's position
 - `status-bar`: The status bar under the rows (with `statusBar`)
 - `status-counts`: Its row counts
 - `status-item`: One labelled value of the status bar; `data-item` names it
 - `status-range`: Its numbers about the selected cells
+- `submenu`: A submenu popup (also has `popup` and `menu`)
 - `tooltip`: Tooltip with the full text of a truncated cell
 - `total-row`: The grand-total row (also has `row`)
 - `viewport`: The scroll container
@@ -596,7 +671,18 @@ In agent documents (`@aetherui-kit/agent`):
 - `editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it is not valid in unicode mode (the `u` flag: escape only syntax characters, write every `{` and `}` that is not a quantifier as `\{` and `\}`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than two open-ended repetitions (`+`, `*`, `{2,}`) that could trade characters with what follows them. A repetition that ends at a character it cannot match does not count, so `\w+@\w+\.\w+` and `a*b*c*` pass and `a*a*a*b` and `.+@.+\..+` do not; four open-ended repetitions never pass. Example: `[A-Z]{2}-[0-9]{4}`.
 - `view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is applied after it and changes that one aspect. Only the same thing in both places is rejected (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and so on for `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. A conflict is decided by the keys that are present, whatever their values.
 - Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.
-- `ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer.
+- `ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request`, `ae-grid-filter-values-request` and `ae-grid-editor-options-request`, which only the page can answer, and `ae-grid-context-menu`, which fires before the menu opens (map `ae-grid-context-menu-action` instead).
+- More editors: `richSelect` is a searchable list of at most 1,000 `options` (`{ value, label, description, group, tone }`), with `allowCustom: true` for free text; `datetime`, `time` (`min` and `max` as `"HH:mm"`) and `checkbox`; a number editor takes `spinner: true` and `precision` (0 to 15 decimals). `optionsFrom: { field, map }` makes the choices of a `select` or `richSelect` depend on another field of the row: `map` has at most 200 lists of at most 200 choices, keyed by the value of `field`. `asyncOptions` and `multiple` are not available: choices loaded on demand need code in the page, and a cell of a document holds one value.
+- Cell renderers: `cell: { kind }` on a column draws its values as `text`, `link`, `badge` (`toneMap: { value: tone }`, `tone`), `progress` (`min`, `max`), `rating` (`max` up to 10), `boolean`, `image`, `sparkline` (the cell holds numbers as text, `"3,5,4,8"`; `variant`: `line`, `bar`, `area`) or `button` (`label`, `action`; a press fires `ae-grid-cell-action` with `{ rowId, columnId, action }`). `kind: "custom"` and `allowCustomCells` are not available: they run code registered in the page.
+- Links: a `link` cell points to the address in `hrefField` (default: the cell's own value) or to `hrefTemplate`, such as `"https://shop.example/orders/{id}"`, with row fields in braces. Addresses must be http, https or mailto (`unsafe-url` otherwise): a template starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows is checked.
+- Images: an `image` cell shows only pictures carried by the document itself: every value of `srcField` (default: the cell's own value) is a `data:image/png|jpeg|gif|webp|avif;base64,...` URL of at most 2,000 characters, or empty. An address the page would have to fetch is rejected (`unsafe-url`), and so are an image column with a `formula` and an image address in an editable column.
+- Calculated columns: `formula` on a column computes its values from other columns, such as `"[price] * [qty]"` or `"IF([net] >= 1000, \"large\", \"small\")"`. The language has numbers, text in double quotes, column ids in brackets, `+ - * / % ^`, comparisons, `AND`, `OR`, `NOT`, `TRUE`, `FALSE` and the functions ROUND, FLOOR, CEIL, ABS, MIN, MAX, IF, COALESCE, LEN, LOWER, UPPER, TRIM, CONCAT, LEFT, RIGHT, MID, YEAR, MONTH, DAY, DATEDIFF and ISBLANK; it is not a spreadsheet (no `=`, no `A1`, no SUM over rows: use `aggregate`). At most 1,000 characters, 500 values, operators and calls, 64 calculated columns, 16 building on one another, no circles. Set `type` for a result that is not a number.
+- Calculated columns are computed for every row: all formulas of a document together take at most 100,000,000 steps (per row, each value, operator and call counts 1 plus the length of the text it reads, a date function 100). Arithmetic on 5,000 rows fits many times over; joining and re-reading long text does not.
+- Advanced filter: `advancedFilter: { op: "and" | "or", conditions: [...] }`, where an entry is a condition `{ column, kind, op, value, ... }` (a column filter plus its column; no `top`, `bottom` or `compound`) or a group `{ op: "and" | "or" | "not", conditions }`. Groups nest 5 levels and hold 199 entries in all. It applies together with the column filters; `advancedFilterBar: true` shows it as text above the grid. Set it as a property or in `view`, not both.
+- `rowFilter: { ids, mode: "include" | "exclude" }` keeps or leaves out rows by `rowId` value (at most 10,000 ids). `sideBar: true` or `{ panels: ["columns", "filters"], open, position }` adds a tool panel; `view.sideBar: { open }` is its open panel. `find: { query, matchCase, wholeCell, columns }` highlights matches in the displayed text and reports them through `ae-grid-find`.
+- Cell menu: `contextMenu: { items }` replaces the grid's own right-click menu (`false` turns it off). An item is a built-in id (`copy`, `copyWithHeaders`, `cut`, `paste`, `export`, `exportCsv`, `exportXlsx`, `editCell`, `clearCells`, `fillDown`, `fillRight`, `commitEdits`, `discardEdits`, `selectAll`, the note, expand, pin, sort, filter and group items, `separator`), a custom item `{ id, label, icon, disabled }` or a submenu `{ label, items }`; at most 100 entries over 3 levels. A custom item does nothing by itself: map `ae-grid-context-menu-action`, whose detail has the item's `id`, the row and the column.
+- Notes: `notes: [{ rowId, columnId, text, author, time }]` (at most 1,000, text up to 2,000 characters) marks cells; `ae-grid-note-change` reports a note the user wrote, changed or deleted. With `editMode: "apply"` the grid updates its notes itself; in request mode the application does.
+- Batch editing: `editBatch: true` stages edits instead of writing them; the built-in menu items `commitEdits` and `discardEdits` (or the application) end the batch, and `ae-grid-edits-commit` carries the staged cells. Use it with `editMode: "apply"`: an action detail holds about 1,250 edits, and with `editMode: "request"` the grid lets go of the batch when it is committed, so a larger batch would be lost. `fillHandle: true` lets the user drag a value over neighbouring cells (`ae-grid-fill`).
 
 Example agent document:
 

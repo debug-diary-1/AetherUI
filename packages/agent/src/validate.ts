@@ -19,6 +19,7 @@ import type {
   AgentUiValidationIssue,
   AgentUiValidationResult,
 } from './types.js';
+import { checkColumnRules } from './column-rules.js';
 import { checkNames, checkValueAgainstSchema, createNameRegistry } from './value-schema.js';
 
 const DEFAULT_MAX_DEPTH = 12;
@@ -462,6 +463,13 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
     // Ids are compared across properties once each property is well-formed on its own.
     if (issues.length === issuesBeforeProps) {
       checkNames(registry, issues, LIMITS.maxIssues);
+      if (issues.length >= LIMITS.maxIssues) throw HALT;
+    }
+    // And so are the columns with one another and with the rows.
+    if (issues.length === issuesBeforeProps && contract.columnRules) {
+      checkColumnRules(props, contract.columnRules, path, (place, code, message) => {
+        if (issues.length < LIMITS.maxIssues) report(place, code, message);
+      });
       if (issues.length >= LIMITS.maxIssues) throw HALT;
     }
     return Object.freeze(props);

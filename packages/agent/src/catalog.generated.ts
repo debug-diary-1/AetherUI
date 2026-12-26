@@ -599,6 +599,1359 @@ export const componentCatalog = [
     "tagName": "ae-grid",
     "properties": [
       {
+        "name": "advancedFilter",
+        "attribute": null,
+        "type": "AeGridAdvancedFilter",
+        "schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "conditions"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "and",
+                "or"
+              ]
+            },
+            "conditions": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "op",
+                      "conditions"
+                    ],
+                    "properties": {
+                      "op": {
+                        "enum": [
+                          "and",
+                          "or",
+                          "not"
+                        ]
+                      },
+                      "conditions": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "op",
+                                "conditions"
+                              ],
+                              "properties": {
+                                "op": {
+                                  "enum": [
+                                    "and",
+                                    "or",
+                                    "not"
+                                  ]
+                                },
+                                "conditions": {
+                                  "type": "array",
+                                  "maxItems": 200,
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "op",
+                                          "conditions"
+                                        ],
+                                        "properties": {
+                                          "op": {
+                                            "enum": [
+                                              "and",
+                                              "or",
+                                              "not"
+                                            ]
+                                          },
+                                          "conditions": {
+                                            "type": "array",
+                                            "maxItems": 200,
+                                            "items": {
+                                              "oneOf": [
+                                                {
+                                                  "type": "object",
+                                                  "additionalProperties": false,
+                                                  "required": [
+                                                    "op",
+                                                    "conditions"
+                                                  ],
+                                                  "properties": {
+                                                    "op": {
+                                                      "enum": [
+                                                        "and",
+                                                        "or",
+                                                        "not"
+                                                      ]
+                                                    },
+                                                    "conditions": {
+                                                      "type": "array",
+                                                      "maxItems": 200,
+                                                      "items": {
+                                                        "oneOf": [
+                                                          {
+                                                            "oneOf": [
+                                                              {
+                                                                "type": "object",
+                                                                "additionalProperties": false,
+                                                                "required": [
+                                                                  "column",
+                                                                  "kind",
+                                                                  "op"
+                                                                ],
+                                                                "properties": {
+                                                                  "column": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 200,
+                                                                    "x-ref": "column"
+                                                                  },
+                                                                  "kind": {
+                                                                    "const": "text"
+                                                                  },
+                                                                  "op": {
+                                                                    "enum": [
+                                                                      "contains",
+                                                                      "notContains",
+                                                                      "equals",
+                                                                      "notEquals",
+                                                                      "startsWith",
+                                                                      "endsWith",
+                                                                      "blank",
+                                                                      "notBlank"
+                                                                    ]
+                                                                  },
+                                                                  "value": {
+                                                                    "type": "string",
+                                                                    "maxLength": 1000
+                                                                  },
+                                                                  "caseSensitive": {
+                                                                    "type": "boolean"
+                                                                  }
+                                                                }
+                                                              },
+                                                              {
+                                                                "type": "object",
+                                                                "additionalProperties": false,
+                                                                "required": [
+                                                                  "column",
+                                                                  "kind",
+                                                                  "op"
+                                                                ],
+                                                                "properties": {
+                                                                  "column": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 200,
+                                                                    "x-ref": "column"
+                                                                  },
+                                                                  "kind": {
+                                                                    "const": "number"
+                                                                  },
+                                                                  "op": {
+                                                                    "enum": [
+                                                                      "equals",
+                                                                      "notEquals",
+                                                                      "lt",
+                                                                      "lte",
+                                                                      "gt",
+                                                                      "gte",
+                                                                      "between",
+                                                                      "blank",
+                                                                      "notBlank"
+                                                                    ]
+                                                                  },
+                                                                  "value": {
+                                                                    "type": [
+                                                                      "number",
+                                                                      "string"
+                                                                    ],
+                                                                    "minLength": 1,
+                                                                    "maxLength": 64,
+                                                                    "x-numeric": true
+                                                                  },
+                                                                  "valueTo": {
+                                                                    "type": [
+                                                                      "number",
+                                                                      "string"
+                                                                    ],
+                                                                    "minLength": 1,
+                                                                    "maxLength": 64,
+                                                                    "x-numeric": true
+                                                                  }
+                                                                }
+                                                              },
+                                                              {
+                                                                "type": "object",
+                                                                "additionalProperties": false,
+                                                                "required": [
+                                                                  "column",
+                                                                  "kind",
+                                                                  "op"
+                                                                ],
+                                                                "properties": {
+                                                                  "column": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 200,
+                                                                    "x-ref": "column"
+                                                                  },
+                                                                  "kind": {
+                                                                    "const": "date"
+                                                                  },
+                                                                  "op": {
+                                                                    "enum": [
+                                                                      "equals",
+                                                                      "notEquals",
+                                                                      "before",
+                                                                      "after",
+                                                                      "between",
+                                                                      "blank",
+                                                                      "notBlank"
+                                                                    ]
+                                                                  },
+                                                                  "value": {
+                                                                    "type": [
+                                                                      "string",
+                                                                      "number"
+                                                                    ],
+                                                                    "maxLength": 64
+                                                                  },
+                                                                  "valueTo": {
+                                                                    "type": [
+                                                                      "string",
+                                                                      "number"
+                                                                    ],
+                                                                    "maxLength": 64
+                                                                  }
+                                                                }
+                                                              },
+                                                              {
+                                                                "type": "object",
+                                                                "additionalProperties": false,
+                                                                "required": [
+                                                                  "column",
+                                                                  "kind",
+                                                                  "values"
+                                                                ],
+                                                                "properties": {
+                                                                  "column": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 200,
+                                                                    "x-ref": "column"
+                                                                  },
+                                                                  "kind": {
+                                                                    "const": "set"
+                                                                  },
+                                                                  "values": {
+                                                                    "type": "array",
+                                                                    "maxItems": 1000,
+                                                                    "items": {
+                                                                      "type": [
+                                                                        "string",
+                                                                        "number",
+                                                                        "boolean",
+                                                                        "null"
+                                                                      ],
+                                                                      "maxLength": 1000
+                                                                    }
+                                                                  }
+                                                                }
+                                                              },
+                                                              {
+                                                                "type": "object",
+                                                                "additionalProperties": false,
+                                                                "required": [
+                                                                  "column"
+                                                                ],
+                                                                "properties": {
+                                                                  "column": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 200,
+                                                                    "x-ref": "column"
+                                                                  },
+                                                                  "op": {
+                                                                    "enum": [
+                                                                      "contains",
+                                                                      "notContains",
+                                                                      "equals",
+                                                                      "notEquals",
+                                                                      "startsWith",
+                                                                      "endsWith",
+                                                                      "blank",
+                                                                      "notBlank",
+                                                                      "lt",
+                                                                      "lte",
+                                                                      "gt",
+                                                                      "gte",
+                                                                      "between",
+                                                                      "before",
+                                                                      "after"
+                                                                    ]
+                                                                  },
+                                                                  "value": {
+                                                                    "type": [
+                                                                      "string",
+                                                                      "number",
+                                                                      "boolean"
+                                                                    ],
+                                                                    "maxLength": 1000
+                                                                  },
+                                                                  "valueTo": {
+                                                                    "type": [
+                                                                      "string",
+                                                                      "number"
+                                                                    ],
+                                                                    "maxLength": 64
+                                                                  },
+                                                                  "caseSensitive": {
+                                                                    "type": "boolean"
+                                                                  },
+                                                                  "values": {
+                                                                    "type": "array",
+                                                                    "maxItems": 1000,
+                                                                    "items": {
+                                                                      "type": [
+                                                                        "string",
+                                                                        "number",
+                                                                        "boolean",
+                                                                        "null"
+                                                                      ],
+                                                                      "maxLength": 1000
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            ],
+                                                            "discriminator": {
+                                                              "propertyName": "kind"
+                                                            }
+                                                          }
+                                                        ],
+                                                        "discriminator": {
+                                                          "propertyName": "conditions"
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "oneOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "additionalProperties": false,
+                                                      "required": [
+                                                        "column",
+                                                        "kind",
+                                                        "op"
+                                                      ],
+                                                      "properties": {
+                                                        "column": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200,
+                                                          "x-ref": "column"
+                                                        },
+                                                        "kind": {
+                                                          "const": "text"
+                                                        },
+                                                        "op": {
+                                                          "enum": [
+                                                            "contains",
+                                                            "notContains",
+                                                            "equals",
+                                                            "notEquals",
+                                                            "startsWith",
+                                                            "endsWith",
+                                                            "blank",
+                                                            "notBlank"
+                                                          ]
+                                                        },
+                                                        "value": {
+                                                          "type": "string",
+                                                          "maxLength": 1000
+                                                        },
+                                                        "caseSensitive": {
+                                                          "type": "boolean"
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "type": "object",
+                                                      "additionalProperties": false,
+                                                      "required": [
+                                                        "column",
+                                                        "kind",
+                                                        "op"
+                                                      ],
+                                                      "properties": {
+                                                        "column": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200,
+                                                          "x-ref": "column"
+                                                        },
+                                                        "kind": {
+                                                          "const": "number"
+                                                        },
+                                                        "op": {
+                                                          "enum": [
+                                                            "equals",
+                                                            "notEquals",
+                                                            "lt",
+                                                            "lte",
+                                                            "gt",
+                                                            "gte",
+                                                            "between",
+                                                            "blank",
+                                                            "notBlank"
+                                                          ]
+                                                        },
+                                                        "value": {
+                                                          "type": [
+                                                            "number",
+                                                            "string"
+                                                          ],
+                                                          "minLength": 1,
+                                                          "maxLength": 64,
+                                                          "x-numeric": true
+                                                        },
+                                                        "valueTo": {
+                                                          "type": [
+                                                            "number",
+                                                            "string"
+                                                          ],
+                                                          "minLength": 1,
+                                                          "maxLength": 64,
+                                                          "x-numeric": true
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "type": "object",
+                                                      "additionalProperties": false,
+                                                      "required": [
+                                                        "column",
+                                                        "kind",
+                                                        "op"
+                                                      ],
+                                                      "properties": {
+                                                        "column": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200,
+                                                          "x-ref": "column"
+                                                        },
+                                                        "kind": {
+                                                          "const": "date"
+                                                        },
+                                                        "op": {
+                                                          "enum": [
+                                                            "equals",
+                                                            "notEquals",
+                                                            "before",
+                                                            "after",
+                                                            "between",
+                                                            "blank",
+                                                            "notBlank"
+                                                          ]
+                                                        },
+                                                        "value": {
+                                                          "type": [
+                                                            "string",
+                                                            "number"
+                                                          ],
+                                                          "maxLength": 64
+                                                        },
+                                                        "valueTo": {
+                                                          "type": [
+                                                            "string",
+                                                            "number"
+                                                          ],
+                                                          "maxLength": 64
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "type": "object",
+                                                      "additionalProperties": false,
+                                                      "required": [
+                                                        "column",
+                                                        "kind",
+                                                        "values"
+                                                      ],
+                                                      "properties": {
+                                                        "column": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200,
+                                                          "x-ref": "column"
+                                                        },
+                                                        "kind": {
+                                                          "const": "set"
+                                                        },
+                                                        "values": {
+                                                          "type": "array",
+                                                          "maxItems": 1000,
+                                                          "items": {
+                                                            "type": [
+                                                              "string",
+                                                              "number",
+                                                              "boolean",
+                                                              "null"
+                                                            ],
+                                                            "maxLength": 1000
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "type": "object",
+                                                      "additionalProperties": false,
+                                                      "required": [
+                                                        "column"
+                                                      ],
+                                                      "properties": {
+                                                        "column": {
+                                                          "type": "string",
+                                                          "minLength": 1,
+                                                          "maxLength": 200,
+                                                          "x-ref": "column"
+                                                        },
+                                                        "op": {
+                                                          "enum": [
+                                                            "contains",
+                                                            "notContains",
+                                                            "equals",
+                                                            "notEquals",
+                                                            "startsWith",
+                                                            "endsWith",
+                                                            "blank",
+                                                            "notBlank",
+                                                            "lt",
+                                                            "lte",
+                                                            "gt",
+                                                            "gte",
+                                                            "between",
+                                                            "before",
+                                                            "after"
+                                                          ]
+                                                        },
+                                                        "value": {
+                                                          "type": [
+                                                            "string",
+                                                            "number",
+                                                            "boolean"
+                                                          ],
+                                                          "maxLength": 1000
+                                                        },
+                                                        "valueTo": {
+                                                          "type": [
+                                                            "string",
+                                                            "number"
+                                                          ],
+                                                          "maxLength": 64
+                                                        },
+                                                        "caseSensitive": {
+                                                          "type": "boolean"
+                                                        },
+                                                        "values": {
+                                                          "type": "array",
+                                                          "maxItems": 1000,
+                                                          "items": {
+                                                            "type": [
+                                                              "string",
+                                                              "number",
+                                                              "boolean",
+                                                              "null"
+                                                            ],
+                                                            "maxLength": 1000
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  ],
+                                                  "discriminator": {
+                                                    "propertyName": "kind"
+                                                  }
+                                                }
+                                              ],
+                                              "discriminator": {
+                                                "propertyName": "conditions"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "column",
+                                              "kind",
+                                              "op"
+                                            ],
+                                            "properties": {
+                                              "column": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200,
+                                                "x-ref": "column"
+                                              },
+                                              "kind": {
+                                                "const": "text"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "contains",
+                                                  "notContains",
+                                                  "equals",
+                                                  "notEquals",
+                                                  "startsWith",
+                                                  "endsWith",
+                                                  "blank",
+                                                  "notBlank"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": "string",
+                                                "maxLength": 1000
+                                              },
+                                              "caseSensitive": {
+                                                "type": "boolean"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "column",
+                                              "kind",
+                                              "op"
+                                            ],
+                                            "properties": {
+                                              "column": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200,
+                                                "x-ref": "column"
+                                              },
+                                              "kind": {
+                                                "const": "number"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "equals",
+                                                  "notEquals",
+                                                  "lt",
+                                                  "lte",
+                                                  "gt",
+                                                  "gte",
+                                                  "between",
+                                                  "blank",
+                                                  "notBlank"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": [
+                                                  "number",
+                                                  "string"
+                                                ],
+                                                "minLength": 1,
+                                                "maxLength": 64,
+                                                "x-numeric": true
+                                              },
+                                              "valueTo": {
+                                                "type": [
+                                                  "number",
+                                                  "string"
+                                                ],
+                                                "minLength": 1,
+                                                "maxLength": 64,
+                                                "x-numeric": true
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "column",
+                                              "kind",
+                                              "op"
+                                            ],
+                                            "properties": {
+                                              "column": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200,
+                                                "x-ref": "column"
+                                              },
+                                              "kind": {
+                                                "const": "date"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "equals",
+                                                  "notEquals",
+                                                  "before",
+                                                  "after",
+                                                  "between",
+                                                  "blank",
+                                                  "notBlank"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": [
+                                                  "string",
+                                                  "number"
+                                                ],
+                                                "maxLength": 64
+                                              },
+                                              "valueTo": {
+                                                "type": [
+                                                  "string",
+                                                  "number"
+                                                ],
+                                                "maxLength": 64
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "column",
+                                              "kind",
+                                              "values"
+                                            ],
+                                            "properties": {
+                                              "column": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200,
+                                                "x-ref": "column"
+                                              },
+                                              "kind": {
+                                                "const": "set"
+                                              },
+                                              "values": {
+                                                "type": "array",
+                                                "maxItems": 1000,
+                                                "items": {
+                                                  "type": [
+                                                    "string",
+                                                    "number",
+                                                    "boolean",
+                                                    "null"
+                                                  ],
+                                                  "maxLength": 1000
+                                                }
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "column"
+                                            ],
+                                            "properties": {
+                                              "column": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200,
+                                                "x-ref": "column"
+                                              },
+                                              "op": {
+                                                "enum": [
+                                                  "contains",
+                                                  "notContains",
+                                                  "equals",
+                                                  "notEquals",
+                                                  "startsWith",
+                                                  "endsWith",
+                                                  "blank",
+                                                  "notBlank",
+                                                  "lt",
+                                                  "lte",
+                                                  "gt",
+                                                  "gte",
+                                                  "between",
+                                                  "before",
+                                                  "after"
+                                                ]
+                                              },
+                                              "value": {
+                                                "type": [
+                                                  "string",
+                                                  "number",
+                                                  "boolean"
+                                                ],
+                                                "maxLength": 1000
+                                              },
+                                              "valueTo": {
+                                                "type": [
+                                                  "string",
+                                                  "number"
+                                                ],
+                                                "maxLength": 64
+                                              },
+                                              "caseSensitive": {
+                                                "type": "boolean"
+                                              },
+                                              "values": {
+                                                "type": "array",
+                                                "maxItems": 1000,
+                                                "items": {
+                                                  "type": [
+                                                    "string",
+                                                    "number",
+                                                    "boolean",
+                                                    "null"
+                                                  ],
+                                                  "maxLength": 1000
+                                                }
+                                              }
+                                            }
+                                          }
+                                        ],
+                                        "discriminator": {
+                                          "propertyName": "kind"
+                                        }
+                                      }
+                                    ],
+                                    "discriminator": {
+                                      "propertyName": "conditions"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "column",
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "column": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-ref": "column"
+                                    },
+                                    "kind": {
+                                      "const": "text"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "contains",
+                                        "notContains",
+                                        "equals",
+                                        "notEquals",
+                                        "startsWith",
+                                        "endsWith",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "caseSensitive": {
+                                      "type": "boolean"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "column",
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "column": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-ref": "column"
+                                    },
+                                    "kind": {
+                                      "const": "number"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "equals",
+                                        "notEquals",
+                                        "lt",
+                                        "lte",
+                                        "gt",
+                                        "gte",
+                                        "between",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ],
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "x-numeric": true
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "number",
+                                        "string"
+                                      ],
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "x-numeric": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "column",
+                                    "kind",
+                                    "op"
+                                  ],
+                                  "properties": {
+                                    "column": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-ref": "column"
+                                    },
+                                    "kind": {
+                                      "const": "date"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "equals",
+                                        "notEquals",
+                                        "before",
+                                        "after",
+                                        "between",
+                                        "blank",
+                                        "notBlank"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "column",
+                                    "kind",
+                                    "values"
+                                  ],
+                                  "properties": {
+                                    "column": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-ref": "column"
+                                    },
+                                    "kind": {
+                                      "const": "set"
+                                    },
+                                    "values": {
+                                      "type": "array",
+                                      "maxItems": 1000,
+                                      "items": {
+                                        "type": [
+                                          "string",
+                                          "number",
+                                          "boolean",
+                                          "null"
+                                        ],
+                                        "maxLength": 1000
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "column"
+                                  ],
+                                  "properties": {
+                                    "column": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "x-ref": "column"
+                                    },
+                                    "op": {
+                                      "enum": [
+                                        "contains",
+                                        "notContains",
+                                        "equals",
+                                        "notEquals",
+                                        "startsWith",
+                                        "endsWith",
+                                        "blank",
+                                        "notBlank",
+                                        "lt",
+                                        "lte",
+                                        "gt",
+                                        "gte",
+                                        "between",
+                                        "before",
+                                        "after"
+                                      ]
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean"
+                                      ],
+                                      "maxLength": 1000
+                                    },
+                                    "valueTo": {
+                                      "type": [
+                                        "string",
+                                        "number"
+                                      ],
+                                      "maxLength": 64
+                                    },
+                                    "caseSensitive": {
+                                      "type": "boolean"
+                                    },
+                                    "values": {
+                                      "type": "array",
+                                      "maxItems": 1000,
+                                      "items": {
+                                        "type": [
+                                          "string",
+                                          "number",
+                                          "boolean",
+                                          "null"
+                                        ],
+                                        "maxLength": 1000
+                                      }
+                                    }
+                                  }
+                                }
+                              ],
+                              "discriminator": {
+                                "propertyName": "kind"
+                              }
+                            }
+                          ],
+                          "discriminator": {
+                            "propertyName": "conditions"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "kind",
+                          "op"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-ref": "column"
+                          },
+                          "kind": {
+                            "const": "text"
+                          },
+                          "op": {
+                            "enum": [
+                              "contains",
+                              "notContains",
+                              "equals",
+                              "notEquals",
+                              "startsWith",
+                              "endsWith",
+                              "blank",
+                              "notBlank"
+                            ]
+                          },
+                          "value": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "caseSensitive": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "kind",
+                          "op"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-ref": "column"
+                          },
+                          "kind": {
+                            "const": "number"
+                          },
+                          "op": {
+                            "enum": [
+                              "equals",
+                              "notEquals",
+                              "lt",
+                              "lte",
+                              "gt",
+                              "gte",
+                              "between",
+                              "blank",
+                              "notBlank"
+                            ]
+                          },
+                          "value": {
+                            "type": [
+                              "number",
+                              "string"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "x-numeric": true
+                          },
+                          "valueTo": {
+                            "type": [
+                              "number",
+                              "string"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "x-numeric": true
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "kind",
+                          "op"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-ref": "column"
+                          },
+                          "kind": {
+                            "const": "date"
+                          },
+                          "op": {
+                            "enum": [
+                              "equals",
+                              "notEquals",
+                              "before",
+                              "after",
+                              "between",
+                              "blank",
+                              "notBlank"
+                            ]
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 64
+                          },
+                          "valueTo": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 64
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "kind",
+                          "values"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-ref": "column"
+                          },
+                          "kind": {
+                            "const": "set"
+                          },
+                          "values": {
+                            "type": "array",
+                            "maxItems": 1000,
+                            "items": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
+                              ],
+                              "maxLength": 1000
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-ref": "column"
+                          },
+                          "op": {
+                            "enum": [
+                              "contains",
+                              "notContains",
+                              "equals",
+                              "notEquals",
+                              "startsWith",
+                              "endsWith",
+                              "blank",
+                              "notBlank",
+                              "lt",
+                              "lte",
+                              "gt",
+                              "gte",
+                              "between",
+                              "before",
+                              "after"
+                            ]
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ],
+                            "maxLength": 1000
+                          },
+                          "valueTo": {
+                            "type": [
+                              "string",
+                              "number"
+                            ],
+                            "maxLength": 64
+                          },
+                          "caseSensitive": {
+                            "type": "boolean"
+                          },
+                          "values": {
+                            "type": "array",
+                            "maxItems": 1000,
+                            "items": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
+                              ],
+                              "maxLength": 1000
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "discriminator": {
+                      "propertyName": "kind"
+                    }
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "conditions"
+                }
+              }
+            }
+          },
+          "x-maxObjects": 199
+        }
+      },
+      {
+        "name": "advancedFilterBar",
+        "attribute": "advanced-filter-bar",
+        "type": "boolean"
+      },
+      {
         "name": "aggregates",
         "attribute": null,
         "type": "Record<string, AeGridAggregate|null>",
@@ -1188,12 +2541,16 @@ export const componentCatalog = [
                       "number",
                       "date",
                       "boolean",
-                      "select"
+                      "select",
+                      "richSelect",
+                      "datetime",
+                      "time",
+                      "checkbox"
                     ]
                   },
                   "options": {
                     "type": "array",
-                    "maxItems": 200,
+                    "maxItems": 1000,
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
@@ -1213,9 +2570,110 @@ export const componentCatalog = [
                         "label": {
                           "type": "string",
                           "maxLength": 200
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "group": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "tone": {
+                          "enum": [
+                            "positive",
+                            "negative",
+                            "warning",
+                            "info",
+                            "muted"
+                          ]
                         }
                       }
                     }
+                  },
+                  "optionsFrom": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "field",
+                      "map"
+                    ],
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-keyPath": true
+                      },
+                      "map": {
+                        "type": "object",
+                        "maxProperties": 200,
+                        "propertyNames": {
+                          "maxLength": 200
+                        },
+                        "additionalProperties": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null",
+                              "object"
+                            ],
+                            "additionalProperties": false,
+                            "required": [
+                              "value"
+                            ],
+                            "properties": {
+                              "value": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
+                                ],
+                                "maxLength": 200
+                              },
+                              "label": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              "group": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "tone": {
+                                "enum": [
+                                  "positive",
+                                  "negative",
+                                  "warning",
+                                  "info",
+                                  "muted"
+                                ]
+                              }
+                            },
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "allowCustom": {
+                    "type": "boolean"
+                  },
+                  "spinner": {
+                    "type": "boolean"
+                  },
+                  "precision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15
                   },
                   "min": {
                     "type": [
@@ -1257,6 +2715,65 @@ export const componentCatalog = [
                   "patternMessage": {
                     "type": "string",
                     "maxLength": 200
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "select"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "options": {
+                      "type": "array",
+                      "maxItems": 200,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "value"
+                        ],
+                        "properties": {
+                          "value": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ],
+                            "maxLength": 200
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "group": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "tone": {
+                            "enum": [
+                              "positive",
+                              "negative",
+                              "warning",
+                              "info",
+                              "muted"
+                            ]
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               },
@@ -1699,7 +3216,538 @@ export const componentCatalog = [
               },
               "tooltip": {
                 "type": "boolean"
+              },
+              "formula": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-formula": true
+              },
+              "cell": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "text"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "link"
+                      },
+                      "hrefField": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-keyPath": true
+                      },
+                      "hrefTemplate": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      },
+                      "target": {
+                        "enum": [
+                          "_blank",
+                          "_self"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "badge"
+                      },
+                      "toneMap": {
+                        "type": "object",
+                        "maxProperties": 200,
+                        "propertyNames": {
+                          "maxLength": 200
+                        },
+                        "additionalProperties": {
+                          "enum": [
+                            "positive",
+                            "negative",
+                            "warning",
+                            "info",
+                            "muted"
+                          ]
+                        }
+                      },
+                      "tone": {
+                        "enum": [
+                          "positive",
+                          "negative",
+                          "warning",
+                          "info",
+                          "muted"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "progress"
+                      },
+                      "min": {
+                        "type": "number",
+                        "minimum": -1000000000000000,
+                        "maximum": 1000000000000000
+                      },
+                      "max": {
+                        "type": "number",
+                        "minimum": -1000000000000000,
+                        "maximum": 1000000000000000
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "rating"
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "image"
+                      },
+                      "srcField": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-keyPath": true
+                      },
+                      "altField": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-keyPath": true
+                      },
+                      "size": {
+                        "type": "number",
+                        "minimum": 12,
+                        "maximum": 96
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "sparkline"
+                      },
+                      "variant": {
+                        "enum": [
+                          "line",
+                          "bar",
+                          "area"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "button"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "action": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    }
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind"
+                }
               }
+            }
+          }
+        }
+      },
+      {
+        "name": "contextMenu",
+        "attribute": null,
+        "type": "boolean|AeGridContextMenu",
+        "schema": {
+          "type": [
+            "boolean",
+            "object"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "items": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "copy",
+                      "copyWithHeaders",
+                      "cut",
+                      "paste",
+                      "export",
+                      "exportCsv",
+                      "exportXlsx",
+                      "editCell",
+                      "clearCells",
+                      "fillDown",
+                      "fillRight",
+                      "commitEdits",
+                      "discardEdits",
+                      "selectAll",
+                      "showNote",
+                      "editNote",
+                      "deleteNote",
+                      "expand",
+                      "collapse",
+                      "expandAll",
+                      "collapseAll",
+                      "pin",
+                      "pinLeft",
+                      "pinRight",
+                      "unpin",
+                      "hideColumn",
+                      "autoSizeColumn",
+                      "sort",
+                      "sortAscending",
+                      "sortDescending",
+                      "clearSort",
+                      "filterByValue",
+                      "clearColumnFilter",
+                      "groupByColumn",
+                      "separator"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "icon": {
+                        "enum": [
+                          "open",
+                          "info",
+                          "star",
+                          "flag",
+                          "link",
+                          "delete"
+                        ]
+                      },
+                      "disabled": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "label",
+                      "items"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "icon": {
+                        "enum": [
+                          "open",
+                          "info",
+                          "star",
+                          "flag",
+                          "link",
+                          "delete"
+                        ]
+                      },
+                      "items": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "copy",
+                                "copyWithHeaders",
+                                "cut",
+                                "paste",
+                                "export",
+                                "exportCsv",
+                                "exportXlsx",
+                                "editCell",
+                                "clearCells",
+                                "fillDown",
+                                "fillRight",
+                                "commitEdits",
+                                "discardEdits",
+                                "selectAll",
+                                "showNote",
+                                "editNote",
+                                "deleteNote",
+                                "expand",
+                                "collapse",
+                                "expandAll",
+                                "collapseAll",
+                                "pin",
+                                "pinLeft",
+                                "pinRight",
+                                "unpin",
+                                "hideColumn",
+                                "autoSizeColumn",
+                                "sort",
+                                "sortAscending",
+                                "sortDescending",
+                                "clearSort",
+                                "filterByValue",
+                                "clearColumnFilter",
+                                "groupByColumn",
+                                "separator"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                "icon": {
+                                  "enum": [
+                                    "open",
+                                    "info",
+                                    "star",
+                                    "flag",
+                                    "link",
+                                    "delete"
+                                  ]
+                                },
+                                "disabled": {
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "label",
+                                "items"
+                              ],
+                              "properties": {
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                "icon": {
+                                  "enum": [
+                                    "open",
+                                    "info",
+                                    "star",
+                                    "flag",
+                                    "link",
+                                    "delete"
+                                  ]
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "maxItems": 100,
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "copy",
+                                          "copyWithHeaders",
+                                          "cut",
+                                          "paste",
+                                          "export",
+                                          "exportCsv",
+                                          "exportXlsx",
+                                          "editCell",
+                                          "clearCells",
+                                          "fillDown",
+                                          "fillRight",
+                                          "commitEdits",
+                                          "discardEdits",
+                                          "selectAll",
+                                          "showNote",
+                                          "editNote",
+                                          "deleteNote",
+                                          "expand",
+                                          "collapse",
+                                          "expandAll",
+                                          "collapseAll",
+                                          "pin",
+                                          "pinLeft",
+                                          "pinRight",
+                                          "unpin",
+                                          "hideColumn",
+                                          "autoSizeColumn",
+                                          "sort",
+                                          "sortAscending",
+                                          "sortDescending",
+                                          "clearSort",
+                                          "filterByValue",
+                                          "clearColumnFilter",
+                                          "groupByColumn",
+                                          "separator"
+                                        ]
+                                      },
+                                      {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "id",
+                                          "label"
+                                        ],
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 64
+                                          },
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          },
+                                          "icon": {
+                                            "enum": [
+                                              "open",
+                                              "info",
+                                              "star",
+                                              "flag",
+                                              "link",
+                                              "delete"
+                                            ]
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "discriminator": {
+                                      "propertyName": "items"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ],
+                          "discriminator": {
+                            "propertyName": "items"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "items"
+                }
+              },
+              "x-maxListItems": 100
             }
           }
         }
@@ -1826,6 +3874,11 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "editBatch",
+        "attribute": "edit-batch",
+        "type": "boolean"
+      },
+      {
         "name": "editMode",
         "attribute": "edit-mode",
         "type": "'request'|'apply'",
@@ -1840,6 +3893,11 @@ export const componentCatalog = [
         "name": "emptyValues",
         "attribute": "empty-values",
         "type": "'blank'|'sql'"
+      },
+      {
+        "name": "fillHandle",
+        "attribute": "fill-handle",
+        "type": "boolean"
       },
       {
         "name": "filterRow",
@@ -2180,6 +4238,50 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "find",
+        "attribute": null,
+        "type": "AeGridFind|null",
+        "schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "query"
+          ],
+          "properties": {
+            "query": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "matchCase": {
+              "type": "boolean"
+            },
+            "wholeCell": {
+              "type": "boolean"
+            },
+            "columns": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
+              }
+            },
+            "expandGroups": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      {
         "name": "grandTotal",
         "attribute": "grand-total",
         "type": "boolean",
@@ -2253,6 +4355,54 @@ export const componentCatalog = [
           "type": "string",
           "maxLength": 35,
           "x-intl": "locale"
+        }
+      },
+      {
+        "name": "notes",
+        "attribute": null,
+        "type": "AeGridNote[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rowId",
+              "columnId",
+              "text"
+            ],
+            "properties": {
+              "rowId": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "columnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "author": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "time": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 64
+              }
+            }
+          }
         }
       },
       {
@@ -2485,6 +4635,40 @@ export const componentCatalog = [
         "type": "boolean"
       },
       {
+        "name": "rowFilter",
+        "attribute": null,
+        "type": "AeGridRowFilter",
+        "schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "ids"
+          ],
+          "properties": {
+            "ids": {
+              "type": "array",
+              "maxItems": 10000,
+              "items": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              }
+            },
+            "mode": {
+              "enum": [
+                "include",
+                "exclude"
+              ]
+            }
+          }
+        }
+      },
+      {
         "name": "rowHeight",
         "attribute": "row-height",
         "type": "number",
@@ -2530,6 +4714,44 @@ export const componentCatalog = [
         "name": "selectionMode",
         "attribute": "selection-mode",
         "type": "'none'|'single'|'multiple'"
+      },
+      {
+        "name": "sideBar",
+        "attribute": "side-bar",
+        "type": "boolean | AeGridSideBar",
+        "schema": {
+          "type": [
+            "boolean",
+            "object"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "panels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": {
+                "enum": [
+                  "columns",
+                  "filters"
+                ]
+              }
+            },
+            "open": {
+              "enum": [
+                "columns",
+                "filters",
+                null
+              ]
+            },
+            "position": {
+              "enum": [
+                "start",
+                "end"
+              ]
+            }
+          }
+        }
       },
       {
         "name": "sort",
@@ -3370,12 +5592,1375 @@ export const componentCatalog = [
                 "maxLength": 200,
                 "x-ref": "column-group"
               }
+            },
+            "advancedFilter": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "conditions"
+              ],
+              "properties": {
+                "op": {
+                  "enum": [
+                    "and",
+                    "or"
+                  ]
+                },
+                "conditions": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "op",
+                          "conditions"
+                        ],
+                        "properties": {
+                          "op": {
+                            "enum": [
+                              "and",
+                              "or",
+                              "not"
+                            ]
+                          },
+                          "conditions": {
+                            "type": "array",
+                            "maxItems": 200,
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "op",
+                                    "conditions"
+                                  ],
+                                  "properties": {
+                                    "op": {
+                                      "enum": [
+                                        "and",
+                                        "or",
+                                        "not"
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "maxItems": 200,
+                                      "items": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "op",
+                                              "conditions"
+                                            ],
+                                            "properties": {
+                                              "op": {
+                                                "enum": [
+                                                  "and",
+                                                  "or",
+                                                  "not"
+                                                ]
+                                              },
+                                              "conditions": {
+                                                "type": "array",
+                                                "maxItems": 200,
+                                                "items": {
+                                                  "oneOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "additionalProperties": false,
+                                                      "required": [
+                                                        "op",
+                                                        "conditions"
+                                                      ],
+                                                      "properties": {
+                                                        "op": {
+                                                          "enum": [
+                                                            "and",
+                                                            "or",
+                                                            "not"
+                                                          ]
+                                                        },
+                                                        "conditions": {
+                                                          "type": "array",
+                                                          "maxItems": 200,
+                                                          "items": {
+                                                            "oneOf": [
+                                                              {
+                                                                "oneOf": [
+                                                                  {
+                                                                    "type": "object",
+                                                                    "additionalProperties": false,
+                                                                    "required": [
+                                                                      "column",
+                                                                      "kind",
+                                                                      "op"
+                                                                    ],
+                                                                    "properties": {
+                                                                      "column": {
+                                                                        "type": "string",
+                                                                        "minLength": 1,
+                                                                        "maxLength": 200,
+                                                                        "x-ref": "column"
+                                                                      },
+                                                                      "kind": {
+                                                                        "const": "text"
+                                                                      },
+                                                                      "op": {
+                                                                        "enum": [
+                                                                          "contains",
+                                                                          "notContains",
+                                                                          "equals",
+                                                                          "notEquals",
+                                                                          "startsWith",
+                                                                          "endsWith",
+                                                                          "blank",
+                                                                          "notBlank"
+                                                                        ]
+                                                                      },
+                                                                      "value": {
+                                                                        "type": "string",
+                                                                        "maxLength": 1000
+                                                                      },
+                                                                      "caseSensitive": {
+                                                                        "type": "boolean"
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "type": "object",
+                                                                    "additionalProperties": false,
+                                                                    "required": [
+                                                                      "column",
+                                                                      "kind",
+                                                                      "op"
+                                                                    ],
+                                                                    "properties": {
+                                                                      "column": {
+                                                                        "type": "string",
+                                                                        "minLength": 1,
+                                                                        "maxLength": 200,
+                                                                        "x-ref": "column"
+                                                                      },
+                                                                      "kind": {
+                                                                        "const": "number"
+                                                                      },
+                                                                      "op": {
+                                                                        "enum": [
+                                                                          "equals",
+                                                                          "notEquals",
+                                                                          "lt",
+                                                                          "lte",
+                                                                          "gt",
+                                                                          "gte",
+                                                                          "between",
+                                                                          "blank",
+                                                                          "notBlank"
+                                                                        ]
+                                                                      },
+                                                                      "value": {
+                                                                        "type": [
+                                                                          "number",
+                                                                          "string"
+                                                                        ],
+                                                                        "minLength": 1,
+                                                                        "maxLength": 64,
+                                                                        "x-numeric": true
+                                                                      },
+                                                                      "valueTo": {
+                                                                        "type": [
+                                                                          "number",
+                                                                          "string"
+                                                                        ],
+                                                                        "minLength": 1,
+                                                                        "maxLength": 64,
+                                                                        "x-numeric": true
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "type": "object",
+                                                                    "additionalProperties": false,
+                                                                    "required": [
+                                                                      "column",
+                                                                      "kind",
+                                                                      "op"
+                                                                    ],
+                                                                    "properties": {
+                                                                      "column": {
+                                                                        "type": "string",
+                                                                        "minLength": 1,
+                                                                        "maxLength": 200,
+                                                                        "x-ref": "column"
+                                                                      },
+                                                                      "kind": {
+                                                                        "const": "date"
+                                                                      },
+                                                                      "op": {
+                                                                        "enum": [
+                                                                          "equals",
+                                                                          "notEquals",
+                                                                          "before",
+                                                                          "after",
+                                                                          "between",
+                                                                          "blank",
+                                                                          "notBlank"
+                                                                        ]
+                                                                      },
+                                                                      "value": {
+                                                                        "type": [
+                                                                          "string",
+                                                                          "number"
+                                                                        ],
+                                                                        "maxLength": 64
+                                                                      },
+                                                                      "valueTo": {
+                                                                        "type": [
+                                                                          "string",
+                                                                          "number"
+                                                                        ],
+                                                                        "maxLength": 64
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "type": "object",
+                                                                    "additionalProperties": false,
+                                                                    "required": [
+                                                                      "column",
+                                                                      "kind",
+                                                                      "values"
+                                                                    ],
+                                                                    "properties": {
+                                                                      "column": {
+                                                                        "type": "string",
+                                                                        "minLength": 1,
+                                                                        "maxLength": 200,
+                                                                        "x-ref": "column"
+                                                                      },
+                                                                      "kind": {
+                                                                        "const": "set"
+                                                                      },
+                                                                      "values": {
+                                                                        "type": "array",
+                                                                        "maxItems": 1000,
+                                                                        "items": {
+                                                                          "type": [
+                                                                            "string",
+                                                                            "number",
+                                                                            "boolean",
+                                                                            "null"
+                                                                          ],
+                                                                          "maxLength": 1000
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "type": "object",
+                                                                    "additionalProperties": false,
+                                                                    "required": [
+                                                                      "column"
+                                                                    ],
+                                                                    "properties": {
+                                                                      "column": {
+                                                                        "type": "string",
+                                                                        "minLength": 1,
+                                                                        "maxLength": 200,
+                                                                        "x-ref": "column"
+                                                                      },
+                                                                      "op": {
+                                                                        "enum": [
+                                                                          "contains",
+                                                                          "notContains",
+                                                                          "equals",
+                                                                          "notEquals",
+                                                                          "startsWith",
+                                                                          "endsWith",
+                                                                          "blank",
+                                                                          "notBlank",
+                                                                          "lt",
+                                                                          "lte",
+                                                                          "gt",
+                                                                          "gte",
+                                                                          "between",
+                                                                          "before",
+                                                                          "after"
+                                                                        ]
+                                                                      },
+                                                                      "value": {
+                                                                        "type": [
+                                                                          "string",
+                                                                          "number",
+                                                                          "boolean"
+                                                                        ],
+                                                                        "maxLength": 1000
+                                                                      },
+                                                                      "valueTo": {
+                                                                        "type": [
+                                                                          "string",
+                                                                          "number"
+                                                                        ],
+                                                                        "maxLength": 64
+                                                                      },
+                                                                      "caseSensitive": {
+                                                                        "type": "boolean"
+                                                                      },
+                                                                      "values": {
+                                                                        "type": "array",
+                                                                        "maxItems": 1000,
+                                                                        "items": {
+                                                                          "type": [
+                                                                            "string",
+                                                                            "number",
+                                                                            "boolean",
+                                                                            "null"
+                                                                          ],
+                                                                          "maxLength": 1000
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                ],
+                                                                "discriminator": {
+                                                                  "propertyName": "kind"
+                                                                }
+                                                              }
+                                                            ],
+                                                            "discriminator": {
+                                                              "propertyName": "conditions"
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "oneOf": [
+                                                        {
+                                                          "type": "object",
+                                                          "additionalProperties": false,
+                                                          "required": [
+                                                            "column",
+                                                            "kind",
+                                                            "op"
+                                                          ],
+                                                          "properties": {
+                                                            "column": {
+                                                              "type": "string",
+                                                              "minLength": 1,
+                                                              "maxLength": 200,
+                                                              "x-ref": "column"
+                                                            },
+                                                            "kind": {
+                                                              "const": "text"
+                                                            },
+                                                            "op": {
+                                                              "enum": [
+                                                                "contains",
+                                                                "notContains",
+                                                                "equals",
+                                                                "notEquals",
+                                                                "startsWith",
+                                                                "endsWith",
+                                                                "blank",
+                                                                "notBlank"
+                                                              ]
+                                                            },
+                                                            "value": {
+                                                              "type": "string",
+                                                              "maxLength": 1000
+                                                            },
+                                                            "caseSensitive": {
+                                                              "type": "boolean"
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "type": "object",
+                                                          "additionalProperties": false,
+                                                          "required": [
+                                                            "column",
+                                                            "kind",
+                                                            "op"
+                                                          ],
+                                                          "properties": {
+                                                            "column": {
+                                                              "type": "string",
+                                                              "minLength": 1,
+                                                              "maxLength": 200,
+                                                              "x-ref": "column"
+                                                            },
+                                                            "kind": {
+                                                              "const": "number"
+                                                            },
+                                                            "op": {
+                                                              "enum": [
+                                                                "equals",
+                                                                "notEquals",
+                                                                "lt",
+                                                                "lte",
+                                                                "gt",
+                                                                "gte",
+                                                                "between",
+                                                                "blank",
+                                                                "notBlank"
+                                                              ]
+                                                            },
+                                                            "value": {
+                                                              "type": [
+                                                                "number",
+                                                                "string"
+                                                              ],
+                                                              "minLength": 1,
+                                                              "maxLength": 64,
+                                                              "x-numeric": true
+                                                            },
+                                                            "valueTo": {
+                                                              "type": [
+                                                                "number",
+                                                                "string"
+                                                              ],
+                                                              "minLength": 1,
+                                                              "maxLength": 64,
+                                                              "x-numeric": true
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "type": "object",
+                                                          "additionalProperties": false,
+                                                          "required": [
+                                                            "column",
+                                                            "kind",
+                                                            "op"
+                                                          ],
+                                                          "properties": {
+                                                            "column": {
+                                                              "type": "string",
+                                                              "minLength": 1,
+                                                              "maxLength": 200,
+                                                              "x-ref": "column"
+                                                            },
+                                                            "kind": {
+                                                              "const": "date"
+                                                            },
+                                                            "op": {
+                                                              "enum": [
+                                                                "equals",
+                                                                "notEquals",
+                                                                "before",
+                                                                "after",
+                                                                "between",
+                                                                "blank",
+                                                                "notBlank"
+                                                              ]
+                                                            },
+                                                            "value": {
+                                                              "type": [
+                                                                "string",
+                                                                "number"
+                                                              ],
+                                                              "maxLength": 64
+                                                            },
+                                                            "valueTo": {
+                                                              "type": [
+                                                                "string",
+                                                                "number"
+                                                              ],
+                                                              "maxLength": 64
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "type": "object",
+                                                          "additionalProperties": false,
+                                                          "required": [
+                                                            "column",
+                                                            "kind",
+                                                            "values"
+                                                          ],
+                                                          "properties": {
+                                                            "column": {
+                                                              "type": "string",
+                                                              "minLength": 1,
+                                                              "maxLength": 200,
+                                                              "x-ref": "column"
+                                                            },
+                                                            "kind": {
+                                                              "const": "set"
+                                                            },
+                                                            "values": {
+                                                              "type": "array",
+                                                              "maxItems": 1000,
+                                                              "items": {
+                                                                "type": [
+                                                                  "string",
+                                                                  "number",
+                                                                  "boolean",
+                                                                  "null"
+                                                                ],
+                                                                "maxLength": 1000
+                                                              }
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "type": "object",
+                                                          "additionalProperties": false,
+                                                          "required": [
+                                                            "column"
+                                                          ],
+                                                          "properties": {
+                                                            "column": {
+                                                              "type": "string",
+                                                              "minLength": 1,
+                                                              "maxLength": 200,
+                                                              "x-ref": "column"
+                                                            },
+                                                            "op": {
+                                                              "enum": [
+                                                                "contains",
+                                                                "notContains",
+                                                                "equals",
+                                                                "notEquals",
+                                                                "startsWith",
+                                                                "endsWith",
+                                                                "blank",
+                                                                "notBlank",
+                                                                "lt",
+                                                                "lte",
+                                                                "gt",
+                                                                "gte",
+                                                                "between",
+                                                                "before",
+                                                                "after"
+                                                              ]
+                                                            },
+                                                            "value": {
+                                                              "type": [
+                                                                "string",
+                                                                "number",
+                                                                "boolean"
+                                                              ],
+                                                              "maxLength": 1000
+                                                            },
+                                                            "valueTo": {
+                                                              "type": [
+                                                                "string",
+                                                                "number"
+                                                              ],
+                                                              "maxLength": 64
+                                                            },
+                                                            "caseSensitive": {
+                                                              "type": "boolean"
+                                                            },
+                                                            "values": {
+                                                              "type": "array",
+                                                              "maxItems": 1000,
+                                                              "items": {
+                                                                "type": [
+                                                                  "string",
+                                                                  "number",
+                                                                  "boolean",
+                                                                  "null"
+                                                                ],
+                                                                "maxLength": 1000
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      ],
+                                                      "discriminator": {
+                                                        "propertyName": "kind"
+                                                      }
+                                                    }
+                                                  ],
+                                                  "discriminator": {
+                                                    "propertyName": "conditions"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "oneOf": [
+                                              {
+                                                "type": "object",
+                                                "additionalProperties": false,
+                                                "required": [
+                                                  "column",
+                                                  "kind",
+                                                  "op"
+                                                ],
+                                                "properties": {
+                                                  "column": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 200,
+                                                    "x-ref": "column"
+                                                  },
+                                                  "kind": {
+                                                    "const": "text"
+                                                  },
+                                                  "op": {
+                                                    "enum": [
+                                                      "contains",
+                                                      "notContains",
+                                                      "equals",
+                                                      "notEquals",
+                                                      "startsWith",
+                                                      "endsWith",
+                                                      "blank",
+                                                      "notBlank"
+                                                    ]
+                                                  },
+                                                  "value": {
+                                                    "type": "string",
+                                                    "maxLength": 1000
+                                                  },
+                                                  "caseSensitive": {
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "type": "object",
+                                                "additionalProperties": false,
+                                                "required": [
+                                                  "column",
+                                                  "kind",
+                                                  "op"
+                                                ],
+                                                "properties": {
+                                                  "column": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 200,
+                                                    "x-ref": "column"
+                                                  },
+                                                  "kind": {
+                                                    "const": "number"
+                                                  },
+                                                  "op": {
+                                                    "enum": [
+                                                      "equals",
+                                                      "notEquals",
+                                                      "lt",
+                                                      "lte",
+                                                      "gt",
+                                                      "gte",
+                                                      "between",
+                                                      "blank",
+                                                      "notBlank"
+                                                    ]
+                                                  },
+                                                  "value": {
+                                                    "type": [
+                                                      "number",
+                                                      "string"
+                                                    ],
+                                                    "minLength": 1,
+                                                    "maxLength": 64,
+                                                    "x-numeric": true
+                                                  },
+                                                  "valueTo": {
+                                                    "type": [
+                                                      "number",
+                                                      "string"
+                                                    ],
+                                                    "minLength": 1,
+                                                    "maxLength": 64,
+                                                    "x-numeric": true
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "type": "object",
+                                                "additionalProperties": false,
+                                                "required": [
+                                                  "column",
+                                                  "kind",
+                                                  "op"
+                                                ],
+                                                "properties": {
+                                                  "column": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 200,
+                                                    "x-ref": "column"
+                                                  },
+                                                  "kind": {
+                                                    "const": "date"
+                                                  },
+                                                  "op": {
+                                                    "enum": [
+                                                      "equals",
+                                                      "notEquals",
+                                                      "before",
+                                                      "after",
+                                                      "between",
+                                                      "blank",
+                                                      "notBlank"
+                                                    ]
+                                                  },
+                                                  "value": {
+                                                    "type": [
+                                                      "string",
+                                                      "number"
+                                                    ],
+                                                    "maxLength": 64
+                                                  },
+                                                  "valueTo": {
+                                                    "type": [
+                                                      "string",
+                                                      "number"
+                                                    ],
+                                                    "maxLength": 64
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "type": "object",
+                                                "additionalProperties": false,
+                                                "required": [
+                                                  "column",
+                                                  "kind",
+                                                  "values"
+                                                ],
+                                                "properties": {
+                                                  "column": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 200,
+                                                    "x-ref": "column"
+                                                  },
+                                                  "kind": {
+                                                    "const": "set"
+                                                  },
+                                                  "values": {
+                                                    "type": "array",
+                                                    "maxItems": 1000,
+                                                    "items": {
+                                                      "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean",
+                                                        "null"
+                                                      ],
+                                                      "maxLength": 1000
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "type": "object",
+                                                "additionalProperties": false,
+                                                "required": [
+                                                  "column"
+                                                ],
+                                                "properties": {
+                                                  "column": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 200,
+                                                    "x-ref": "column"
+                                                  },
+                                                  "op": {
+                                                    "enum": [
+                                                      "contains",
+                                                      "notContains",
+                                                      "equals",
+                                                      "notEquals",
+                                                      "startsWith",
+                                                      "endsWith",
+                                                      "blank",
+                                                      "notBlank",
+                                                      "lt",
+                                                      "lte",
+                                                      "gt",
+                                                      "gte",
+                                                      "between",
+                                                      "before",
+                                                      "after"
+                                                    ]
+                                                  },
+                                                  "value": {
+                                                    "type": [
+                                                      "string",
+                                                      "number",
+                                                      "boolean"
+                                                    ],
+                                                    "maxLength": 1000
+                                                  },
+                                                  "valueTo": {
+                                                    "type": [
+                                                      "string",
+                                                      "number"
+                                                    ],
+                                                    "maxLength": 64
+                                                  },
+                                                  "caseSensitive": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "values": {
+                                                    "type": "array",
+                                                    "maxItems": 1000,
+                                                    "items": {
+                                                      "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean",
+                                                        "null"
+                                                      ],
+                                                      "maxLength": 1000
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            ],
+                                            "discriminator": {
+                                              "propertyName": "kind"
+                                            }
+                                          }
+                                        ],
+                                        "discriminator": {
+                                          "propertyName": "conditions"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "column",
+                                        "kind",
+                                        "op"
+                                      ],
+                                      "properties": {
+                                        "column": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        },
+                                        "kind": {
+                                          "const": "text"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "contains",
+                                            "notContains",
+                                            "equals",
+                                            "notEquals",
+                                            "startsWith",
+                                            "endsWith",
+                                            "blank",
+                                            "notBlank"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": "string",
+                                          "maxLength": 1000
+                                        },
+                                        "caseSensitive": {
+                                          "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "column",
+                                        "kind",
+                                        "op"
+                                      ],
+                                      "properties": {
+                                        "column": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        },
+                                        "kind": {
+                                          "const": "number"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "equals",
+                                            "notEquals",
+                                            "lt",
+                                            "lte",
+                                            "gt",
+                                            "gte",
+                                            "between",
+                                            "blank",
+                                            "notBlank"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": [
+                                            "number",
+                                            "string"
+                                          ],
+                                          "minLength": 1,
+                                          "maxLength": 64,
+                                          "x-numeric": true
+                                        },
+                                        "valueTo": {
+                                          "type": [
+                                            "number",
+                                            "string"
+                                          ],
+                                          "minLength": 1,
+                                          "maxLength": 64,
+                                          "x-numeric": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "column",
+                                        "kind",
+                                        "op"
+                                      ],
+                                      "properties": {
+                                        "column": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        },
+                                        "kind": {
+                                          "const": "date"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "equals",
+                                            "notEquals",
+                                            "before",
+                                            "after",
+                                            "between",
+                                            "blank",
+                                            "notBlank"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": [
+                                            "string",
+                                            "number"
+                                          ],
+                                          "maxLength": 64
+                                        },
+                                        "valueTo": {
+                                          "type": [
+                                            "string",
+                                            "number"
+                                          ],
+                                          "maxLength": 64
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "column",
+                                        "kind",
+                                        "values"
+                                      ],
+                                      "properties": {
+                                        "column": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        },
+                                        "kind": {
+                                          "const": "set"
+                                        },
+                                        "values": {
+                                          "type": "array",
+                                          "maxItems": 1000,
+                                          "items": {
+                                            "type": [
+                                              "string",
+                                              "number",
+                                              "boolean",
+                                              "null"
+                                            ],
+                                            "maxLength": 1000
+                                          }
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "column"
+                                      ],
+                                      "properties": {
+                                        "column": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        },
+                                        "op": {
+                                          "enum": [
+                                            "contains",
+                                            "notContains",
+                                            "equals",
+                                            "notEquals",
+                                            "startsWith",
+                                            "endsWith",
+                                            "blank",
+                                            "notBlank",
+                                            "lt",
+                                            "lte",
+                                            "gt",
+                                            "gte",
+                                            "between",
+                                            "before",
+                                            "after"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": [
+                                            "string",
+                                            "number",
+                                            "boolean"
+                                          ],
+                                          "maxLength": 1000
+                                        },
+                                        "valueTo": {
+                                          "type": [
+                                            "string",
+                                            "number"
+                                          ],
+                                          "maxLength": 64
+                                        },
+                                        "caseSensitive": {
+                                          "type": "boolean"
+                                        },
+                                        "values": {
+                                          "type": "array",
+                                          "maxItems": 1000,
+                                          "items": {
+                                            "type": [
+                                              "string",
+                                              "number",
+                                              "boolean",
+                                              "null"
+                                            ],
+                                            "maxLength": 1000
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "discriminator": {
+                                    "propertyName": "kind"
+                                  }
+                                }
+                              ],
+                              "discriminator": {
+                                "propertyName": "conditions"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "column",
+                              "kind",
+                              "op"
+                            ],
+                            "properties": {
+                              "column": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-ref": "column"
+                              },
+                              "kind": {
+                                "const": "text"
+                              },
+                              "op": {
+                                "enum": [
+                                  "contains",
+                                  "notContains",
+                                  "equals",
+                                  "notEquals",
+                                  "startsWith",
+                                  "endsWith",
+                                  "blank",
+                                  "notBlank"
+                                ]
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "caseSensitive": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "column",
+                              "kind",
+                              "op"
+                            ],
+                            "properties": {
+                              "column": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-ref": "column"
+                              },
+                              "kind": {
+                                "const": "number"
+                              },
+                              "op": {
+                                "enum": [
+                                  "equals",
+                                  "notEquals",
+                                  "lt",
+                                  "lte",
+                                  "gt",
+                                  "gte",
+                                  "between",
+                                  "blank",
+                                  "notBlank"
+                                ]
+                              },
+                              "value": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ],
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "x-numeric": true
+                              },
+                              "valueTo": {
+                                "type": [
+                                  "number",
+                                  "string"
+                                ],
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "x-numeric": true
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "column",
+                              "kind",
+                              "op"
+                            ],
+                            "properties": {
+                              "column": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-ref": "column"
+                              },
+                              "kind": {
+                                "const": "date"
+                              },
+                              "op": {
+                                "enum": [
+                                  "equals",
+                                  "notEquals",
+                                  "before",
+                                  "after",
+                                  "between",
+                                  "blank",
+                                  "notBlank"
+                                ]
+                              },
+                              "value": {
+                                "type": [
+                                  "string",
+                                  "number"
+                                ],
+                                "maxLength": 64
+                              },
+                              "valueTo": {
+                                "type": [
+                                  "string",
+                                  "number"
+                                ],
+                                "maxLength": 64
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "column",
+                              "kind",
+                              "values"
+                            ],
+                            "properties": {
+                              "column": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-ref": "column"
+                              },
+                              "kind": {
+                                "const": "set"
+                              },
+                              "values": {
+                                "type": "array",
+                                "maxItems": 1000,
+                                "items": {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null"
+                                  ],
+                                  "maxLength": 1000
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "column"
+                            ],
+                            "properties": {
+                              "column": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "x-ref": "column"
+                              },
+                              "op": {
+                                "enum": [
+                                  "contains",
+                                  "notContains",
+                                  "equals",
+                                  "notEquals",
+                                  "startsWith",
+                                  "endsWith",
+                                  "blank",
+                                  "notBlank",
+                                  "lt",
+                                  "lte",
+                                  "gt",
+                                  "gte",
+                                  "between",
+                                  "before",
+                                  "after"
+                                ]
+                              },
+                              "value": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean"
+                                ],
+                                "maxLength": 1000
+                              },
+                              "valueTo": {
+                                "type": [
+                                  "string",
+                                  "number"
+                                ],
+                                "maxLength": 64
+                              },
+                              "caseSensitive": {
+                                "type": "boolean"
+                              },
+                              "values": {
+                                "type": "array",
+                                "maxItems": 1000,
+                                "items": {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null"
+                                  ],
+                                  "maxLength": 1000
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "discriminator": {
+                          "propertyName": "kind"
+                        }
+                      }
+                    ],
+                    "discriminator": {
+                      "propertyName": "conditions"
+                    }
+                  }
+                }
+              },
+              "x-maxObjects": 199
+            },
+            "sideBar": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "open": {
+                  "enum": [
+                    "columns",
+                    "filters",
+                    null
+                  ]
+                }
+              }
             }
           }
         }
       }
     ],
     "events": [
+      {
+        "name": "ae-grid-aggregate-change",
+        "type": "CustomEvent<AeGridAggregateChangeEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-cell-action",
+        "type": "CustomEvent<AeGridCellActionEventDetail>",
+        "detail": "bounded-json"
+      },
       {
         "name": "ae-grid-cell-click",
         "type": "CustomEvent<AeGridCellClickEventDetail>",
@@ -3417,6 +7002,11 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-context-menu-action",
+        "type": "CustomEvent<AeGridContextMenuActionEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-copy",
         "type": "CustomEvent<AeGridCopyEventDetail>",
         "detail": "bounded-json"
@@ -3432,6 +7022,11 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-edits-commit",
+        "type": "CustomEvent<AeGridEditsCommitEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-expand",
         "type": "CustomEvent<AeGridExpandEventDetail>",
         "detail": "bounded-json"
@@ -3442,8 +7037,23 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-fill",
+        "type": "CustomEvent<AeGridFillEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-filter",
         "type": "CustomEvent<AeGridFilterEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-find",
+        "type": "CustomEvent<AeGridFindEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-formula-issues",
+        "type": "CustomEvent<AeGridFormulaIssuesEventDetail>",
         "detail": "bounded-json"
       },
       {
@@ -3452,8 +7062,18 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-note-change",
+        "type": "CustomEvent<AeGridNoteChangeEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-paste",
         "type": "CustomEvent<AeGridPasteEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-pending-change",
+        "type": "CustomEvent<AeGridPendingChangeEventDetail>",
         "detail": "bounded-json"
       },
       {
@@ -3564,6 +7184,13 @@ export const componentCatalog = [
         ]
       },
       {
+        "property": "view",
+        "key": "advancedFilter",
+        "with": [
+          "advancedFilter"
+        ]
+      },
+      {
         "property": "pivot",
         "with": [
           "group",
@@ -3602,6 +7229,8 @@ export const componentCatalog = [
       "view",
       "aggregates",
       "filters",
+      "advancedFilter",
+      "rowFilter",
       "grandTotal",
       "group",
       "pivot",
@@ -3609,11 +7238,47 @@ export const componentCatalog = [
       "sort",
       "pinnedRows",
       "selectedRowIds",
-      "ranges"
+      "ranges",
+      "notes",
+      "find"
     ],
     "hostOnly": {
       "remote": "Server-side rows need code in the page that answers the grid's row requests; a document is data and inlines its rows in `data`.",
-      "messages": "The texts of the grid's own controls and announcements belong to the application, not to a model."
+      "messages": "The texts of the grid's own controls and announcements belong to the application, not to a model.",
+      "allowCustomCells": "It lets columns run cell renderers registered in code; a document is data and has the built-in cell kinds."
+    },
+    "columnRules": {
+      "columns": "columns",
+      "rows": [
+        "data"
+      ],
+      "rowObjects": {
+        "pinnedRows": [
+          "top",
+          "bottom"
+        ]
+      },
+      "formulas": {
+        "key": "formula",
+        "maxColumns": 64,
+        "maxDepth": 16,
+        "maxWork": 100000000
+      },
+      "addresses": [
+        {
+          "property": "cell",
+          "kind": "link",
+          "field": "hrefField",
+          "template": "hrefTemplate",
+          "accepts": "link"
+        },
+        {
+          "property": "cell",
+          "kind": "image",
+          "field": "srcField",
+          "accepts": "inline-image"
+        }
+      ]
     }
   },
   {
