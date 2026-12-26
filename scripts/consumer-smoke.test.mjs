@@ -427,6 +427,105 @@ test('DataTable column and global filters compose through the public interface',
     .toEqual({ globalFilter: 'ada', filterState: [{ id: 'team', value: 'platform' }] });
 });
 
+const pagingHelpers = `
+  import '@aetherui-kit/datatable';
+  window.rows = (count) =>
+    Array.from({length: count}, (_, index) => ({id: 'r' + (index + 1), name: 'Row ' + (index + 1)}));
+  window.columns = [{id: 'name', field: 'name', header: 'Name'}];
+`;
+
+test('DataTable renders every row while pagination is off', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.data = window.rows(25);
+    table.columns = window.columns;
+    table.filterable = false;
+    document.querySelector('#surface').append(table);
+  `,
+  );
+  const table = page.locator('ae-datatable');
+  await expect(page.locator('ae-datatable-row')).toHaveCount(25);
+  await expect(page.locator('ae-datatable-cell').last()).toHaveText('Row 25');
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+  await table.evaluate((element) => (element.paginated = true));
+  await expect(page.locator('ae-datatable-row')).toHaveCount(10);
+  await expect(table.getByText('Page 1 of 3', { exact: true })).toBeVisible();
+  await table.evaluate((element) => (element.paginated = false));
+  await expect(page.locator('ae-datatable-row')).toHaveCount(25);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+});
+
+test('DataTable honours a page size set before its data', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.id = 'by-property';
+    table.paginated = true;
+    table.pageSize = 4;
+    table.filterable = false;
+    document.querySelector('#surface').append(table);
+  `,
+    1,
+    '<main id="surface"><ae-datatable id="by-attribute" paginated page-size="5"></ae-datatable></main>',
+  );
+  for (const [id, size, pages] of [
+    ['by-attribute', 5, 3],
+    ['by-property', 4, 3],
+  ]) {
+    const table = page.locator(`#${id}`);
+    await expect(table).toHaveJSProperty('pageSize', size);
+    await table.evaluate(async (element) => {
+      await element.updateComplete;
+      element.columns = window.columns;
+      element.data = window.rows(12);
+    });
+    await expect(table.locator('ae-datatable-row')).toHaveCount(size);
+    await expect(table.getByText(`Page 1 of ${pages}`, { exact: true })).toBeVisible();
+    await expect(table.getByText(`Showing 1-${size} of 12 items`, { exact: true })).toBeVisible();
+  }
+});
+
+test('DataTable keeps its page size and a valid page when data is re-assigned', async (t) => {
+  const page = await consumer(
+    t,
+    `${pagingHelpers}
+    const table = document.createElement('ae-datatable');
+    table.data = window.rows(12);
+    table.columns = window.columns;
+    table.paginated = true;
+    table.pageSize = 5;
+    document.querySelector('#surface').append(table);
+  `,
+  );
+  const table = page.locator('ae-datatable');
+  const rows = page.locator('ae-datatable-row');
+  const cells = page.locator('ae-datatable-cell');
+  await expect(rows).toHaveCount(5);
+  await page.getByRole('button', { name: 'Last', exact: true }).click();
+  await expect(cells).toHaveText(['Row 11', 'Row 12']);
+  await table.evaluate((element) => (element.data = window.rows(23)));
+  await expect(table.getByText('Page 3 of 5', { exact: true })).toBeVisible();
+  await expect(cells).toHaveText(['Row 11', 'Row 12', 'Row 13', 'Row 14', 'Row 15']);
+  await table.evaluate((element) => (element.data = window.rows(7)));
+  await expect(table.getByText('Page 2 of 2', { exact: true })).toBeVisible();
+  await expect(cells).toHaveText(['Row 6', 'Row 7']);
+  await table.evaluate((element) => (element.pageSize = 4));
+  await expect(table.getByText('Page 1 of 2', { exact: true })).toBeVisible();
+  await expect(cells).toHaveText(['Row 1', 'Row 2', 'Row 3', 'Row 4']);
+  await table.evaluate((element) => element.setAttribute('page-size', '3'));
+  await expect(table.getByText('Page 1 of 3', { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Last', exact: true }).click();
+  await expect(cells).toHaveText(['Row 7']);
+  await page.getByRole('textbox', { name: 'Search rows' }).fill('Row 2');
+  await expect(cells).toHaveText(['Row 2']);
+  await expect(table.getByText('Page 1 of 1', { exact: true })).toBeVisible();
+  await expect(table.getByText('Showing 1-1 of 1 items', { exact: true })).toBeVisible();
+});
+
 test('toast subpath exports helpers and registers its element in a production bundle', async (t) => {
   const page = await consumer(
     t,

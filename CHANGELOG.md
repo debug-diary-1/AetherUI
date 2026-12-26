@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `ae-datatable` keeps its current page when `data` or `columns` is re-assigned and moves to the last remaining page when that page no longer exists, including after filtering. It used to return to the first page.
+- `@aetherui-kit/datatable` no longer lists the `virtualization` keyword, and its README no longer describes server-side data processing or `striped` and `bordered` attributes, none of which exist. `ColumnDef.frozen` is marked deprecated because it was never implemented.
+
+### Fixed
+- `ae-datatable` renders every row when `paginated` is off. It used to show only the first 10 rows with no page controls to reach the rest.
+- `ae-datatable` honours `page-size` when it is set before `data`, and keeps it when `data` is re-assigned instead of returning to 10.
+- The `ae-datatable` page footer follows filtering and page size changes instead of showing the counts from the last data assignment.
+
 ## [0.4.1] - 2026-12-17
 
 Releases `@aetherui-kit/core`, `@aetherui-kit/agent`, and `@aetherui-kit/mcp` at 0.4.1; `@aetherui-kit/accordion`, `@aetherui-kit/tokens`, and `@aetherui-kit/datatable` are unchanged at their published versions.

@@ -1,12 +1,11 @@
 {
   "name": "@aetherui-kit/datatable",
   "version": "0.1.0",
-  "description": "DataTable component for AetherUI with sorting, filtering, pagination, and row selection",
+  "description": "Client-side DataTable web component for AetherUI with sorting, filtering, pagination, row selection, and column resizing",
   "keywords": [
     "aetherui",
     "datatable",
     "lit",
-    "virtualization",
     "web-components"
   ],
   "homepage": "https://github.com/debug-diary-1/AetherUI#readme",

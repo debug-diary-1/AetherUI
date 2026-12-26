@@ -17,6 +17,7 @@ export class DataTableController<T> implements ReactiveController {
   private _host: ReactiveControllerHost;
   private _data: T[] = [];
   private _processedData: T[] = [];
+  private _paginated = false;
 
   // Core managers
   private _columnManager: ColumnManager<T>;
@@ -51,13 +52,15 @@ export class DataTableController<T> implements ReactiveController {
     this._sortManager.initialize();
     this._filterManager.initialize();
     this._selectionManager.initialize();
-    this._paginationManager.initialize(data.length);
+    // Page size and current page belong to the table rather than to one data
+    // assignment, so they are kept; processData clamps the page to the new data.
 
     this.processData();
   }
 
   /**
-   * Process the data with current sorting, filtering, and pagination
+   * Process the data with current sorting, filtering, and pagination.
+   * Rows are sliced into a page only while pagination is enabled.
    */
   private processData(): void {
     let result = [...this._data];
@@ -71,10 +74,16 @@ export class DataTableController<T> implements ReactiveController {
     // Update pagination with new data length
     this._paginationManager.updateTotalItems(result.length);
 
+    // Keep the current page inside the pages that exist for this row count
+    const { page, pageSize, totalPages } = this._paginationManager.getPaginationState();
+    const currentPage = Math.min(Math.max(1, Math.trunc(page) || 1), totalPages);
+    if (currentPage !== page) {
+      this._paginationManager.setPage(currentPage);
+    }
+
     // Get current page data
-    const { page, pageSize } = this._paginationManager.getPaginationState();
-    if (pageSize > 0) {
-      const start = (page - 1) * pageSize;
+    if (this._paginated && pageSize > 0) {
+      const start = (currentPage - 1) * pageSize;
       result = result.slice(start, start + pageSize);
     }
 
@@ -289,6 +298,15 @@ export class DataTableController<T> implements ReactiveController {
   }
 
   /**
+   * Enable or disable pagination. While disabled every processed row is returned.
+   */
+  setPaginationEnabled(enabled: boolean): void {
+    if (this._paginated === enabled) return;
+    this._paginated = enabled;
+    this.processData();
+  }
+
+  /**
    * Set page
    */
   setPage(page: number): void {
@@ -297,11 +315,12 @@ export class DataTableController<T> implements ReactiveController {
   }
 
   /**
-   * Set page size
+   * Set page size. A new size returns to the first page; the current size is a no-op.
    */
   setPageSize(size: number): void {
-    this._paginationManager.setPageSize(size);
-    this.processData();
+    if (this._paginationManager.setPageSize(size)) {
+      this.processData();
+    }
   }
 
   /**

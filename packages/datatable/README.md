@@ -1,16 +1,20 @@
 # AetherUI DataTable
 
-A flexible data table component for complex data visualization with sorting, filtering, pagination, and row selection capabilities.
+A client-side data table web component with sorting, filtering, pagination, row selection, and column resizing.
 
 ## Features
 
-- Client and server-side data processing
-- Sorting (including multi-column)
+- Client-side data processing: the table sorts, filters, and pages the `data` array it is given
+- Sorting (including multi-column with Ctrl/Cmd-click)
 - Filtering (global and per-column)
-- Pagination
+- Optional pagination
 - Row selection
 - Customizable cells and headers
 - Keyboard sorting and column resizing, with table/row/cell semantics
+
+Not included: server-side data processing, row virtualization, pinned columns, and cell editing.
+Every rendered row is a DOM element, so paginate large data sets. If you need large data,
+pinned columns, or editing, see `@aetherui-kit/grid`.
 
 ## Registration and keyboard controls
 
@@ -32,14 +36,28 @@ In multiple mode, select-all selects the visible rows; single mode offers only r
 controls. Changing to single mode retains the first selection, and disabling
 selection clears it.
 
+## Pagination
+
+Pagination is off by default, and the table then renders every row. Set `paginated` to split
+rows into pages and show the page controls; `page-size` (property `pageSize`, default 10) sets
+the rows per page.
+
+```html
+<ae-datatable paginated page-size="25" .data="${tableData}" .columns="${columns}"></ae-datatable>
+```
+
+`page-size` can be set before or after `data` and is kept when `data` is re-assigned. Changing
+it returns to the first page. The current page is kept when `data` changes and moves to the last
+remaining page if it no longer exists. `ae-datatable-page` fires when a page control is used,
+with `detail.page` and `detail.paginationState` (`page`, `pageSize`, `totalItems`, `totalPages`).
+
 ## Usage
 
 ```html
 <ae-datatable
   .data="${tableData}"
   .columns="${columns}"
-  striped
-  bordered
+  selectable
   @ae-datatable-select="${handleSelection}"
   @ae-datatable-sort="${handleSort}"
 >
@@ -83,9 +101,15 @@ function handleSelection(e) {
 }
 
 function handleSort(e) {
-  console.log('Sort state:', e.detail.sorting);
+  // detail: { columnId, direction, sortState }
+  // direction is 'asc', 'desc' or 'none'; sortState lists every sorted column as { id, direction, desc }
+  console.log('Sorted column:', e.detail.columnId, e.detail.direction);
+  console.log('Sort state:', e.detail.sortState);
 }
 ```
+
+`ColumnDef.frozen` is declared in the column type but is not implemented: setting it has no
+effect, and it is deprecated.
 
 ## Documentation
 
