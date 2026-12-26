@@ -1806,7 +1806,7 @@ While rows are grouped the host's role is `treegrid`, and rows carry the tree at
 [part="row total-row"]   the grand-total row: same content as a group row, label "Total", no toggle
 ```
 
-In pivot mode the header has one more `role="row"` per pivot column above the column headers (`part="header-row header-group-row"`, cells `role="columnheader"` with `aria-colindex` and `aria-colspan`, reachable with the arrow keys and part of the single tab stop like every other cell), `aria-rowcount` and the rows' `aria-rowindex` count them, and the host's role is `treegrid`. With `statusBar`, a `div part="status-bar" aria-hidden="true"` follows the viewport inside `base`.
+With column groups, and in pivot mode, the header has one more `role="row"` per level above the column headers (`part="header-group-row"`, cells `part="header-group-cell"` with `role="columnheader"`, `aria-colindex` and `aria-colspan`, reached with ArrowUp from a column header and taking the grid's single tab stop while focused); `aria-rowcount` and the rows' `aria-rowindex` count these rows. In pivot mode the host's role is `treegrid`. With `statusBar`, a `div part="status-bar" aria-hidden="true"` follows the viewport inside `base`.
 
 With tree data the host's role is also `treegrid`. Rows keep their cells; each row has `aria-level`, `aria-posinset`, `aria-setsize`, and `aria-expanded` when it has children. The cell that shows the hierarchy has the class `tree-cell` and `data-tree="open" | "closed" | "leaf"`; its toggle is drawn in the cell's padding (`::part(cell)` rules apply to it as to any cell).
 
@@ -1834,8 +1834,8 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 
 Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `group-toggle`, `group-label`, `group-count`, `group-value`.
 
-Pivot: `header-group-row` (in addition to `header-row`), `header-group-cell`, `header-group-label`. Status bar: `status-bar`, `status-counts`, `status-range`, `status-item`. Column menu: `menu-submenu`.
-Column groups: `header-group-row`, `header-group-cell`, `header-group-label`, `header-group-toggle`.
+Status bar: `status-bar`, `status-counts`, `status-range`, `status-item`. Column menu: `menu-submenu`.
+Header groups (column groups and pivot keys): `header-group-row`, `header-group-cell`, `header-group-label`, `header-group-toggle`.
 
 Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-positive`, `tone-negative`, `tone-warning`, `tone-info`, `tone-muted` (in addition to `cell`).
 

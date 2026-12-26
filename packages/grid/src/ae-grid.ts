@@ -273,9 +273,6 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart group-label - Column header and key of a group, or "Total"
  * @csspart group-count - Number of rows of a group or of the total
  * @csspart group-value - An aggregate on a group or total row, under its column
- * @csspart header-group-row - A header row above the column headers (pivot keys); also has `header-row`
- * @csspart header-group-cell - A cell of such a row, spanning the columns that share a key
- * @csspart header-group-label - Text of such a cell
  * @csspart status-bar - The status bar under the rows (with `statusBar`)
  * @csspart status-counts - Its row counts
  * @csspart status-range - Its numbers about the selected cells
@@ -296,9 +293,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart detail-value - Value of a field in a `keyValue` detail
  * @csspart row-error - Message on a row whose block the server failed to deliver
  * @csspart retry-button - Button on such a row that asks for the rows again
- * @csspart header-group-row - A header row of column groups, above the column header row
- * @csspart header-group-cell - The header cell of a column group, spanning its columns
- * @csspart header-group-label - Text of a column group header
+ * @csspart header-group-row - A header row above the column header row: column groups, or the keys of a pivot
+ * @csspart header-group-cell - The header cell of a column group or of a pivot key, spanning its columns
+ * @csspart header-group-label - Text of such a header cell
  * @csspart header-group-toggle - Collapse/expand chevron of a collapsible column group
  * @csspart row-drag-handle - Handle in the row drag column that moves its row
  * @csspart row-drop-indicator - Line that shows where a dragged row will be placed
