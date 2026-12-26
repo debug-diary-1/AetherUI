@@ -251,8 +251,9 @@ describe('ae-grid keyboard and focus', () => {
     expect(focused(grid)).to.deep.equal([1, 4]);
   });
 
-  it('leaves Shift+Arrow, Tab and unrelated keys alone', async () => {
-    const grid = await mount(columnar(100, 4));
+  it('leaves Tab and unrelated keys alone, and Shift+Arrow when cell selection is off', async () => {
+    // With the default cellSelection="range", Shift+Arrow extends a cell range (ranges.test.ts).
+    const grid = await mount({ ...columnar(100, 4), cellSelection: 'none' });
     grid.focus();
     press(grid, 'ArrowDown');
     for (const key of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {

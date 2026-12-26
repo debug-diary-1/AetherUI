@@ -1,0 +1,1326 @@
+/**
+ * Cell range selection, clipboard and export.
+ *
+ * One layer owns the ranges (state, keyboard, pointer, overlay, `aria-selected`) and, because
+ * copy, paste and export all read "the selected cells or the view", the operations on them. The
+ * formats themselves live in clipboard.ts, export-csv.ts and xlsx.ts.
+ */
+import type { AeGrid } from '../ae-grid.js';
+import type {
+  AeGridChangeSource,
+  AeGridCopyEventDetail,
+  AeGridCopyOptions,
+  AeGridCopyResult,
+  AeGridCsvExportOptions,
+  AeGridExportEventDetail,
+  AeGridExportProgressEventDetail,
+  AeGridPasteChange,
+  AeGridPasteEventDetail,
+  AeGridPasteOptions,
+  AeGridPasteRejection,
+  AeGridRangeChangeEventDetail,
+  AeGridResolvedRange,
+  AeGridXlsxExportOptions,
+} from '../types.js';
+import { announce } from './announce.js';
+import type { Block, CellSnapshot } from './cell-io.js';
+import { rowTotal, walkChunked, walkSync } from './cell-io.js';
+import { Slicer } from './chunked.js';
+import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
+import type { CellRef, ColumnLayout, GridHost, GridLayer, LaidCol } from './contracts.js';
+import { CsvWriter } from './export-csv.js';
+import { warn } from './warn.js';
+import { XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
+
+const MAX_RANGES = 64;
+/** Up to this many cells a copy is built at once, inside the `copy` event. */
+const SYNC_COPY_CELLS = 50_000;
+/** A copy stops here; larger selections are cut to whole rows and the cut is announced. */
+const MAX_COPY_CELLS = 20_000_000;
+const MAX_HTML_CELLS = 200_000;
+const MAX_PASTE_CELLS = 200_000;
+const MAX_PASTE_CHARS = 16_000_000;
+const MAX_EXPORT_CELLS = 50_000_000;
+/** Distance from an edge of the body, in CSS pixels, at which a drag starts to scroll. */
+const EDGE = 12;
+/** How far outside the viewport an overlay is drawn, so its clipped edges are never visible. */
+const OVERLAY_MARGIN = 256;
+const PROGRESS_INTERVAL = 100;
+
+const NAVIGATION_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+
+/** A range as kept: the corner it was started from and the corner that moves. Columns by id. */
+interface StoredRange {
+  anchorRow: number;
+  anchorCol: string;
+  focusRow: number;
+  focusCol: string;
+}
+
+/** A range against the current layout: inclusive view rows and layout column indices. */
+interface Bounds {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export type CellSelectionMode = 'none' | 'range';
+
+/** What the element's public members for this slice delegate to. */
+export interface RangesApi {
+  mode: CellSelectionMode;
+  clipboardOptions: AeGridCopyOptions;
+  getRanges(): AeGridResolvedRange[];
+  setRanges(value: unknown, source: AeGridChangeSource): void;
+  copy(options?: AeGridCopyOptions): Promise<AeGridCopyResult>;
+  paste(text: unknown, options?: AeGridPasteOptions): AeGridPasteEventDetail | null;
+  exportCsv(options?: AeGridCsvExportOptions): Promise<Blob>;
+  exportXlsx(options?: AeGridXlsxExportOptions): Promise<Blob>;
+}
+
+function isEditable(target: EventTarget | undefined): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    target.isContentEditable
+  );
+}
+
+function plainObject(value: unknown, what: string): Record<string, unknown> {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    warn(`${what} must be an object and was ignored`);
+    return {};
+  }
+  return value as Record<string, unknown>;
+}
+
+function pick<T extends string>(
+  raw: Record<string, unknown>,
+  key: string,
+  allowed: readonly T[],
+  fallback: T,
+  what: string,
+): T {
+  const value = raw[key];
+  if (value === undefined) return fallback;
+  if (typeof value === 'string' && (allowed as readonly string[]).includes(value))
+    return value as T;
+  warn(`${what}.${key} must be one of ${allowed.map((entry) => JSON.stringify(entry)).join(', ')}`);
+  return fallback;
+}
+
+function flag(raw: Record<string, unknown>, key: string, fallback: boolean, what: string): boolean {
+  const value = raw[key];
+  if (value === undefined) return fallback;
+  if (typeof value === 'boolean') return value;
+  warn(`${what}.${key} must be a boolean; using ${fallback}`);
+  return fallback;
+}
+
+function copyOptions(input: unknown, base?: AeGridCopyOptions): Required<AeGridCopyOptions> {
+  const raw = plainObject(input, 'copy options');
+  return {
+    values: pick(
+      raw,
+      'values',
+      ['formatted', 'raw'] as const,
+      base?.values ?? 'formatted',
+      'copy options',
+    ),
+    headers: flag(raw, 'headers', base?.headers ?? false, 'copy options'),
+    html: flag(raw, 'html', base?.html ?? true, 'copy options'),
+    guardFormulas: flag(raw, 'guardFormulas', base?.guardFormulas ?? false, 'copy options'),
+  };
+}
+
+/** A file name that is safe to hand to the browser, ending in the format's extension. */
+function fileName(input: string, extension: string): string {
+  let name = input
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+    .slice(0, 120);
+  if (!name) name = 'grid';
+  return name.toLowerCase().endsWith(`.${extension}`) ? name : `${name}.${extension}`;
+}
+
+function download(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // The browser reads the URL after the click returns.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export function rangesLayer(): GridLayer & RangesApi {
+  let host: GridHost | null = null;
+  let mode: CellSelectionMode = 'range';
+  let clipboardDefaults: AeGridCopyOptions = {};
+  let stored: StoredRange[] = [];
+  /** Bumps whenever `stored` changes. */
+  let version = 0;
+  let resolved: Bounds[] = [];
+  let resolvedKey = '';
+  let emitted = '[]';
+  let testOn = false;
+  const overlays: Array<{ el: HTMLElement; style: string; cls: string }> = [];
+  let copyAbort: AbortController | null = null;
+  let drag: {
+    range: StoredRange | null;
+    anchorRow: number;
+    anchorCol: string;
+    x: number;
+    y: number;
+    frame: number;
+  } | null = null;
+
+  const grid = (): AeGrid => (host as GridHost).element as AeGrid;
+  const count = (value: number): string => value.toLocaleString((host as GridHost).locale);
+  const rtl = (): boolean => getComputedStyle((host as GridHost).element).direction === 'rtl';
+
+  /** Layout indices of the first and last column that holds data (the checkbox column does not). */
+  function dataColumns(layout: ColumnLayout): [number, number] {
+    const cols = layout.cols;
+    let first = 0;
+    while (first < cols.length && cols[first].col.special) first++;
+    let last = cols.length - 1;
+    while (last >= first && cols[last].col.special) last--;
+    return [first, last];
+  }
+
+  // ---------------------------------------------------------------- model
+
+  /**
+   * The ranges against the current view and layout. A range is a rectangle of positions: it stays
+   * where it is when rows are sorted or filtered, is cut when the view gets shorter, and is
+   * dropped when one of its corner columns is hidden or removed. While the view is empty nothing
+   * is dropped, so ranges assigned before the data arrive are kept.
+   */
+  function resolve(): Bounds[] {
+    if (!host) return resolved;
+    const layout = host.layout;
+    const rows = host.view.rowCount;
+    const key = `${layout.version}|${rows}|${version}`;
+    if (key === resolvedKey) return resolved;
+    resolvedKey = key;
+    resolved = [];
+    if (rows === 0 || layout.cols.length === 0) return resolved;
+    const kept: StoredRange[] = [];
+    for (const range of stored) {
+      const a = layout.byId.get(range.anchorCol);
+      const f = layout.byId.get(range.focusCol);
+      if (!a || !f || a.col.special || f.col.special) continue;
+      if (Math.min(range.anchorRow, range.focusRow) >= rows) continue;
+      range.anchorRow = Math.min(range.anchorRow, rows - 1);
+      range.focusRow = Math.min(range.focusRow, rows - 1);
+      kept.push(range);
+      resolved.push({
+        top: Math.min(range.anchorRow, range.focusRow),
+        bottom: Math.max(range.anchorRow, range.focusRow),
+        left: Math.min(a.index, f.index),
+        right: Math.max(a.index, f.index),
+      });
+    }
+    if (kept.length !== stored.length) stored = kept;
+    return resolved;
+  }
+
+  const isSelected = (viewIndex: number, columnIndex: number): boolean => {
+    for (const bounds of resolved) {
+      if (
+        viewIndex >= bounds.top &&
+        viewIndex <= bounds.bottom &&
+        columnIndex >= bounds.left &&
+        columnIndex <= bounds.right
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  function publicRanges(): AeGridResolvedRange[] {
+    if (!host) return [];
+    const cols = host.layout.cols;
+    return resolve().map((bounds) => ({
+      startRow: bounds.top,
+      endRow: bounds.bottom,
+      startColumn: cols[bounds.left].col.id,
+      endColumn: cols[bounds.right].col.id,
+    }));
+  }
+
+  function cellCount(): number {
+    let cells = 0;
+    for (const bounds of resolved) {
+      cells += (bounds.bottom - bounds.top + 1) * (bounds.right - bounds.left + 1);
+    }
+    return cells;
+  }
+
+  /**
+   * Bring everything derived from the ranges up to date: the `aria-selected` test and the change
+   * event. Returns whether the resolved ranges differ from what was last reported.
+   */
+  function commit(source: AeGridChangeSource): boolean {
+    if (!host) return false;
+    const ranges = publicRanges();
+    const on = ranges.length > 0;
+    if (on !== testOn) {
+      testOn = on;
+      host.setCellSelected(on ? isSelected : null);
+    }
+    const json = JSON.stringify(ranges);
+    if (json === emitted) return false;
+    emitted = json;
+    const detail: AeGridRangeChangeEventDetail = { ranges, cellCount: cellCount(), source };
+    host.emit('ae-grid-range-change', detail);
+    return true;
+  }
+
+  /** The ranges were changed by this layer: report and redraw. */
+  function changed(source: AeGridChangeSource): void {
+    version++;
+    if (!host) return;
+    commit(source);
+    host.repaint();
+  }
+
+  function clear(source: AeGridChangeSource): void {
+    if (stored.length === 0) return;
+    stored = [];
+    changed(source);
+  }
+
+  /** Validate assigned ranges. Rows and columns are checked against the grid when it has both. */
+  function setRanges(value: unknown, source: AeGridChangeSource): void {
+    const next: StoredRange[] = [];
+    if (Array.isArray(value)) {
+      if (value.length > MAX_RANGES) {
+        warn(`ranges has ${value.length} entries; only the first ${MAX_RANGES} are used`);
+      }
+      const known = host && host.layout.cols.length > 0 ? host.layout.byId : null;
+      const size = Math.min(value.length, MAX_RANGES);
+      for (let i = 0; i < size; i++) {
+        const raw = value[i] as Record<string, unknown> | null;
+        if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+          warn(`ranges[${i}] is not an object and was ignored`);
+          continue;
+        }
+        const startRow = raw.startRow;
+        const endRow = raw.endRow === undefined ? startRow : raw.endRow;
+        const startColumn = raw.startColumn;
+        const endColumn = raw.endColumn === undefined ? startColumn : raw.endColumn;
+        if (
+          typeof startRow !== 'number' ||
+          typeof endRow !== 'number' ||
+          !Number.isFinite(startRow) ||
+          !Number.isFinite(endRow) ||
+          typeof startColumn !== 'string' ||
+          typeof endColumn !== 'string'
+        ) {
+          warn(`ranges[${i}] needs numeric startRow/endRow and column ids; it was ignored`);
+          continue;
+        }
+        if (known) {
+          const a = known.get(startColumn);
+          const f = known.get(endColumn);
+          if (!a || !f || a.col.special || f.col.special) {
+            warn(`ranges[${i}] names a column that is not shown; it was ignored`);
+            continue;
+          }
+        }
+        const clampRow = (row: number) =>
+          Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(row)));
+        next.push({
+          anchorRow: clampRow(startRow),
+          anchorCol: startColumn,
+          focusRow: clampRow(endRow),
+          focusCol: endColumn,
+        });
+      }
+    } else if (value !== undefined && value !== null) {
+      warn('ranges must be an array; the ranges were cleared');
+    }
+    endDrag();
+    stored = next;
+    changed(source);
+  }
+
+  // ---------------------------------------------------------------- overlay
+
+  function layoutOverlays(): void {
+    const h = host as GridHost;
+    const bounds = resolved;
+    while (overlays.length > bounds.length) (overlays.pop() as { el: HTMLElement }).el.remove();
+    if (bounds.length === 0) return;
+    const layout = h.layout;
+    const cols = layout.cols;
+    const metrics = h.metrics;
+    const leftCount = layout.left.length;
+    const centerEnd = leftCount + layout.center.length - 1;
+    const scrollX = h.scrollX;
+    // The band of the body that unpinned columns show through.
+    const bandStart = scrollX + layout.leftWidth;
+    const bandEnd = scrollX + h.viewportWidth - layout.rightWidth;
+    const viewTop = h.virtualTop - OVERLAY_MARGIN;
+    const viewBottom = h.virtualTop + h.bodyHeight + OVERLAY_MARGIN;
+    for (let i = 0; i < bounds.length; i++) {
+      let overlay = overlays[i];
+      if (!overlay) {
+        const el = document.createElement('div');
+        el.setAttribute('part', 'range');
+        el.setAttribute('role', 'presentation');
+        el.setAttribute('aria-hidden', 'true');
+        h.body.appendChild(el);
+        overlay = overlays[i] = { el, style: '', cls: '' };
+      }
+      const b = bounds[i];
+      // Rows: only the part near the viewport is drawn. A range of a million rows is far taller
+      // than any element can be.
+      const top = metrics.top(b.top);
+      const bottom = metrics.top(b.bottom) + metrics.height(b.bottom);
+      const y0 = Math.max(top, viewTop);
+      const y1 = Math.min(bottom, viewBottom);
+      // Columns: pinned parts follow the scroll position, the unpinned part is cut at the pinned edges.
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      let cutStart = false;
+      let cutEnd = false;
+      if (b.left < leftCount) {
+        const first = cols[b.left];
+        const last = cols[Math.min(b.right, leftCount - 1)];
+        x0 = scrollX + first.x;
+        x1 = scrollX + last.x + last.width;
+      }
+      if (b.right > centerEnd) {
+        const first = cols[Math.max(b.left, centerEnd + 1)];
+        const last = cols[b.right];
+        x0 = Math.min(x0, bandEnd + first.x);
+        x1 = Math.max(x1, bandEnd + last.x + last.width);
+      }
+      if (b.left <= centerEnd && b.right >= leftCount) {
+        const first = cols[Math.max(b.left, leftCount)];
+        const last = cols[Math.min(b.right, centerEnd)];
+        const start = layout.leftWidth + first.x;
+        const end = layout.leftWidth + last.x + last.width;
+        const s = Math.max(start, bandStart);
+        const e = Math.min(end, bandEnd);
+        if (e > s) {
+          // An edge under a pinned column is not an edge of the range.
+          if (s > start && b.left >= leftCount) cutStart = true;
+          if (e < end && b.right <= centerEnd) cutEnd = true;
+          x0 = Math.min(x0, s);
+          x1 = Math.max(x1, e);
+        }
+      }
+      let style = 'display:none';
+      let cls = 'range';
+      if (y1 > y0 && x1 > x0) {
+        style = `top:${y0 - h.scrollOffset}px;inset-inline-start:${x0}px;width:${x1 - x0}px;height:${y1 - y0}px`;
+        if (cutStart) cls += ' cut-start';
+        if (cutEnd) cls += ' cut-end';
+      }
+      if (style !== overlay.style) overlay.el.style.cssText = overlay.style = style;
+      if (cls !== overlay.cls) overlay.el.className = overlay.cls = cls;
+    }
+  }
+
+  // ---------------------------------------------------------------- extending
+
+  /** The range that grows from the active cell: the last one if it starts there, else a new one. */
+  function liveRange(active: CellRef): StoredRange {
+    const id = active.col.col.id;
+    const last = stored[stored.length - 1];
+    if (last && last.anchorRow === active.row && last.anchorCol === id) return last;
+    const range = { anchorRow: active.row, anchorCol: id, focusRow: active.row, focusCol: id };
+    stored = [range];
+    return range;
+  }
+
+  function describe(): string {
+    const b = resolved[resolved.length - 1];
+    if (!b) return 'Selection cleared';
+    const rows = b.bottom - b.top + 1;
+    const cols = b.right - b.left + 1;
+    return `${count(rows)} ${rows === 1 ? 'row' : 'rows'} by ${count(cols)} ${
+      cols === 1 ? 'column' : 'columns'
+    } selected`;
+  }
+
+  /** Move the far corner of a range, bring it into view and say what is selected. */
+  function moveFocus(range: StoredRange, row: number, col: LaidCol): void {
+    range.focusRow = row;
+    range.focusCol = col.col.id;
+    changed('user');
+    // The active cell (and DOM focus) stays on the anchor; only the scroll position follows.
+    grid().scrollToRow(row);
+    grid().scrollToColumn(col.col.id);
+    announce(describe());
+  }
+
+  function selectAll(): boolean {
+    const h = host as GridHost;
+    const rows = h.view.rowCount;
+    const [first, last] = dataColumns(h.layout);
+    if (rows === 0 || last < first) return false;
+    stored = [
+      {
+        anchorRow: 0,
+        anchorCol: h.layout.cols[first].col.id,
+        focusRow: rows - 1,
+        focusCol: h.layout.cols[last].col.id,
+      },
+    ];
+    changed('user');
+    announce(describe());
+    return true;
+  }
+
+  function keydown(event: KeyboardEvent, active: CellRef | null): boolean {
+    if (mode !== 'range' || !host || event.altKey || isEditable(event.composedPath()[0])) {
+      return false;
+    }
+    const key = event.key;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (ctrl && !event.shiftKey && (key === 'a' || key === 'A')) {
+      if (!selectAll()) return false;
+      // With multiple row selection the same key also selects every row: let the grid go on.
+      if (grid().selectionMode === 'multiple') return false;
+      return true;
+    }
+    if (key === 'Escape' && !ctrl && !event.shiftKey) {
+      if (stored.length === 0) return false;
+      clear('user');
+      announce('Selection cleared');
+      return true;
+    }
+    if (!NAVIGATION_KEYS.has(key)) return false;
+    if (!event.shiftKey) {
+      // Plain navigation moves the active cell and leaves no range behind.
+      clear('user');
+      return false;
+    }
+    if (!active || active.row < 0 || active.col.col.special) return false;
+    const layout = host.layout;
+    const rows = host.view.rowCount;
+    const [first, last] = dataColumns(layout);
+    if (rows === 0 || last < first) return false;
+    const range = liveRange(active);
+    let row = Math.min(range.focusRow, rows - 1);
+    let col = (layout.byId.get(range.focusCol) ?? active.col).index;
+    const forward = rtl() ? -1 : 1;
+    switch (key) {
+      case 'ArrowDown':
+        row = ctrl ? rows - 1 : Math.min(rows - 1, row + 1);
+        break;
+      case 'ArrowUp':
+        row = ctrl ? 0 : Math.max(0, row - 1);
+        break;
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        const step = key === 'ArrowRight' ? forward : -forward;
+        col = ctrl ? (step > 0 ? last : first) : Math.min(last, Math.max(first, col + step));
+        break;
+      }
+      case 'Home':
+        col = first;
+        if (ctrl) row = 0;
+        break;
+      case 'End':
+        col = last;
+        if (ctrl) row = rows - 1;
+        break;
+      default: {
+        const page = Math.max(1, Math.floor(host.bodyHeight / host.metrics.height(row)) - 1);
+        row = key === 'PageDown' ? Math.min(rows - 1, row + page) : Math.max(0, row - page);
+      }
+    }
+    moveFocus(range, row, layout.cols[col]);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- pointer
+
+  /** The data cell under a point of the screen, from geometry alone; clamped to the grid. */
+  function cellAt(x: number, y: number): { row: number; col: LaidCol } | null {
+    const h = host as GridHost;
+    const layout = h.layout;
+    const rows = h.view.rowCount;
+    const [first, last] = dataColumns(layout);
+    if (rows === 0 || last < first) return null;
+    const rect = h.body.getBoundingClientRect();
+    const row = h.metrics.indexAt(y - rect.top + h.scrollOffset);
+    // Distance from the inline start of the body, then from the inline start of the viewport.
+    const inline = rtl() ? rect.right - x : x - rect.left;
+    const inView = inline - h.scrollX;
+    let list: readonly LaidCol[];
+    let local: number;
+    if (layout.left.length > 0 && inView < layout.leftWidth) {
+      list = layout.left;
+      local = inView;
+    } else if (layout.right.length > 0 && inView >= h.viewportWidth - layout.rightWidth) {
+      list = layout.right;
+      local = inView - (h.viewportWidth - layout.rightWidth);
+    } else if (layout.center.length > 0) {
+      list = layout.center;
+      local = inline - layout.leftWidth;
+    } else {
+      list = layout.left.length > 0 ? layout.left : layout.right;
+      local = inView < layout.leftWidth ? inView : Infinity;
+    }
+    // Binary search for the last column that starts at or before the point.
+    let lo = 0;
+    let hi = list.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (list[mid].x <= local) lo = mid;
+      else hi = mid - 1;
+    }
+    const index = Math.min(last, Math.max(first, list[lo].index));
+    return { row, col: layout.cols[index] };
+  }
+
+  function addRange(range: StoredRange): void {
+    stored.push(range);
+    if (stored.length > MAX_RANGES) stored.shift();
+  }
+
+  function endDrag(): void {
+    if (!drag) return;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    drag = null;
+    window.removeEventListener('pointermove', onDragMove);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+  }
+
+  function startDrag(event: PointerEvent, range: StoredRange | null, hit: CellRef): void {
+    endDrag();
+    drag = {
+      range,
+      anchorRow: range ? range.anchorRow : hit.row,
+      anchorCol: range ? range.anchorCol : hit.col.col.id,
+      x: event.clientX,
+      y: event.clientY,
+      frame: 0,
+    };
+    window.addEventListener('pointermove', onDragMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+  }
+
+  function onDragMove(event: PointerEvent): void {
+    if (!drag) return;
+    // The release was missed (it happened outside the window): this is not a drag any more.
+    if (event.buttons === 0) {
+      endDrag();
+      return;
+    }
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    track();
+  }
+
+  /** Extend the dragged range to the cell under the pointer, and scroll when it is at an edge. */
+  function track(): void {
+    if (!drag || !host) return;
+    if (drag.range && !stored.includes(drag.range)) {
+      endDrag();
+      return;
+    }
+    const cell = cellAt(drag.x, drag.y);
+    if (!cell) return;
+    const id = cell.col.col.id;
+    if (!drag.range) {
+      // A press becomes a range only when the pointer reaches another cell.
+      if (cell.row !== drag.anchorRow || id !== drag.anchorCol) {
+        drag.range = {
+          anchorRow: drag.anchorRow,
+          anchorCol: drag.anchorCol,
+          focusRow: cell.row,
+          focusCol: id,
+        };
+        addRange(drag.range);
+        changed('user');
+      }
+    } else if (drag.range.focusRow !== cell.row || drag.range.focusCol !== id) {
+      drag.range.focusRow = cell.row;
+      drag.range.focusCol = id;
+      changed('user');
+    }
+    autoScroll();
+  }
+
+  function autoScroll(): void {
+    if (!drag || !host || drag.frame) return;
+    const h = host;
+    const layout = h.layout;
+    const rect = h.body.getBoundingClientRect();
+    const top = rect.top + h.virtualTop - h.scrollOffset;
+    const bottom = top + h.bodyHeight;
+    const inView = (rtl() ? rect.right - drag.x : drag.x - rect.left) - h.scrollX;
+    const start = layout.leftWidth;
+    const end = h.viewportWidth - layout.rightWidth;
+    // Inside the edge zone the grid scrolls only once a range exists, so a press near an edge
+    // does not move the rows away from under the pointer.
+    const zone = drag.range ? EDGE : 0;
+    const speed = (depth: number, max: number) => Math.min(max, 4 + depth * 0.5);
+    const maxY = Math.max(8, h.bodyHeight * 0.8);
+    let dy = 0;
+    if (drag.y < top + zone) dy = -speed(top + zone - drag.y, maxY);
+    else if (drag.y > bottom - zone) dy = speed(drag.y - (bottom - zone), maxY);
+    let dx = 0;
+    if (inView < start + zone) dx = -speed(start + zone - inView, 80);
+    else if (inView > end - zone) dx = speed(inView - (end - zone), 80);
+    if (dx === 0 && dy === 0) return;
+    drag.frame = requestAnimationFrame(() => {
+      if (!drag || !host) return;
+      drag.frame = 0;
+      const scroller = grid().scrollElement;
+      if (!scroller) return;
+      const beforeTop = scroller.scrollTop;
+      const beforeLeft = scroller.scrollLeft;
+      // Less than one viewport per frame: larger jumps are mapped proportionally by scroll scaling.
+      if (dy) scroller.scrollTop = beforeTop + dy;
+      if (dx) scroller.scrollLeft = beforeLeft + (rtl() ? -dx : dx);
+      if (scroller.scrollTop === beforeTop && scroller.scrollLeft === beforeLeft) return;
+      // Render the new position now instead of at the next scroll event.
+      scroller.dispatchEvent(new Event('scroll'));
+      track();
+    });
+  }
+
+  function pointerdown(event: PointerEvent, hit: CellRef | null): boolean {
+    if (mode !== 'range' || !host || event.button !== 0 || event.pointerType === 'touch') {
+      return false;
+    }
+    if (!hit || hit.row < 0 || hit.col.col.special) return false;
+    const id = hit.col.col.id;
+    const active = host.active;
+    if (event.shiftKey && active && active.row >= 0 && !active.col.col.special) {
+      // Extend from the active cell, which stays where it is.
+      const range = liveRange(active);
+      range.focusRow = hit.row;
+      range.focusCol = id;
+      changed('user');
+      // Focus without scrolling: the anchor may be far from what the user is looking at.
+      host.setActive(active.row, active.col.col.id, true, false);
+      announce(describe());
+      startDrag(event, range, hit);
+      return true;
+    }
+    if (event.ctrlKey || event.metaKey) {
+      // A further range; the pressed cell becomes the active cell through the grid's own handling.
+      // With row selection on, Ctrl+click toggles a row, so only a drag adds a range there.
+      let range: StoredRange | null = null;
+      if (grid().selectionMode === 'none') {
+        range = { anchorRow: hit.row, anchorCol: id, focusRow: hit.row, focusCol: id };
+        addRange(range);
+        changed('user');
+      }
+      startDrag(event, range, hit);
+      return false;
+    }
+    clear('user');
+    startDrag(event, null, hit);
+    return false;
+  }
+
+  /** Shift+press must not move DOM focus off the active cell or start a text selection. */
+  const onMouseDown = (event: MouseEvent): void => {
+    if (mode !== 'range' || !event.shiftKey || event.button !== 0) return;
+    if (isEditable(event.composedPath()[0])) return;
+    event.preventDefault();
+  };
+
+  // ---------------------------------------------------------------- reading cells
+
+  function snapshot(blocks: Block[]): CellSnapshot {
+    const h = host as GridHost;
+    return { blocks, view: h.view, source: h.source, format: (value, col) => h.format(value, col) };
+  }
+
+  /** The selected cells as blocks: every range in the order it was made, else the active cell. */
+  function selectionBlocks(): Block[] {
+    const h = host as GridHost;
+    const cols = h.layout.cols;
+    const bounds = resolve();
+    if (bounds.length > 0) {
+      return bounds.map((b) => ({
+        top: b.top,
+        bottom: b.bottom,
+        cols: cols.slice(b.left, b.right + 1).map((laid) => laid.col),
+      }));
+    }
+    const active = h.active;
+    if (!active || active.row < 0 || active.col.col.special) return [];
+    return [{ top: active.row, bottom: active.row, cols: [active.col.col] }];
+  }
+
+  function widest(blocks: readonly Block[]): number {
+    let width = 0;
+    for (const block of blocks) width = Math.max(width, block.cols.length);
+    return width;
+  }
+
+  function progressReporter(operation: AeGridExportProgressEventDetail['operation'], rows: number) {
+    let last = 0;
+    return (rowsDone: number): void => {
+      const now = performance.now();
+      if (now - last < PROGRESS_INTERVAL) return;
+      last = now;
+      const detail: AeGridExportProgressEventDetail = { operation, rowsDone, rowCount: rows };
+      (host as GridHost).emit('ae-grid-export-progress', detail);
+    };
+  }
+
+  // ---------------------------------------------------------------- copy
+
+  interface Built {
+    text: string;
+    html: string;
+    rows: number;
+    cells: number;
+    truncated: boolean;
+  }
+
+  /**
+   * Hand text (and a table) to the clipboard. The call to `navigator.clipboard` happens now,
+   * inside the user's gesture, with content that may still be in the making.
+   */
+  function writeDeferred(built: Promise<Built>, withHtml: boolean): Promise<boolean> {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+    const never = () => false;
+    if (!clipboard) return built.then(never, never);
+    const plain = () =>
+      built.then((result) => clipboard.writeText(result.text)).then(() => true, never);
+    if (typeof ClipboardItem !== 'undefined' && typeof clipboard.write === 'function') {
+      try {
+        const items: Record<string, Promise<Blob>> = {
+          'text/plain': built.then((result) => new Blob([result.text], { type: 'text/plain' })),
+        };
+        if (withHtml) {
+          items['text/html'] = built.then(
+            (result) => new Blob([result.html], { type: 'text/html' }),
+          );
+        }
+        return clipboard.write([new ClipboardItem(items)]).then(() => true, plain);
+      } catch {
+        // No promise-valued items here: write the text once it exists.
+      }
+    }
+    return plain();
+  }
+
+  function reportCopy(result: AeGridCopyResult, source: AeGridChangeSource): void {
+    const h = host as GridHost;
+    const detail: AeGridCopyEventDetail = {
+      rowCount: result.rowCount,
+      columnCount: result.columnCount,
+      cellCount: result.cellCount,
+      written: result.written,
+      truncated: result.truncated,
+      source,
+    };
+    h.emit('ae-grid-copy', detail);
+    if (!result.written) {
+      announce('Copy failed: the browser did not allow access to the clipboard');
+    } else if (result.truncated) {
+      announce(
+        `Copied the first ${count(result.rowCount)} rows; the selection is too large to copy whole`,
+      );
+    } else {
+      announce(
+        `Copied ${count(result.rowCount)} ${result.rowCount === 1 ? 'row' : 'rows'} and ${count(
+          result.columnCount,
+        )} ${result.columnCount === 1 ? 'column' : 'columns'}`,
+      );
+    }
+  }
+
+  /** Copy the selected cells. `event` is the `copy` event when the user pressed Ctrl/⌘+C. */
+  function copyCells(
+    input: unknown,
+    source: AeGridChangeSource,
+    event?: ClipboardEvent,
+  ): Promise<AeGridCopyResult> | null {
+    if (!host) return null;
+    const options = copyOptions(input, copyOptions(clipboardDefaults));
+    const blocks = selectionBlocks();
+    const rows = rowTotal(blocks);
+    const columns = widest(blocks);
+    if (rows === 0 || columns === 0) {
+      return event
+        ? null
+        : Promise.resolve({
+            text: '',
+            rowCount: 0,
+            columnCount: 0,
+            cellCount: 0,
+            written: false,
+            truncated: false,
+          });
+    }
+    const cells = rows * columns;
+    const shot = snapshot(blocks);
+    const withHtml = options.html && cells <= MAX_HTML_CELLS;
+    const writer = new ClipboardWriter(shot, {
+      raw: options.values === 'raw',
+      headers: options.headers,
+      html: withHtml,
+      guard: options.guardFormulas,
+    });
+    const finish = (walked: { rows: number; stopped: boolean }): Built => ({
+      text: writer.finishText(),
+      html: writer.finishHtml(),
+      rows: walked.rows,
+      cells: writer.cells,
+      truncated: walked.stopped,
+    });
+    const result = (built: Built, written: boolean): AeGridCopyResult => {
+      const done = {
+        text: built.text,
+        rowCount: built.rows,
+        columnCount: columns,
+        cellCount: built.cells,
+        written,
+        truncated: built.truncated,
+      };
+      reportCopy(done, source);
+      return done;
+    };
+    copyAbort?.abort();
+    copyAbort = null;
+
+    if (cells <= SYNC_COPY_CELLS) {
+      const built = finish(walkSync(shot, writer));
+      if (event && event.clipboardData) {
+        // The most dependable way: needs no permission and works outside secure contexts.
+        event.clipboardData.setData('text/plain', built.text);
+        if (withHtml) event.clipboardData.setData('text/html', built.html);
+        event.preventDefault();
+        return Promise.resolve(result(built, true));
+      }
+      return writeDeferred(Promise.resolve(built), withHtml).then((written) =>
+        result(built, written),
+      );
+    }
+
+    // Too large to build inside the event: build in slices and give the clipboard a promise.
+    if (event) event.preventDefault();
+    const abort = (copyAbort = new AbortController());
+    announce(`Copying ${count(rows)} rows…`);
+    const maxRows = Math.max(1, Math.floor(MAX_COPY_CELLS / columns));
+    const built = walkChunked(
+      shot,
+      writer,
+      new Slicer(abort.signal),
+      maxRows,
+      progressReporter('copy', rows),
+    ).then(finish);
+    const written = writeDeferred(built, withHtml);
+    return built.then(async (done) => {
+      if (copyAbort === abort) copyAbort = null;
+      return result(done, await written);
+    });
+  }
+
+  function inBody(event: Event): boolean {
+    const path = event.composedPath();
+    return !!host && path.includes(host.body) && !isEditable(path[0]);
+  }
+
+  const onCopy = (event: ClipboardEvent): void => {
+    if (event.defaultPrevented || !inBody(event)) return;
+    // A rejected large copy has been announced; there is nobody to hand the error to.
+    copyCells(undefined, 'user', event)?.catch(() => undefined);
+  };
+
+  // ---------------------------------------------------------------- paste
+
+  function pasteText(
+    input: unknown,
+    rawOptions: unknown,
+    source: AeGridChangeSource,
+  ): AeGridPasteEventDetail | null {
+    if (!host) return null;
+    if (typeof input !== 'string') {
+      if (input !== undefined && input !== null) warn('paste() needs the text to paste');
+      return null;
+    }
+    const h = host;
+    const options = plainObject(rawOptions, 'paste options');
+    const delimiter = pick(
+      options,
+      'delimiter',
+      ['auto', '\t', ',', ';'] as const,
+      'auto',
+      'paste options',
+    );
+    let truncated = false;
+    let text = input;
+    if (text.length > MAX_PASTE_CHARS) {
+      text = text.slice(0, MAX_PASTE_CHARS);
+      truncated = true;
+    }
+    if (text === '') return null;
+    const layout = h.layout;
+    const rows = h.view.rowCount;
+    const [first, last] = dataColumns(layout);
+    if (rows === 0 || last < first) return null;
+    // Where the paste starts: the top left of the current range, else the active cell.
+    const bounds = resolve();
+    const target = bounds[bounds.length - 1];
+    let top: number;
+    let left: number;
+    let height = 1;
+    let width = 1;
+    if (target) {
+      top = target.top;
+      left = target.left;
+      height = target.bottom - target.top + 1;
+      width = target.right - target.left + 1;
+    } else {
+      const active = h.active;
+      if (!active || active.row < 0 || active.col.col.special) return null;
+      top = active.row;
+      left = active.col.index;
+    }
+    const block = parseDelimited(text, delimiter, MAX_PASTE_CELLS);
+    if (block.truncated) truncated = true;
+    const blockRows = block.rows.length;
+    const blockCols = block.width;
+    if (blockRows === 0 || blockCols === 0) return null;
+    // Like a spreadsheet: a selection that is a whole multiple of the block is filled with
+    // repeats of it; any other selection receives the block once, from its top left cell.
+    let outRows = height % blockRows === 0 ? height : blockRows;
+    let outCols = width % blockCols === 0 ? width : blockCols;
+    outRows = Math.min(outRows, rows - top);
+    outCols = Math.min(outCols, last - left + 1);
+    if (outRows * outCols > MAX_PASTE_CELLS) {
+      outRows = Math.max(1, Math.floor(MAX_PASTE_CELLS / outCols));
+      truncated = true;
+    }
+    const parser = new ValueParser(h.locale);
+    const changes: AeGridPasteChange[] = [];
+    const rejected: AeGridPasteRejection[] = [];
+    const cols = layout.cols;
+    for (let r = 0; r < outRows; r++) {
+      const rowIndex = top + r;
+      const sourceIndex = h.view.sourceAt(rowIndex);
+      // Rows that are not data rows (group headers) take no values.
+      if (sourceIndex < 0) continue;
+      const line = block.rows[r % blockRows];
+      const rowId = h.source.rowId(sourceIndex);
+      for (let c = 0; c < outCols; c++) {
+        const cellText = line[c % blockCols];
+        // A short line leaves the cells beyond its end untouched.
+        if (cellText === undefined) continue;
+        const col = cols[left + c].col;
+        const parsed = parser.parse(cellText, col, h.source.value(sourceIndex, col));
+        if (parsed.ok) {
+          changes.push({ rowId, rowIndex, columnId: col.id, value: parsed.value, text: cellText });
+        } else {
+          rejected.push({
+            rowId,
+            rowIndex,
+            columnId: col.id,
+            text: cellText,
+            reason: parsed.reason,
+          });
+        }
+      }
+    }
+    const detail: AeGridPasteEventDetail = {
+      changes,
+      rejected,
+      range: {
+        startRow: top,
+        endRow: top + outRows - 1,
+        startColumn: cols[left].col.id,
+        endColumn: cols[left + outCols - 1].col.id,
+      },
+      truncated,
+      source,
+    };
+    const event = new CustomEvent<AeGridPasteEventDetail>('ae-grid-paste', {
+      detail,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    // The grid never writes data: whoever listens applies `detail.changes`.
+    if (!h.element.dispatchEvent(event)) return detail;
+    if (mode === 'range' && (outRows > 1 || outCols > 1 || target)) {
+      stored = [
+        {
+          anchorRow: detail.range.startRow,
+          anchorCol: detail.range.startColumn,
+          focusRow: detail.range.endRow,
+          focusCol: detail.range.endColumn,
+        },
+      ];
+      changed('user');
+    }
+    if (truncated) {
+      announce(`Paste was limited to ${count(MAX_PASTE_CELLS)} cells`);
+    } else if (rejected.length > 0) {
+      announce(
+        `${count(rejected.length)} pasted ${
+          rejected.length === 1 ? 'value does' : 'values do'
+        } not fit the column and ${rejected.length === 1 ? 'was' : 'were'} skipped`,
+      );
+    }
+    return detail;
+  }
+
+  const onPaste = (event: ClipboardEvent): void => {
+    if (event.defaultPrevented || !inBody(event) || !event.clipboardData) return;
+    const text = event.clipboardData.getData('text/plain');
+    if (!text) return;
+    event.preventDefault();
+    pasteText(text, undefined, 'user');
+  };
+
+  // ---------------------------------------------------------------- export
+
+  interface ExportPlan {
+    shot: CellSnapshot;
+    headers: boolean;
+    raw: boolean;
+    signal: AbortSignal | undefined;
+    downloadFileName: string | null;
+    columns: number;
+    rows: number;
+    options: Record<string, unknown>;
+  }
+
+  function planExport(input: unknown, what: string): ExportPlan {
+    const h = host as GridHost;
+    const raw = plainObject(input, what);
+    const scope = pick(raw, 'scope', ['view', 'range'] as const, 'view', what);
+    let blocks: Block[];
+    if (scope === 'range') {
+      blocks = selectionBlocks();
+    } else {
+      let cols = h.layout.cols.filter((laid) => !laid.col.special).map((laid) => laid.col);
+      if (Array.isArray(raw.columns)) {
+        const wanted: typeof cols = [];
+        for (const id of raw.columns.slice(0, 2000)) {
+          const laid = typeof id === 'string' ? h.layout.byId.get(id) : undefined;
+          if (!laid || laid.col.special) {
+            warn(
+              `${what}.columns: ${JSON.stringify(id)?.slice(0, 60)} is not a shown column and was ignored`,
+            );
+          } else if (!wanted.includes(laid.col)) {
+            wanted.push(laid.col);
+          }
+        }
+        cols = wanted;
+      } else if (raw.columns !== undefined) {
+        warn(`${what}.columns must be an array of column ids and was ignored`);
+      }
+      blocks = cols.length > 0 ? [{ top: 0, bottom: h.view.rowCount - 1, cols }] : [];
+    }
+    const signal = raw.signal;
+    let name: string | null = null;
+    if (typeof raw.downloadFileName === 'string') name = raw.downloadFileName;
+    else if (raw.downloadFileName !== undefined) warn(`${what}.downloadFileName must be a string`);
+    return {
+      shot: snapshot(blocks),
+      headers: flag(raw, 'headers', true, what),
+      raw: pick(raw, 'values', ['raw', 'formatted'] as const, 'raw', what) === 'raw',
+      signal:
+        signal !== null && typeof signal === 'object' && 'aborted' in signal
+          ? (signal as AbortSignal)
+          : undefined,
+      downloadFileName: name,
+      columns: widest(blocks),
+      rows: rowTotal(blocks),
+      options: raw,
+    };
+  }
+
+  function finishExport(
+    format: 'csv' | 'xlsx',
+    blob: Blob,
+    plan: ExportPlan,
+    rows: number,
+    truncated: boolean,
+  ): Blob {
+    const h = host as GridHost;
+    const detail: AeGridExportEventDetail = {
+      format,
+      rowCount: rows,
+      columnCount: plan.columns,
+      size: blob.size,
+      truncated,
+    };
+    h.emit('ae-grid-export', detail);
+    const label = format === 'csv' ? 'CSV' : 'XLSX';
+    announce(
+      truncated
+        ? `Exported the first ${count(rows)} rows to ${label}; the rest did not fit`
+        : `Exported ${count(rows)} ${rows === 1 ? 'row' : 'rows'} to ${label}`,
+    );
+    if (truncated) warn(`export to ${label} stopped after ${rows} rows: the limit was reached`);
+    if (plan.downloadFileName !== null) download(blob, fileName(plan.downloadFileName, format));
+    return blob;
+  }
+
+  async function exportCsv(input?: AeGridCsvExportOptions): Promise<Blob> {
+    if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
+    const what = 'exportCsv options';
+    const plan = planExport(input, what);
+    const writer = new CsvWriter(plan.shot, {
+      delimiter: pick(plan.options, 'delimiter', [',', ';', '\t'] as const, ',', what),
+      bom: flag(plan.options, 'bom', false, what),
+      guard: flag(plan.options, 'guardFormulas', true, what),
+      raw: plan.raw,
+      headers: plan.headers,
+    });
+    const slicer = new Slicer(plan.signal);
+    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
+    const maxRows = Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns)));
+    const walked = await walkChunked(
+      plan.shot,
+      writer,
+      slicer,
+      maxRows,
+      progressReporter('csv', plan.rows),
+    );
+    const blob = new Blob(writer.finish(), { type: 'text/csv;charset=utf-8' });
+    return finishExport('csv', blob, plan, walked.rows, walked.stopped);
+  }
+
+  async function exportXlsx(input?: AeGridXlsxExportOptions): Promise<Blob> {
+    if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
+    const what = 'exportXlsx options';
+    const plan = planExport(input, what);
+    const writer = new XlsxWriter(plan.shot, {
+      sheetName: sheetName(plan.options.sheetName),
+      headers: plan.headers,
+      raw: plan.raw,
+      compress: flag(plan.options, 'compress', true, what),
+      locale: host.locale,
+    });
+    const slicer = new Slicer(plan.signal);
+    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
+    const maxRows = Math.min(
+      XLSX_MAX_ROWS,
+      Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
+    );
+    const walked = await walkChunked(
+      plan.shot,
+      writer,
+      slicer,
+      maxRows,
+      progressReporter('xlsx', plan.rows),
+    );
+    const parts = await writer.finish();
+    const blob = new Blob(parts as BlobPart[], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    return finishExport('xlsx', blob, plan, walked.rows, walked.stopped);
+  }
+
+  // ---------------------------------------------------------------- layer
+
+  return {
+    name: 'ranges',
+
+    connect(h: GridHost): void {
+      host = h;
+      h.body.classList.toggle('range-select', mode === 'range');
+      h.body.addEventListener('mousedown', onMouseDown);
+      // On the element, so that they survive the element being moved in the document.
+      h.element.addEventListener('copy', onCopy as EventListener);
+      h.element.addEventListener('paste', onPaste as EventListener);
+      if (stored.length > 0) changed('api');
+    },
+
+    keydown,
+    pointerdown,
+
+    afterPaint(): void {
+      if (!host) return;
+      const key = resolvedKey;
+      const before = resolved;
+      resolve();
+      // The view or the layout changed under the ranges: report, and mark the cells once more.
+      if (key !== resolvedKey && (before.length > 0 || resolved.length > 0)) {
+        commit('api');
+        const h = host;
+        queueMicrotask(() => h.repaint());
+      }
+      layoutOverlays();
+    },
+
+    disconnect(): void {
+      endDrag();
+      copyAbort?.abort();
+      copyAbort = null;
+    },
+
+    get mode(): CellSelectionMode {
+      return mode;
+    },
+
+    set mode(value: CellSelectionMode) {
+      let next: CellSelectionMode = 'range';
+      if (value === 'none' || value === 'range') next = value;
+      else if (value !== undefined && value !== null)
+        warn('cellSelection must be "range" or "none"');
+      if (next === mode) return;
+      mode = next;
+      if (host) host.body.classList.toggle('range-select', mode === 'range');
+      if (mode === 'none') {
+        endDrag();
+        clear('api');
+      }
+    },
+
+    get clipboardOptions(): AeGridCopyOptions {
+      return { ...copyOptions(clipboardDefaults) };
+    },
+
+    set clipboardOptions(value: AeGridCopyOptions) {
+      clipboardDefaults = copyOptions(value);
+    },
+
+    getRanges: publicRanges,
+    setRanges,
+
+    copy(options?: AeGridCopyOptions): Promise<AeGridCopyResult> {
+      const result = copyCells(options, 'api');
+      if (!result) return Promise.reject(new Error('[ae-grid] the grid has not rendered yet'));
+      return result;
+    },
+
+    paste(text: unknown, options?: AeGridPasteOptions): AeGridPasteEventDetail | null {
+      return pasteText(text, options, 'api');
+    },
+
+    exportCsv,
+    exportXlsx,
+  };
+}

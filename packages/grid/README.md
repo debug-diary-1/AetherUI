@@ -7,7 +7,10 @@
 - **The whole description is JSON.** Columns, formats, filters, sort and the complete view state are plain data with no callbacks, so a view can be saved, restored, diffed, or written by an AI. Everything assigned is validated; bad input is ignored or clamped with a console warning.
 - **ARIA grid keyboard model that survives recycling.** One tab stop, full arrow/Home/End/Page navigation including the header row, and the focused cell stays focused while its row is scrolled out of view, sorted or filtered.
 
-This is the foundation release. Cell editing, range selection and clipboard, row grouping and aggregation, export, server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
+- **Column menus and filter UI.** Every header has a menu (sort, filter, pin, hide, auto-size); there is a filter panel per column, an optional filter row, column reordering by drag or keyboard, and a column chooser (see [Column menu, filter UI and column chooser](#column-menu-filter-ui-and-column-chooser)).
+- **Cell ranges, clipboard and export.** Spreadsheet-style range selection, copy and paste, and CSV and XLSX export that handle a million rows without freezing the page (see [Cell ranges, clipboard and export](#cell-ranges-clipboard-and-export)).
+
+Cell editing, row grouping and aggregation, server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
 
 ## Install and register
 
@@ -97,6 +100,10 @@ await grid.whenIdle();
 | The scrolling element | `grid.scrollElement` (the same element as `::part(viewport)`), for both directions |
 | Find a rendered cell | `grid.getCellElement(index, columnId)`, or query the open shadow root (see [Rendered DOM](#rendered-dom)) |
 | Save and restore the view | `const saved = JSON.stringify(grid.view)` … `grid.view = JSON.parse(saved)` |
+| Select cells | `grid.ranges = [{ startRow: 0, endRow: 9, startColumn: 'id', endColumn: 'total' }]`; read: `grid.ranges`; clear: `grid.ranges = []` |
+| Copy the selected cells | `const { text, written } = await grid.copy()` (from a click handler); raw values: `grid.copy({ values: 'raw' })` |
+| Paste text | `grid.paste(text)` fires `ae-grid-paste` with the typed changes and returns its detail; the grid does not change data |
+| Export | `const blob = await grid.exportCsv()` / `await grid.exportXlsx()`; save as a file: `grid.exportCsv({ downloadFileName: 'orders.csv' })` |
 
 ## Properties
 
@@ -117,6 +124,9 @@ await grid.whenIdle();
 | `selectedRowIds` | – | `(string \| number)[]` | `[]` | Reading lists the ids in `data` order; assigning replaces the selection. |
 | `loading` | `loading` | `boolean` | `false` | Shows the loading state and sets `aria-busy="true"`. |
 | `filterRow` | `filter-row` | `boolean` | `false` | Shows a compact filter under every column header. See [Filter row](#filter-row). |
+| `cellSelection` | `cell-selection` | `'range' \| 'none'` | `'range'` | Whether the keyboard and the pointer select cell ranges. See [Cell ranges](#cell-ranges). |
+| `ranges` | – | `AeGridRange[]` | `[]` | The selected cell ranges. Reading gives complete, ordered ranges; assigning replaces them. At most 64. |
+| `clipboardOptions` | – | `AeGridCopyOptions` | `{}` | Defaults for Ctrl/⌘+C and `copy()`: `{ values, headers, html, guardFormulas }`. See [Copy](#copy). |
 
 Read-only properties: `rowCount`, `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
@@ -129,7 +139,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | Method | Returns | Description |
 | --- | --- | --- |
 | `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. |
-| `getView(options?)` | `AeGridView` | Same as `view`. `getView({ selection: true })` adds `selection`, the selected row ids. |
+| `getView(options?)` | `AeGridView` | Same as `view`. `getView({ selection: true })` adds `selection`, the selected row ids; `getView({ ranges: true })` adds `ranges`. |
 | `getRow(rowIndex)` | `{ rowId, data } \| null` | Row at a position of the current view. For row-object data, `data` is your original object; for columnar data it is a new object with one key per field. |
 | `getRowIds(start?, end?)` | `(string \| number)[]` | Ids of view rows `start` (inclusive, default 0) to `end` (exclusive, default `rowCount`). |
 | `indexOfRow(rowId)` | `number` | Position of a row in the current view, or `-1` if it is filtered out or unknown. |
@@ -150,6 +160,10 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `closePopups()` | `void` | Closes the open menu, filter panel or chooser. |
 | `selectAll()` | `void` | Selects every row of the current view (`selectionMode="multiple"`). |
 | `clearSelection()` | `void` | Deselects every row. |
+| `copy(options?)` | `Promise<AeGridCopyResult>` | Copies the selected ranges (or the active cell) to the clipboard. Resolves with `{ text, rowCount, columnCount, cellCount, written, truncated }`; `written` is `false` when the browser refused the clipboard, and `text` is complete either way. See [Copy](#copy). |
+| `paste(text, options?)` | `AeGridPasteEventDetail \| null` | Parses `text` and fires `ae-grid-paste`, as Ctrl/⌘+V does; returns the event's detail, or `null` when there is nothing to paste or nowhere to paste it. The grid does not change data. See [Paste](#paste). |
+| `exportCsv(options?)` | `Promise<Blob>` | The current view or the selected ranges as CSV. See [Export](#export). |
+| `exportXlsx(options?)` | `Promise<Blob>` | The current view or the selected ranges as an XLSX workbook. See [Export](#export). |
 
 ## Columns
 
@@ -343,6 +357,8 @@ Columns are displayed as left-pinned, then unpinned, then right-pinned columns, 
 
 Validation: unknown column ids, entries of the wrong type, unknown operators and non-sortable or non-filterable columns are dropped; widths are clamped to the column's limits; long strings and lists are cut. Each problem is reported once with `console.warn`. Nothing in a view can execute code.
 
+Cell ranges are not part of `view` by default, like the row selection. `getView({ ranges: true })` adds `ranges`, and a view that has `ranges` restores them when assigned.
+
 ## Selection
 
 Set `selectionMode` to `single` or `multiple`.
@@ -359,6 +375,148 @@ Set `selectionMode` to `single` or `multiple`.
 With `checkboxSelection`, a checkbox column is pinned at the start. It counts as a column in `aria-colcount` and `aria-colindex`, and its id is `ae-grid:select` wherever a column id is reported (`activeCell`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `data-column-id`); it is never part of a view. Plain clicks on a row then no longer select; the checkbox, Ctrl/⌘+click and Space do. In `multiple` mode the header checkbox (click, or Space/Enter on its header cell) selects or clears all rows of the current, filtered view and shows a mixed state when only some are selected.
 
 Selection belongs to rows, not positions: it survives sorting and filtering, including rows that are filtered out. Selected rows have `aria-selected="true"`.
+
+## Cell ranges, clipboard and export
+
+### Cell ranges
+
+A range is a rectangle of cells. It is described by positions in the current view and column ids, both ends inclusive:
+
+```js
+grid.ranges = [{ startRow: 2, endRow: 40, startColumn: 'customer', endColumn: 'total' }];
+grid.ranges; // [{ startRow: 2, endRow: 40, startColumn: 'customer', endColumn: 'total' }]
+grid.ranges = []; // clear
+```
+
+`endRow` and `endColumn` default to the start. Reading `ranges` always gives all four members, with `startRow <= endRow` and `startColumn` displayed before `endColumn`. Every effective change fires `ae-grid-range-change` with `{ ranges, cellCount, source }`.
+
+With `cellSelection="range"` (the default) people select ranges like in a spreadsheet:
+
+| Input | Effect |
+| --- | --- |
+| Shift+Arrow keys | Grow or shrink the range from the active cell by one cell |
+| Shift+Home / Shift+End | Extend to the first / last column |
+| Shift+PageUp / Shift+PageDown | Extend by one page of rows |
+| Ctrl/⌘+Shift+Arrow, Ctrl/⌘+Shift+Home / End | Extend to the edge of the grid in that direction, or to the first / last cell |
+| Ctrl/⌘+A | Select every cell. With `selectionMode="multiple"` it also selects every row, as before. |
+| Escape | Clear the ranges |
+| Any navigation key without Shift | Move the active cell and clear the ranges |
+| Drag | Select from the pressed cell to the cell under the pointer. Held at an edge, the grid scrolls. |
+| Shift+press | Extend the range from the active cell to the pressed cell |
+| Ctrl/⌘+drag | Start a further range (up to 64). Without row selection, Ctrl/⌘+press alone adds the pressed cell. |
+| Press | Clear the ranges and make the cell active |
+
+While a range is extended, the **active cell stays where it is and keeps DOM focus**: it is the corner the range grows from, and the next plain arrow key moves from it. The other corner is scrolled into view, and the size of the selection is announced ("3 rows by 2 columns selected"). Touch input scrolls and does not select ranges. `cell-selection="none"` turns the keyboard and pointer behaviour off; `ranges` can still be assigned, and copy, paste and export keep working.
+
+Rules:
+
+- A range is a rectangle of **positions**, like a spreadsheet selection: sorting or filtering changes which rows are inside it. When the view gets shorter the range is cut to the rows that exist, and it is dropped when it starts beyond them or when one of its corner columns is hidden or removed. Ranges assigned before the grid has rows are applied when the rows arrive.
+- The checkbox column is never part of a range.
+- Row selection and cell ranges are independent. A click with `selectionMode` set still selects rows as described under [Selection](#selection), and Ctrl/⌘+click only toggles a row. Shift+click extends both the row selection and the cell range; set `cell-selection="none"` if a grid should select rows only.
+- Invalid input is ignored with one console warning each: entries that are not objects, row numbers that are not finite numbers, unknown column ids, more than 64 ranges.
+
+Each range is drawn as one rectangle (`::part(range)`) over the rows, positioned from the row and column geometry rather than from rendered cells, so it is correct for a million rows and across pinned columns. Rendered cells inside a range have `aria-selected="true"`, the other rendered cells `aria-selected="false"`, and the host has `aria-multiselectable="true"`; without a range, cells carry no `aria-selected`.
+
+### Copy
+
+Ctrl/⌘+C, or `grid.copy()`, copies the selected ranges, or the active cell when there is no range.
+
+- **`text/plain`**: tab-separated values, one line per row, lines separated by `\n`. Text is copied whole, also where the cell shows it cut at 2,000 characters. A value that contains a tab, a line break or a double quote is wrapped in double quotes with quotes doubled, as spreadsheets expect.
+- **`text/html`**: the same cells as a `<table>`, for spreadsheets that prefer it. Cell text is escaped. Left out above 200,000 cells.
+- Several ranges are copied one under the other, in the order they were made. Rows that are not data rows are skipped.
+
+Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`grid.clipboardOptions = options`):
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `values` | `'formatted'` | `'formatted'`: the text shown in the cells. `'raw'`: unformatted values: numbers as digits (`-1234.5`), booleans as `true`/`false`, dates as ISO 8601, text as stored. |
+| `headers` | `false` | Put the column headers in the first line. |
+| `html` | `true` | Also write the `text/html` table. |
+| `guardFormulas` | `false` | Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. |
+
+How the clipboard is reached:
+
+- Ctrl/⌘+C is handled in the browser's `copy` event, which needs no permission and works outside secure contexts. Up to 50,000 cells are written synchronously there.
+- A larger selection is built **in slices of about 10 ms** so the page stays responsive, and is handed to `navigator.clipboard.write()` as a promise inside the same key press. It is announced when it starts and when it is done. The limit is 20,000,000 cells (or about 268 million characters); beyond it whole rows are left out, `truncated` is `true` and the cut is announced.
+- `grid.copy()` uses `navigator.clipboard`, so call it from a user gesture such as a click. When the browser refuses (no permission, no user gesture, an insecure context), nothing throws: the promise resolves with `written: false` and the complete `text`, `ae-grid-copy` fires with `written: false`, and the failure is announced. Show the text or ask the user to press Ctrl/⌘+C instead.
+
+```js
+button.addEventListener('click', async () => {
+  const { written, text, rowCount } = await grid.copy({ headers: true });
+  if (!written) showFallback(text);
+});
+```
+
+### Paste
+
+Ctrl/⌘+V, or `grid.paste(text)`, reads tab-separated text (what spreadsheets put on the clipboard). **The grid never changes your data.** It fires a cancelable `ae-grid-paste` event that lists what should change, and you apply it:
+
+```js
+grid.addEventListener('ae-grid-paste', (event) => {
+  const { changes, rejected, range } = event.detail;
+  for (const { rowId, columnId, value } of changes) rowsById.get(rowId)[columnId] = value;
+  grid.data = [...rows]; // assign again to show the new values
+});
+```
+
+| `detail` member | Meaning |
+| --- | --- |
+| `changes` | `{ rowId, rowIndex, columnId, value, text }` per cell: `text` is what was pasted, `value` is the text parsed for the column's type |
+| `rejected` | `{ rowId, rowIndex, columnId, text, reason }` for text that is not a value of the column's type (`'not-a-number'`, `'not-a-date'`, `'not-a-boolean'`); such cells are not in `changes` |
+| `range` | The rectangle the paste covers, as a range |
+| `truncated` | `true` when cells were left out because of the limit |
+| `source` | `'user'` for Ctrl/⌘+V, `'api'` for `paste()` |
+
+- **Where**: at the top left cell of the current range, or at the active cell when there is no range. Columns are taken in display order; the block is cut at the last row and column.
+- **Fill**: when the selection is a whole multiple of the pasted block in a direction, the block is repeated to fill it (one value fills the whole selection; a 2-row block fills a 6-row selection three times). Otherwise the block is pasted once from the top left cell.
+- **Parsing by column type**, with the grid's `locale`: numbers accept the locale's decimal and grouping characters and digits, plain notation (`1234.5`, `1e3`), currency symbols, `%` (divides by 100) and accounting negatives `(5)`; dates accept ISO 8601, the locale's numeric order (`3/5/2024`, `5.3.2024`) and month names `Date` understands, and are returned in the representation the cell already has (ISO text, epoch milliseconds, or a `Date`); booleans accept `true/false`, `yes/no`, `y/n`, `1/0`, `on/off` and the column's `trueText`/`falseText`. Empty text gives `null` for these types. Text columns get the text unchanged.
+- **Format**: fields are separated by tabs and may be quoted with `"` (then they may contain tabs, line breaks and doubled quotes). Text without tabs is split at commas only when it uses quoted fields (`"Doe, Jane",42`); plain text with commas is one cell. `paste(text, { delimiter: ',' })` (or `';'`, `'\t'`) forces a separator.
+- **Limits**: at most 200,000 cells per paste and 16 million characters of text; beyond that `truncated` is `true` and the cut is announced.
+- Calling `preventDefault()` on the event stops what follows it: the pasted rectangle does not become the selected range.
+- Only `text/plain` is read from the clipboard. Paste into an `<input>` inside the grid is left to the input.
+
+### Export
+
+```js
+const csv = await grid.exportCsv(); // Blob, text/csv
+const xlsx = await grid.exportXlsx({ sheetName: 'Orders' }); // Blob, .xlsx
+await grid.exportCsv({ scope: 'range', bom: true, downloadFileName: 'selection.csv' });
+```
+
+Both methods wait for pending sorting and filtering, then write **the current view**: the filtered rows in sorted order, the visible columns in display order, with a header row. They return a `Promise<Blob>` and fire `ae-grid-export` (`{ format, rowCount, columnCount, size, truncated }`) when done. The work runs in slices of about 10 ms, so the page keeps responding; `ae-grid-export-progress` (`{ operation, rowsDone, rowCount }`) fires about ten times a second. A million rows take seconds rather than minutes; how many depends on the data, the format and the machine.
+
+Options common to both (plain data except `signal`):
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `scope` | `'view'` | `'view'`: every row of the view. `'range'`: the selected ranges, one under the other (the active cell when there is none); the header row comes from the first range. |
+| `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` only). Hidden and unknown ids are ignored. |
+| `headers` | `true` | Write the header row. |
+| `values` | `'raw'` | `'raw'`: values (typed cells in XLSX). `'formatted'`: the text the grid shows. |
+| `downloadFileName` | – | Also save the file through the browser under this name. Unsafe characters are removed and the extension is added if missing. |
+| `signal` | – | An `AbortSignal`; aborting rejects the promise with an `AbortError`. |
+
+CSV (`exportCsv`), following RFC 4180: records end with CRLF, a field is quoted when it contains the delimiter, a double quote or a line break (or starts or ends with a space), quotes are doubled, the encoding is UTF-8.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `delimiter` | `','` | `','`, `';'` or `'\t'` |
+| `bom` | `false` | Start with a UTF-8 byte order mark. Excel needs it to read non-ASCII text from a CSV file. |
+| `guardFormulas` | `true` | Prefix text cells (and headers) that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`, following the OWASP guidance on CSV injection. Cells that hold a number, date or boolean are never prefixed, so `-5` stays a number. |
+
+XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP container with one worksheet, inline strings, and styles.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `sheetName` | `'Sheet1'` | Characters a sheet name cannot contain are removed; at most 31 are used. |
+| `compress` | `true` | Deflate the worksheet with the browser's `CompressionStream`. Without it (or with `false`) the file is stored uncompressed and is several times larger. |
+
+- With `values: 'raw'`, number columns become numeric cells, date columns date cells (serial numbers with a `yyyy-mm-dd` or `yyyy-mm-dd hh:mm:ss` format), boolean columns boolean cells, everything else text. Currency, percent and fixed-fraction number formats become the matching number format of the cell. A value that does not fit its column's type is written as text.
+- Dates are written as their UTC wall-clock time; a sheet has no time zones.
+- Text is stored as inline strings, which a spreadsheet never evaluates, so XLSX needs no formula guard. Characters XML cannot hold are removed and text is cut at 32,767 characters, the limit of a cell.
+- Integers beyond 2^53 are written as text so that no digit is lost; `NaN` and infinities are left empty.
+- The header row is bold and frozen; column widths follow the grid.
+- **Limits**: a worksheet holds 1,048,576 rows including the header, so at most 1,048,575 data rows are written. Either format stops at 50,000,000 cells. When rows are left out, `truncated` is `true` in `ae-grid-export`, and it is announced and logged with `console.warn`.
 
 ## Keyboard
 
@@ -378,15 +536,19 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Escape in a menu, panel or filter control | Close it and return to the header cell |
 | Space | Toggle selection of the row (when selection is enabled) |
 | Shift+Space | Select the range from the last toggled row (`multiple`) |
-| Ctrl/⌘+A | Select all rows (`multiple`) |
+| Ctrl/⌘+A | Select all cells as a range; with `multiple` row selection also all rows |
+| Shift+Arrow keys, Shift+Home/End, Shift+PageUp/PageDown | Extend a cell range from the active cell (add Ctrl/⌘ to go to the edge) |
+| Escape | Clear the cell ranges |
+| Ctrl/⌘+C | Copy the ranges, or the active cell |
+| Ctrl/⌘+V | Paste at the range or the active cell (fires `ae-grid-paste`) |
 | Space or Enter on the header checkbox cell | Select or clear all rows (`multiple`) |
 | Tab / Shift+Tab | Leave the grid |
 
-Shift+Arrow is reserved for range selection and does nothing yet. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
+The range keys are described under [Cell ranges](#cell-ranges); with `cell-selection="none"` the grid leaves Shift+Arrow alone. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
 
 When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
 
-Pointer: pressing a cell makes it active and focuses it; clicking a header sorts; dragging the handle at the end of a header resizes the column; dragging a header moves the column; the button in a header (or a right click on it) opens the column menu.
+Pointer: pressing a cell makes it active and focuses it; dragging across cells selects a range; clicking a header sorts; dragging the handle at the end of a header resizes the column; dragging a header moves the column; the button in a header (or a right click on it) opens the column menu.
 
 ## Events
 
@@ -405,6 +567,11 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-column-pin` | `{ columnId, pin, pinned, source }` | A column was pinned (`'left'`, `'right'`) or unpinned (`null`); `pinned` is `{ left, right }`. |
 | `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset) or `'view'` (assignment of `view`). |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
+| `ae-grid-range-change` | `{ ranges, cellCount, source }` | The cell ranges changed. Fires for every cell a drag crosses. `source` is `'api'` also when a new view or layout cut or dropped a range. |
+| `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |
+| `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** The grid does not apply the changes. |
+| `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
+| `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 
 ## Rendered DOM
 
@@ -418,8 +585,9 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
       │  └─ [part="header-row"] role="row" aria-rowindex="1"
       │     └─ [part="header-cell"] role="columnheader" aria-colindex aria-sort data-column-id
       └─ [part="body"]          role="rowgroup"
-         └─ [part="row"]        role="row" aria-rowindex aria-selected data-row-id
-            └─ [part="cell"]    role="gridcell" aria-colindex data-column-id
+         ├─ [part="row"]        role="row" aria-rowindex aria-selected data-row-id
+         │  └─ [part="cell"]    role="gridcell" aria-colindex data-column-id (aria-selected while a cell range exists)
+         └─ [part="range"]      one per cell range, aria-hidden, drawn over the rows
 ```
 
 - A row's position in the view is `aria-rowindex - 2` (the header row is 1). `data-row-id` is the row's id.
@@ -439,7 +607,7 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
 
 ## CSS parts
 
-`base`, `viewport`, `header`, `header-row`, `header-cell`, `header-label`, `sort-indicator`, `resize-handle`, `body`, `row`, `cell`, `checkbox`, `empty`, `loading`.
+`base`, `viewport`, `header`, `header-row`, `header-cell`, `header-label`, `sort-indicator`, `resize-handle`, `body`, `row`, `cell`, `checkbox`, `empty`, `loading`, `range`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -473,6 +641,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-input-bg`, `--ae-grid-input-border-color` | Filter inputs |
 | `--ae-grid-filter-indicator-color`, `--ae-grid-header-menu-button-color` | Header controls |
 | `--ae-grid-drop-indicator-color` | Line shown while a column is dragged |
+| `--ae-grid-range-bg`, `--ae-grid-range-border-color`, `--ae-grid-range-border-width` | Cell range rectangle (defaults: a 14% tint and a 1px border in the accent color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -491,11 +660,11 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 
 ## TypeScript
 
-The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, and one `…EventDetail` type per event.
+The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, and one `…EventDetail` type per event.
 
 ## Not yet supported
 
-Cell editing, cell range selection and clipboard, row grouping, aggregation, tree data and pivoting, export, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cell editing (paste reports the changes but does not apply them; there is no cut, delete or fill handle), row grouping, aggregation, tree data and pivoting, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

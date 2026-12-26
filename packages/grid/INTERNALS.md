@@ -32,6 +32,12 @@ src/
     check-list.ts       virtualized listbox of checkable options (set filter values, column chooser)
     filter-panel.ts     filter editor of one column: condition or distinct values -> AeGridFilter
     filter-row.ts       floating filter control inside a header cell
+    ranges.ts           range layer: range state, keyboard, pointer, overlay, and the copy, paste and export operations
+    cell-io.ts          reading cells for clipboard and export: blocks, value-to-text rules, sync and chunked row walkers
+    chunked.ts          Slicer: time-sliced work with abort
+    clipboard.ts        tab-separated text and HTML table writer, delimited-text parser, locale-aware value parser
+    export-csv.ts       CSV writer
+    xlsx.ts             ZIP writer and SpreadsheetML worksheet writer
     warn.ts             de-duplicated console warnings
 ```
 
@@ -136,7 +142,7 @@ Feature slices are built **against `internal/contracts.ts` only**. A slice adds 
 | Seam | Contract | Use it for |
 | --- | --- | --- |
 | Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
-| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `active`; `text()`, `value()`, `cellElement()`, `column()`; `setActive()`, `repaint()`, `refreshView()`, `emit()`, `setRowPainter()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
+| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`, `locale`, `active`; `text()`, `value()`, `format()`, `cellElement()`, `column()`; `setActive()` (with `reveal: false` to leave the scroll position alone), `repaint()`, `refreshView()`, `emit()`, `setRowPainter()`, `setCellSelected()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
 | Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
 | Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
 | Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
@@ -177,11 +183,11 @@ New public surface (properties, events, column or view JSON keys) still has to b
 
 **Cell editing.** A layer. `keydown`: start on Enter, F2 or a printable key for the `active` cell; `pointerdown`: on a double press. Put the editor element in `host.body`, positioned from `host.cellElement(row, colId)`'s rectangle, and reposition or commit it in `afterPaint`. The grid's own focus restoration only acts when a `.cell` had focus, so an editor keeps focus across paints; return focus with `host.setActive(row, colId, true)`. Commit with `host.emit('ae-grid-cell-edit', …)` and leave the data change to the application (the grid never mutates data); after the application assigns new data, or for optimistic display, call `host.repaint(true)`. Column JSON gains `editable` and an editor description as data.
 
-**Range selection and clipboard.** A layer that consumes Shift+Arrow in `keydown` and Shift+press and drags in `pointerdown`. Keep the range as view-row and column-index bounds. Draw it as one absolutely positioned element in `host.body`, computed from `host.metrics.top(row) - host.scrollOffset` and the `x` and `width` of `host.layout.cols`, so it does not depend on which cells are rendered; update it in `afterPaint`. Copy reads `host.view.sourceAt(row)` and `host.text(source, col)` (or `host.value`). To expose range membership on cells (`aria-selected`), add an optional `cellState` callback to `RenderState` and have the layer supply it through a new `GridHost` method; that is the one contract addition this slice needs.
+**Range selection and clipboard.** Done; see [Range selection, clipboard and export](#range-selection-clipboard-and-export).
 
 **Grouping, aggregation, tree, pivot.** Grouping keys and aggregates are computed next to the sort: add a `groupStage` after `sortStage` in `pipeline-core.ts` and extend `CoreRequest`/`CoreResult` with the group description and the resulting group boundaries and aggregate values, so the heavy part stays in the Worker. The layer implements `transformView(view)`: it wraps the pipeline's view in a `RowView` whose rows are group rows (a new kind constant, `sourceAt()` -1, `payloadAt()` the group) or data rows, according to its expansion state. Expanding or collapsing changes that state and calls `host.refreshView()`; the Worker does not run again. `host.setRowPainter(GROUP_KIND, painter)` draws group rows into their full-width cell; `keydown` handles expand and collapse on the `active` row when `host.view.kindAt(active.row)` is the group kind. Group and aggregate descriptions belong in `AeGridView` as JSON. Selection and the active cell already tolerate rows whose `sourceAt()` is -1 (they are never selected, and the active cell keeps its position when the view changes).
 
-**Export.** No layer needed: a module that walks a `RowView` and a `ColumnLayout` and formats through `CellFormatter`, exposed as a public method on the element. For large exports, chunk the walk.
+**Export.** Done; see [Range selection, clipboard and export](#range-selection-clipboard-and-export). A further format is a `RowSink` (`cell-io.ts`) plus a method on the ranges layer.
 
 **Column menus, filter UI, reordering.** Done: see [Column menus](#column-menus) below.
 
@@ -213,6 +219,65 @@ How the column menus slice works (`column-menu.ts` and the modules it uses). It 
 
 Not done in this slice: column groups (`columnGroups`, multi-row headers).
 
+## Range selection, clipboard and export
+
+One layer, `rangesLayer()` in `ranges.ts`, registered in `layers.ts`. The element's public members for it (`cellSelection`, `ranges`, `clipboardOptions`, `copy()`, `paste()`, `exportCsv()`, `exportXlsx()`) are one-line delegations to the layer, found by its name. Export lives in the same layer because copy, paste and export all read "the selected cells or the view" and share one reader.
+
+### Contract additions
+
+- `RenderState.cellSelected?(viewIndex, columnIndex)` and `GridHost.setCellSelected(test | null)`: while a test is set, `Renderer.syncCellSelected()` writes `aria-selected` on every rendered data cell at the end of each paint, changing only what differs (the value is cached per cell record). It runs after every paint, so recycled cells never keep a stale value, and it costs nothing while no test is set. When the test is removed, one pass clears rendered and pooled cells. The host gets `aria-multiselectable` while a test is set (`_syncMultiselectable()`).
+- `GridHost.virtualTop`, `scrollX`, `viewportWidth`, `bodyHeight`: scroll geometry for overlays and for mapping pointer coordinates to cells that are not rendered.
+- `GridHost.format(value, col)` and `GridHost.locale`: the grid's formatter and locale, for values read from a snapshot.
+- `GridHost.setActive(row, colId, focus, reveal?)`: `reveal: false` focuses the active cell without scrolling to it.
+
+### Model
+
+Ranges are stored as an anchor corner and a focus corner: view row numbers and column ids (`StoredRange`). `resolve()` turns them into `Bounds` (inclusive view rows and layout column indices) and caches the result by layout version, row count and a version counter. Policy: a range is a rectangle of positions. It is cut when the view gets shorter and dropped when it starts beyond the rows or when a corner column is no longer shown; nothing is dropped while the view is empty, which is also what keeps ranges assigned before the data. `afterPaint` notices a new view or layout (the cache key changed), reports the change with `ae-grid-range-change`, and repaints once in a microtask so `aria-selected` follows.
+
+The active cell is the anchor and keeps DOM focus while a range is extended (the spreadsheet model). The focus corner is revealed with the public `scrollToRow`/`scrollToColumn`, and the size of the selection is announced. `liveRange(active)` decides what Shift extends: the last range if its anchor is the active cell, otherwise a new range replaces all.
+
+Input order matters only in two places. Ctrl+A with multiple row selection: the layer selects all cells and returns `false`, so the grid goes on to select all rows. Shift+press: the layer consumes the press (the grid must not move the active cell) and a `mousedown` listener on the body prevents the default, so DOM focus stays on the anchor.
+
+### Overlay
+
+One element per range in `host.body` (`part="range"`, `aria-hidden`), laid out in `afterPaint` from metrics, never from rendered cells:
+
+- Vertically it covers only the intersection of the range with the viewport plus a 256 px margin, in virtual coordinates minus `scrollOffset`. A range of a million rows is taller than any element can be; the clipped edges are outside the viewport.
+- Horizontally it is the union of up to three parts: left-pinned columns at `scrollX + x`, right-pinned columns at `scrollX + viewportWidth - rightWidth + x`, and unpinned columns clipped to the band between the pinned regions. Rows are stacking contexts (they are transformed), so the overlay cannot be placed under pinned cells; clipping it does the same. A clipped side that is not an edge of the range loses its border (`cut-start`, `cut-end`).
+
+Because pinned cells are `position: sticky` (moved by the compositor) and the overlay is positioned on the scroll event, the pinned part of a range can trail by a frame during fast horizontal scrolling.
+
+### Dragging
+
+`pointerdown` records the anchor and listens on `window`. Each move maps the pointer to a cell with `cellAt()`: row from `metrics.indexAt()`, column by binary search in the region under the pointer, so cells outside the rendered window resolve too. Within 12 px of an edge of the body (or beyond it), a `requestAnimationFrame` loop scrolls by less than one viewport per frame, because the scroll scale maps larger jumps proportionally, then dispatches a `scroll` event so the grid paints before the range is extended again.
+
+### Reading cells: blocks, snapshot, sinks
+
+`cell-io.ts` defines a `Block` (view rows `top`..`bottom` and a list of `Col`s) and a `CellSnapshot` (blocks plus the `RowView` and `RowSource` current when the operation started, so new data assigned during a long export cannot mix in). `walkSync()` and `walkChunked()` feed data rows to a `RowSink`; rows whose `sourceAt()` is negative are skipped. `walkChunked` checks the `Slicer` every 64 rows and yields when 10 ms have passed. The slicer yields through a `MessageChannel` (no minimum delay) and every fourth time through `setTimeout`, so timers are not starved; it throws an `AbortError` when its signal aborts. Sinks: `ClipboardWriter`, `CsvWriter`, `XlsxWriter`.
+
+Text rules (`formattedText`, `rawText`) return the text and whether it is `typed`, meaning it came from a number, bigint, boolean, `Date`, or a numeric string in a number column. The formula guard is applied only to text that is not typed, which is why negative numbers are never prefixed.
+
+### Copy
+
+`copyCells()` decides by size. Up to 50,000 cells it builds synchronously and, for a `copy` event, uses `event.clipboardData.setData()`. Above that it prevents the event's default, builds with `walkChunked`, and calls `navigator.clipboard.write()` immediately with a `ClipboardItem` whose values are promises of the blobs, so the call happens inside the user's gesture. `writeDeferred()` falls back to `writeText()` when rich content is refused or promise values are not supported, and resolves `false` rather than rejecting. A new copy aborts one that is still running. The `copy` and `paste` listeners are on the element (not the shadow root) and ignore events that do not come from the body or that come from an editable element.
+
+### Paste
+
+`parseDelimited()` is a small state machine (quoted fields, CR/LF/CRLF, a cap on cells). `ValueParser` reads `Intl` once per paste for the locale's separators, digits and date order. The layer computes the target rectangle and the fill, builds `changes` and `rejected`, and dispatches a cancelable `ae-grid-paste`. It never writes data.
+
+Merge point with cell editing: the layer does not call into the editing slice. `detail.changes` uses the edit field names (`rowId`, `columnId`, `value`), so an `ae-grid-paste` listener in the editing slice (or one line after `dispatchEvent` in `pasteText()`) can pass it to `applyEdits(changes)` unchanged. Do one of the two, not both.
+
+### Export
+
+`planExport()` validates the options and builds the blocks; both writers run through `walkChunked`. CSV collects strings in pieces of 256K characters and makes the `Blob` from the pieces. XLSX (`xlsx.ts`) has two parts:
+
+- `ZipWriter`: files are stored, or deflated with `CompressionStream('deflate-raw')` when the platform has it. CRC-32 is computed incrementally while writing, and the local header is created when a file is closed and its sizes are known, so there are no data descriptors and no ZIP64 (sizes are checked against a 4 GB limit).
+- `XlsxWriter`: `[Content_Types].xml`, the two relationship parts, `workbook.xml` and `styles.xml` are written first (styles are known from the columns), then `sheet1.xml` row by row. Sheet XML is encoded in pieces of 128K characters and handed to the ZIP file between slices (`drain()`), so with compression only deflated bytes are kept. Cells carry `r` references; strings are inline, so there is no shared-strings pass.
+
+### Limits
+
+`MAX_RANGES` 64, `SYNC_COPY_CELLS` 50,000, `MAX_COPY_CELLS` 20,000,000, `MAX_HTML_CELLS` 200,000, `MAX_PASTE_CELLS` 200,000, `MAX_PASTE_CHARS` 16,000,000, `MAX_EXPORT_CELLS` 50,000,000, `XLSX_MAX_ROWS` 1,048,576.
+
 ## Testing
 
 Tests in `test/` cross the public interface only: properties, methods, events, and the shadow DOM through roles, ARIA attributes and CSS parts. `test/helpers.ts` has the fixtures. Large-data tests use typed-array columns; the 200,000-row test is the one that exercises the Worker path, and the consumer smoke test (`scripts/consumer-smoke.test.mjs`) exercises it again from a minified bundle of the packed tarball.
@@ -228,3 +293,7 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Only Chromium is tested in this repository's grid suite.
 - Column menus: column groups are not implemented. Header dragging ignores touch input. Strings in menus, panels and announcements are English and not configurable. Set-filter counts are over all rows of the data, not over the rows that pass the other filters. On a browser without the Popover API a popup opened from a pinned header stacks inside that cell's stacking context.
 - Column menus: the first distinct-value request for a text column of a large row-object source extracts the column's strings on the main thread, like the first filter or sort on it.
+- Ranges: no touch selection; no range header highlighting; the pinned part of a range overlay can trail the sticky cells by a frame while scrolling sideways. Ranges are positional, so after a sort the active cell (which follows its row) may no longer be the anchor of the range; Shift+Arrow then starts a new range.
+- Clipboard: no cut. Copy of several ranges stacks them without checking that they line up. Dates pasted with month names are parsed by `Date`, which depends on the engine.
+- XLSX: dates are written as UTC wall-clock time whatever the column's `timeZone`; optional fraction digits and compact notation fall back to the General format. Generated files were read back by the test suite, by openpyxl and by LibreOffice, not by Microsoft Excel.
+- The copy limit (20,000,000 cells) and the 4 GB ZIP limit are not reached by any test.

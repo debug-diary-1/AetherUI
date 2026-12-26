@@ -157,7 +157,17 @@ export interface RenderState {
   sortStateOf(colId: string): { direction: 'asc' | 'desc'; order: number; count: number } | null;
   /** State of the select-all checkbox, or null when there is none (single selection). */
   readonly headerCheck: 'true' | 'false' | 'mixed' | null;
+  // ---- range selection slice
+  /**
+   * Whether a cell (view row, zero-based layout column index) is inside a cell range. Present only
+   * while a layer has registered a test with `GridHost.setCellSelected`; the renderer then writes
+   * `aria-selected` on every rendered data cell, and removes it again when the test is gone.
+   */
+  readonly cellSelected?: CellSelectedTest | undefined;
 }
+
+/** Range selection slice: membership test for `aria-selected` on cells. */
+export type CellSelectedTest = (viewIndex: number, columnIndex: number) => boolean;
 
 /** Rendered range, reported after each paint. */
 export interface RenderWindow {
@@ -203,8 +213,11 @@ export interface GridHost {
   value(sourceIndex: number, col: Col): unknown;
   /** Rendered element of a cell (row -1 is the header), or null outside the rendered window. */
   cellElement(row: number, colId: string): HTMLElement | null;
-  /** Move the active cell, scroll it into view, render, and optionally focus it. */
-  setActive(row: number, colId: string, focus: boolean): void;
+  /**
+   * Move the active cell, scroll it into view, render, and optionally focus it. Pass `reveal`
+   * false to leave the scroll position alone (range selection slice).
+   */
+  setActive(row: number, colId: string, focus: boolean, reveal?: boolean): void;
   /** Render now. Pass true when cell text may have changed. */
   repaint(contentChanged?: boolean): void;
   /** Run the layers' `transformView` again over the pipeline's last result (expand/collapse). */
@@ -241,6 +254,26 @@ export interface GridHost {
    * runs (a Worker for large data). Resolves to null when the data was replaced meanwhile.
    */
   distinct(col: Col, limit: number): Promise<DistinctValues | null>;
+
+  // ---- range selection, clipboard and export slice
+  /** Top of the body viewport in virtual (unscaled) pixels; `virtualTop - scrollOffset` is its offset inside `body`. */
+  readonly virtualTop: number;
+  /** Inline scroll distance from the start edge, always >= 0. */
+  readonly scrollX: number;
+  /** Width of the scroll container without its scrollbar. */
+  readonly viewportWidth: number;
+  /** Visible height of the body (the viewport without the header). */
+  readonly bodyHeight: number;
+  /** Text of an arbitrary value as the column would show it (the grid's formatter and locale). */
+  format(value: unknown, col: Col): string;
+  /** BCP 47 tag the grid formats with, or undefined for the runtime default. */
+  readonly locale: string | undefined;
+  /**
+   * Mark cells as selected for assistive technology. While a test is set, every rendered data cell
+   * carries `aria-selected` and the host `aria-multiselectable`; pass null to remove both. Call
+   * `repaint()` afterwards (and whenever the answer of the test changes).
+   */
+  setCellSelected(test: CellSelectedTest | null): void;
 }
 
 // ---- column menus slice

@@ -633,10 +633,18 @@ describe('ae-grid column reordering', () => {
     await grid.whenIdle();
     expect(headerIds(grid)[0]).to.equal('id');
     expect(live()).to.equal('ID is already last');
-    // Body cells are not affected by the shortcut.
+    // Body cells are not affected by the shortcut: there it extends a cell range to the last
+    // column (ranges.test.ts), or does nothing when cell selection is off.
     grid.focusCell(0, 'name');
+    expect(press(grid, 'ArrowRight', { ctrlKey: true, shiftKey: true })).to.equal(false);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: 0, startColumn: 'name', endColumn: 'city' },
+    ]);
+    grid.cellSelection = 'none';
     expect(press(grid, 'ArrowRight', { ctrlKey: true, shiftKey: true })).to.equal(true);
+    await grid.whenIdle();
     expect(moves.length).to.equal(3);
+    expect(headerIds(grid)).to.deep.equal(['id', 'amount', 'name', 'joined', 'active', 'city']);
   });
 
   it('follows the visual direction in right-to-left layouts', async () => {

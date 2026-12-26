@@ -12,6 +12,7 @@ import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
   CellRef,
+  CellSelectedTest,
   Col,
   FilterSpec,
   GridHost,
@@ -26,6 +27,7 @@ import { REGION_CENTER } from './internal/contracts.js';
 import { CellFormatter } from './internal/format.js';
 import { layerFactories } from './internal/layers.js';
 import { Pipeline } from './internal/pipeline.js';
+import type { RangesApi } from './internal/ranges.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
@@ -48,16 +50,24 @@ import type {
   AeGridChangeSource,
   AeGridColumn,
   AeGridColumnResizeEventDetail,
+  AeGridCopyOptions,
+  AeGridCopyResult,
+  AeGridCsvExportOptions,
   AeGridData,
   AeGridFilterEventDetail,
   AeGridFilters,
+  AeGridPasteEventDetail,
+  AeGridPasteOptions,
+  AeGridRange,
   AeGridRenderEventDetail,
+  AeGridResolvedRange,
   AeGridRowId,
   AeGridSelectEventDetail,
   AeGridSortEventDetail,
   AeGridSortItem,
   AeGridView,
   AeGridViewChangeEventDetail,
+  AeGridXlsxExportOptions,
 } from './types.js';
 
 const DEFAULT_ROW_HEIGHT = 32;
@@ -90,7 +100,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * Home/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header
  * row; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a
  * header resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in
- * the DOM while scrolled out of view, so focus is never lost to the document.
+ * the DOM while scrolled out of view, so focus is never lost to the document. Shift with the
+ * navigation keys extends a cell range from the active cell, which keeps focus; plain navigation
+ * clears it; Ctrl/⌘+C copies the range and Ctrl/⌘+V pastes into it (as an `ae-grid-paste` event).
  *
  * Column menus: Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header opens the column menu
  * (sort, pin, hide, auto-size, filter, choose columns); F2 on a header moves into its filter;
@@ -114,6 +126,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridRowId[]} selectedRowIds - Ids of selected rows
  * @property {boolean} loading - Show the loading state and set `aria-busy`
  * @property {boolean} filterRow - Show a compact filter input under every column header
+ * @property {'range'|'none'} cellSelection - Cell range selection with Shift+arrows, Shift+click and dragging (default `range`)
+ * @property {AeGridRange[]} ranges - Selected cell ranges as JSON: view row indices and column ids
+ * @property {AeGridCopyOptions} clipboardOptions - How Ctrl/⌘+C and `copy()` write cells (raw values, headers, HTML, formula guard)
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -126,6 +141,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridColumnMoveEventDetail>} ae-grid-column-move - A column moved in the column order
  * @fires {CustomEvent<AeGridColumnVisibilityEventDetail>} ae-grid-column-visibility - A column was shown or hidden
  * @fires {CustomEvent<AeGridColumnPinEventDetail>} ae-grid-column-pin - A column was pinned or unpinned
+ * @fires {CustomEvent<AeGridRangeChangeEventDetail>} ae-grid-range-change - The cell ranges changed
+ * @fires {CustomEvent<AeGridCopyEventDetail>} ae-grid-copy - Cells were copied, or the browser refused the clipboard
+ * @fires {CustomEvent<AeGridPasteEventDetail>} ae-grid-paste - Text was pasted; `detail.changes` lists the cells to change. Cancelable. The grid does not change data.
+ * @fires {CustomEvent<AeGridExportEventDetail>} ae-grid-export - An export finished
+ * @fires {CustomEvent<AeGridExportProgressEventDetail>} ae-grid-export-progress - Progress of a long export or copy
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -165,6 +185,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart list-option - One option of such a list
  * @csspart drag-ghost - Label that follows the pointer while a header is dragged
  * @csspart drop-indicator - Line that shows where a dragged column will be placed
+ * @csspart range - Rectangle drawn over a selected cell range
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -205,6 +226,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-filter-indicator-color - Color of the filter mark in a header
  * @cssproperty --ae-grid-header-menu-button-color - Color of the header menu button
  * @cssproperty --ae-grid-drop-indicator-color - Color of the column drop indicator
+ * @cssproperty --ae-grid-range-bg - Fill of a selected cell range
+ * @cssproperty --ae-grid-range-border-color - Border of a selected cell range
+ * @cssproperty --ae-grid-range-border-width - Border width of a selected cell range (default 1px)
  *
  * @example
  * ```html
@@ -245,6 +269,10 @@ export class AeGrid extends LitElement {
     loading: { type: Boolean, reflect: true },
     // Column menus slice
     filterRow: { type: Boolean, attribute: 'filter-row' },
+    // range selection, clipboard and export slice
+    cellSelection: { type: String, attribute: 'cell-selection', noAccessor: true },
+    ranges: { attribute: false, noAccessor: true },
+    clipboardOptions: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -320,6 +348,9 @@ export class AeGrid extends LitElement {
   private _selectionVersion = 0;
   private _suppressClick = false;
   private _followActive = false;
+
+  // Range selection slice: the test behind `aria-selected` on cells, set by the ranges layer.
+  private _cellSelected: CellSelectedTest | null = null;
 
   constructor() {
     super();
@@ -552,7 +583,7 @@ export class AeGrid extends LitElement {
   /**
    * The complete view as JSON. With `{ selection: true }` it also contains the selected row ids.
    */
-  getView(options?: { selection?: boolean }): AeGridView {
+  getView(options?: { selection?: boolean; ranges?: boolean }): AeGridView {
     this._resolveModels();
     const view: AeGridView = {
       sort: this._sort.map((item) => ({ ...item })),
@@ -561,6 +592,7 @@ export class AeGrid extends LitElement {
       ...this._columns.getState(),
     };
     if (options && options.selection) view.selection = this.selectedRowIds;
+    if (options && options.ranges) view.ranges = this.ranges;
     return view;
   }
 
@@ -755,6 +787,95 @@ export class AeGrid extends LitElement {
     columnUi(this)?.close();
   }
 
+  // ---------------------------------------------------------------- range selection, clipboard, export
+
+  /** The ranges layer (internal/ranges.ts) implements everything in this section. */
+  private get _ranges(): RangesApi {
+    return this._layers.find((layer) => layer.name === 'ranges') as unknown as RangesApi;
+  }
+
+  /** The ranges layer once the grid is rendered and idle. */
+  private async _rangesReady(): Promise<RangesApi> {
+    if (!this._renderer && !this.isConnected) {
+      throw new Error('[ae-grid] connect the grid to a document before copying or exporting');
+    }
+    await this.whenIdle();
+    return this._ranges;
+  }
+
+  /**
+   * `range` (default): Shift with the navigation keys, Shift+click, dragging and Ctrl/⌘+A select
+   * rectangles of cells. `none`: no ranges from the keyboard or the pointer.
+   */
+  get cellSelection(): 'range' | 'none' {
+    return this._ranges.mode;
+  }
+
+  set cellSelection(value: 'range' | 'none') {
+    const old = this._ranges.mode;
+    this._ranges.mode = value;
+    this.requestUpdate('cellSelection', old);
+  }
+
+  /**
+   * The selected cell ranges: `{ startRow, endRow, startColumn, endColumn }` with view row indices
+   * and column ids, both ends inclusive. Assigning replaces them; `[]` clears.
+   */
+  get ranges(): AeGridResolvedRange[] {
+    return this._ranges.getRanges();
+  }
+
+  set ranges(value: AeGridRange[]) {
+    this._ranges.setRanges(value, 'api');
+  }
+
+  /** Defaults for Ctrl/⌘+C and `copy()`: `{ values, headers, html, guardFormulas }`. */
+  get clipboardOptions(): AeGridCopyOptions {
+    return this._ranges.clipboardOptions;
+  }
+
+  set clipboardOptions(value: AeGridCopyOptions) {
+    this._ranges.clipboardOptions = value;
+  }
+
+  /**
+   * Copy the selected ranges (or the active cell) to the clipboard as tab-separated text and an
+   * HTML table. Call it from a user gesture such as a click. The result always has the text;
+   * `written` is false when the browser refused access to the clipboard.
+   */
+  copy(options?: AeGridCopyOptions): Promise<AeGridCopyResult> {
+    // When nothing is pending, start at once: clipboard access must begin inside the gesture.
+    if (this._renderer && !this._pending && !this.isUpdatePending) {
+      return this._ranges.copy(options);
+    }
+    return this._rangesReady().then((ranges) => ranges.copy(options));
+  }
+
+  /**
+   * Paste tab-separated (or quoted comma-separated) text at the current range or the active cell,
+   * as Ctrl/⌘+V does. Fires `ae-grid-paste` and returns its detail; the grid does not change data.
+   * Returns null when there is nothing to paste or nowhere to paste it.
+   */
+  paste(text: string, options?: AeGridPasteOptions): AeGridPasteEventDetail | null {
+    return this._ranges.paste(text, options);
+  }
+
+  /**
+   * Write the current view (filtered and sorted rows, visible columns in order) or the selected
+   * ranges as CSV (RFC 4180). Runs in slices, so a million rows do not freeze the page.
+   */
+  async exportCsv(options?: AeGridCsvExportOptions): Promise<Blob> {
+    return (await this._rangesReady()).exportCsv(options);
+  }
+
+  /**
+   * Write the current view or the selected ranges as an XLSX workbook with typed cells. Runs in
+   * slices; at most 1,048,575 data rows fit in a sheet.
+   */
+  async exportXlsx(options?: AeGridXlsxExportOptions): Promise<Blob> {
+    return (await this._rangesReady()).exportXlsx(options);
+  }
+
   // ---------------------------------------------------------------- models
 
   private _rowIdAt(viewIndex: number): AeGridRowId {
@@ -829,6 +950,7 @@ export class AeGrid extends LitElement {
       this._pipelineDirty = true;
     }
     if (Array.isArray(view.selection)) this.selectedRowIds = view.selection as AeGridRowId[];
+    if (Array.isArray(view.ranges)) this.ranges = view.ranges as AeGridRange[];
     this._sortFlag = this._filterFlag = 'api';
     this._viewFlag = { reason: 'view', source: 'api' };
     this.requestUpdate();
@@ -1461,10 +1583,18 @@ export class AeGrid extends LitElement {
     const busy = this.loading || this._pending !== null;
     if (busy) this.setAttribute('aria-busy', 'true');
     else this.removeAttribute('aria-busy');
-    if (this._selectionMode === 'multiple') this.setAttribute('aria-multiselectable', 'true');
-    else this.removeAttribute('aria-multiselectable');
+    this._syncMultiselectable();
     this._paint();
     this._flushChanges();
+  }
+
+  /** Several rows, or several cells (a cell range), can be selected. */
+  private _syncMultiselectable(): void {
+    if (this._selectionMode === 'multiple' || this._cellSelected) {
+      this.setAttribute('aria-multiselectable', 'true');
+    } else {
+      this.removeAttribute('aria-multiselectable');
+    }
   }
 
   private _observe(): void {
@@ -1537,7 +1667,7 @@ export class AeGrid extends LitElement {
       text: grid._text,
       value: (sourceIndex, col) => grid._source.value(sourceIndex, col),
       cellElement: (row, colId) => renderer.cellElement(row, colId),
-      setActive: (row, colId, focus) => grid._setActive(row, colId, focus),
+      setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
         if (contentChanged) grid._contentVersion++;
         grid._paint();
@@ -1569,6 +1699,27 @@ export class AeGrid extends LitElement {
         queueMicrotask(() => grid.requestUpdate());
       },
       distinct: (col, limit) => grid._pipeline.distinct(col, limit),
+      // range selection, clipboard and export slice
+      get virtualTop() {
+        return grid._scale.virtualTop;
+      },
+      get scrollX() {
+        return grid._scrollX;
+      },
+      get viewportWidth() {
+        return grid._viewportWidth;
+      },
+      get bodyHeight() {
+        return grid._bodyHeight;
+      },
+      get locale() {
+        return grid._formatter.resolvedLocale;
+      },
+      format: (value, col) => grid._formatter.text(value, col),
+      setCellSelected: (test) => {
+        grid._cellSelected = test;
+        grid._syncMultiselectable();
+      },
     };
   }
 
@@ -1606,6 +1757,7 @@ export class AeGrid extends LitElement {
       selectable: this._selectionMode !== 'none',
       sortStateOf: this._sortStateOf,
       headerCheck: this._selectionMode === 'multiple' ? this._computeHeaderCheck() : null,
+      cellSelected: this._cellSelected ?? undefined,
     };
   }
 

@@ -1,0 +1,552 @@
+/**
+ * XLSX writer with no dependency: a hand-written ZIP container holding the minimal
+ * SpreadsheetML parts (one sheet, inline strings, number, date and boolean cells, styles for
+ * headers, dates and number formats). No DOM, so it also runs outside a browser.
+ */
+import type { Block, CellSnapshot, RowSink } from './cell-io.js';
+import { formattedText, isNumericText } from './cell-io.js';
+import type { Col } from './contracts.js';
+import { toEpoch } from './format.js';
+
+// ---------------------------------------------------------------- ZIP
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+/** Continue a CRC-32. Start with 0xffffffff; the checksum is the final value XOR 0xffffffff. */
+function crc32(state: number, bytes: Uint8Array): number {
+  let c = state;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return c >>> 0;
+}
+
+const encoder = new TextEncoder();
+
+interface ZipEntry {
+  name: Uint8Array;
+  crc: number;
+  size: number;
+  packed: number;
+  method: 0 | 8;
+  offset: number;
+}
+
+/** Sizes and offsets are 32-bit (no ZIP64). */
+export const ZIP_LIMIT = 0xfff00000;
+
+function deflateAvailable(): boolean {
+  if (typeof CompressionStream === 'undefined') return false;
+  try {
+    // Throws where the raw format is not supported.
+    new CompressionStream('deflate-raw');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** One file of the archive, written in pieces. */
+class ZipFile {
+  private crc = 0xffffffff;
+  private size = 0;
+  private chunks: Uint8Array[] = [];
+  private packed = 0;
+  private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  private pump: Promise<void> | null = null;
+
+  constructor(
+    private readonly zip: ZipWriter,
+    private readonly name: string,
+    compress: boolean,
+  ) {
+    if (!compress) return;
+    const stream = new CompressionStream('deflate-raw') as unknown as {
+      writable: WritableStream<Uint8Array>;
+      readable: ReadableStream<Uint8Array>;
+    };
+    this.writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+    this.pump = (async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        this.chunks.push(value);
+        this.packed += value.length;
+      }
+    })();
+  }
+
+  /** Bytes written so far, before compression. */
+  get length(): number {
+    return this.size;
+  }
+
+  /** Append bytes. Await the result: a compressed file applies backpressure. */
+  write(bytes: Uint8Array): Promise<void> | void {
+    this.crc = crc32(this.crc, bytes);
+    this.size += bytes.length;
+    if (this.writer) return this.writer.write(bytes);
+    this.chunks.push(bytes);
+    this.packed += bytes.length;
+  }
+
+  async close(): Promise<void> {
+    if (this.writer) {
+      await this.writer.close();
+      await this.pump;
+    }
+    this.zip.place(
+      this.name,
+      this.chunks,
+      (this.crc ^ 0xffffffff) >>> 0,
+      this.size,
+      this.packed,
+      this.writer ? 8 : 0,
+    );
+  }
+}
+
+/**
+ * Builds a ZIP archive as a list of byte arrays. Files are stored, or deflated with the
+ * platform's `CompressionStream`; headers are written once sizes are known, so there are no data
+ * descriptors.
+ */
+export class ZipWriter {
+  private parts: Uint8Array[] = [];
+  private entries: ZipEntry[] = [];
+  private offset = 0;
+  private readonly time: number;
+  private readonly date: number;
+  readonly canDeflate = deflateAvailable();
+
+  constructor(now = new Date()) {
+    this.time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    this.date =
+      ((Math.max(1980, now.getFullYear()) - 1980) << 9) |
+      ((now.getMonth() + 1) << 5) |
+      now.getDate();
+  }
+
+  /** Bytes in the archive so far. */
+  get length(): number {
+    return this.offset;
+  }
+
+  /** Add a complete, uncompressed file. */
+  add(name: string, text: string): void {
+    const data = encoder.encode(text);
+    this.place(
+      name,
+      [data],
+      (crc32(0xffffffff, data) ^ 0xffffffff) >>> 0,
+      data.length,
+      data.length,
+      0,
+    );
+  }
+
+  /** Start a file that is written in pieces. Close it before starting another. */
+  begin(name: string, compress: boolean): ZipFile {
+    return new ZipFile(this, name, compress && this.canDeflate);
+  }
+
+  /** Append a finished file: local header, then its data. */
+  place(
+    name: string,
+    chunks: Uint8Array[],
+    crc: number,
+    size: number,
+    packed: number,
+    method: 0 | 8,
+  ): void {
+    const nameBytes = encoder.encode(name);
+    const header = new Uint8Array(30 + nameBytes.length);
+    const view = new DataView(header.buffer);
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint16(6, 0x0800, true);
+    view.setUint16(8, method, true);
+    view.setUint16(10, this.time, true);
+    view.setUint16(12, this.date, true);
+    view.setUint32(14, crc, true);
+    view.setUint32(18, packed, true);
+    view.setUint32(22, size, true);
+    view.setUint16(26, nameBytes.length, true);
+    view.setUint16(28, 0, true);
+    header.set(nameBytes, 30);
+    this.entries.push({ name: nameBytes, crc, size, packed, method, offset: this.offset });
+    this.parts.push(header);
+    for (const chunk of chunks) this.parts.push(chunk);
+    this.offset += header.length + packed;
+  }
+
+  /** Write the central directory and return all parts of the archive in order. */
+  finish(): Uint8Array[] {
+    const start = this.offset;
+    let size = 0;
+    for (const entry of this.entries) {
+      const record = new Uint8Array(46 + entry.name.length);
+      const view = new DataView(record.buffer);
+      view.setUint32(0, 0x02014b50, true);
+      view.setUint16(4, 20, true);
+      view.setUint16(6, 20, true);
+      view.setUint16(8, 0x0800, true);
+      view.setUint16(10, entry.method, true);
+      view.setUint16(12, this.time, true);
+      view.setUint16(14, this.date, true);
+      view.setUint32(16, entry.crc, true);
+      view.setUint32(20, entry.packed, true);
+      view.setUint32(24, entry.size, true);
+      view.setUint16(28, entry.name.length, true);
+      view.setUint32(42, entry.offset, true);
+      record.set(entry.name, 46);
+      this.parts.push(record);
+      size += record.length;
+    }
+    const end = new Uint8Array(22);
+    const view = new DataView(end.buffer);
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(8, this.entries.length, true);
+    view.setUint16(10, this.entries.length, true);
+    view.setUint32(12, size, true);
+    view.setUint32(16, start, true);
+    this.parts.push(end);
+    this.offset += size + end.length;
+    return this.parts;
+  }
+}
+
+// ---------------------------------------------------------------- SpreadsheetML
+
+/** Rows a worksheet can hold, including the header row. */
+export const XLSX_MAX_ROWS = 1048576;
+const MAX_CELL_CHARS = 32767;
+const MS_PER_DAY = 86400000;
+/** Days between 1899-12-30 (serial 0) and 1970-01-01. */
+const EPOCH_SERIAL = 25569;
+const PIECE = 131072;
+
+const XML_UNSAFE =
+  // oxlint-disable-next-line no-control-regex
+  /[&<>\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|_x[0-9A-Fa-f]{4}_|^\s|\s$/;
+
+/** Text for a `<t>` element: escaped, without characters XML cannot hold, at most 32,767 long. */
+function xmlText(input: string): string {
+  const text = input.length > MAX_CELL_CHARS ? input.slice(0, MAX_CELL_CHARS) : input;
+  if (!XML_UNSAFE.test(text)) return text;
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+      // Spreadsheets read _xHHHH_ as an escaped character; escape the underscore to keep the text.
+      .replace(/_x([0-9A-Fa-f]{4})_/g, '_x005F_x$1_')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+  );
+}
+
+function xmlAttribute(text: string): string {
+  return xmlText(text).replace(/"/g, '&quot;');
+}
+
+function stringCell(ref: string, text: string, style: string): string {
+  if (text === '') return '';
+  const space = text.charCodeAt(0) <= 32 || text.charCodeAt(text.length - 1) <= 32;
+  return `<c r="${ref}"${style} t="inlineStr"><is><t${space ? ' xml:space="preserve"' : ''}>${xmlText(text)}</t></is></c>`;
+}
+
+/** Column letters: 0 -> A, 25 -> Z, 26 -> AA. */
+function columnName(index: number): string {
+  let name = '';
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  }
+  return name;
+}
+
+/** Remove what a sheet name cannot contain; never empty, at most 31 characters. */
+export function sheetName(input: unknown): string {
+  const name = (typeof input === 'string' ? input : '')
+    .replace(/[\\/?*[\]:]/g, ' ')
+    .replace(/^'+|'+$/g, '')
+    .trim()
+    .slice(0, 31);
+  return name || 'Sheet1';
+}
+
+type CellKind = 'n' | 'd' | 'b' | 's';
+
+interface ColumnStyle {
+  kind: CellKind;
+  /** ` s="N"` attribute, or '' for the default style. */
+  style: string;
+}
+
+export interface XlsxWriterOptions {
+  sheetName: string;
+  headers: boolean;
+  /** Typed cells from values; otherwise every cell is the text the grid shows. */
+  raw: boolean;
+  compress: boolean;
+  locale: string | undefined;
+}
+
+/** Number format code of a column, or null for the General format. */
+function formatCode(col: Col, locale: string | undefined): string | null {
+  const format = col.format;
+  if (col.type === 'date' || (format && format.kind === 'date')) {
+    return format && format.kind === 'date' && format.timeStyle
+      ? 'yyyy-mm-dd hh:mm:ss'
+      : 'yyyy-mm-dd';
+  }
+  if (!format) return null;
+  const zeros = (count: number) => (count > 0 ? `.${'0'.repeat(Math.min(count, 20))}` : '');
+  switch (format.kind) {
+    case 'number': {
+      if (format.notation === 'compact') return null;
+      const min = format.minimumFractionDigits ?? 0;
+      // Optional digits have no good format code ("#" leaves a bare decimal point).
+      if (min === 0 && format.maximumFractionDigits !== 0) return null;
+      return `${format.useGrouping === false ? '0' : '#,##0'}${zeros(min)}`;
+    }
+    case 'percent':
+      return `0${zeros(format.minimumFractionDigits ?? 0)}%`;
+    case 'currency': {
+      let symbol = format.currency;
+      let before = true;
+      let digits = 2;
+      try {
+        const formatter = new Intl.NumberFormat(locale, {
+          style: 'currency',
+          currency: format.currency,
+          currencyDisplay: format.currencyDisplay,
+        });
+        digits = formatter.resolvedOptions().minimumFractionDigits ?? 2;
+        const parts = formatter.formatToParts(1);
+        const at = parts.findIndex((part) => part.type === 'currency');
+        if (at >= 0) {
+          symbol = parts[at].value;
+          before = at < parts.findIndex((part) => part.type === 'integer');
+        }
+      } catch {
+        // Keep the code as the symbol.
+      }
+      const number = `#,##0${zeros(format.minimumFractionDigits ?? digits)}`;
+      const literal = `"${symbol.replace(/"/g, '')}"`;
+      return before ? `${literal}${number}` : `${number}\\ ${literal}`;
+    }
+    default:
+      return null;
+  }
+}
+
+const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+
+/**
+ * Writes one worksheet row by row. Sheet XML is encoded in pieces as it is produced, so the file
+ * never exists as one string; with compression only the deflated bytes are kept.
+ */
+export class XlsxWriter implements RowSink {
+  private readonly zip = new ZipWriter();
+  private readonly sheet: ReturnType<ZipWriter['begin']>;
+  private readonly styles = new Map<Col, ColumnStyle>();
+  private readonly names: string[] = [];
+  private xml = '';
+  private pending: Uint8Array[] = [];
+  private queued = 0;
+  private rowNumber = 0;
+  private headed = false;
+  /** Whether a row was refused because the sheet or the archive is full. */
+  full = false;
+
+  constructor(
+    private readonly snapshot: CellSnapshot,
+    private readonly options: XlsxWriterOptions,
+  ) {
+    // Styles: 0 default, 1 header, then one per distinct number format.
+    const codes: string[] = [];
+    let widest = 0;
+    for (const block of snapshot.blocks) {
+      widest = Math.max(widest, block.cols.length);
+      for (const col of block.cols) {
+        if (this.styles.has(col)) continue;
+        const date = col.type === 'date' || (col.format !== null && col.format.kind === 'date');
+        const kind: CellKind = date
+          ? 'd'
+          : col.type === 'number'
+            ? 'n'
+            : col.type === 'boolean'
+              ? 'b'
+              : 's';
+        let style = '';
+        const code = kind === 'n' || kind === 'd' ? formatCode(col, options.locale) : null;
+        if (code !== null && options.raw) {
+          let at = codes.indexOf(code);
+          if (at < 0) at = codes.push(code) - 1;
+          style = ` s="${at + 2}"`;
+        }
+        this.styles.set(col, { kind, style });
+      }
+    }
+    for (let c = 0; c < widest; c++) this.names.push(columnName(c));
+
+    const zip = this.zip;
+    zip.add(
+      '[Content_Types].xml',
+      `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    );
+    zip.add(
+      '_rels/.rels',
+      `${XML}<Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    );
+    zip.add(
+      'xl/workbook.xml',
+      `${XML}<workbook xmlns="${NS}" xmlns:r="${REL}"><sheets><sheet name="${xmlAttribute(options.sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    );
+    zip.add(
+      'xl/_rels/workbook.xml.rels',
+      `${XML}<Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
+    );
+    const formats = codes
+      .map(
+        (code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${xmlAttribute(code)}"/>`,
+      )
+      .join('');
+    const xfs = codes
+      .map(
+        (_, index) =>
+          `<xf numFmtId="${164 + index}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`,
+      )
+      .join('');
+    zip.add(
+      'xl/styles.xml',
+      `${XML}<styleSheet xmlns="${NS}">${codes.length ? `<numFmts count="${codes.length}">${formats}</numFmts>` : ''}<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${codes.length + 2}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>${xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    );
+
+    this.sheet = zip.begin('xl/worksheets/sheet1.xml', options.compress);
+    const first = snapshot.blocks.length ? snapshot.blocks[0] : null;
+    const widths = first
+      ? first.cols
+          .map((col, index) => {
+            const width = Math.min(255, Math.max(1, Math.round((col.width / 7) * 100) / 100));
+            return `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`;
+          })
+          .join('')
+      : '';
+    this.xml = `${XML}<worksheet xmlns="${NS}">${
+      options.headers
+        ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+        : ''
+    }${widths ? `<cols>${widths}</cols>` : ''}<sheetData>`;
+  }
+
+  private flush(force: boolean): void {
+    if (!force && this.xml.length < PIECE) return;
+    const bytes = encoder.encode(this.xml);
+    this.xml = '';
+    this.pending.push(bytes);
+    this.queued += bytes.length;
+  }
+
+  /** Write the header row of a block. Called by `row` for the first block; call it directly when there are no rows. */
+  header(block: Block): void {
+    if (this.headed || !this.options.headers) return;
+    this.headed = true;
+    const r = ++this.rowNumber;
+    let xml = `<row r="${r}">`;
+    block.cols.forEach((col, index) => {
+      xml += stringCell(this.names[index] + r, col.header, ' s="1"');
+    });
+    this.xml += `${xml}</row>`;
+  }
+
+  row(sourceIndex: number, block: Block): boolean {
+    if (!this.headed) this.header(block);
+    if (this.rowNumber >= XLSX_MAX_ROWS || this.sheet.length + this.queued > ZIP_LIMIT) {
+      this.full = true;
+      return false;
+    }
+    const { snapshot, names } = this;
+    const raw = this.options.raw;
+    const r = ++this.rowNumber;
+    let xml = `<row r="${r}">`;
+    const cols = block.cols;
+    for (let c = 0; c < cols.length; c++) {
+      const col = cols[c];
+      const value = snapshot.source.value(sourceIndex, col);
+      if (value === null || value === undefined || value === '') continue;
+      const ref = names[c] + r;
+      if (!raw) {
+        xml += stringCell(ref, formattedText(snapshot, value, col).text, '');
+        continue;
+      }
+      const style = this.styles.get(col) as ColumnStyle;
+      if (style.kind === 'n') {
+        let number: number | null = null;
+        if (typeof value === 'number') number = value;
+        else if (typeof value === 'bigint') {
+          // Beyond 2^53 a number cell would lose digits; such integers are written as text.
+          if (value >= -9007199254740991n && value <= 9007199254740991n) number = Number(value);
+        } else if (typeof value === 'string' && isNumericText(value)) {
+          if (value.replace(/[^\d]/g, '').length <= 15 || /[.e]/i.test(value))
+            number = Number(value);
+        }
+        if (number !== null) {
+          if (Number.isFinite(number)) xml += `<c r="${ref}"${style.style}><v>${number}</v></c>`;
+          continue;
+        }
+      } else if (style.kind === 'd') {
+        const epoch = toEpoch(value);
+        const serial = epoch / MS_PER_DAY + EPOCH_SERIAL;
+        // Serials below 61 fall in the 1900 leap-year gap; dates beyond year 9999 do not exist.
+        if (serial >= 61 && serial < 2958466) {
+          xml += `<c r="${ref}"${style.style}><v>${serial}</v></c>`;
+          continue;
+        }
+      } else if (style.kind === 'b' && typeof value === 'boolean') {
+        xml += `<c r="${ref}" t="b"><v>${value ? 1 : 0}</v></c>`;
+        continue;
+      }
+      xml += stringCell(
+        ref,
+        typeof value === 'string'
+          ? value
+          : typeof value === 'bigint'
+            ? String(value)
+            : snapshot.format(value, col),
+        '',
+      );
+    }
+    this.xml += `${xml}</row>`;
+    this.flush(false);
+    return true;
+  }
+
+  /** Hand encoded pieces to the archive (and to the compressor, which applies backpressure). */
+  async drain(): Promise<void> {
+    const pending = this.pending;
+    this.pending = [];
+    this.queued = 0;
+    for (const bytes of pending) await this.sheet.write(bytes);
+  }
+
+  /** Close the sheet and the archive. Returns the parts of the file in order. */
+  async finish(): Promise<Uint8Array[]> {
+    this.xml += '</sheetData></worksheet>';
+    this.flush(true);
+    await this.drain();
+    await this.sheet.close();
+    return this.zip.finish();
+  }
+}
