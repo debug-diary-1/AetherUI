@@ -148,6 +148,9 @@ await grid.whenIdle();
 | `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
 | `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
+| `contextMenu` | – | `boolean \| AeGridContextMenu` | `true` | The menu of body cells: `true` for the default items, `false` for none (the browser's menu shows), or `{ items: [...] }`. See [Cell context menu](#cell-context-menu). |
+| `find` | – | `AeGridFind \| null` | `null` | What is being searched for: `{ query, matchCase?, wholeCell?, columns?, expandGroups? }`. See [Find in grid](#find-in-grid). |
+| `notes` | – | `AeGridNote[] \| null` | `null` | Notes on cells: `[{ rowId, columnId, text, author?, time? }]`. See [Cell notes](#cell-notes). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -194,6 +197,13 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
 | `setColumnGroupCollapsed(groupId, collapsed)` | `boolean` | Collapses a collapsible column group to its `collapsedShows` columns, or expands it. `false` for an unknown or not collapsible group and when nothing changed. |
+| `openContextMenu(rowIndex, columnId)` | `boolean` | Opens the cell context menu on a body cell of the current view, as Shift+F10 does. `false` when there is no such cell, the menu is off, an open editor holds an invalid value, or a listener cancelled `ae-grid-context-menu`. |
+| `closeContextMenu()` | `void` | Closes the cell context menu. |
+| `openFind()` / `closeFind()` | `void` | Opens the find bar and focuses its field / closes it, which also ends the find (`find` becomes `null`). |
+| `findNext()` / `findPrevious()` | `void` | Goes to the next / previous match and makes it the active cell. Does nothing while `find` is `null`. |
+| `showNote(rowIndex, columnId)` | `boolean` | Scrolls to a cell and shows its note. `false` when the cell has none. |
+| `editNote(rowIndex, columnId)` | `boolean` | Opens the note editor on a data cell, as Shift+F2 does. `false` when notes are off (`notes` is `null`) or the cell cannot have one. |
+| `closeNote()` | `void` | Closes the note popover, or the note editor without saving. |
 
 ## Columns
 
@@ -983,6 +993,116 @@ grid.readOnlyField = 'locked';                       // rows with locked: true a
 
 In a grid with at least one visible editable column, every data cell that cannot be edited has `aria-readonly="true"`, as the ARIA grid pattern asks; editable cells have no `aria-readonly`. A grid without editable columns has none at all.
 
+## Cell context menu
+
+A right click on a body cell, Shift+F10 or the ContextMenu key on the active cell, and a long press with a finger (about half a second, opening when the finger lifts) open a menu at that cell. The cell becomes the active cell; a right click inside a selected range keeps the range, one outside it clears it. The menu follows the ARIA menu pattern: ArrowUp/ArrowDown, Home and End move, typing letters goes to the next item that starts with them, Enter or Space activates, ArrowRight (ArrowLeft right to left) opens a submenu and the opposite arrow or Escape closes it, and Escape or Tab closes the menu and returns focus to the cell. It is placed inside the grid's shadow root at the pointer (at the cell for the keyboard) and flips to stay inside the window; it closes when the grid scrolls or the view changes.
+
+A header cell opens the [column menu](#column-menu) instead, as before. **Shift+right click and Ctrl+right click always show the browser's own menu**, so it is never out of reach; so do `contextMenu = false` and a right click in the text field of an open cell editor. An open cell editor is committed before the menu opens; when its value is invalid, the editor stays and no menu opens.
+
+The default menu has these items. An item that can never apply to the cell is left out (cell items on a group row, group items in an ungrouped grid, note items in a grid without notes); one that does not apply right now is shown disabled (`aria-disabled="true"`).
+
+| Id | Item | Applies |
+| --- | --- | --- |
+| `copy`, `copyWithHeaders` | Copy / Copy with headers | Always: the selected ranges, or the cell. Same as [`copy()`](#copy), with `guardFormulas` as that method has it (header texts included). |
+| `cut` | Cut | Only when the element has a `cut()` method (this version has none; the item is then left out). |
+| `paste` | Paste | Data cells, when the browser has `navigator.clipboard.readText`. Reads the clipboard and goes through [`paste()`](#paste); a refusal by the browser is announced. |
+| `editCell` | Edit cell | An editable data cell. |
+| `clearCells` | Clear cell / Clear cells | Editable cells in the range or the cell; the same as [Delete](#delete). |
+| `selectAll` | Select all | `cellSelection="range"` or `selectionMode="multiple"`; the same as Ctrl/⌘+A. |
+| `showNote`, `editNote`, `deleteNote` | Show note / Add note… or Edit note… / Delete note | Data cells of a grid with [notes](#cell-notes). |
+| `expand`, `collapse` | Expand / Collapse | A group row, or a tree row with children. |
+| `expandAll`, `collapseAll` | Expand all / Collapse all | A grouped grid or tree data. |
+| `sort` | Sort ▸ `sortAscending`, `sortDescending`, `clearSort` | Sortable columns. |
+| `filterByValue` | Filter by this value | Data cells of filterable columns: sets the column's filter to the cell's value (text equals with case, number or date equals, a set for booleans, `blank` for an empty cell). |
+| `clearColumnFilter` | Clear this column's filter | The column has a filter. |
+| `groupByColumn` | Group by this column / Ungroup | Groupable columns. |
+| `pin` | Pin column ▸ `pinLeft`, `pinRight`, `unpin` | |
+| `hideColumn`, `autoSizeColumn` | Hide column / Auto-size this column | Hiding needs another visible column. |
+| `export` | Export ▸ `exportCsv`, `exportXlsx` | The selected range when there is one of more than one cell, otherwise the current view; the file is downloaded as `export.csv` / `export.xlsx` (message `contextExportFileName`). |
+
+**The menu as data.** `contextMenu` takes the items in order: a built-in id as a string, `'separator'`, a custom item, or a submenu of the same.
+
+```js
+grid.contextMenu = {
+  items: [
+    'copy',
+    'copyWithHeaders',
+    'separator',
+    { id: 'open-order', label: 'Open order', icon: 'open' },
+    { label: 'More', items: ['export', { id: 'flag', label: 'Flag row', icon: 'flag', disabled: false }] },
+  ],
+};
+grid.addEventListener('ae-grid-context-menu-action', (event) => {
+  if (event.detail.id === 'open-order') openOrder(event.detail.rowId);
+});
+```
+
+A custom item is `{ id, label, icon?, disabled? }`. Labels are text. `icon` is one of the named glyphs `open`, `info`, `star`, `flag`, `link`, `delete` (`part="menu-icon menu-icon-<name>"`; any other well-formed name gets an empty box you can draw through that part). There are no handlers in the description: choosing an item fires `ae-grid-context-menu-action`. Limits: 100 items in all, submenus 3 levels deep, labels of 100 characters, ids of 64; unknown ids, malformed items and anything beyond the limits are ignored with one console warning, and a description that is not understood at all leaves the default menu.
+
+Two events, both cancelable:
+
+- `ae-grid-context-menu` fires before the menu opens with `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` (`rowKind` is `'data'`, `'group'` or `'total'`; `trigger` is `'pointer'`, `'keyboard'`, `'touch'` or `'api'`). `preventDefault()` keeps the grid's menu closed; for a right click the browser's own menu then shows, unless the listener also wants it gone and cancels the `contextmenu` event itself.
+- `ae-grid-context-menu-action` fires when an item is chosen with `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }`. For a built-in item `preventDefault()` stops the grid from doing it, so a host can replace what `copy` or `export` does. `value` is the cell's raw value when it is a string (cut at 2,000 characters), number or boolean; a big integer is given as a string, a date as an ISO string, anything else as `null`. `ranges` is the list `grid.ranges` holds, so the detail is always small and serialisable.
+
+## Find in grid
+
+Ctrl/⌘+F while focus is in the grid opens a find bar over the top inline-end corner of the body (`role="search"`). Focus elsewhere on the page leaves Ctrl/⌘+F to the browser, and so does a cell editor that has focus. The bar has a text field, the count, **Match case**, **Whole cell**, previous / next buttons and a close button.
+
+| Key | Action |
+| --- | --- |
+| Ctrl/⌘+F in the grid | Open the bar, or select the text of an open one |
+| Enter / Shift+Enter in the bar | Next / previous match |
+| F3 / Shift+F3 in the bar or on a cell | Next / previous match (on a cell only while something is being found) |
+| Escape in the bar, or on a cell once no range is selected | Close the bar, end the find and return focus to the active cell |
+
+The same as data and methods:
+
+```js
+grid.find = { query: 'berlin', matchCase: false, wholeCell: false, columns: ['city', 'name'] };
+grid.findNext();
+grid.addEventListener('ae-grid-find', (event) => {
+  const { query, matchCount, capped, searching, current } = event.detail; // current: { rowIndex, columnId } | null
+});
+grid.find = null;
+```
+
+- **What is searched** is the text each cell displays (formatted numbers and dates, the texts of booleans), in the visible columns (or the visible ones among `columns`), over the rows on display: after filtering, sorting and grouping. Group rows and the total row are not searched, and neither are rows inside collapsed groups or closed tree rows, unless `expandGroups: true`: then all filtered rows count, and going to a match in a closed group expands all groups first.
+- **Matching** is plain text: there are no patterns, and no character of the query is special. Without `matchCase`, case is ignored the way Unicode case-insensitive matching does. `wholeCell` asks for the whole text of the cell. A match is a cell; a cell with the text three times counts once.
+- **Going to a match** makes it the active cell and scrolls it into view. Focus follows only when it was on a cell; while the user types in the bar it stays there. The order is the view's: row by row, then by column. Next from the last match wraps to the first. Typing in the bar goes to the first match at or after the active cell; assigning `find` from code only counts and marks.
+- **Marks.** In every rendered cell the matching pieces of text are wrapped in `<mark part="find-match">`; in the current match they are `part="find-match find-current"`. They are built from text nodes, never from markup, at most 50 per cell, and do not change the cell's text content.
+- **The count** is announced politely ("3 of 17", "No matches") and shown in the bar. Counting stops at 10,000 matching cells: the count then reads "10,000+" and `capped` is `true`; next and previous still reach every match.
+- **Large data.** Nothing is searched in one go: the count runs in slices of a few milliseconds on the main thread (the grid has `aria-busy="true"` meanwhile and shows the [busy indicator](#busy-indicator) when it takes longer), next and previous look from where the user is and usually answer before the count is known, and `ae-grid-find` fires with `searching: true` until it is. Typing in the bar waits 150 ms before a search over more than 50,000 cells.
+- **Changes.** A new view (filter, sort, group, expand), a change of columns, new data and edits start the count again and re-mark the cells; the current match is kept while its cell still matches.
+- **Not part of the view.** `grid.view` and `getView()` do not carry the find, and `find` is not restored by assigning a view. The find survives the element being removed from and added to the document; the bar does not.
+- `query` is cut at 1,000 characters and `columns` at 1,000 ids; anything that is not such an object is ignored with one console warning.
+
+## Cell notes
+
+`notes` attaches notes (comments) to cells. It is data the page owns, like `data`:
+
+```js
+grid.notes = [
+  { rowId: 'o-1042', columnId: 'amount', text: 'Checked against the invoice', author: 'Dana', time: '2026-03-04T10:30:00Z' },
+];
+```
+
+`rowId` is the row's id (the value of the `rowId` field; **without `rowId` it is the row's index in `data`**, so such notes do not survive the data being replaced or rows being moved), `columnId` a column id, `text` the note, `author` and `time` (an ISO 8601 string or epoch milliseconds) optional. Notes follow their row through sorting, filtering, grouping and row moves; a note of a hidden column is kept and shows again with the column. `null`, the default, turns notes off; `[]` turns them on with none yet. The first 100,000 entries are used, texts are cut at 2,000 characters and authors at 100; malformed entries are ignored with one console warning. The list is indexed by row id once when it is assigned, so painting never walks it; assign a new array (or the same one again) after changing it yourself.
+
+A cell with a note:
+
+- has a small triangle in its top inline-end corner (`part="note-marker"`, also `data-note` on the cell): a shape, not only a colour, drawn in `CanvasText` in forced-colors mode;
+- carries the note as its accessible description (`aria-description="Note: …"`, with author and time when given), so a screen reader reads it after the cell's text;
+- shows the note in a popover (`part="note"`) beside the cell after the pointer rests on it or it has had focus for about a third of a second. The pointer can move onto the popover; Escape dismisses it and does nothing else. The popover is the visual form of the description and is hidden from assistive technology, so the note is not read twice. `showNote()` and the context-menu item **Show note** show it at once, until Escape, a press elsewhere, scrolling or `closeNote()`.
+
+**Editing notes.** Shift+F2 on a data cell, the context-menu items **Add note…** / **Edit note…**, and `editNote()` open a small editor at the cell (a dialog with a text area, **Save**, **Cancel** and, for an existing note, **Delete**). Ctrl/⌘+Enter saves, Escape and Cancel discard, and leaving the editor (a press elsewhere, Tab out of it) saves, as a cell editor does. Saving an empty text deletes the note; **Delete note** in the context menu deletes without the editor. An open cell editor is committed first.
+
+Every change fires the cancelable `ae-grid-note-change` with `{ rowId, columnId, rowIndex, text, previous }` (`text` is `null` for a deletion, `previous` is `null` for a new note). Who then changes the list follows [`editMode`](#who-writes-the-data), exactly as for cell values:
+
+- `editMode="request"` (the default): the grid changes nothing. Update your own list and assign it.
+- `editMode="apply"`: unless a listener called `preventDefault()`, the grid changes the assigned array in place (a new entry is appended as `{ rowId, columnId, text }`; an edited one keeps its other fields) and announces "Note saved" / "Note deleted". A frozen array is left alone and `grid.notes` becomes a changed copy. Note changes are not part of undo and redo.
+
+Notes are not copied, pasted or exported: [`copy()`](#copy), CSV and XLSX carry cell values only.
+
 ## Localisation
 
 Every text the grid shows or announces comes from one table: menu items, filter panels and the filter row, validation messages, tooltips of controls, status texts and what the live region says. `grid.messages` overrides entries of it:
@@ -1215,6 +1335,62 @@ grid.messages = {
 | `toneMuted` | `muted` |
 | **Touch** | |
 | `touchSelectionStarted` | `Selection started; drag to extend` |
+| **Cell context menu** | |
+| `contextMenuLabel` | `Cell menu` |
+| `contextCopy` | `Copy` |
+| `contextCopyWithHeaders` | `Copy with headers` |
+| `contextCut` | `Cut` |
+| `contextPaste` | `Paste` |
+| `contextPasteBlocked` | `Paste failed: the browser did not allow reading the clipboard` |
+| `contextExport` | `Export` |
+| `contextExportCsv` | `CSV (current view)` |
+| `contextExportCsvRange` | `CSV (selected range)` |
+| `contextExportXlsx` | `Excel (current view)` |
+| `contextExportXlsxRange` | `Excel (selected range)` |
+| `contextExportFileName` | `export` |
+| `contextExportFailed` | `Export failed` |
+| `contextEditCell` | `Edit cell` |
+| `contextClearCell` | `Clear cell` |
+| `contextClearCells` | `Clear cells` |
+| `contextSelectAll` | `Select all` |
+| `contextShowNote` | `Show note` |
+| `contextAddNote` | `Add note…` |
+| `contextEditNote` | `Edit note…` |
+| `contextDeleteNote` | `Delete note` |
+| `contextExpand` | `Expand` |
+| `contextCollapse` | `Collapse` |
+| `contextExpandAll` | `Expand all` |
+| `contextCollapseAll` | `Collapse all` |
+| `contextPin` | `Pin column` |
+| `contextHideColumn` | `Hide column` |
+| `contextSort` | `Sort` |
+| `contextFilterByValue` | `Filter by this value` |
+| `contextClearColumnFilter` | `Clear this column's filter` |
+| **Find** | |
+| `findLabel` | `Find in grid` |
+| `findInput` | `Find` |
+| `findMatchCase` | `Match case` |
+| `findWholeCell` | `Whole cell` |
+| `findNext` | `Next match` |
+| `findPrevious` | `Previous match` |
+| `findClose` | `Close find` |
+| `findNone` | `No matches` |
+| `findCount` | `{count} matches` |
+| `findCount#one` | `{count} match` |
+| `findCountCapped` | `{count}+ matches` |
+| `findPosition` | `{current} of {count}` |
+| `findPositionCapped` | `{current} of {count}+` |
+| `findSearching` | `Searching…` |
+| **Notes** | |
+| `noteDescription` | `Note: {text}` |
+| `noteEditorLabel` | `Note for {column}` |
+| `noteText` | `Note text` |
+| `noteSave` | `Save` |
+| `noteDelete` | `Delete` |
+| `noteCancel` | `Cancel` |
+| `noteBy` | `{author}, {time}` |
+| `noteSaved` | `Note saved` |
+| `noteDeleted` | `Note deleted` |
 
 </details>
 
@@ -1229,6 +1405,7 @@ A finger scrolls the grid, and a tap makes a cell active (and selects its row, a
 | Drag a resize handle | Resizes the column, as with a mouse. |
 | Long press on a column header, then drag | Moves the column (a drag that starts at once pans the columns instead). |
 | Long press on a column header, then lift | Opens the column menu, like a right click. |
+| Long press on a body cell, then lift | Opens the [cell context menu](#cell-context-menu). With `cellSelection="range"` the press has started a one-cell range (previous row); dragging before lifting extends the range instead, and no menu opens. |
 | Drag a row handle (`rowDrag`) | Moves the row, see [Moving rows](#moving-rows). |
 
 Under a coarse pointer (`@media (pointer: coarse)`) the header controls grow to at least 24 × 24 CSS pixels: the resize handle is 24 px wide and has room of its own beside the menu button, which is 28 px.
@@ -1276,6 +1453,10 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Delete on a cell of an editable grid | Clear the cell, or the selected ranges (see [Delete](#delete)) |
 | Ctrl/⌘+Z; Ctrl/⌘+Y or Ctrl/⌘+Shift+Z | Undo; redo writes the grid made |
 | Tab / Shift+Tab | Leave the grid (inside an editor: commit and edit the next / previous editable cell) |
+| Shift+F10 or the ContextMenu key on a body cell | Open the [cell context menu](#cell-context-menu) (on a header cell: the column menu) |
+| Ctrl/⌘+F | Open the [find bar](#find-in-grid) |
+| F3 / Shift+F3 | Next / previous match, while something is being found |
+| Shift+F2 on a data cell | Add or edit the cell's [note](#cell-notes), in a grid with notes |
 
 The range keys are described under [Cell ranges](#cell-ranges); with `cell-selection="none"` the grid leaves Shift+Arrow alone. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
 
@@ -1285,6 +1466,7 @@ When several features could take a key, the more specific one wins:
 - On a data cell, Enter, F2, Backspace, Delete and printable keys belong to editing when the grid has editable columns; Shift with the navigation keys, Ctrl/⌘+A and Escape belong to the cell ranges; plain navigation keys move the active cell.
 - On a header cell, no key starts an edit: Enter and Space sort, F2 goes to the column's filter, and the column menu has its own chords.
 - While a cell editor, a filter input or a popup has focus, every key and every clipboard event is that control's. Escape closes it first; the next Escape clears the cell ranges.
+- Escape goes first to an open popup, menu or editor, then to a note popover. From a cell, it closes the find bar only when no cell range is selected; with a range, the first Escape clears the range.
 
 A group row and the total row are one cell that spans all columns; ArrowUp/ArrowDown, Home/End, PageUp/PageDown and Ctrl+Home/Ctrl+End move through them like through any other row. When a group closes over the focused row, focus moves to that group row.
 
@@ -1321,6 +1503,10 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
+| `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |
+| `ae-grid-context-menu-action` | `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }` | An item of the cell context menu was chosen. **Cancelable** (for a built-in item, the grid then does nothing). |
+| `ae-grid-find` | `{ query, matchCount, capped, searching, current }` | The find changed: a new query, a finished or restarted count, another current match. `current` is `{ rowIndex, columnId }` or `null`. See [Find in grid](#find-in-grid). |
+| `ae-grid-note-change` | `{ rowId, columnId, rowIndex, text, previous }` | The user added, changed or deleted a note. **Cancelable.** With `editMode="apply"` the grid then updates `notes`. See [Cell notes](#cell-notes). |
 
 ## Rendered DOM
 
@@ -1387,6 +1573,8 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
+Cell context menu: `context-menu` (in addition to `popup menu`), `submenu`, `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
+
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
@@ -1436,6 +1624,10 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
 | `--ae-grid-range-handle-color` | Knob of the range handles on touch screens (default: the range border color) |
 | `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
+| `--ae-grid-find-match-bg`, `--ae-grid-find-match-fg` | Text that matches the find (default: the system `Mark` / `MarkText` colors) |
+| `--ae-grid-find-current-bg`, `--ae-grid-find-current-fg` | The current match (default: the accent color with inverse text; it also has an outline, so it does not differ by colour alone) |
+| `--ae-grid-note-marker-color`, `--ae-grid-note-marker-size` | Corner marker of a cell with a note (default `--ae-color-warning`, `7px`) |
+| `--ae-grid-note-bg`, `--ae-grid-note-fg`, `--ae-grid-note-border-color` | Note popover (default: the popup colors) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1466,11 +1658,11 @@ The texts are the messages `working` and `workingAnnounce`; the color is `--ae-g
 
 ## TypeScript
 
-The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, and one `…EventDetail` type per event.
+The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, `AeGridContextMenu`, `AeGridContextMenuItem`, `AeGridContextMenuCustomItem`, `AeGridContextMenuSubmenu`, `AeGridContextMenuBuiltIn`, `AeGridFind`, `AeGridNote`, and one `…EventDetail` type per event.
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut and a fill handle for cell ranges, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 
