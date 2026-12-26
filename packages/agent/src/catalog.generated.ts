@@ -1628,6 +1628,12 @@ export const componentCatalog = [
                         "propertyName": "kind"
                       }
                     },
+                    "of": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
                     "tone": {
                       "enum": [
                         "positive",
@@ -1639,6 +1645,54 @@ export const componentCatalog = [
                     },
                     "bold": {
                       "type": "boolean"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "of": {
+                      "properties": {
+                        "when": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "op",
+                            "value"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -2370,7 +2424,8 @@ export const componentCatalog = [
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "x-generatedMaxLength": 20000
               },
               "endColumn": {
                 "type": "string",
@@ -2379,7 +2434,8 @@ export const componentCatalog = [
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "x-generatedMaxLength": 20000
               }
             }
           }
@@ -2454,7 +2510,14 @@ export const componentCatalog = [
         "type": "AeGridSortItem[]",
         "schema": {
           "type": "array",
-          "maxItems": 16,
+          "maxItems": 32,
+          "x-splitBy": {
+            "property": "column",
+            "prefixes": [
+              "pivot:"
+            ],
+            "maxItems": 16
+          },
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -2470,7 +2533,8 @@ export const componentCatalog = [
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "x-generatedMaxLength": 20000
               },
               "direction": {
                 "enum": [
@@ -2546,7 +2610,14 @@ export const componentCatalog = [
           "properties": {
             "sort": {
               "type": "array",
-              "maxItems": 16,
+              "maxItems": 32,
+              "x-splitBy": {
+                "property": "column",
+                "prefixes": [
+                  "pivot:"
+                ],
+                "maxItems": 16
+              },
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2562,7 +2633,8 @@ export const componentCatalog = [
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
-                    ]
+                    ],
+                    "x-generatedMaxLength": 20000
                   },
                   "direction": {
                     "enum": [
@@ -2894,7 +2966,8 @@ export const componentCatalog = [
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "x-generatedMaxLength": 20000
               }
             },
             "columnWidths": {
@@ -2905,7 +2978,8 @@ export const componentCatalog = [
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "x-generatedMaxLength": 20000
               },
               "additionalProperties": {
                 "type": "number",
@@ -2927,7 +3001,8 @@ export const componentCatalog = [
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
-                    ]
+                    ],
+                    "x-generatedMaxLength": 20000
                   }
                 },
                 "right": {
@@ -2940,7 +3015,8 @@ export const componentCatalog = [
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
-                    ]
+                    ],
+                    "x-generatedMaxLength": 20000
                   }
                 }
               }
@@ -2955,7 +3031,8 @@ export const componentCatalog = [
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "x-generatedMaxLength": 20000
               }
             },
             "selection": {
@@ -2997,7 +3074,8 @@ export const componentCatalog = [
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
-                    ]
+                    ],
+                    "x-generatedMaxLength": 20000
                   },
                   "endColumn": {
                     "type": "string",
@@ -3006,7 +3084,8 @@ export const componentCatalog = [
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
-                    ]
+                    ],
+                    "x-generatedMaxLength": 20000
                   }
                 }
               }

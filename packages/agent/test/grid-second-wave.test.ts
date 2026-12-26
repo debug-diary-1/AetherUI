@@ -577,12 +577,167 @@ describe('@aetherui-kit/agent with <ae-grid>: second wave', () => {
           `unknown-reference $.root.props.${path}`,
         );
       }
-      // A generated id is still text of bounded length.
+    });
+
+    it('takes a generated id of 20,000 characters wherever a shown column is named', () => {
+      // A generated id holds the keys of its pivot columns, so it is longer than a name.
+      const id = (length: number) => `pivot:${'x'.repeat(length - 6)}`;
+      const places: Array<[(column: string) => Record<string, unknown>, string]> = [
+        [(column) => ({ sort: [{ column, direction: 'asc' }] }), 'sort[0].column'],
+        [(column) => ({ view: { sort: [{ column, direction: 'asc' }] } }), 'view.sort[0].column'],
+        [(column) => ({ view: { columnOrder: [column] } }), 'view.columnOrder[0]'],
+        [(column) => ({ view: { hidden: [column] } }), 'view.hidden[0]'],
+        [(column) => ({ view: { pinned: { left: [column] } } }), 'view.pinned.left[0]'],
+        [(column) => ({ ranges: [{ startRow: 0, startColumn: column }] }), 'ranges[0].startColumn'],
+      ];
+      for (const [props, path] of places) {
+        expect(rejection(grid({ ...base, ...props(id(20_000)) })), path).to.equal('');
+        expect(rejection(grid({ ...base, ...props(id(20_001)) })), path).to.equal(
+          `limit-exceeded $.root.props.${path}`,
+        );
+        // The id of a column of the document stays a name.
+        expect(rejection(grid({ ...base, ...props('x'.repeat(201)) })), path).to.equal(
+          `limit-exceeded $.root.props.${path}`,
+        );
+      }
+      expect(rejection(grid({ ...base, view: { columnWidths: { [id(20_000)]: 120 } } }))).to.equal(
+        '',
+      );
+      expect(rejection(grid({ ...base, view: { columnWidths: { [id(20_001)]: 120 } } }))).to.match(
+        /^limit-exceeded \$\.root\.props\.view\.columnWidths/,
+      );
       expect(
-        rejection(
-          grid({ ...base, sort: [{ column: `pivot:${'x'.repeat(200)}`, direction: 'asc' }] }),
-        ),
-      ).to.equal('limit-exceeded $.root.props.sort[0].column');
+        rejection(grid({ ...base, view: { columnWidths: { ['x'.repeat(201)]: 120 } } })),
+      ).to.match(/^limit-exceeded \$\.root\.props\.view\.columnWidths/);
+    });
+
+    it('keeps one sort list for the table and the pivot, with or without a pivot', () => {
+      const table = (count: number) =>
+        names(count).map((column) => ({ column, direction: 'asc' as const }));
+      const pivoted = (count: number) =>
+        list(count, (index) => ({
+          column: `pivot:["k${index}"]:amount:sum`,
+          direction: 'desc' as const,
+        }));
+      const wide = { columns: names(40).map((id) => ({ id })) };
+      const pivot = {
+        rows: [{ column: 'region' }],
+        values: [{ column: 'amount', aggregate: 'sum' }],
+      };
+
+      // Entries of both sides, no pivot set: the generated ids wait until a pivot is shown.
+      const mixed = [
+        { column: 'region', direction: 'asc' },
+        { column: 'pivot:total:amount:sum', direction: 'desc' },
+        { column: 'pivot:rows', direction: 'asc', nulls: 'last' },
+        { column: 'amount', direction: 'desc' },
+      ];
+      expect(rejection(grid({ ...base, sort: mixed }))).to.equal('');
+      expect(rejection(grid({ ...base, view: { sort: mixed } }))).to.equal('');
+      // And with a pivot set: the columns of the data wait.
+      expect(rejection(grid({ ...base, pivot, sort: mixed }))).to.equal('');
+      // Only a column that is neither is refused.
+      expect(
+        rejection(grid({ ...base, sort: [...mixed, { column: 'missing', direction: 'asc' }] })),
+      ).to.equal('unknown-reference $.root.props.sort[4].column');
+      expect(
+        rejection(grid({ ...base, sort: [{ column: 'ae-grid:rownum', direction: 'asc' }] })),
+      ).to.equal('unknown-reference $.root.props.sort[0].column');
+
+      // 16 sort keys for each side.
+      for (const where of ['sort', 'view.sort']) {
+        const at = (sort: unknown) => (where === 'sort' ? { sort } : { view: { sort } });
+        const refused = `limit-exceeded $.root.props.${where}`;
+        expect(rejection(grid({ ...wide, ...at([...table(16), ...pivoted(16)]) })), where).to.equal(
+          '',
+        );
+        expect(rejection(grid({ ...wide, ...at([...table(17), ...pivoted(2)]) })), where).to.equal(
+          refused,
+        );
+        expect(rejection(grid({ ...wide, ...at([...table(2), ...pivoted(17)]) })), where).to.equal(
+          refused,
+        );
+        expect(rejection(grid({ ...wide, ...at(pivoted(17)) })), where).to.equal(refused);
+        expect(rejection(grid({ ...wide, ...at([...table(17), ...pivoted(16)]) })), where).to.equal(
+          refused,
+        );
+      }
+    });
+
+    it('compares a cell with another column of its row through "of"', () => {
+      const rule = (extra: Record<string, unknown>) => ({
+        columns: [
+          { id: 'fare', type: 'number' },
+          { id: 'note' },
+          { id: 'tip', type: 'number', conditional: [{ tone: 'positive', ...extra }] },
+        ],
+      });
+      const accepted = [
+        { when: { op: 'gte', value: 0.2 }, of: 'fare' },
+        { when: { kind: 'number', op: 'lt', value: '0.05' }, of: 'fare', bold: true },
+        { when: { op: 'between', value: 0.1, valueTo: 0.3 }, of: 'fare' },
+        { when: { op: 'equals', value: 1 }, of: 'tip' },
+        { when: { op: 'notEquals', value: 1 }, of: 'note' },
+        { when: { op: 'gt', value: 0 }, of: 'x'.repeat(200) },
+      ];
+      for (const extra of accepted) {
+        const input = rule(extra);
+        if (extra.of === 'x'.repeat(200)) input.columns.push({ id: extra.of });
+        expect(rejection(grid(input)), JSON.stringify(extra).slice(0, 80)).to.equal('');
+      }
+      const at = '$.root.props.columns[2].conditional[0]';
+      const refused: Array<[Record<string, unknown>, string]> = [
+        // The other column is one of the document.
+        [{ when: { op: 'gte', value: 0.2 }, of: 'missing' }, 'unknown-reference of'],
+        [{ when: { op: 'gte', value: 0.2 }, of: 'pivot:rows' }, 'unknown-reference of'],
+        [{ when: { op: 'gte', value: 0.2 }, of: 'x'.repeat(201) }, 'limit-exceeded of'],
+        [{ when: { op: 'gte', value: 0.2 }, of: '' }, 'invalid-property of'],
+        [{ when: { op: 'gte', value: 0.2 }, of: 5 }, 'invalid-property of'],
+        [{ when: { op: 'gte', value: 0.2 }, of: null }, 'invalid-property of'],
+        [{ when: { op: 'gte', value: 0.2 }, of: ['fare'] }, 'invalid-property of'],
+        // The condition is one number comparison with a value.
+        [{ when: { op: 'contains', value: '1' }, of: 'fare' }, 'invalid-property when.op'],
+        [{ when: { op: 'before', value: '2024' }, of: 'fare' }, 'invalid-property when.op'],
+        [{ when: { op: 'blank' }, of: 'fare' }, 'invalid-property when.op'],
+        [
+          { when: { op: 'notBetween', value: 1, valueTo: 2 }, of: 'fare' },
+          'invalid-property when.op',
+        ],
+        [{ when: { op: 'gte' }, of: 'fare' }, 'invalid-property when.value'],
+        [{ when: { op: 'gte', value: true }, of: 'fare' }, 'invalid-property when.value'],
+        [{ when: { op: 'gte', value: 'abc' }, of: 'fare' }, 'invalid-property when.value'],
+        [
+          { when: { kind: 'text', op: 'equals', value: '1' }, of: 'fare' },
+          'invalid-property when.kind',
+        ],
+        [{ when: { kind: 'set', values: [1] }, of: 'fare' }, 'unknown-property when.values'],
+        [
+          {
+            when: {
+              kind: 'compound',
+              join: 'and',
+              conditions: [{ kind: 'number', op: 'gt', value: 1 }],
+            },
+            of: 'fare',
+          },
+          'unknown-property when.conditions',
+        ],
+        [
+          { when: { op: 'gte', value: 0.2, caseSensitive: true }, of: 'fare' },
+          'unknown-property when.caseSensitive',
+        ],
+      ];
+      for (const [extra, expected] of refused) {
+        const [code, key] = expected.split(' ');
+        const found = issuesOf(grid(rule(extra))).map((issue) => `${issue.code} ${issue.path}`);
+        const label = JSON.stringify(extra).slice(0, 80);
+        expect(found, label).to.include(`${code} ${at}.${key}`);
+        // Nothing else in the document is at fault.
+        for (const issue of found) expect(issue, label).to.contain(` ${at}.`);
+      }
+      // Without "of" the same conditions are what they were.
+      expect(rejection(grid(rule({ when: { op: 'blank' } })))).to.equal('');
+      expect(rejection(grid(rule({ when: { op: 'gte', value: true } })))).to.equal('');
     });
 
     it('checks the references of the new keys against the columns and groups of the document', () => {

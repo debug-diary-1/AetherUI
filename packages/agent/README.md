@@ -153,7 +153,7 @@ Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `range
 | Column `id`, `field`, `header`, `readOnlyField`, `ariaLabel`, `tree.parentField` | 200 characters |
 | Column `width`, `minWidth`, `maxWidth`, `view.columnWidths` | 24–4000 |
 | `rowHeight`, `headerHeight` | 16–400 |
-| Sort keys | 16 |
+| Sort keys | 16 for columns of the data and 16 for generated `pivot:` columns, in one list |
 | Filter text, `quickFilter` | 1,000 characters |
 | Values in a set filter | 1,000 |
 | Number filter operand | a number, or a decimal string of at most 64 characters |
@@ -229,11 +229,11 @@ Some properties exclude each other for another reason, which the issue names: a 
 }
 ```
 
-- **`pivot`** turns the rows into a cross table. Its fields name columns of the document; `sort` and the column state of a view name the generated columns. Filters apply to the data before pivoting.
+- **`pivot`** turns the rows into a cross table. Its fields name columns of the document; `sort` and the column state of a view name the generated columns. `sort` is one list for the table and the pivot: it may hold entries for columns of the data and for generated `pivot:` columns at once, with or without a pivot set, and the grid keeps the entries of the side that is not shown until it is. A generated id is at most 20,000 characters long. Filters apply to the data before pivoting.
 - **`columnGroups`** puts spanning header cells above the columns: `[{ id, header, children: ['order', { id, children: [...] }], collapsible, collapsedShows }]`. The schema is written out once per level, so a group on a sixth level is refused as `invalid-property` where a column id is expected.
 - **`pinnedRows: { top, bottom }`** keeps rows in view. An entry is the id of a row of `data`, or a row object of its own (a target, a total) with cell values like a row of `data`. A view pins by id only.
 - **`detail: { template: 'keyValue', fields: ['email', { field: 'vat', label: 'VAT number' }] }`** gives every row a toggle that opens a read-only list of its fields, set as text. **The nested grid form of `detail` (`field`, `columns`, `rowId`) is not available in a document** (`unknown-property`). The grid builds that nested grid itself with its default copy options, so the formula guard described under [Copying](#copying) would not cover it, and its rows would have to be lists inside cells. A host that wants a nested grid assigns `element.detail` after rendering.
-- **`conditional`** on a column marks cells by their value: `[{ when: { op: 'lt', value: 0 }, tone: 'negative', bold: true }]`. `when` is a filter; its `kind` may be left out and is then the column's type, in which case the validator checks the operator and the type of the operands but not that they fit each other. `tone` is one of `positive`, `negative`, `warning`, `info`, `muted`; a rule needs a tone or `bold`. There are no colors, styles or class names to set, and the grid shows a tone as a mark and a description as well as a tint.
+- **`conditional`** on a column marks cells by their value: `[{ when: { op: 'lt', value: 0 }, tone: 'negative', bold: true }]`. `when` is a filter; its `kind` may be left out and is then the column's type, in which case the validator checks the operator and the type of the operands but not that they fit each other. `tone` is one of `positive`, `negative`, `warning`, `info`, `muted`; a rule needs a tone or `bold`. With `of: 'otherColumnId'` the numbers of `when` count in units of that column's value in the same row: `{ when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' }` on a tip column marks a tip of at least 0.2 times the fare. `of` names a column of the document, and `when` must then be one number comparison (`equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`) with a `value`. There are no colors, styles or class names to set, and the grid shows a tone as a mark and a description as well as a tint.
 - **`rowNumbers`, `rowDrag`, `statusBar`, `autoColumns`** are flags. A row move is reported by `ae-grid-row-move`; in `request` mode the grid does not move the row.
 
 **Host-only properties.** `remote` (server-side rows) and `messages` (the texts of the grid's own menus, buttons and announcements) cannot be set by a document. Server-side rows need code in the page that answers the grid's requests, and the labels of the grid's controls belong to the application: a model that could rewrite them could make a menu item say anything. Both are rejected as `unknown-property`, with the reason in the message. The host assigns them on the rendered element.
@@ -265,7 +265,7 @@ Give the grid an `ariaLabel`. Its full contract, with the schema of every proper
 
 ### Schemas for structured properties
 
-A property in the catalog can carry a `schema` (exported types: `AgentUiValueSchema`, `AgentUiSchemaType`). The validator then checks the value against it instead of the property's type text. Schemas use this subset of JSON Schema, with the standard meaning: `type` (one or several of `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`), `enum`, `const`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `items`, `minItems`, `maxItems`, `properties`, `required`, `additionalProperties` (`false` or a schema), `propertyNames.maxLength`, `maxProperties`, `oneOf` with `discriminator.propertyName` (one variant may leave that key out; it applies to a value without the key), and `anyOf` in one form only: a list of `{ required: [...] }`, for an object that needs one of several sets of keys. The same schemas are part of `agent-ui.schema.json`, where a standard JSON Schema validator reads the extensions below as annotations; only `validateAgentUi` and the MCP server enforce them.
+A property in the catalog can carry a `schema` (exported types: `AgentUiValueSchema`, `AgentUiSchemaType`). The validator then checks the value against it instead of the property's type text. Schemas use this subset of JSON Schema, with the standard meaning: `type` (one or several of `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`), `enum`, `const`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `items`, `minItems`, `maxItems`, `properties`, `required`, `additionalProperties` (`false` or a schema), `propertyNames.maxLength`, `maxProperties`, `oneOf` with `discriminator.propertyName` (one variant may leave that key out; it applies to a value without the key), `anyOf` in one form only: a list of `{ required: [...] }`, for an object that needs one of several sets of keys, and `dependentSchemas` in one form only: `{ key: { properties, required? } }`, narrower schemas for some properties of an object that has the key. The same schemas are part of `agent-ui.schema.json`, where a standard JSON Schema validator reads the extensions below as annotations; only `validateAgentUi` and the MCP server enforce them.
 
 | Extension | Meaning | Issue code |
 | --- | --- | --- |
@@ -278,6 +278,8 @@ A property in the catalog can carry a `schema` (exported types: `AgentUiValueSch
 | `x-defines: "<kind>"` | The string declares an id of that kind; ids of a kind are unique within a component | `duplicate-id` |
 | `x-ref: "<kind>"` | The string (or, in `propertyNames`, each key) names a declared id of that kind | `unknown-reference` |
 | `x-generatedPrefixes: [...]` | Next to `x-ref`: an id with one of these prefixes is generated by the component and is not compared with the declared ids | – |
+| `x-generatedMaxLength` | Next to `x-generatedPrefixes`: how long such a generated id may be, in place of `maxLength` | `limit-exceeded` |
+| `x-splitBy: { property, prefixes, maxItems }` | The list holds two lists in one: items whose `property` starts with one of the prefixes, and the others. Neither may hold more than `maxItems` | `limit-exceeded` |
 | `x-reservedPrefixes: [...]` | The string must not start with one of these prefixes, which the component keeps for ids of its own | `reserved-id` |
 | `x-intl: "locale" \| "currency" \| "timeZone"` | The string is a language tag, a currency code or a time zone that `Intl` accepts | `invalid-property` |
 

@@ -7017,5 +7017,494 @@
         "$.root.props.autoColumns"
       ]
     }
+  },
+  {
+    "id": "grid-conditional-of-another-column",
+    "prompt": "Show taxi trips and mark a tip of at least a fifth of the fare as good and one under a twentieth as poor.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Trips",
+          "columns": [
+            {
+              "id": "trip",
+              "header": "Trip"
+            },
+            {
+              "id": "zone",
+              "header": "Zone"
+            },
+            {
+              "id": "fare",
+              "header": "Fare",
+              "type": "number"
+            },
+            {
+              "id": "tip",
+              "header": "Tip",
+              "type": "number",
+              "conditional": [
+                {
+                  "when": {
+                    "op": "gte",
+                    "value": 0.2
+                  },
+                  "of": "fare",
+                  "tone": "positive"
+                },
+                {
+                  "when": {
+                    "kind": "number",
+                    "op": "lt",
+                    "value": 0.05
+                  },
+                  "of": "fare",
+                  "tone": "negative",
+                  "bold": true
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "trip": "T-1",
+              "zone": "Airport",
+              "fare": 40,
+              "tip": 10
+            },
+            {
+              "trip": "T-2",
+              "zone": "Center",
+              "fare": 18,
+              "tip": 1
+            },
+            {
+              "trip": "T-3",
+              "zone": "Airport",
+              "fare": 55,
+              "tip": 4
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-sort-for-table-and-pivot",
+    "prompt": "Show trips sorted by fare, and keep a sort by the pivot total ready for when the user switches to the pivot.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Trips",
+          "columns": [
+            {
+              "id": "trip",
+              "header": "Trip"
+            },
+            {
+              "id": "zone",
+              "header": "Zone"
+            },
+            {
+              "id": "fare",
+              "header": "Fare",
+              "type": "number"
+            },
+            {
+              "id": "tip",
+              "header": "Tip",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "trip": "T-1",
+              "zone": "Airport",
+              "fare": 40,
+              "tip": 10
+            },
+            {
+              "trip": "T-2",
+              "zone": "Center",
+              "fare": 18,
+              "tip": 1
+            },
+            {
+              "trip": "T-3",
+              "zone": "Airport",
+              "fare": 55,
+              "tip": 4
+            }
+          ],
+          "sort": [
+            {
+              "column": "fare",
+              "direction": "desc"
+            },
+            {
+              "column": "pivot:total:fare:sum",
+              "direction": "desc"
+            },
+            {
+              "column": "pivot:rows",
+              "direction": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-grid-conditional-of-text-condition",
+    "prompt": "Mark a tip whose text contains the fare.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Trips",
+          "columns": [
+            {
+              "id": "trip",
+              "header": "Trip"
+            },
+            {
+              "id": "zone",
+              "header": "Zone"
+            },
+            {
+              "id": "fare",
+              "header": "Fare",
+              "type": "number"
+            },
+            {
+              "id": "tip",
+              "header": "Tip",
+              "type": "number",
+              "conditional": [
+                {
+                  "when": {
+                    "op": "contains",
+                    "value": "4"
+                  },
+                  "of": "fare",
+                  "tone": "info"
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "trip": "T-1",
+              "zone": "Airport",
+              "fare": 40,
+              "tip": 10
+            },
+            {
+              "trip": "T-2",
+              "zone": "Center",
+              "fare": 18,
+              "tip": 1
+            },
+            {
+              "trip": "T-3",
+              "zone": "Airport",
+              "fare": 55,
+              "tip": 4
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.columns[3].conditional[0].when.op"]
+    }
+  },
+  {
+    "id": "reject-grid-conditional-of-unknown-column",
+    "prompt": "Mark a tip of at least a fifth of a column that the grid does not have.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Trips",
+          "columns": [
+            {
+              "id": "trip",
+              "header": "Trip"
+            },
+            {
+              "id": "zone",
+              "header": "Zone"
+            },
+            {
+              "id": "fare",
+              "header": "Fare",
+              "type": "number"
+            },
+            {
+              "id": "tip",
+              "header": "Tip",
+              "type": "number",
+              "conditional": [
+                {
+                  "when": {
+                    "op": "gte",
+                    "value": 0.2
+                  },
+                  "of": "total",
+                  "tone": "positive"
+                }
+              ]
+            }
+          ],
+          "data": [
+            {
+              "trip": "T-1",
+              "zone": "Airport",
+              "fare": 40,
+              "tip": 10
+            },
+            {
+              "trip": "T-2",
+              "zone": "Center",
+              "fare": 18,
+              "tip": 1
+            },
+            {
+              "trip": "T-3",
+              "zone": "Airport",
+              "fare": 55,
+              "tip": 4
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": ["$.root.props.columns[3].conditional[0].of"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-sort-too-many-pivot-keys",
+    "prompt": "Sort a grid by seventeen generated pivot columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Trips",
+          "columns": [
+            {
+              "id": "trip",
+              "header": "Trip"
+            },
+            {
+              "id": "zone",
+              "header": "Zone"
+            },
+            {
+              "id": "fare",
+              "header": "Fare",
+              "type": "number"
+            },
+            {
+              "id": "tip",
+              "header": "Tip",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "trip": "T-1",
+              "zone": "Airport",
+              "fare": 40,
+              "tip": 10
+            },
+            {
+              "trip": "T-2",
+              "zone": "Center",
+              "fare": 18,
+              "tip": 1
+            },
+            {
+              "trip": "T-3",
+              "zone": "Airport",
+              "fare": 55,
+              "tip": 4
+            }
+          ],
+          "sort": [
+            {
+              "column": "fare",
+              "direction": "desc"
+            },
+            {
+              "column": "pivot:[\"zone 0\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 1\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 2\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 3\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 4\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 5\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 6\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 7\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 8\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 9\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 10\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 11\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 12\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 13\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 14\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 15\"]:fare:sum",
+              "direction": "asc"
+            },
+            {
+              "column": "pivot:[\"zone 16\"]:fare:sum",
+              "direction": "asc"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.sort"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-sort-unknown-to-both-sides",
+    "prompt": "Sort a grid by a column that neither the table nor a pivot has.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Trips",
+          "columns": [
+            {
+              "id": "trip",
+              "header": "Trip"
+            },
+            {
+              "id": "zone",
+              "header": "Zone"
+            },
+            {
+              "id": "fare",
+              "header": "Fare",
+              "type": "number"
+            },
+            {
+              "id": "tip",
+              "header": "Tip",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "trip": "T-1",
+              "zone": "Airport",
+              "fare": 40,
+              "tip": 10
+            },
+            {
+              "trip": "T-2",
+              "zone": "Center",
+              "fare": 18,
+              "tip": 1
+            },
+            {
+              "trip": "T-3",
+              "zone": "Airport",
+              "fare": 55,
+              "tip": 4
+            }
+          ],
+          "sort": [
+            {
+              "column": "pivot:rows",
+              "direction": "asc"
+            },
+            {
+              "column": "distance",
+              "direction": "desc"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": ["$.root.props.sort[1].column"],
+      "issueCount": 1
+    }
   }
 ]

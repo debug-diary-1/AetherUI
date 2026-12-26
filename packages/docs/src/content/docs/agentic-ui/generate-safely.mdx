@@ -181,11 +181,11 @@ A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `f
 }
 ```
 
-- `pivot` turns the rows into a cross table; `sort` may name its generated columns.
+- `pivot` turns the rows into a cross table; `sort` may name its generated columns. `sort` is one list for the table and the pivot (16 keys each): entries for the side that is not shown wait until it is, so a `pivot:` id is accepted with or without a pivot.
 - `columnGroups: [{ "id": "deal", "header": "Deal", "children": ["order", "amount"] }]` puts spanning header cells above the columns; groups nest and can be `collapsible`.
 - `pinnedRows: { "bottom": [{ "rep": "Total", "amount": 71630.5 }] }` keeps rows in view: ids of rows of `data`, or row objects of their own.
 - `detail: { "template": "keyValue", "fields": ["email", { "field": "vat", "label": "VAT number" }] }` gives every row a toggle that opens a read-only list of its fields. The nested grid form of `detail` is not available in a document: the grid would build it without the copy guard below.
-- `conditional: [{ "when": { "op": "lt", "value": 0 }, "tone": "negative", "bold": true }]` on a column marks cells by their value. A tone is one of `positive`, `negative`, `warning`, `info` and `muted`, and is shown as a mark and a description as well as a tint. There are no colors or styles to set.
+- `conditional: [{ "when": { "op": "lt", "value": 0 }, "tone": "negative", "bold": true }]` on a column marks cells by their value. A tone is one of `positive`, `negative`, `warning`, `info` and `muted`, and is shown as a mark and a description as well as a tint. With `"of": "fare"` the numbers of `when` count in units of that other column's value in the same row (`{ "when": { "op": "gte", "value": 0.2 }, "of": "fare", "tone": "positive" }`); `when` must then be one number comparison. There are no colors or styles to set.
 - `rowNumbers`, `rowDrag`, `statusBar`, `emptyValues` and `autoColumns` are plain flags.
 
 Server-side rows (`remote`) and the texts of the grid's own controls (`messages`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.

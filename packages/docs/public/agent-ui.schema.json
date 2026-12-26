@@ -2762,6 +2762,12 @@
                         "propertyName": "kind"
                       }
                     },
+                    "of": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
                     "tone": {
                       "enum": [
                         "positive",
@@ -2773,6 +2779,56 @@
                     },
                     "bold": {
                       "type": "boolean"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "of": {
+                      "properties": {
+                        "when": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "op",
+                            "value"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -3484,19 +3540,37 @@
               "startColumn": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               },
               "endColumn": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               }
             }
@@ -3553,7 +3627,14 @@
         },
         "sort": {
           "type": "array",
-          "maxItems": 16,
+          "maxItems": 32,
+          "x-splitBy": {
+            "property": "column",
+            "prefixes": [
+              "pivot:"
+            ],
+            "maxItems": 16
+          },
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -3565,10 +3646,19 @@
               "column": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               },
               "direction": {
@@ -3584,7 +3674,43 @@
                 ]
               }
             }
-          }
+          },
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "pattern": "^(?:pivot:)"
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 16
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "not": {
+                      "pattern": "^(?:pivot:)"
+                    }
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 16
+            }
+          ]
         },
         "statusBar": {
           "type": "boolean"
@@ -3641,7 +3767,14 @@
           "properties": {
             "sort": {
               "type": "array",
-              "maxItems": 16,
+              "maxItems": 32,
+              "x-splitBy": {
+                "property": "column",
+                "prefixes": [
+                  "pivot:"
+                ],
+                "maxItems": 16
+              },
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3653,10 +3786,19 @@
                   "column": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   },
                   "direction": {
@@ -3672,7 +3814,43 @@
                     ]
                   }
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "pattern": "^(?:pivot:)"
+                      }
+                    }
+                  },
+                  "minContains": 0,
+                  "maxContains": 16
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "not": {
+                          "pattern": "^(?:pivot:)"
+                        }
+                      }
+                    }
+                  },
+                  "minContains": 0,
+                  "maxContains": 16
+                }
+              ]
             },
             "filters": {
               "type": "object",
@@ -3996,10 +4174,19 @@
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               }
             },
@@ -4007,10 +4194,19 @@
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ],
                 "not": {
                   "enum": [
@@ -4036,10 +4232,19 @@
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   }
                 },
@@ -4049,10 +4254,19 @@
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   }
                 }
@@ -4064,10 +4278,19 @@
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               }
             },
@@ -4106,19 +4329,37 @@
                   "startColumn": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   },
                   "endColumn": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   }
                 }

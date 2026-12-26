@@ -218,14 +218,25 @@ function intlAccepts(kind: keyof typeof intlProbes, value: string): boolean {
   }
 }
 
+/** The longest a string or key may be: an id the component generates has a limit of its own. */
+function maxLengthOf(
+  value: string,
+  schema: {
+    readonly maxLength?: number;
+    readonly 'x-generatedPrefixes'?: readonly string[];
+    readonly 'x-generatedMaxLength'?: number;
+  },
+): number | undefined {
+  const generated = schema['x-generatedMaxLength'];
+  return generated !== undefined && isGenerated(value, schema['x-generatedPrefixes'])
+    ? generated
+    : schema.maxLength;
+}
+
 function checkString(value: string, schema: AgentUiValueSchema, path: string, run: Run): void {
-  if (schema.maxLength !== undefined && !hasAtMost(value, schema.maxLength)) {
-    report(
-      run,
-      path,
-      'limit-exceeded',
-      `Text must be at most ${schema.maxLength} characters long.`,
-    );
+  const maxLength = maxLengthOf(value, schema);
+  if (maxLength !== undefined && !hasAtMost(value, maxLength)) {
+    report(run, path, 'limit-exceeded', `Text must be at most ${maxLength} characters long.`);
   } else if (schema.minLength !== undefined && !hasAtLeast(value, schema.minLength)) {
     report(
       run,
@@ -319,6 +330,30 @@ function checkArray(
   for (let index = 0; index < length && !stopped(run); index += 1) {
     copy.push(check(value[index], items, `${path}[${index}]`, run));
   }
+  const split = schema['x-splitBy'];
+  if (split && !stopped(run)) {
+    // Counted on the copies: plain objects whose keys were read once.
+    let generated = 0;
+    let others = 0;
+    for (const item of copy) {
+      const name =
+        typeof item === 'object' && item !== null
+          ? (item as Record<string, unknown>)[split.property]
+          : undefined;
+      if (typeof name !== 'string') continue;
+      if (isGenerated(name, split.prefixes)) generated += 1;
+      else others += 1;
+    }
+    if (generated > split.maxItems || others > split.maxItems) {
+      report(
+        run,
+        path,
+        'limit-exceeded',
+        `List must have at most ${split.maxItems} items whose "${split.property}" starts with ${describeValues(split.prefixes)}, and at most ${split.maxItems} others.`,
+      );
+      return INVALID;
+    }
+  }
   return Object.freeze(copy);
 }
 
@@ -346,9 +381,24 @@ function checkObject(
     );
     report(run, path, 'invalid-property', `Object must have ${names.join(', or ')}.`);
   }
-  const properties = schema.properties ?? {};
+  let properties = schema.properties ?? {};
+  for (const [name, dependent] of Object.entries(schema.dependentSchemas ?? {})) {
+    if (!Object.hasOwn(value, name)) continue;
+    // What the object must be now that it has this key: narrower schemas for some properties.
+    properties = { ...properties, ...dependent.properties };
+    for (const needed of dependent.required ?? []) {
+      if (!Object.hasOwn(value, needed)) {
+        report(
+          run,
+          childPath(path, needed),
+          'invalid-property',
+          `"${needed}" is required next to "${name}".`,
+        );
+      }
+    }
+  }
   const additional = schema.additionalProperties ?? false;
-  const maxKeyLength = schema.propertyNames?.maxLength;
+  const names = schema.propertyNames;
   const keyRef = schema.propertyNames?.['x-ref'];
   const generated = schema.propertyNames?.['x-generatedPrefixes'];
   for (const key of keys) {
@@ -360,8 +410,13 @@ function checkObject(
       copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
       report(run, keyPath, 'unknown-property', `Unknown key "${key.slice(0, MAX_KEY_IN_PATH)}".`);
-    } else if (maxKeyLength !== undefined && !hasAtMost(key, maxKeyLength)) {
-      report(run, keyPath, 'limit-exceeded', `Keys must be at most ${maxKeyLength} characters.`);
+    } else if (names && !hasAtMost(key, maxLengthOf(key, names) ?? Infinity)) {
+      report(
+        run,
+        keyPath,
+        'limit-exceeded',
+        `Keys must be at most ${maxLengthOf(key, names)} characters.`,
+      );
     } else if (additional !== true) {
       if (keyRef !== undefined && !isGenerated(key, generated))
         run.names?.references.push({ kind: keyRef, name: key, path: keyPath });

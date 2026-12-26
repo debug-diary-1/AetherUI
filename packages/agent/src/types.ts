@@ -59,6 +59,18 @@ export interface AgentUiValueSchema {
     readonly maxLength?: number;
     readonly 'x-ref'?: string;
     readonly 'x-generatedPrefixes'?: readonly string[];
+    readonly 'x-generatedMaxLength'?: number;
+  };
+  /**
+   * When the object has the key, these property schemas apply in place of the ones in
+   * `properties` (each must accept no more than the one it replaces), and these keys are
+   * required as well.
+   */
+  readonly dependentSchemas?: {
+    readonly [key: string]: {
+      readonly properties: { readonly [name: string]: AgentUiValueSchema };
+      readonly required?: readonly string[];
+    };
   };
   readonly maxProperties?: number;
   readonly oneOf?: readonly AgentUiValueSchema[];
@@ -86,6 +98,17 @@ export interface AgentUiValueSchema {
    * itself (the columns of a grid's pivot), so it is not compared with the declared ids.
    */
   readonly 'x-generatedPrefixes'?: readonly string[];
+  /** With `x-generatedPrefixes`: how long a generated id may be, in place of `maxLength`. */
+  readonly 'x-generatedMaxLength'?: number;
+  /**
+   * A list of objects that holds two lists in one: the items whose `property` is text that
+   * starts with one of `prefixes`, and the others. Neither may hold more than `maxItems`.
+   */
+  readonly 'x-splitBy'?: {
+    readonly property: string;
+    readonly prefixes: readonly string[];
+    readonly maxItems: number;
+  };
   /** The string must be accepted by `Intl` as a language tag, a currency code or a time zone. */
   readonly 'x-intl'?: 'locale' | 'currency' | 'timeZone';
 }

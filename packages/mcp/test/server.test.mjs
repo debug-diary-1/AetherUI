@@ -458,6 +458,71 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       },
     });
     assert.deepEqual(secondWave.structuredContent, { ok: true, nodeCount: 1 });
+
+    // One sort list for the table and the pivot, and a rule measured against another column.
+    const tips = (props) =>
+      grid({
+        ariaLabel: 'Trips',
+        columns: [
+          { id: 'fare', type: 'number' },
+          {
+            id: 'tip',
+            type: 'number',
+            conditional: [{ when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' }],
+          },
+        ],
+        data: [{ fare: 40, tip: 10 }],
+        ...props,
+      });
+    const pivotKeys = (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        column: `pivot:["k${index}"]:fare:sum`,
+        direction: 'desc',
+      }));
+    const waiting = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: tips({ sort: [{ column: 'fare', direction: 'asc' }, ...pivotKeys(16)] }),
+      },
+    });
+    assert.deepEqual(waiting.structuredContent, { ok: true, nodeCount: 1 });
+    for (const [document, expected] of [
+      [tips({ sort: pivotKeys(17) }), 'limit-exceeded $.root.props.sort'],
+      [
+        tips({ sort: [{ column: `pivot:${'x'.repeat(19_995)}`, direction: 'asc' }] }),
+        'limit-exceeded $.root.props.sort[0].column',
+      ],
+      [
+        tips({
+          columns: [
+            { id: 'fare', type: 'number' },
+            {
+              id: 'tip',
+              conditional: [{ when: { op: 'contains', value: '1' }, of: 'fare', bold: true }],
+            },
+          ],
+        }),
+        'invalid-property $.root.props.columns[1].conditional[0].when.op',
+      ],
+      [
+        tips({
+          columns: [
+            {
+              id: 'tip',
+              conditional: [{ when: { op: 'gte', value: 0.2 }, of: 'fare', bold: true }],
+            },
+          ],
+        }),
+        'unknown-reference $.root.props.columns[0].conditional[0].of',
+      ],
+    ]) {
+      const refused = await client.callTool({
+        name: 'validate_agent_ui',
+        arguments: { document },
+      });
+      const issue = refused.structuredContent.issues[0];
+      assert.equal(`${issue.code} ${issue.path}`, expected);
+    }
   });
 });
 

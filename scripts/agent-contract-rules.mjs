@@ -39,6 +39,9 @@ const SCHEMA_KEYWORDS = new Set([
   'x-ref',
   'x-reservedPrefixes',
   'x-generatedPrefixes',
+  'x-generatedMaxLength',
+  'x-splitBy',
+  'dependentSchemas',
   'x-intl',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
@@ -119,6 +122,25 @@ export function checkValueSchema(schema, where) {
   }
   if (schema['x-generatedPrefixes'] !== undefined && schema['x-ref'] === undefined)
     fail('x-generatedPrefixes needs x-ref');
+  if (schema['x-generatedMaxLength'] !== undefined) {
+    if (!isCount(schema['x-generatedMaxLength']) || schema['x-generatedPrefixes'] === undefined)
+      fail('x-generatedMaxLength must be a non-negative integer next to x-generatedPrefixes');
+  }
+  if (schema['x-splitBy'] !== undefined) {
+    const split = schema['x-splitBy'];
+    const valid =
+      isObject(split) &&
+      Object.keys(split).sort().join() === 'maxItems,prefixes,property' &&
+      typeof split.property === 'string' &&
+      isPrefixList(split.prefixes) &&
+      isCount(split.maxItems) &&
+      types.includes('array') &&
+      Object.hasOwn(schema.items?.properties ?? {}, split.property);
+    if (!valid)
+      fail(
+        'x-splitBy must be { property, prefixes, maxItems } on an array whose items have the property',
+      );
+  }
   if (
     schema['x-intl'] !== undefined &&
     !['locale', 'currency', 'timeZone'].includes(schema['x-intl'])
@@ -150,9 +172,13 @@ export function checkValueSchema(schema, where) {
   }
   if (schema.propertyNames !== undefined) {
     const names = schema.propertyNames;
-    const supported = ['maxLength', 'x-ref', 'x-generatedPrefixes'];
+    const supported = ['maxLength', 'x-ref', 'x-generatedPrefixes', 'x-generatedMaxLength'];
     if (Object.keys(names).some((key) => !supported.includes(key)))
       fail('propertyNames supports maxLength, x-ref and x-generatedPrefixes only');
+    if (names['x-generatedMaxLength'] !== undefined) {
+      if (!isCount(names['x-generatedMaxLength']) || names['x-generatedPrefixes'] === undefined)
+        fail('propertyNames.x-generatedMaxLength must be a count next to x-generatedPrefixes');
+    }
     if (names['x-generatedPrefixes'] !== undefined) {
       if (!isPrefixList(names['x-generatedPrefixes']) || names['x-ref'] === undefined)
         fail('propertyNames.x-generatedPrefixes must be a list of prefixes next to x-ref');
@@ -162,6 +188,30 @@ export function checkValueSchema(schema, where) {
     if (!isObject(schema.properties)) fail('properties must be an object');
     for (const [name, child] of Object.entries(schema.properties)) {
       checkValueSchema(child, `${where}.properties.${name}`);
+    }
+  }
+  if (schema.dependentSchemas !== undefined) {
+    // Only "with this key, these properties are narrower": each replaces one of `properties`.
+    const dependent = schema.dependentSchemas;
+    if (!types.includes('object') || !isObject(dependent) || Object.keys(dependent).length === 0)
+      fail('dependentSchemas must be an object of { properties } on an object');
+    for (const [key, entry] of Object.entries(dependent)) {
+      const at = `${where}.dependentSchemas.${key}`;
+      const known = (name) => Object.hasOwn(schema.properties ?? {}, name);
+      const valid =
+        known(key) &&
+        isObject(entry) &&
+        Object.keys(entry).every((name) => name === 'properties' || name === 'required') &&
+        isObject(entry.properties) &&
+        Object.keys(entry.properties).length > 0 &&
+        Object.keys(entry.properties).every(known) &&
+        (entry.required === undefined ||
+          (Array.isArray(entry.required) && entry.required.every(known)));
+      if (!valid)
+        fail(`dependentSchemas.${key} must be { properties, required? } over keys of properties`);
+      for (const [name, child] of Object.entries(entry.properties)) {
+        checkValueSchema(child, `${at}.properties.${name}`);
+      }
     }
   }
   if (schema.anyOf !== undefined) {

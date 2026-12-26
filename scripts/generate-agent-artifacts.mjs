@@ -307,6 +307,31 @@ const published = (schema) => {
   if (schema['x-keyPath']) refused.push({ type: 'string', pattern: UNSAFE_KEY_PATH });
   if (refused.length > 0) copy.not = refused.length === 1 ? refused[0] : { anyOf: refused };
   if (schema['x-numeric']) copy.pattern = NUMERIC_TEXT;
+  const generated = schema['x-generatedPrefixes'];
+  const startsWith = (list) => `^(?:${list.map(escapeRegExp).join('|')})`;
+  if (generated && schema['x-generatedMaxLength'] !== undefined) {
+    // An id the component generates may be longer than one the document declares.
+    delete copy.maxLength;
+    copy.anyOf = [
+      { maxLength: schema.maxLength },
+      { pattern: startsWith(generated), maxLength: schema['x-generatedMaxLength'] },
+    ];
+  }
+  const split = schema['x-splitBy'];
+  if (split) {
+    // Two lists in one: at most `maxItems` items of each side.
+    const side = (name) => ({
+      contains: {
+        type: 'object',
+        required: [split.property],
+        properties: { [split.property]: name },
+      },
+      minContains: 0,
+      maxContains: split.maxItems,
+    });
+    const pattern = startsWith(split.prefixes);
+    copy.allOf = [side({ type: 'string', pattern }), side({ type: 'string', not: { pattern } })];
+  }
   if (schema.additionalProperties !== undefined && schema.additionalProperties !== false) {
     copy.maxProperties = Math.min(
       schema.maxProperties ?? documentLimits.maxObjectKeys,

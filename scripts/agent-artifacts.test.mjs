@@ -246,6 +246,11 @@ test('the document schema and the validator catalog carry the grid property sche
     for (const [key, child] of Object.entries(value)) {
       if (key === 'not' && (value['x-reservedPrefixes'] || value['x-keyPath'])) continue;
       if (key === 'pattern' && value['x-numeric']) continue;
+      if (key === 'allOf' && value['x-splitBy']) continue;
+      if (key === 'anyOf' && value['x-generatedMaxLength'] !== undefined) {
+        copy.maxLength = child[0].maxLength;
+        continue;
+      }
       copy[key] = withoutStandardCopies(child);
     }
     if (copy.propertyNames?.not) {
@@ -643,9 +648,18 @@ test('every key of the grid public JSON types is in the agent contract or delibe
         `${typeName}.${key} is not in packages/grid/agent-contract.mjs. Add a schema with limits for it, or list it under notExposed.${typeName}, then run pnpm generate:agent-artifacts.`,
       );
     }
+    // A key may be described before the type of this checkout has it, when the contract says so.
+    const ahead = gridContractModule.aheadOfTypes[typeName] ?? {};
+    for (const [key, reason] of Object.entries(ahead)) {
+      assert.ok(inSchema.includes(key), `aheadOfTypes.${typeName}.${key} is not in the schema`);
+      assert.ok(
+        typeof reason === 'string' && reason.length > 20,
+        `${typeName}.${key} needs a reason`,
+      );
+    }
     for (const key of inSchema) {
       assert.ok(
-        declared.includes(key),
+        declared.includes(key) || Object.hasOwn(ahead, key),
         `packages/grid/agent-contract.mjs describes ${typeName}.${key}, which the type does not have.`,
       );
     }
@@ -704,6 +718,41 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
       /x-maxListItems/,
     ],
     [{ type: 'string', maxLength: 5, 'x-generatedPrefixes': ['pivot:'] }, /needs x-ref/],
+    [
+      { type: 'string', maxLength: 5, 'x-ref': 'column', 'x-generatedMaxLength': 50 },
+      /x-generatedMaxLength must be/,
+    ],
+    [
+      {
+        type: 'array',
+        maxItems: 4,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { a: { type: 'boolean' } },
+        },
+        'x-splitBy': { property: 'b', prefixes: ['p:'], maxItems: 2 },
+      },
+      /x-splitBy must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'boolean' } },
+        dependentSchemas: { a: { properties: { b: { type: 'boolean' } } } },
+      },
+      /dependentSchemas\.a must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'boolean' }, b: { type: 'boolean' } },
+        dependentSchemas: { a: { properties: { b: { type: 'string' } } } },
+      },
+      /dependentSchemas\.a\.properties\.b: a string needs maxLength/,
+    ],
     [
       { type: 'string', maxLength: 5, 'x-ref': 'column', 'x-generatedPrefixes': 'pivot:' },
       /x-generatedPrefixes must be/,
@@ -932,6 +981,59 @@ test('the document schema closes the properties and events of every component', 
     assert.equal(accepts(root), false, label);
   }
   assert.equal(accepts(grid({ selectedRowIds: [], view: { sort: [] } })), true);
+
+  // What the newer "x-" keywords mean is in standard keywords too: a generated id may be
+  // longer than a name, a sort list holds 16 keys for each side, and "of" narrows "when".
+  const keys = (count, id) =>
+    Array.from({ length: count }, (_, index) => ({ column: id(index), direction: 'asc' }));
+  const own = (index) => `c${index}`;
+  const generated = (index) => `pivot:["k${index}"]:amount:sum`;
+  const rule = (extra) =>
+    grid({ columns: [{ id: 'tip', conditional: [{ bold: true, ...extra }] }] });
+  for (const [label, root, expected] of [
+    [
+      'a generated id of 20,000 characters',
+      grid({ sort: keys(1, () => `pivot:${'x'.repeat(19_994)}`) }),
+      true,
+    ],
+    [
+      'a generated id of 20,001 characters',
+      grid({ sort: keys(1, () => `pivot:${'x'.repeat(19_995)}`) }),
+      false,
+    ],
+    ['a column id of 201 characters', grid({ sort: keys(1, () => 'x'.repeat(201)) }), false],
+    [
+      'a generated width key of 20,000 characters',
+      grid({ view: { columnWidths: { [`pivot:${'x'.repeat(19_994)}`]: 100 } } }),
+      true,
+    ],
+    [
+      'a generated width key of 20,001 characters',
+      grid({ view: { columnWidths: { [`pivot:${'x'.repeat(19_995)}`]: 100 } } }),
+      false,
+    ],
+    ['16 sort keys of each side', grid({ sort: [...keys(16, own), ...keys(16, generated)] }), true],
+    ['17 sort keys of the data', grid({ sort: [...keys(17, own), ...keys(1, generated)] }), false],
+    [
+      '17 sort keys of a pivot',
+      grid({ view: { sort: [...keys(1, own), ...keys(17, generated)] } }),
+      false,
+    ],
+    [
+      'a rule measured against another column',
+      rule({ when: { op: 'gte', value: 0.2 }, of: 'fare' }),
+      true,
+    ],
+    [
+      'such a rule with a text condition',
+      rule({ when: { op: 'contains', value: 'a' }, of: 'fare' }),
+      false,
+    ],
+    ['such a rule without a value', rule({ when: { op: 'gte' }, of: 'fare' }), false],
+    ['the same condition without "of"', rule({ when: { op: 'contains', value: 'a' } }), true],
+  ]) {
+    assert.equal(accepts(root), expected, label);
+  }
   // A view that does not carry the key is no conflict, not even an empty one.
   assert.equal(accepts(grid({ sort: [], group: [], filters: {}, view: {} })), true);
   assert.equal(accepts(grid({ sort: [], view: { filters: {} } })), true);

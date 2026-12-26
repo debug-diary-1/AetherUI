@@ -2764,6 +2764,12 @@ export const agentUiSchema = {
                         "propertyName": "kind"
                       }
                     },
+                    "of": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
                     "tone": {
                       "enum": [
                         "positive",
@@ -2775,6 +2781,56 @@ export const agentUiSchema = {
                     },
                     "bold": {
                       "type": "boolean"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "of": {
+                      "properties": {
+                        "when": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "op",
+                            "value"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -3486,19 +3542,37 @@ export const agentUiSchema = {
               "startColumn": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               },
               "endColumn": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               }
             }
@@ -3555,7 +3629,14 @@ export const agentUiSchema = {
         },
         "sort": {
           "type": "array",
-          "maxItems": 16,
+          "maxItems": 32,
+          "x-splitBy": {
+            "property": "column",
+            "prefixes": [
+              "pivot:"
+            ],
+            "maxItems": 16
+          },
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -3567,10 +3648,19 @@ export const agentUiSchema = {
               "column": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               },
               "direction": {
@@ -3586,7 +3676,43 @@ export const agentUiSchema = {
                 ]
               }
             }
-          }
+          },
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "pattern": "^(?:pivot:)"
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 16
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "not": {
+                      "pattern": "^(?:pivot:)"
+                    }
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 16
+            }
+          ]
         },
         "statusBar": {
           "type": "boolean"
@@ -3643,7 +3769,14 @@ export const agentUiSchema = {
           "properties": {
             "sort": {
               "type": "array",
-              "maxItems": 16,
+              "maxItems": 32,
+              "x-splitBy": {
+                "property": "column",
+                "prefixes": [
+                  "pivot:"
+                ],
+                "maxItems": 16
+              },
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3655,10 +3788,19 @@ export const agentUiSchema = {
                   "column": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   },
                   "direction": {
@@ -3674,7 +3816,43 @@ export const agentUiSchema = {
                     ]
                   }
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "pattern": "^(?:pivot:)"
+                      }
+                    }
+                  },
+                  "minContains": 0,
+                  "maxContains": 16
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "not": {
+                          "pattern": "^(?:pivot:)"
+                        }
+                      }
+                    }
+                  },
+                  "minContains": 0,
+                  "maxContains": 16
+                }
+              ]
             },
             "filters": {
               "type": "object",
@@ -3998,10 +4176,19 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               }
             },
@@ -4009,10 +4196,19 @@ export const agentUiSchema = {
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ],
                 "not": {
                   "enum": [
@@ -4038,10 +4234,19 @@ export const agentUiSchema = {
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   }
                 },
@@ -4051,10 +4256,19 @@ export const agentUiSchema = {
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   }
                 }
@@ -4066,10 +4280,19 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200,
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
+                ],
+                "x-generatedMaxLength": 20000,
+                "anyOf": [
+                  {
+                    "maxLength": 200
+                  },
+                  {
+                    "pattern": "^(?:pivot:)",
+                    "maxLength": 20000
+                  }
                 ]
               }
             },
@@ -4108,19 +4331,37 @@ export const agentUiSchema = {
                   "startColumn": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   },
                   "endColumn": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
                     "x-ref": "column",
                     "x-generatedPrefixes": [
                       "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000,
+                    "anyOf": [
+                      {
+                        "maxLength": 200
+                      },
+                      {
+                        "pattern": "^(?:pivot:)",
+                        "maxLength": 20000
+                      }
                     ]
                   }
                 }
@@ -6735,17 +6976,17 @@ export const componentGuide = [
       "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
       "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
       "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
-      "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set` and `compound`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
+      "At most 16 sort keys for the columns of the data and 16 for the generated columns of a pivot (`sort` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date`, `set` and `compound`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
       "Two conditions on one column: `{ kind: \"compound\", join: \"and\" | \"or\", conditions: [c1, c2] }`, where each condition is a `text`, `number` or `date` filter with its `kind`. At most 2 conditions; both must be of the same kind, or no rows match.",
       "A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`\"1234567890123456789\"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows.",
       "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) that contain them.",
       "Formatting is data: `format: { kind: \"currency\", currency: \"USD\" }`, `{ kind: \"number\" }`, `{ kind: \"percent\" }`, `{ kind: \"date\" }` or `{ kind: \"boolean\" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.",
       "Grouping: `group: [{ column }]` (at most 8 levels) groups rows by the column's values; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown in its cell of every group row, and `grandTotal: true` adds a total row. `sum` and `avg` need a number or boolean column. Groups start collapsed; `view.expansion: { default: \"expanded\" }` opens them, and `toggled` lists at most 1,000 key paths that differ from the default.",
       "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent (it needs `rowId`). Or `tree: { pathField, pathDelimiter? }` names a field that holds each row's own path as one string (`\"docs/api/grid.md\"`; the delimiter is `\"/\"` or 1–8 characters of your choice). While `tree` is set, `group` and `grandTotal` are not applied, and a column's `aggregate` is rolled up into every row that has children.",
-      "Pivot: `pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }` turns the rows into a cross table: at most 8 row groups, 8 pivot columns and 20 values, and `maxColumns` from 1 to 1,900 (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids `pivot:rows`, `pivot:<JSON array of keys>:<column>:<aggregate>` (`pivot:[\"Norway\",2024]:amount:sum`) and `pivot:total:<column>:<aggregate>`; `sort` may name them (`sort: [{ column: \"pivot:total:amount:sum\", direction: \"desc\" }]`), filters may not. `pivot` (or `view.pivot`) cannot be combined with `group`, `tree` or `columnGroups` (`conflicting-properties`).",
+      "Pivot: `pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }` turns the rows into a cross table: at most 8 row groups, 8 pivot columns and 20 values, and `maxColumns` from 1 to 1,900 (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids `pivot:rows`, `pivot:<JSON array of keys>:<column>:<aggregate>` (`pivot:[\"Norway\",2024]:amount:sum`) and `pivot:total:<column>:<aggregate>`; `sort` may name them (`sort: [{ column: \"pivot:total:amount:sum\", direction: \"desc\" }]`), with or without a pivot set, and so may column order, widths, pins, hidden columns and ranges; filters may not. A generated id is at most 20,000 characters long. `pivot` (or `view.pivot`) cannot be combined with `group`, `tree` or `columnGroups` (`conflicting-properties`).",
       "`aggregates: { columnId: \"avg\", other: null }` chooses aggregates on top of the column definitions (`null`: none). It applies to group rows, the total row and tree roll-ups; a pivot takes its aggregates from `pivot.values`.",
       "Column groups: `columnGroups: [{ id, header, children: [\"columnId\", { id, children: [...] }], collapsible, collapsedShows }]` puts spanning header cells above the columns. Group ids are unique (`duplicate-id`); children name columns of the document or nested groups, at most 5 levels deep, 500 groups and 6,000 entries (groups, column ids and `collapsedShows` ids) in all. `view.collapsedColumnGroups` lists the ids of the groups that start collapsed.",
-      "Conditional formatting: `conditional: [{ when, tone, bold }]` on a column (at most 20 rules; the first that matches applies). `when` is a filter on the cell's value; `kind` may be left out and is then the column's type: `{ op: \"gt\", value: 100 }`, `{ op: \"contains\", value: \"late\" }`, `{ op: \"equals\", value: true }`, `{ op: \"blank\" }`. `tone` is `positive`, `negative`, `warning`, `info` or `muted`; a rule needs a `tone`, `bold: true`, or both. `tooltip: true` shows the full text of a truncated cell; `flex` (above 0, at most 1,000) lets a column share the width that is left over.",
+      "Conditional formatting: `conditional: [{ when, tone, bold }]` on a column (at most 20 rules; the first that matches applies). `when` is a filter on the cell's value; `kind` may be left out and is then the column's type: `{ op: \"gt\", value: 100 }`, `{ op: \"contains\", value: \"late\" }`, `{ op: \"equals\", value: true }`, `{ op: \"blank\" }`. `tone` is `positive`, `negative`, `warning`, `info` or `muted`; a rule needs a `tone`, `bold: true`, or both. With `of: \"otherColumnId\"` the numbers of `when` count in units of that column's value in the same row: `{ when: { op: \"gte\", value: 0.2 }, of: \"fare\", tone: \"positive\" }` on a tip column marks a tip of at least 0.2 times the fare; `when` must then be one number comparison (`equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`) with a `value`. `tooltip: true` shows the full text of a truncated cell; `flex` (above 0, at most 1,000) lets a column share the width that is left over.",
       "Master/detail: `detail: { template: \"keyValue\", fields: [\"email\", { field: \"vat\", label: \"VAT number\" }] }` gives every row a toggle that opens a read-only list of at most 100 of the row's fields, shown as text. `height` and `maxHeight` are 48–2,000 CSS pixels. `view.detailExpanded` lists at most 500 row ids that start open. The nested grid form (`field`, `columns`, `rowId`) is not available in a document, and `detail` cannot be combined with `tree`.",
       "Pinned rows: `pinnedRows: { top: [...], bottom: [...] }` keeps at most 50 rows per band in view. An entry is the id of a row of `data` (needs `rowId`) or a row object of its own, such as a target or a total: `{ region: \"Total\", amount: 69650 }`. `view.pinnedRows` takes ids only.",
       "`rowNumbers: true` adds a column with each row's position, `statusBar: true` a bar with row counts and the sum, average, minimum and maximum of the selected cells, `emptyValues: \"sql\"` counts an empty string as a value in aggregates, and `autoColumns` (default `true`) generates the columns from the data while `columns` is empty. `rowDrag: true` adds drag handles: map `ae-grid-row-move` to an action to learn where a row was moved (`{ rowId, fromIndex, toIndex, beforeRowId }`); with `editMode: \"request\"` the grid does not move it itself.",

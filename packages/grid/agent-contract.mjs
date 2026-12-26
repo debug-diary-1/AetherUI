@@ -57,6 +57,8 @@ export const limits = {
   maxPivotColumns: 8,
   maxPivotValues: 20,
   maxPivotGeneratedColumns: 1900,
+  /** A generated id holds the keys of its pivot columns as JSON, so it is longer than a name. */
+  maxGeneratedIdLength: 20_000,
   maxDetailFields: 100,
   minDetailHeight: 48,
   maxDetailHeight: 2000,
@@ -120,7 +122,11 @@ const columnId = {
  * columns and ranges. Filters, groups, aggregates and the pivot's own fields name columns of
  * the data only.
  */
-const shownColumnId = { ...columnId, 'x-generatedPrefixes': generatedColumnIdPrefixes };
+const shownColumnId = {
+  ...columnId,
+  'x-generatedPrefixes': generatedColumnIdPrefixes,
+  'x-generatedMaxLength': limits.maxGeneratedIdLength,
+};
 const shownColumnIds = { type: 'array', maxItems: limits.maxColumns, items: shownColumnId };
 const columnWidth = {
   type: 'number',
@@ -225,9 +231,20 @@ const editor = {
   },
 };
 
+/**
+ * One list for the table and the pivot: it may hold entries for columns of the data and for
+ * generated `pivot:` columns at the same time. The grid applies the entries of the side on
+ * display and keeps the others for when that side is shown, so a `pivot:` id is accepted with
+ * or without a pivot. Each side takes at most `maxSortKeys` entries.
+ */
 const sort = {
   type: 'array',
-  maxItems: limits.maxSortKeys,
+  maxItems: 2 * limits.maxSortKeys,
+  'x-splitBy': {
+    property: 'column',
+    prefixes: generatedColumnIdPrefixes,
+    maxItems: limits.maxSortKeys,
+  },
   items: {
     type: 'object',
     additionalProperties: false,
@@ -327,9 +344,32 @@ const when = oneOfKind(
 );
 
 /**
+ * The condition of a rule that compares with another column of the row (`of`): one number
+ * condition with two sides to compare. The numbers count in units of the other column's value.
+ */
+const relativeOps = numberOps.filter((op) => !blankOps.includes(op));
+const relativeWhen = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['op', 'value'],
+  properties: {
+    kind: { const: 'number' },
+    op: { enum: relativeOps },
+    value: numberOperand,
+    valueTo: numberOperand,
+  },
+};
+
+/**
  * Conditional formatting as data: the first rule whose `when` a cell satisfies gives it a tone
  * (shown as a tint plus a mark and a description, never color alone) and/or bold text. A rule
  * has one of the two: the grid ignores a rule that has neither.
+ *
+ * `of` names another column of the same row (a column of the document, shown or hidden): the
+ * numbers of `when` are then multiples of that column's value, so `{ when: { op: "gte",
+ * value: 0.2 }, of: "fare" }` on a tip column marks a tip of at least 0.2 times the fare. The
+ * grid drops a rule with `of` whose `when` is anything but one number comparison, so such a
+ * rule is refused here.
  */
 const conditional = {
   type: 'array',
@@ -341,9 +381,11 @@ const conditional = {
     anyOf: [{ required: ['tone'] }, { required: ['bold'] }],
     properties: {
       when,
+      of: columnId,
       tone: { enum: ['positive', 'negative', 'warning', 'info', 'muted'] },
       bold: boolean,
     },
+    dependentSchemas: { of: { properties: { when: relativeWhen } } },
   },
 };
 
@@ -397,6 +439,7 @@ const keyedByShownColumn = (value) => ({
     maxLength: limits.maxNameLength,
     'x-ref': 'column',
     'x-generatedPrefixes': generatedColumnIdPrefixes,
+    'x-generatedMaxLength': limits.maxGeneratedIdLength,
   },
 });
 
@@ -706,6 +749,16 @@ export const publicTypes = {
 };
 
 /**
+ * Keys described here before the type in `src/types.ts` of this checkout has them, with the
+ * reason. The comparison of keys skips them. An entry is removed once the type has the key.
+ */
+export const aheadOfTypes = {
+  AeGridConditionalRule: {
+    of: 'Added to the grid on a branch that is merged after this one; described from its documentation.',
+  },
+};
+
+/**
  * Interfaces of `src/types.ts` that a document never sets (the grid reports them). Event detail
  * types (`…EventDetail`) need no entry. A new interface belongs here or in `publicTypes`.
  */
@@ -760,17 +813,17 @@ export default {
     `Inline at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} rows and ${count(limits.maxCells)} cell values. For more rows, the host application assigns \`data\` itself.`,
     `Cell values are strings (at most ${count(limits.maxCellTextLength)} characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.`,
     `Column widths are ${limits.minColumnWidth}–${limits.maxColumnWidth} CSS pixels; \`rowHeight\` and \`headerHeight\` are ${limits.minRowHeight}–${limits.maxRowHeight}.`,
-    `At most ${limits.maxSortKeys} sort keys, one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\`, \`set\` and \`compound\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
+    `At most ${limits.maxSortKeys} sort keys for the columns of the data and ${limits.maxSortKeys} for the generated columns of a pivot (\`sort\` is one list for both; the entries of the side that is not shown wait until it is), one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\`, \`set\` and \`compound\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
     `Two conditions on one column: \`{ kind: "compound", join: "and" | "or", conditions: [c1, c2] }\`, where each condition is a \`text\`, \`number\` or \`date\` filter with its \`kind\`. At most ${limits.maxFilterConditions} conditions; both must be of the same kind, or no rows match.`,
     `A number filter's \`value\` and \`valueTo\` are numbers, or decimal strings of at most ${limits.maxNumberTextLength} characters for integers beyond 2^53 (\`"1234567890123456789"\`). Every operator except \`blank\` and \`notBlank\` needs \`value\`, and \`between\` needs \`valueTo\` too: a filter without its operand shows no rows.`,
     'Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) that contain them.',
     'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.',
     `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default.`,
     `Tree data: \`tree: { parentField }\` names the field that holds the \`rowId\` value of each row's parent (it needs \`rowId\`). Or \`tree: { pathField, pathDelimiter? }\` names a field that holds each row's own path as one string (\`"docs/api/grid.md"\`; the delimiter is \`"/"\` or 1–${limits.maxPathDelimiterLength} characters of your choice). While \`tree\` is set, \`group\` and \`grandTotal\` are not applied, and a column's \`aggregate\` is rolled up into every row that has children.`,
-    `Pivot: \`pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }\` turns the rows into a cross table: at most ${limits.maxPivotRows} row groups, ${limits.maxPivotColumns} pivot columns and ${limits.maxPivotValues} values, and \`maxColumns\` from 1 to ${count(limits.maxPivotGeneratedColumns)} (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids \`pivot:rows\`, \`pivot:<JSON array of keys>:<column>:<aggregate>\` (\`pivot:["Norway",2024]:amount:sum\`) and \`pivot:total:<column>:<aggregate>\`; \`sort\` may name them (\`sort: [{ column: "pivot:total:amount:sum", direction: "desc" }]\`), filters may not. \`pivot\` (or \`view.pivot\`) cannot be combined with \`group\`, \`tree\` or \`columnGroups\` (\`conflicting-properties\`).`,
+    `Pivot: \`pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }\` turns the rows into a cross table: at most ${limits.maxPivotRows} row groups, ${limits.maxPivotColumns} pivot columns and ${limits.maxPivotValues} values, and \`maxColumns\` from 1 to ${count(limits.maxPivotGeneratedColumns)} (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids \`pivot:rows\`, \`pivot:<JSON array of keys>:<column>:<aggregate>\` (\`pivot:["Norway",2024]:amount:sum\`) and \`pivot:total:<column>:<aggregate>\`; \`sort\` may name them (\`sort: [{ column: "pivot:total:amount:sum", direction: "desc" }]\`), with or without a pivot set, and so may column order, widths, pins, hidden columns and ranges; filters may not. A generated id is at most ${count(limits.maxGeneratedIdLength)} characters long. \`pivot\` (or \`view.pivot\`) cannot be combined with \`group\`, \`tree\` or \`columnGroups\` (\`conflicting-properties\`).`,
     '`aggregates: { columnId: "avg", other: null }` chooses aggregates on top of the column definitions (`null`: none). It applies to group rows, the total row and tree roll-ups; a pivot takes its aggregates from `pivot.values`.',
     `Column groups: \`columnGroups: [{ id, header, children: ["columnId", { id, children: [...] }], collapsible, collapsedShows }]\` puts spanning header cells above the columns. Group ids are unique (\`duplicate-id\`); children name columns of the document or nested groups, at most ${limits.maxColumnGroupDepth} levels deep, ${limits.maxColumnGroups} groups and ${count(limits.maxColumnGroupEntries)} entries (groups, column ids and \`collapsedShows\` ids) in all. \`view.collapsedColumnGroups\` lists the ids of the groups that start collapsed.`,
-    `Conditional formatting: \`conditional: [{ when, tone, bold }]\` on a column (at most ${limits.maxConditionalRules} rules; the first that matches applies). \`when\` is a filter on the cell's value; \`kind\` may be left out and is then the column's type: \`{ op: "gt", value: 100 }\`, \`{ op: "contains", value: "late" }\`, \`{ op: "equals", value: true }\`, \`{ op: "blank" }\`. \`tone\` is \`positive\`, \`negative\`, \`warning\`, \`info\` or \`muted\`; a rule needs a \`tone\`, \`bold: true\`, or both. \`tooltip: true\` shows the full text of a truncated cell; \`flex\` (above 0, at most ${count(limits.maxFlex)}) lets a column share the width that is left over.`,
+    `Conditional formatting: \`conditional: [{ when, tone, bold }]\` on a column (at most ${limits.maxConditionalRules} rules; the first that matches applies). \`when\` is a filter on the cell's value; \`kind\` may be left out and is then the column's type: \`{ op: "gt", value: 100 }\`, \`{ op: "contains", value: "late" }\`, \`{ op: "equals", value: true }\`, \`{ op: "blank" }\`. \`tone\` is \`positive\`, \`negative\`, \`warning\`, \`info\` or \`muted\`; a rule needs a \`tone\`, \`bold: true\`, or both. With \`of: "otherColumnId"\` the numbers of \`when\` count in units of that column's value in the same row: \`{ when: { op: "gte", value: 0.2 }, of: "fare", tone: "positive" }\` on a tip column marks a tip of at least 0.2 times the fare; \`when\` must then be one number comparison (\`equals\`, \`notEquals\`, \`lt\`, \`lte\`, \`gt\`, \`gte\`, \`between\`) with a \`value\`. \`tooltip: true\` shows the full text of a truncated cell; \`flex\` (above 0, at most ${count(limits.maxFlex)}) lets a column share the width that is left over.`,
     `Master/detail: \`detail: { template: "keyValue", fields: ["email", { field: "vat", label: "VAT number" }] }\` gives every row a toggle that opens a read-only list of at most ${limits.maxDetailFields} of the row's fields, shown as text. \`height\` and \`maxHeight\` are ${limits.minDetailHeight}–${count(limits.maxDetailHeight)} CSS pixels. \`view.detailExpanded\` lists at most ${limits.maxDetailExpanded} row ids that start open. The nested grid form (\`field\`, \`columns\`, \`rowId\`) is not available in a document, and \`detail\` cannot be combined with \`tree\`.`,
     `Pinned rows: \`pinnedRows: { top: [...], bottom: [...] }\` keeps at most ${limits.maxPinnedRows} rows per band in view. An entry is the id of a row of \`data\` (needs \`rowId\`) or a row object of its own, such as a target or a total: \`{ region: "Total", amount: 69650 }\`. \`view.pinnedRows\` takes ids only.`,
     '`rowNumbers: true` adds a column with each row\'s position, `statusBar: true` a bar with row counts and the sum, average, minimum and maximum of the selected cells, `emptyValues: "sql"` counts an empty string as a value in aggregates, and `autoColumns` (default `true`) generates the columns from the data while `columns` is empty. `rowDrag: true` adds drag handles: map `ae-grid-row-move` to an action to learn where a row was moved (`{ rowId, fromIndex, toIndex, beforeRowId }`); with `editMode: "request"` the grid does not move it itself.',
