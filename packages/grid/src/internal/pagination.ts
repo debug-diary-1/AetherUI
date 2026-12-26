@@ -133,7 +133,13 @@ export interface PaginationLayer extends GridLayer {
     view: RowView,
     bodyHeight: number,
     rowHeight: number,
+    atMost?: number,
   ): { first: number; last: number; page: number } | null;
+  /**
+   * The page size is the number of rows that fit the height (`pageSize: 'auto'`, rows cut from
+   * the view): the element fits it again whenever the height of the rows changes under it.
+   */
+  readonly fitted: boolean;
   /** Turn to the page that holds a view row (the active cell moved there). */
   follow(view: RowView, row: number): void;
   /**
@@ -290,14 +296,23 @@ export function paginationLayer(): PaginationLayer {
     return low;
   };
 
-  const compute = (view: RowView, bodyHeight: number, rowHeight: number): AeGridPageInfo => {
+  const compute = (
+    view: RowView,
+    bodyHeight: number,
+    rowHeight: number,
+    atMost = Infinity,
+  ): AeGridPageInfo => {
     const end = pagedEnd(view);
     totalRow = end < view.rowCount ? end : -1;
     const list = tops(view);
     const units = list ? list.count : end;
     const setting = sizeSetting();
+    // The rows that fit: `bodyHeight` is what the header rows, the bands of pinned rows and of
+    // the total row, the pager, the status bar and a horizontal scrollbar leave of the grid.
     const size =
-      setting === 'auto' ? Math.max(1, Math.floor(bodyHeight / Math.max(1, rowHeight))) : setting;
+      setting === 'auto'
+        ? Math.max(1, Math.min(atMost, Math.floor(bodyHeight / Math.max(1, rowHeight))))
+        : setting;
     const pageCount = Math.max(1, Math.ceil(units / size));
     const shown = Math.min(pageCount, Math.max(1, page));
     // While the rows are not there yet (no data, or a sort or filter still running) the page
@@ -515,7 +530,11 @@ export function paginationLayer(): PaginationLayer {
       return true;
     },
 
-    window(view, bodyHeight, rowHeight) {
+    get fitted() {
+      return config !== null && !pages?.info() && sizeSetting() === 'auto';
+    },
+
+    window(view, bodyHeight, rowHeight, atMost) {
       if (!config) return null;
       const all = served(view);
       if (all) {
@@ -523,7 +542,7 @@ export function paginationLayer(): PaginationLayer {
         now = all;
         return null;
       }
-      now = compute(view, bodyHeight, rowHeight);
+      now = compute(view, bodyHeight, rowHeight, atMost);
       return { first: now.firstRow < 0 ? 0 : now.firstRow, last: now.lastRow, page: now.page };
     },
 
