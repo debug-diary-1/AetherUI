@@ -25,6 +25,7 @@ import {
   root,
   row,
   rows,
+  texts,
   viewport,
 } from './helpers';
 import type { Person } from './helpers';
@@ -3125,23 +3126,26 @@ const saleColumns = [
   { id: 'qty', header: 'Qty', type: 'number' as const },
 ];
 
-/** Deterministic rows; amounts in quarter steps, so every sum is exact in a double. */
-function sales(count: number): Sale[] {
+/** Row `i` of the sales table: a pure function, so a server table can have ten million rows. */
+function saleAt(i: number): Sale {
   const regions = ['North', 'South', 'East', 'West'];
   const products = ['Apple', 'Pear', 'Fig'];
+  const h = Math.imul(i + 1, 2654435761) >>> 0;
+  return {
+    id: i,
+    region: regions[h % 4],
+    product: products[(h >>> 3) % 3],
+    year: 2023 + ((h >>> 5) % 3),
+    half: (h >>> 7) % 2 ? 'H2' : 'H1',
+    amount: h % 9 === 0 ? null : ((h >>> 9) % 801) / 4 - 100,
+    qty: (h >>> 4) % 7,
+  };
+}
+
+/** Deterministic rows; amounts in quarter steps, so every sum is exact in a double. */
+function sales(count: number): Sale[] {
   const out: Sale[] = [];
-  for (let i = 0; i < count; i++) {
-    const h = Math.imul(i + 1, 2654435761) >>> 0;
-    out.push({
-      id: i,
-      region: regions[h % 4],
-      product: products[(h >>> 3) % 3],
-      year: 2023 + ((h >>> 5) % 3),
-      half: (h >>> 7) % 2 ? 'H2' : 'H1',
-      amount: h % 9 === 0 ? null : ((h >>> 9) % 801) / 4 - 100,
-      qty: (h >>> 4) % 7,
-    });
-  }
+  for (let i = 0; i < count; i++) out.push(saleAt(i));
   return out;
 }
 
@@ -3835,5 +3839,682 @@ describe('ae-grid integration: the total row and the pinned rows share the bands
       1.5,
     );
     await expect(grid).to.be.accessible();
+  });
+});
+
+interface RowsRequest {
+  requestId: number;
+  startRow: number;
+  endRow: number;
+  sort: Array<{ column: string; direction: string }>;
+  filters: Record<string, unknown>;
+  quickFilter: string;
+}
+
+/**
+ * A server in the test: it holds the sales table (in its own order, whatever sort it is asked
+ * for) and answers the grid's requests the way a page would. `mute(request)` leaves one unanswered.
+ */
+function serve(grid: AeGrid, total: number, mute: (request: RowsRequest) => boolean = () => false) {
+  const requests: RowsRequest[] = [];
+  const rowsOf = new Map<number, Sale>();
+  let open = 0;
+  grid.addEventListener('ae-grid-rows-request', (event) => {
+    const request = (event as CustomEvent<RowsRequest>).detail;
+    requests.push(request);
+    if (mute(request)) return;
+    open++;
+    setTimeout(() => {
+      const out: Sale[] = [];
+      for (let i = request.startRow; i < Math.min(request.endRow, total); i++) {
+        // The same object for a row every time, as a page that caches would give.
+        let entry = rowsOf.get(i);
+        if (!entry) rowsOf.set(i, (entry = saleAt(i)));
+        out.push(entry);
+      }
+      grid.provideRows(request.requestId, { rows: out, rowCount: total });
+      open--;
+    }, 2);
+  });
+  return {
+    requests,
+    rowsOf,
+    /** Until the grid has asked for what it shows, the answers are in and the grid has painted. */
+    async settle(): Promise<void> {
+      for (let round = 0; round < 60; round++) {
+        const seen = requests.length;
+        await grid.whenIdle();
+        await wait(25);
+        if (open === 0 && requests.length === seen) {
+          await grid.whenIdle();
+          return;
+        }
+      }
+      throw new Error('the grid kept asking for rows');
+    },
+  };
+}
+
+describe('ae-grid integration: server-side rows with the other layers', () => {
+  const saleIds = saleColumns.map((column) => column.id);
+  const shown = (grid: AeGrid, index: number) =>
+    texts((grid.getCellElement(index, 'id') as HTMLElement).parentElement as Element);
+  const expected = (i: number) => {
+    const entry = saleAt(i);
+    return [
+      String(entry.id),
+      entry.region,
+      entry.product,
+      String(entry.year),
+      entry.half,
+      entry.amount === null ? '' : String(entry.amount),
+      String(entry.qty),
+    ];
+  };
+
+  it('leaves pivot, groups, the total row and aggregates out while rows are remote, with one warning, and brings them back', async () => {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...parts: unknown[]) => {
+      warnings.push(parts.join(' '));
+    };
+    try {
+      const pivot = {
+        rows: ['region'],
+        columns: ['year'],
+        values: [{ column: 'amount', aggregate: 'sum' as const }],
+        grandTotal: true,
+      };
+      const grid = await mount({
+        columns: saleColumns,
+        rowId: 'id',
+        statusBar: true,
+        group: [{ column: 'region' }],
+        grandTotal: true,
+        aggregates: { qty: 'sum' },
+        pivot,
+        sort: [{ column: 'amount', direction: 'desc' }],
+      });
+      const server = serve(grid, 100_000);
+      grid.remote = { rowCount: 100_000, debounce: 0 };
+      await server.settle();
+      const told = () =>
+        warnings.filter((text) => text.includes('are not applied while rows are remote')).length;
+      const plain = (count: number) => {
+        // The rows as the server gives them: no group rows, no total row, the columns as set.
+        expect(grid.rowCount).to.equal(count);
+        expect(headerIds(grid)).to.deep.equal(saleIds);
+        expect(grid.getRowKind(0)).to.equal('data');
+        expect(grid.getRowKind(count - 1)).to.equal('data');
+        expect(grid.getAttribute('role')).to.equal('grid');
+        expect(grid.getAttribute('aria-rowcount')).to.equal(String(count + 1));
+        expect(
+          root(grid).querySelectorAll('[part~="group-row"], [part~="total-row"]').length,
+        ).to.equal(0);
+        expect(root(grid).querySelectorAll('[part~="header-group-row"]').length).to.equal(0);
+        expect(shown(grid, 0)).to.deep.equal(expected(0));
+        expect(shown(grid, 5)).to.deep.equal(expected(5));
+      };
+      plain(100_000);
+      expect(told()).to.equal(1);
+      // Sorting stays the server's: every request carries it, untouched by the pivot.
+      const last = () => server.requests[server.requests.length - 1];
+      expect(last().sort.length).to.equal(1);
+      expect(last().sort[0]).to.deep.include({ column: 'amount', direction: 'desc' });
+      // The settings are kept and reported, they are just not applied.
+      expect(grid.pivot?.rows[0]).to.deep.include({ column: 'region' });
+      expect(grid.group).to.deep.equal([{ column: 'region' }]);
+      expect(grid.grandTotal).to.equal(true);
+      expect(grid.view.pivot?.rows[0]).to.deep.include({ column: 'region' });
+
+      // Changing them while remote neither hangs nor warns again.
+      grid.group = [{ column: 'product' }];
+      grid.aggregates = { qty: 'max', amount: 'min' };
+      grid.pivot = { ...pivot, rows: ['product'] };
+      grid.sort = [{ column: 'qty', direction: 'asc' }];
+      await server.settle();
+      plain(100_000);
+      expect(told()).to.equal(1);
+      expect(last().sort.length).to.equal(1);
+      expect(last().sort[0]).to.deep.include({ column: 'qty', direction: 'asc' });
+      grid.scrollToRow(99_999);
+      await server.settle();
+      expect(shown(grid, 99_999)).to.deep.equal(expected(99_999));
+      await expect(grid).to.be.accessible();
+
+      // Local rows again: the pivot is applied to them.
+      grid.remote = null;
+      grid.data = sales(600);
+      await grid.whenIdle();
+      expect(grid.getCellElement(-1, 'pivot:rows') !== null).to.equal(true);
+      expect(grid.getCellElement(-1, 'region') === null).to.equal(true);
+      expect(grid.getAttribute('role')).to.equal('treegrid');
+      // Three products and the pivot's own total row.
+      expect(grid.rowCount).to.equal(4);
+      // And remote once more: suspended again, the user's columns are back.
+      const before = server.requests.length;
+      grid.remote = { rowCount: 100_000, debounce: 0 };
+      await server.settle();
+      expect(server.requests.length).to.be.above(before);
+      plain(100_000);
+      // Without the pivot and the groups there is nothing to say.
+      grid.pivot = null;
+      grid.group = [];
+      grid.grandTotal = false;
+      grid.aggregates = {};
+      await server.settle();
+      plain(100_000);
+      expect(told()).to.equal(1);
+    } finally {
+      console.warn = original;
+    }
+  });
+
+  it('counts loaded rows in the status bar, reads, copies, exports, edits and pastes loaded rows only, and gives up on a request nobody answers', async () => {
+    const total = 10_000;
+    const grid = await mount({
+      columns: saleColumns.map((column) => ({ ...column, editable: true })),
+      rowId: 'id',
+      statusBar: true,
+      editMode: 'apply',
+    });
+    const status = statusOf(grid) as Array<Record<string, unknown>>;
+    // Rows 300 to 399 are never answered.
+    const server = serve(grid, total, (request) => request.startRow === 300);
+    grid.remote = { rowCount: total, debounce: 0, timeout: 1000 };
+    await server.settle();
+    const lastStatus = () => status[status.length - 1] as Record<string, unknown>;
+    await until(() => status.length > 0 && lastStatus().loadedRowCount === 100);
+    expect(lastStatus()).to.deep.include({ rowCount: total, filteredRowCount: total });
+    const bar = () => root(grid).querySelector('[part="status-bar"]') as HTMLElement;
+    const barItem = (name: string) =>
+      bar().querySelector(`[data-item="${name}"]`)?.textContent ?? null;
+    expect(barItem('rows')).to.equal('Rows: 10,000');
+    expect(barItem('loaded')).to.equal('Loaded: 100');
+
+    // A range over rows 90 to 109: rows 100 and up are not loaded.
+    grid.ranges = [{ startRow: 90, endRow: 109, startColumn: 'amount', endColumn: 'qty' }];
+    await grid.whenIdle();
+    const reference = (from: number, to: number) => {
+      let count = 0;
+      let sum = 0;
+      for (let i = from; i <= to; i++) {
+        const entry = saleAt(i);
+        for (const value of [entry.amount, entry.qty]) {
+          if (value === null) continue;
+          count++;
+          sum += value;
+        }
+      }
+      return { count, sum };
+    };
+    await until(() => (lastStatus().range as { cellCount?: number } | null)?.cellCount === 40);
+    // Whether the rest was loaded by now or not, the numbers say what they cover.
+    const first = lastStatus().range as { count: number; sum: number; partial?: true };
+    if (first.partial) {
+      expect(first).to.deep.include(reference(90, 99));
+      expect(barItem('partial')).to.equal('Of: the loaded rows');
+    }
+    // The grid loads what it shows: scroll there, and the numbers are those of all twenty rows.
+    grid.scrollToRow(105);
+    await server.settle();
+    await until(() => {
+      const range = lastStatus().range as { count: number; partial?: true } | null;
+      return range !== null && !range.partial && range.count === reference(90, 109).count;
+    });
+    expect(lastStatus().range).to.deep.include(reference(90, 109));
+    expect((lastStatus().range as object).hasOwnProperty('partial')).to.equal(false);
+    expect(barItem('partial')).to.equal(null);
+    expect(lastStatus().loadedRowCount).to.equal(200);
+
+    // Copy and export hold the loaded rows of the range, in order.
+    grid.ranges = [{ startRow: 195, endRow: 204, startColumn: 'id', endColumn: 'region' }];
+    await grid.whenIdle();
+    const copy = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    const lines = copy.text.split('\n');
+    expect(lines).to.deep.equal([195, 196, 197, 198, 199].map((i) => `${i}\t${saleAt(i).region}`));
+    const csv = await (await grid.exportCsv({ scope: 'range', headers: false })).text();
+    expect(csv.trim().split(/\r?\n/)).to.deep.equal(
+      [195, 196, 197, 198, 199].map((i) => `${i},${saleAt(i).region}`),
+    );
+    const whole = await (await grid.exportCsv({ headers: false })).text();
+    expect(whole.trim().split(/\r?\n/).length).to.equal(200);
+
+    // Paste over loaded and not loaded rows: only loaded rows take values.
+    grid.ranges = [{ startRow: 198, endRow: 201, startColumn: 'qty', endColumn: 'qty' }];
+    await grid.whenIdle();
+    const pasted = grid.paste('41\n42\n43\n44');
+    await grid.whenIdle();
+    expect(pasted !== null).to.equal(true);
+    expect((server.rowsOf.get(198) as Sale).qty).to.equal(41);
+    expect((server.rowsOf.get(199) as Sale).qty).to.equal(42);
+    // Rows 200 and 201 were not loaded: when they arrive they hold the server's values.
+    grid.scrollToRow(203);
+    await server.settle();
+    expect(shown(grid, 198)[6]).to.equal('41');
+    expect(shown(grid, 200)).to.deep.equal(expected(200));
+    expect(shown(grid, 201)).to.deep.equal(expected(201));
+    // An edit of a loaded row works as always; one of a row that is not loaded is refused.
+    const edits = grid.applyEdits([
+      { rowId: 199, columnId: 'qty', value: 7 },
+      { rowId: 5000, columnId: 'qty', value: 7 },
+    ]);
+    expect(edits.applied).to.equal(1);
+    expect(edits.rejected.length).to.equal(1);
+    expect((server.rowsOf.get(199) as Sale).qty).to.equal(7);
+
+    // The block nobody answers: whenIdle() does not wait for it, and after `timeout` its rows
+    // are shown as failed, with a way to ask again.
+    grid.ranges = [];
+    grid.scrollToRow(350);
+    const asked = performance.now();
+    await grid.whenIdle();
+    expect(performance.now() - asked).to.be.below(900);
+    await wait(60);
+    const muted = server.requests.filter((request) => request.startRow === 300);
+    expect(muted.length).to.equal(1);
+    expect(grid.getRowKind(350)).to.equal('data');
+    expect(grid.getRow(350)?.data).to.equal(null);
+    expect(
+      (grid.getCellElement(350, 'id') as HTMLElement).parentElement?.getAttribute('aria-busy'),
+    ).to.equal('true');
+    await until(() => grid.getRowKind(350) === 'error');
+    expect(performance.now() - asked).to.be.above(900);
+    await grid.whenIdle();
+    expect(root(grid).querySelectorAll('[part="row-error"]').length).to.be.above(0);
+    expect(root(grid).querySelector('[part="row-error"]')?.textContent).to.contain(
+      'did not answer in time',
+    );
+    // The late answer is outdated; Retry asks again.
+    expect(grid.provideRows(muted[0].requestId, { rows: [saleAt(300)] })).to.equal(false);
+    (root(grid).querySelector('[part="retry-button"]') as HTMLElement).dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }),
+    );
+    await wait(30);
+    expect(server.requests.filter((request) => request.startRow === 300).length).to.equal(2);
+    await expect(grid).to.be.accessible();
+  });
+});
+
+describe('ae-grid integration: master/detail, row heights and the bands', () => {
+  const box = (el: Element | null | undefined) => (el as HTMLElement).getBoundingClientRect();
+  const rowOf = (grid: AeGrid, index: number, columnId = 'id') =>
+    (grid.getCellElement(index, columnId) as HTMLElement).parentElement as HTMLElement;
+  const toggles = (grid: AeGrid) => root(grid).querySelectorAll('[part="detail-toggle"]').length;
+  const pinnedBottom = (grid: AeGrid) =>
+    root(grid).querySelector('[part="pinned-bottom"]') as HTMLElement;
+  const DETAIL = { template: 'keyValue' as const, fields: ['region', 'product'], height: 120 };
+  /** Sum and count of the numbers in `amount` and `qty` of these sales. */
+  const numbersOf = (entries: Sale[]) => {
+    let count = 0;
+    let sum = 0;
+    for (const entry of entries) {
+      for (const value of [entry.amount, entry.qty]) {
+        if (value === null) continue;
+        count++;
+        sum += value;
+      }
+    }
+    return { count, sum };
+  };
+
+  it('opens details inside groups, between the bands and the total row, under a range and the status bar', async () => {
+    const data = sales(2000);
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data,
+        rowId: 'id',
+        detail: DETAIL,
+        group: [{ column: 'region' }],
+        grandTotal: true,
+        statusBar: true,
+        pinnedRows: { bottom: [{ region: 'Target', amount: 1 }] },
+      },
+      { width: 900, height: 460 },
+    );
+    const status = statusOf(grid);
+    grid.expandAll();
+    await grid.whenIdle();
+    const count = grid.rowCount;
+    expect(count).to.equal(2000 + 4 + 1);
+    expect(grid.getRowKind(0)).to.equal('group');
+    expect(grid.getRowKind(1)).to.equal('data');
+    expect(grid.getRowKind(count - 1)).to.equal('total');
+    const rowCountAttr = grid.getAttribute('aria-rowcount');
+    // Group rows and the total row have no toggle; every data row has one.
+    expect(rowOf(grid, 1).querySelectorAll('[part="detail-toggle"]').length).to.equal(1);
+    expect(
+      root(grid).querySelectorAll(
+        '[part~="group-row"] [part="detail-toggle"], [part~="total-row"] [part="detail-toggle"]',
+      ).length,
+    ).to.equal(0);
+    const plain = box(rowOf(grid, 1)).height;
+    const second = (grid.getRow(2) as { rowId: number }).rowId;
+    const events: Array<Record<string, unknown>> = [];
+    grid.addEventListener('ae-grid-detail-toggle', (event) =>
+      events.push((event as CustomEvent<Record<string, unknown>>).detail),
+    );
+    expect(grid.setDetailExpanded(second, true)).to.equal(true);
+    await grid.whenIdle();
+    expect(events.length).to.equal(1);
+    expect(events[0]).to.deep.include({ rowId: second, rowIndex: 2, expanded: true });
+    // The row is taller; nothing else about the rows changed.
+    expect(grid.rowCount).to.equal(count);
+    expect(grid.getAttribute('aria-rowcount')).to.equal(rowCountAttr);
+    expect(Math.abs(box(rowOf(grid, 2)).height - (plain + 120))).to.be.below(1.5);
+    expect(Math.abs(box(rowOf(grid, 3)).top - box(rowOf(grid, 2)).bottom)).to.be.below(1.5);
+    // The detail region (the element around what `getDetailElement()` returns) fills the rest.
+    const region = grid.getDetailElement(second)?.closest('[part="detail"]');
+    expect(Math.abs(box(region).bottom - box(rowOf(grid, 2)).bottom)).to.be.below(1.5);
+    expect(Math.abs(box(region).height - 120)).to.be.below(1.5);
+    // A range across the open detail is one rectangle over the rows as they are now.
+    grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'amount', endColumn: 'qty' }];
+    await grid.whenIdle();
+    const range = box(shownRanges(grid)[0]);
+    expect(shownRanges(grid).length).to.equal(1);
+    expect(Math.abs(range.top - box(rowOf(grid, 1)).top)).to.be.below(1.5);
+    expect(Math.abs(range.bottom - box(rowOf(grid, 4)).bottom)).to.be.below(1.5);
+    expect(range.height).to.be.above(4 * plain + 110);
+    const picked = [1, 2, 3, 4].map((i) => (grid.getRow(i) as { data: Sale }).data);
+    await until(() => status.length > 0 && status[status.length - 1].range?.cellCount === 8);
+    expect(status[status.length - 1].range).to.deep.include(numbersOf(picked));
+
+    // Closing the group hides the row and its detail; the state is kept for when it is back.
+    grid.setRowExpanded(0, false);
+    await grid.whenIdle();
+    expect(grid.getDetailElement(second) === null).to.equal(true);
+    expect(grid.isDetailExpanded(second)).to.equal(true);
+    expect(grid.view.detailExpanded).to.deep.equal([second]);
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    expect(grid.getDetailElement(second) !== null).to.equal(true);
+    expect(grid.indexOfRow(second)).to.equal(2);
+    expect(Math.abs(box(rowOf(grid, 2)).height - (plain + 120))).to.be.below(1.5);
+
+    // At the end: the last data row with an open detail ends where the pinned row begins, and
+    // the total row is below that.
+    grid.ranges = [];
+    const lastData = count - 2;
+    const lastId = (grid.getRow(lastData) as { rowId: number }).rowId;
+    grid.setDetailExpanded(lastId, true);
+    grid.scrollToRow(lastData);
+    await grid.whenIdle();
+    viewport(grid).scrollTop = viewport(grid).scrollHeight;
+    await grid.whenIdle();
+    expect(Math.abs(box(rowOf(grid, lastData)).height - (plain + 120))).to.be.below(1.5);
+    expect(Math.abs(box(rowOf(grid, lastData)).bottom - box(pinnedBottom(grid)).top)).to.be.below(
+      1.5,
+    );
+    const total = box(root(grid).querySelector('[part~="total-row"]'));
+    expect(Math.abs(total.top - box(pinnedBottom(grid)).bottom)).to.be.below(1.5);
+    expect(root(grid).querySelector('[part~="total-row"]')?.getAttribute('aria-rowindex')).to.equal(
+      rowCountAttr,
+    );
+    // ArrowDown from the row with the open detail walks into the pinned row and on to the total.
+    grid.focusCell(lastData, 'region');
+    await grid.whenIdle();
+    press(grid, 'ArrowDown');
+    await grid.whenIdle();
+    expect(root(grid).activeElement?.getAttribute('part')).to.equal('pinned-cell');
+    press(grid, 'ArrowDown');
+    await grid.whenIdle();
+    expect(grid.activeCell).to.deep.include({ rowIndex: count - 1 });
+    await expect(grid).to.be.accessible();
+
+    // A pivot has no rows to open: the toggles go, and come back with the open details.
+    grid.pivot = {
+      rows: ['region'],
+      columns: ['year'],
+      values: [{ column: 'amount', aggregate: 'sum' }],
+    };
+    await grid.whenIdle();
+    expect(toggles(grid)).to.equal(0);
+    expect(grid.getCellElement(-1, 'ae-grid:detail') === null).to.equal(true);
+    expect(grid.getDetailElement(second) === null).to.equal(true);
+    grid.pivot = null;
+    await grid.whenIdle();
+    grid.scrollToRow(0);
+    await grid.whenIdle();
+    expect(toggles(grid)).to.be.above(3);
+    expect(grid.isDetailExpanded(second)).to.equal(true);
+    expect(grid.getDetailElement(second) !== null).to.equal(true);
+  });
+
+  it('keeps rows exact with open details in ten million server rows, between pinned rows, under a range', async () => {
+    const total = 10_000_000;
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        rowId: 'id',
+        detail: DETAIL,
+        statusBar: true,
+        pinnedRows: { top: [{ region: 'Target', amount: 1 }], bottom: [total - 3] },
+      },
+      { width: 900, height: 460 },
+    );
+    const status = statusOf(grid);
+    const server = serve(grid, total);
+    grid.remote = { rowCount: total, debounce: 0 };
+    // Open before the rows are loaded: the state is by id.
+    grid.setDetailExpanded(total - 10, true);
+    grid.setDetailExpanded(4, true);
+    await server.settle();
+    const top = root(grid).querySelector('[part="pinned-top"]') as HTMLElement;
+    const bounded = () => {
+      expect(root(grid).querySelectorAll('[part="body"] [role="row"]').length).to.be.below(80);
+      expect(server.rowsOf.size).to.be.below(6000);
+    };
+    const plain = box(rowOf(grid, 1)).height;
+    expect(Math.abs(box(rowOf(grid, 4)).height - (plain + 120))).to.be.below(1.5);
+    expect(Math.abs(box(rowOf(grid, 5)).top - box(rowOf(grid, 4)).bottom)).to.be.below(1.5);
+    // The header, the pinned top row and the rows; the row pinned by id is not loaded yet.
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(total + 2));
+    expect(rowOf(grid, 0).getAttribute('aria-rowindex')).to.equal('3');
+    bounded();
+
+    // The far end, by row and by the scroll bar's end.
+    grid.scrollToRow(total - 10);
+    await server.settle();
+    const open = rowOf(grid, total - 10);
+    expect(open.getAttribute('aria-rowindex')).to.equal(String(total - 10 + 3));
+    expect(Math.abs(box(open).height - (plain + 120))).to.be.below(1.5);
+    expect(Math.abs(box(rowOf(grid, total - 9)).top - box(open).bottom)).to.be.below(1.5);
+    expect(texts(open).slice(1)).to.deep.equal(
+      [String(total - 10), saleAt(total - 10).region, saleAt(total - 10).product].concat(
+        texts(open).slice(4),
+      ),
+    );
+    viewport(grid).scrollTop = viewport(grid).scrollHeight;
+    await server.settle();
+    // The last row ends where the pinned bottom row begins; the row pinned by id is loaded now.
+    expect(Math.abs(box(rowOf(grid, total - 1)).bottom - box(pinnedBottom(grid)).top)).to.be.below(
+      1.5,
+    );
+    expect(pinnedBottom(grid).textContent).to.contain(saleAt(total - 3).product);
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(total + 3));
+    expect(
+      pinnedBottom(grid).querySelector('[role="row"]')?.getAttribute('aria-rowindex'),
+    ).to.equal(String(total + 3));
+    // A range over the open detail: the rectangle and the numbers are those of the rows.
+    grid.ranges = [
+      { startRow: total - 11, endRow: total - 8, startColumn: 'amount', endColumn: 'qty' },
+    ];
+    await grid.whenIdle();
+    const range = box(shownRanges(grid)[0]);
+    expect(Math.abs(range.top - box(rowOf(grid, total - 11)).top)).to.be.below(1.5);
+    expect(Math.abs(range.bottom - box(rowOf(grid, total - 8)).bottom)).to.be.below(1.5);
+    await until(() => status.length > 0 && status[status.length - 1].range?.cellCount === 8);
+    expect(status[status.length - 1].range).to.deep.include(
+      numbersOf([11, 10, 9, 8].map((back) => saleAt(total - back))),
+    );
+    // The keyboard walks row by row across the open detail and stays between the bands.
+    grid.focusCell(total - 12, 'region');
+    await grid.whenIdle();
+    for (let i = total - 11; i <= total - 8; i++) {
+      press(grid, 'ArrowDown');
+      await grid.whenIdle();
+      expect(grid.activeCell).to.deep.include({ rowIndex: i, rowId: i });
+      const cellBox = box(root(grid).activeElement);
+      expect(cellBox.top).to.be.at.least(box(top).bottom - 1.5);
+      expect(cellBox.bottom).to.be.at.most(box(pinnedBottom(grid)).top + 1.5);
+    }
+    bounded();
+    // The middle of the table.
+    grid.scrollToRow(5_000_000);
+    await server.settle();
+    expect(texts(rowOf(grid, 5_000_000))[2]).to.equal(saleAt(5_000_000).region);
+    expect(rowOf(grid, 5_000_000).getAttribute('aria-rowindex')).to.equal('5000003');
+    bounded();
+    await expect(grid).to.be.accessible();
+  });
+
+  it('walks the header rows of a pivot, the column headers, a pinned row and the first row with the arrow keys', async () => {
+    const grid = await mount({
+      columns: saleColumns,
+      data: sales(600),
+      rowId: 'id',
+      pivot: {
+        rows: ['region'],
+        columns: ['year', 'half'],
+        values: [{ column: 'amount', aggregate: 'sum' }],
+      },
+      pinnedRows: { top: [{ 'pivot:rows': 'Pinned' }] },
+    });
+    const at = (): number =>
+      Number(root(grid).activeElement?.closest('[role="row"]')?.getAttribute('aria-rowindex'));
+    const column = grid.getPivotColumns()[0].id;
+    // Reading order: two header rows of the pivot, the column headers, the pinned row, the rows.
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 4));
+    grid.focusCell(0, column);
+    await grid.whenIdle();
+    expect(at()).to.equal(5);
+    const seen: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      press(grid, 'ArrowUp');
+      await grid.whenIdle();
+      seen.push(at());
+    }
+    expect(seen).to.deep.equal([4, 3, 2, 1, 1]);
+    expect(grid.activeCell).to.deep.include({ rowIndex: -3 });
+    const back: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      press(grid, 'ArrowDown');
+      await grid.whenIdle();
+      back.push(at());
+    }
+    expect(back).to.deep.equal([2, 3, 4, 5, 6]);
+    expect(grid.activeCell).to.deep.include({ rowIndex: 1, columnId: column });
+    const numbers = [...root(grid).querySelectorAll('[role="row"]')].map((el) =>
+      Number(el.getAttribute('aria-rowindex')),
+    );
+    expect(new Set(numbers).size).to.equal(numbers.length);
+    await expect(grid).to.be.accessible();
+  });
+});
+
+describe('ae-grid integration: one view carries the state of every layer', () => {
+  it('round-trips columns, sort, filters, groups, the total, aggregates, open details, pinned rows and ranges through JSON', async () => {
+    const data = sales(800);
+    const props = {
+      columns: saleColumns,
+      data,
+      rowId: 'id',
+      detail: { template: 'keyValue' as const, fields: ['region', 'product'], height: 96 },
+      statusBar: true,
+    };
+    const grid = await mount(props, { width: 900, height: 460 });
+    // Every piece of state through the interface it belongs to.
+    grid.sort = [{ column: 'amount', direction: 'desc' }];
+    grid.filters = { qty: { kind: 'number', op: 'gte', value: 2 } };
+    grid.quickFilter = 'a';
+    grid.moveColumn('qty', 1);
+    grid.setColumnWidth('region', 180);
+    grid.setColumnPin('product', 'left');
+    grid.setColumnVisible('half', false);
+    grid.group = [{ column: 'region' }];
+    grid.grandTotal = true;
+    grid.aggregates = { qty: 'max' };
+    await grid.whenIdle();
+    grid.expandAll();
+    grid.setGroupExpanded(['South'], false);
+    await grid.whenIdle();
+    const open = [2, 5].map((index) => (grid.getRow(index) as { rowId: number }).rowId);
+    for (const id of open) grid.setDetailExpanded(id, true);
+    grid.pinnedRows = { top: [open[0]], bottom: [data[10].id, { region: 'Target', amount: 1 }] };
+    grid.ranges = [
+      { startRow: 1, endRow: 6, startColumn: 'qty', endColumn: 'amount' },
+      { startRow: 9, endRow: 9, startColumn: 'region', endColumn: 'region' },
+    ];
+    await grid.whenIdle();
+    const saved = JSON.parse(JSON.stringify(grid.getView({ ranges: true }))) as AeGridView;
+    // The view says all of it.
+    expect(saved).to.deep.include({
+      quickFilter: 'a',
+      hidden: ['half'],
+      pinned: { left: ['product'], right: [] },
+      group: [{ column: 'region' }],
+      grandTotal: true,
+      aggregates: { qty: 'max' },
+      detailExpanded: open,
+      pinnedRows: { top: [open[0]], bottom: [data[10].id] },
+    });
+    expect(saved.columnOrder?.indexOf('qty')).to.equal(1);
+    expect(saved.columnWidths?.region).to.equal(180);
+    expect(saved.expansion).to.deep.equal({ default: 'expanded', toggled: [['South']] });
+    expect(saved.ranges?.length).to.equal(2);
+    expect(saved.sort?.[0]).to.deep.include({ column: 'amount', direction: 'desc' });
+
+    const picture = (target: AeGrid) => ({
+      rowCount: target.rowCount,
+      ariaRowCount: target.getAttribute('aria-rowcount'),
+      headers: headerIds(target),
+      rows: [0, 1, 2, 3, 4, 5, 6, 7].map((index) => {
+        const entry = target.getRow(index) as { rowId: unknown; kind?: string };
+        const first = target.getCellElement(index, entry.kind ? 'product' : 'id') as HTMLElement;
+        // Cells in column order: DOM order is not visual order.
+        return [entry.kind ?? 'data', entry.rowId, texts(first.parentElement as Element).join('|')];
+      }),
+      details: root(target).querySelectorAll('[part="detail"]').length,
+      pinned: [...root(target).querySelectorAll('[part="pinned-row"]')].map(
+        (el) => `${el.getAttribute('aria-rowindex')}:${texts(el).join('|')}`,
+      ),
+      total: root(target).querySelector('[part~="total-row"]')?.textContent,
+      ranges: target.ranges,
+      rangeParts: shownRanges(target).length,
+      widths: headerCells(target).map((el) => Math.round(el.getBoundingClientRect().width)),
+    });
+    const before = picture(grid);
+    expect(before.details).to.equal(2);
+    expect(before.pinned.length).to.equal(3);
+
+    // A fresh grid with the same data and settings, and nothing but the saved view.
+    const fresh = await mount(props, { width: 900, height: 460 });
+    const changes: string[] = [];
+    fresh.addEventListener('ae-grid-view-change', (event) =>
+      changes.push((event as CustomEvent<{ reason: string }>).detail.reason),
+    );
+    fresh.view = saved;
+    await fresh.whenIdle();
+    expect(fresh.pinnedRows).to.deep.equal({ top: [open[0]], bottom: [data[10].id] });
+    // The row object pinned at the bottom is not view state: the page sets it, the ids stay.
+    fresh.pinnedRows = {
+      ...fresh.pinnedRows,
+      bottom: [data[10].id, { region: 'Target', amount: 1 }],
+    };
+    await fresh.whenIdle();
+    expect(JSON.parse(JSON.stringify(fresh.getView({ ranges: true })))).to.deep.equal(saved);
+    expect(picture(fresh)).to.deep.equal(before);
+    await until(() => {
+      const bar = root(fresh).querySelector('[part="status-range"]')?.textContent ?? '';
+      return bar === root(grid).querySelector('[part="status-range"]')?.textContent && bar !== '';
+    });
+    await expect(fresh).to.be.accessible();
+    // Assigning the same view again changes nothing.
+    const quiet = changes.length;
+    fresh.view = JSON.parse(JSON.stringify(saved)) as AeGridView;
+    await fresh.whenIdle();
+    expect(picture(fresh)).to.deep.equal(before);
+    expect(changes.length - quiet).to.be.at.most(1);
   });
 });

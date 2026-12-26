@@ -101,6 +101,8 @@ export interface RowSource {
   indexOfId(id: AeGridRowId): number;
   /** False while a row is not available yet (remote sources). */
   isLoaded(sourceIndex: number): boolean;
+  /** Remote sources only: how many rows are loaded now. Cheap (counts blocks, not rows). */
+  loadedCount?(): number;
   /** The row as an object, for callers of the public API. */
   row(sourceIndex: number): Record<string, unknown> | null;
   /** Whole column as stored by the caller, when the source is columnar. */

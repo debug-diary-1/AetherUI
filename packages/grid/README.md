@@ -161,10 +161,10 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. |
+| `whenIdle()` | `Promise<void>` | Resolves when pending sorting, filtering (including Worker runs) and rendering are finished and the DOM shows the current state, including a scroll position set just before the call. It does not resolve before the element has been connected to a document for the first time. With `remote` it does not wait for rows the page has not provided yet (see [Server-side rows](#server-side-rows)). |
 | `getView(options?)` | `AeGridView` | Same as `view`. `getView({ selection: true })` adds `selection`, the selected row ids; `getView({ ranges: true })` adds `ranges`. |
 | `getRow(rowIndex)` | `{ rowId, data } \| null` | Row at a display position. For row-object data, `data` is your original object; for columnar data it is a new object with one key per field. A group row is reported as `{ kind: 'group', rowId: null, data: null, group }` and the grand-total row as `{ kind: 'total', rowId: null, data: null, count, aggregates }` (see [Reading groups](#reading-groups)). |
-| `getRowKind(rowIndex)` | `'data' \| 'group' \| 'total' \| null` | What is displayed at a position; `null` outside the view. |
+| `getRowKind(rowIndex)` | `'data' \| 'group' \| 'total' \| 'error' \| null` | What is displayed at a position; `null` outside the view. `'error'`: a row of a server-side block that failed to load. |
 | `getRowIds(start?, end?)` | `(string \| number)[]` | Ids of the data rows among display rows `start` (inclusive, default 0) to `end` (exclusive, default `rowCount`). Group rows and the total row have no id and are left out. |
 | `expandAll()` / `collapseAll()` | `void` | Open or close every group (with tree data: every row that has children). |
 | `setRowExpanded(rowIndex, expanded)` | `boolean` | Open or close the group row at a display position (with tree data: the row there). `false` when there is no group row there, or the tree row has no children. |
@@ -607,8 +607,9 @@ grid.pivot = null;   // back to the rows
 - **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data.
 - Large selections are read in slices of 20,000 cells between tasks, so the page stays responsive; a new selection abandons the one being read. At most **2,000,000 cells** are read; beyond that the bar says "Of the first 2,000,000 cells" and the result has `truncated: true`. Sums use compensated (Neumaier) summation.
 - `ae-grid-status-change` reports what the bar shows: `{ rowCount, filteredRowCount, selectedCount, range }` with `range: { cellCount, count, sum, avg, min, max, truncated } | null`.
+- With [server-side rows](#server-side-rows) the grid only has the rows that are loaded: `Rows` is the number of rows of the server's result (as far as known), the bar adds `Loaded` (`loadedRowCount` in the event), and the numbers of a selection that spans rows that are not loaded are those of its loaded rows: the bar says "Of the loaded rows" and the result has `partial: true`. The bar never asks the server for rows.
 - The grid is `role="grid"` and may only own rows, so the bar is `aria-hidden`; the numbers of a selection are announced politely through the live region once they stand still for half a second.
-- Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max` or `truncated`); height `--ae-grid-status-bar-height` (default `2rem`).
+- Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `loaded`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max`, `truncated` or `partial`); height `--ae-grid-status-bar-height` (default `2rem`).
 
 ## Server-side rows
 
@@ -635,6 +636,7 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 | `blockSize` | `number` | `100` | Rows per request, 10–1000. |
 | `maxBlocks` | `number` | `50` | Blocks kept in memory, 4–1000. Beyond it the least recently shown block is dropped and asked for again when it is scrolled to. The block of the active cell and the blocks in view are never dropped. |
 | `debounce` | `number` | `60` | Milliseconds the viewport has to rest before rows are requested while it jumps (a scrollbar drag, `scrollToRow`). Scrolling into rows that adjoin the ones shown asks at once. 0–2000. |
+| `timeout` | `number` | `30000` | Milliseconds a request may stay unanswered, 1000–600000. After that its rows are shown as failed (see Failures), so a lost answer never leaves rows loading for ever. |
 
 **The request.** `ae-grid-rows-request` has `{ requestId, startRow, endRow, sort, filters, quickFilter }`: rows `startRow` (inclusive) to `endRow` (exclusive) of the result under that sort (`[{ column, direction }]`), those filters (as in `grid.filters`) and that quick filter. One event per block; only blocks under the viewport (plus its overscan) and the block of the active cell are asked for.
 
@@ -642,7 +644,7 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 
 **While rows are loading** their rows are in place with empty cells, `aria-busy="true"` on the row and its cells, and a skeleton bar (`--ae-grid-skeleton-color`); nothing moves when they arrive. Keyboard navigation and focus work across rows that are not loaded.
 
-**Failures.** After `failRows()` the rows of the block show the message and a Retry button (`row-error`, `retry-button` parts); Enter or Space on such a row, or a press on the button, asks again. `getRowKind()` reports `'error'` for them.
+**Failures.** After `failRows()`, or when a request was not answered within `timeout`, the rows of the block show the message and a Retry button (`row-error`, `retry-button` parts); Enter or Space on such a row, or a press on the button, asks again. `getRowKind()` reports `'error'` for them. An answer that arrives after its request timed out is outdated and ignored (`provideRows()` returns `false`).
 
 **Sorting and filtering are the server's.** The header, the column menu, the filter panels, the filter row, `grid.sort`, `grid.filters`, `grid.quickFilter` and `grid.view` work as always; a change drops every loaded row and the next requests carry the new state. The grid does not sort or filter the rows it is given. `refreshRows()` drops and reloads without a change.
 
@@ -656,7 +658,9 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 
 **Set-filter values.** The value list of a filter panel is asked from the page: `ae-grid-filter-values-request` has `{ requestId, columnId, field, limit, filters, quickFilter }`; answer with `provideFilterValues(requestId, { values, counts?, truncated? })` (`values`: up to `limit` strings, numbers, booleans or `null` for blank; `counts`: one number per value, optional; `truncated`: there are more). When a request is not answered within 30 seconds (or more than 16 are open), the panel says that the values are not available; the condition modes of the panel need no values.
 
-**Not in this mode:** `group`, `tree` and `grandTotal` are ignored (the server would have to group; see [Not yet supported](#not-yet-supported)), and `whenIdle()` does not wait for answers that are still on their way.
+**Not in this mode:** `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are computed from all rows, which the grid does not have. While `remote` is set they are **not applied**: the grid shows the server's rows under the columns as you set them, with no group rows, no total row and no generated columns, and says so once in the console. The settings are kept, reported by their properties and by `view`, and applied again when `remote` is cleared. Sorting is never touched by them: every request carries `grid.sort` as set. See [Not yet supported](#not-yet-supported).
+
+**`whenIdle()` and loading.** `whenIdle()` resolves when the grid has rendered what it has. It does **not** wait for the page to answer requests: an answer is the page's to give, and may never come. Rows that are still loading are in the DOM with `aria-busy="true"`, and `getRow(index).data` is `null` for them. To wait for rows, await your own answer (`provideRows()` renders them; `await grid.whenIdle()` after it if you read the DOM), or watch `loadedRowCount` in `ae-grid-status-change` with `statusBar` on. A request that is never answered ends after `timeout` as a failed block, so nothing loads for ever.
 
 ## Master/detail
 
@@ -711,7 +715,7 @@ Pinned rows take no part in sorting, filtering, the quick filter, grouping, sele
 
 Keyboard: ArrowDown on the header and ArrowUp on the first row lead into the top band; ArrowDown on the last row leads into the bottom band; inside a band the arrow keys, Home and End move between its cells and out of it, and Ctrl+Home / Ctrl+End go to the first / last cell of the scrolling rows. The grid stays a single tab stop: cells of pinned rows take focus but are never the tab stop, are not reported by `activeCell` or `ae-grid-cell-focus`, and Tab from one of them leaves the grid.
 
-The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row objects are not view state and stay when a view is assigned. Setting `pinnedRows` fires `ae-grid-view-change` with reason `'pinned-rows'` when the ids changed.
+The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row objects are not view state and stay where they are when a view is assigned (the ids of the view take the places of the ids there were, in order; further ids follow at the end). Setting `pinnedRows` fires `ae-grid-view-change` with reason `'pinned-rows'` when the ids changed.
 
 ## View state
 

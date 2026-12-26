@@ -847,14 +847,21 @@ export interface AeGridRangeStats {
   max: number | null;
   /** Whether the selection was larger than 2,000,000 cells and the rest was left out. */
   truncated: boolean;
+  /**
+   * Server-side rows only, and only when it applies: `true` when some rows of the selection are
+   * not loaded, so the numbers are those of the loaded rows.
+   */
+  partial?: true;
 }
 
 /** Detail of `ae-grid-status-change`: what the status bar shows. */
 export interface AeGridStatusEventDetail {
-  /** Rows in `data`. */
+  /** Rows in `data`; with server-side rows, the rows of the server's result as far as known. */
   rowCount: number;
-  /** Rows that pass the filters. */
+  /** Rows that pass the filters (with server-side rows the same as `rowCount`). */
   filteredRowCount: number;
+  /** Server-side rows only: how many of the rows are loaded now. */
+  loadedRowCount?: number;
   selectedCount: number;
   /** `null` while no cells are selected. */
   range: AeGridRangeStats | null;
@@ -883,6 +890,12 @@ export interface AeGridRemote {
    * overlap the ones it showed (a scrollbar drag, a fling), 0 to 2000. Default 60.
    */
   debounce?: number;
+  /**
+   * Milliseconds a rows request may stay unanswered, 1000 to 600000. After that its rows are
+   * shown as failed with a Retry button, as after `failRows()`, and a late answer is ignored.
+   * Default 30000.
+   */
+  timeout?: number;
 }
 
 /** Detail of `ae-grid-rows-request`: the grid needs the rows `startRow` (inclusive) to `endRow` (exclusive). */

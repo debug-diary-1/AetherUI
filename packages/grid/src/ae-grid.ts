@@ -175,7 +175,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
  * @property {AeGridPinnedRows} pinnedRows - Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
  * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
- * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
+ * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce, timeout }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied

@@ -867,6 +867,7 @@ describe('ae-grid server-side rows', () => {
         blockSize: 100,
         maxBlocks: 50,
         debounce: 60,
+        timeout: 30000,
       });
       await grid.whenIdle();
       // One row that asks for more, and no count for assistive technology yet.
@@ -1163,6 +1164,7 @@ describe('ae-grid server-side rows', () => {
         blockSize: 1000,
         maxBlocks: 50,
         debounce: 60,
+        timeout: 30000,
       });
       grid.remote = { rowCount: 1e30, blockSize: 0, maxBlocks: 1, debounce: -1 };
       expect(grid.remote).to.deep.equal({
@@ -1170,6 +1172,7 @@ describe('ae-grid server-side rows', () => {
         blockSize: 10,
         maxBlocks: 4,
         debounce: 0,
+        timeout: 30000,
       });
       await grid.whenIdle();
       expect(grid.rowCount).to.equal(4294967295);

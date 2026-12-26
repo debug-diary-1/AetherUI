@@ -41,6 +41,9 @@ export const MAX_REMOTE_ROWS = 0xffffffff;
 const DEFAULT_BLOCK_SIZE = 100;
 const DEFAULT_MAX_BLOCKS = 50;
 const DEFAULT_DEBOUNCE = 60;
+/** How long a rows request may stay unanswered before its rows are shown as failed. */
+const DEFAULT_TIMEOUT = 30_000;
+const TIMEOUT_MESSAGE = 'The server did not answer in time';
 const MAX_MESSAGE = 300;
 /** Unanswered requests for filter values are given up after this long (ms). */
 const VALUES_TIMEOUT = 30_000;
@@ -71,6 +74,7 @@ interface Config {
   blockSize: number;
   maxBlocks: number;
   debounce: number;
+  timeout: number;
 }
 
 /** The part of the view the server is responsible for. */
@@ -142,6 +146,7 @@ function normalize(input: unknown): Config | null {
     blockSize: clampInt(input.blockSize, 10, 1000, DEFAULT_BLOCK_SIZE, 'remote.blockSize'),
     maxBlocks: clampInt(input.maxBlocks, 4, 1000, DEFAULT_MAX_BLOCKS, 'remote.maxBlocks'),
     debounce: clampInt(input.debounce, 0, 2000, DEFAULT_DEBOUNCE, 'remote.debounce'),
+    timeout: clampInt(input.timeout, 1000, 600_000, DEFAULT_TIMEOUT, 'remote.timeout'),
   };
 }
 
@@ -455,7 +460,10 @@ export function remoteLayer(): RemoteLayer {
   /** A new store is due although the query did not change (`refreshRows()`, new settings). */
   let stale = false;
   let nextId = 1;
-  const pending = new Map<number, { store: RemoteStore; block: number }>();
+  /** Open requests. `at` is when the event went out (0 while it is still queued). */
+  const pending = new Map<number, { store: RemoteStore; block: number; at: number }>();
+  /** One timer for all open requests: it fires when the oldest is due to expire. */
+  let expiry = 0;
   let outbox: number[] = [];
   let emitting = false;
   // Which blocks the screen needs, and when the viewport last jumped
@@ -507,14 +515,42 @@ export function remoteLayer(): RemoteLayer {
         filters: copy(s.state.filters),
         quickFilter: s.state.quickFilter,
       };
+      entry.at = performance.now();
       h.emit('ae-grid-rows-request', detail);
     }
+    if (!expiry && pending.size > 0) expiry = window.setTimeout(onExpiry, answerLimit());
+  }
+
+  const answerLimit = (): number => (config ? config.timeout : DEFAULT_TIMEOUT);
+
+  /**
+   * A request nobody answered: its rows are shown as failed, with the Retry button, so that a
+   * lost answer never leaves rows loading for ever. An answer that arrives after this is
+   * outdated like any other (the request is no longer open).
+   */
+  function onExpiry(): void {
+    expiry = 0;
+    const limit = answerLimit();
+    const now = performance.now();
+    let next = Infinity;
+    // Deleting from a Map while iterating it is safe.
+    for (const [id, entry] of pending) {
+      if (entry.at === 0) continue;
+      const due = entry.at + limit;
+      if (due > now + 1) {
+        next = Math.min(next, due);
+        continue;
+      }
+      const taken = take(id);
+      if (taken) failBlock(taken.s, taken.b, taken.block, TIMEOUT_MESSAGE);
+    }
+    if (next < Infinity) expiry = window.setTimeout(onExpiry, next - now);
   }
 
   function request(s: RemoteStore, b: number): void {
     const id = nextId++;
     s.blocks.set(b, { state: LOADING, rows: NO_ROWS, message: '', requestId: id });
-    pending.set(id, { store: s, block: b });
+    pending.set(id, { store: s, block: b, at: 0 });
     outbox.push(id);
     // Not from inside a paint: a listener may answer at once, which paints.
     if (!emitting) {
@@ -702,11 +738,15 @@ export function remoteLayer(): RemoteLayer {
     connect(h) {
       host = h;
       h.setRowPainter(ROW_REMOTE_ERROR, { paint: paintError });
+      // Requests that were open when the grid left the document still expire.
+      if (!expiry && pending.size > 0) expiry = window.setTimeout(onExpiry, answerLimit());
     },
 
     disconnect() {
       clearTimeout(timer);
       timer = 0;
+      clearTimeout(expiry);
+      expiry = 0;
     },
 
     get config() {

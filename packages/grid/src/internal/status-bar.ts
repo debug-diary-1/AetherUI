@@ -111,9 +111,12 @@ export function statusBarLayer(): GridLayer {
     const h = host;
     if (!h || !bar) return;
     const el = grid();
+    const loaded = h.source.loadedCount?.();
     const detail: AeGridStatusEventDetail = {
       rowCount: el.totalRowCount,
       filteredRowCount: el.filteredRowCount,
+      // Server-side rows: the numbers of a selection can only be those of the loaded rows.
+      ...(loaded === undefined ? {} : { loadedRowCount: loaded }),
       selectedCount: el.selectedCount,
       range: stats ? { ...stats } : null,
     };
@@ -139,6 +142,7 @@ export function statusBarLayer(): GridLayer {
     if (s.truncated) {
       children.push(item('truncated', 'Of the first', `${number(MAX_STATUS_CELLS)} cells`));
     }
+    if (s.partial) children.push(item('partial', 'Of', 'the loaded rows'));
     rangeEl.replaceChildren(...children);
   }
 
@@ -153,7 +157,7 @@ export function statusBarLayer(): GridLayer {
           s.avg as number,
         )}, minimum ${number(s.min as number)}, maximum ${number(s.max as number)}${
           s.truncated ? `, of the first ${number(MAX_STATUS_CELLS)} cells` : ''
-        }.`,
+        }${s.partial ? ', of the loaded rows' : ''}.`,
       );
     }, ANNOUNCE_DELAY);
   }
@@ -172,6 +176,8 @@ export function statusBarLayer(): GridLayer {
     let read = 0;
     let sliced = 0;
     let truncated = false;
+    let partial = false;
+    const source0 = h.source;
     outer: for (let k = 0; k < boxes.length; k++) {
       const box = boxes[k];
       for (let r = box.top; r <= box.bottom; r++) {
@@ -191,6 +197,11 @@ export function statusBarLayer(): GridLayer {
         const source = view.sourceAt(r);
         // Group rows and total rows have no cells of their own.
         if (source < 0) continue;
+        // Server-side rows: a row that is not loaded has no values; the result says so.
+        if (!source0.isLoaded(source)) {
+          partial = true;
+          continue;
+        }
         for (let c = box.left; c <= box.right; c++) {
           const col = cols[c];
           if (!col || col.special) continue;
@@ -224,6 +235,7 @@ export function statusBarLayer(): GridLayer {
       min: count ? min : null,
       max: count ? max : null,
       truncated,
+      ...(partial ? { partial: true as const } : {}),
     };
     showStats();
     report();
@@ -260,10 +272,12 @@ export function statusBarLayer(): GridLayer {
     const filtered = el.filteredRowCount;
     const selected = el.selectedCount;
     const selecting = el.selectionMode !== 'none';
-    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}`;
+    const loaded = h.source.loadedCount?.();
+    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}|${loaded}`;
     if (nextCounts !== countsKey && countsEl) {
       countsKey = nextCounts;
       const children = [item('rows', 'Rows', number(total))];
+      if (loaded !== undefined) children.push(item('loaded', 'Loaded', number(loaded)));
       if (filtered !== total) children.push(item('filtered', 'Filtered', number(filtered)));
       if (selecting || selected > 0) children.push(item('selected', 'Selected', number(selected)));
       countsEl.replaceChildren(...children);

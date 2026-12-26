@@ -503,14 +503,22 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
           warn('view.pinnedRows must be an object such as { top: [], bottom: [] } and was ignored');
       }
       for (const edge of EDGES) {
-        // A view holds ids. Row objects are data: they stay, and the ids of the view follow them.
-        const objects = bands[edge].entries.filter((entry) => entry.row !== null);
+        // A view holds ids. Row objects are data: they stay where they are. The ids of the view
+        // take the places of the ids there were, in order, and the rest follow at the end, so
+        // assigning the view a grid reports changes nothing.
         const ids = entriesOf(value[edge], `view.pinnedRows.${edge}`).filter((entry) => {
           if (entry.id !== null) return true;
           warn(`view.pinnedRows.${edge}: a view pins rows by id; a row object was ignored`);
           return false;
         });
-        bands[edge].entries = [...objects, ...ids].slice(0, MAX_PINNED_ROWS);
+        const next: typeof ids = [];
+        let used = 0;
+        for (const entry of bands[edge].entries) {
+          if (entry.row !== null) next.push(entry);
+          else if (used < ids.length) next.push(ids[used++]);
+        }
+        while (used < ids.length) next.push(ids[used++]);
+        bands[edge].entries = next.slice(0, MAX_PINNED_ROWS);
       }
       version++;
       return false;
