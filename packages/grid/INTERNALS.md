@@ -192,7 +192,7 @@ New public surface (properties, events, column or view JSON keys) still has to b
 
 ### Column data
 
-`ColumnModel` calls `normalizeEditor()` for editable columns, so a `Col` carries `editable`, `editor` (a validated `EditorSpec`, the default for the type when none was given) and `readOnlyField`. `normalizeEditor` caps options (1,000), lengths and `maxLength`, drops bad bounds, and compiles `pattern` only if `isSafePattern()` accepts it: no backreferences, no repeated group containing a variable-length repetition or an alternation, at most three open-ended repetitions. With the 256-character cap on pattern-checked text this bounds the regex work, which runs on the main thread at commit.
+`ColumnModel` calls `normalizeEditor()` for editable columns, so a `Col` carries `editable`, `editor` (a validated `EditorSpec`, the default for the type when none was given) and `readOnlyField`. `normalizeEditor` caps options (1,000), lengths and `maxLength`, drops bad bounds, and compiles `pattern` only if `isSafePattern()` accepts it: no backreferences, no repeated group containing a variable-length repetition or an alternation, and a bounded product of the choices a backtracking matcher has (lengths of each repetition, alternatives of each group; at most 2^20). With the 256-character cap on pattern-checked text this bounds the regex work, which runs on the main thread at commit.
 
 ### The editor element
 
@@ -216,7 +216,9 @@ CSS: `.cell:has(> .editor)` becomes `overflow: visible` (the message hangs below
 - `pointerdown(event, hit)` on another cell commits first; with an invalid value it consumes the press, swallows the click that follows, and refocuses the editor.
 - `focusout` commits (`finish('none')`), except when the window lost focus or the editor is being moved.
 
-`finish(move)` is the single commit path: `resolve()` parses and validates (`parseEdit` → `toStorable`), the editor is closed **before** the event is dispatched (so listeners can call anything), then `request()` dispatches `ae-grid-cell-edit` and, in `apply` mode, writes; then the move (`down`, `up`, `next`, `prev`, `cell`, `none`) is carried out from `host.active`.
+`finish(move)` is the single commit path: `resolve()` parses and validates (`parseEdit` → `toStorable`), the editor is closed **before** the event is dispatched (so listeners can call anything), focus is put back on the cell, then `request()` dispatches `ae-grid-cell-edit` and, in `apply` mode, writes; then `step()` carries out the move (`down`, `up`, `next`, `prev`, `cell`, `none`) from `host.active`.
+
+A listener may assign `data` during that event. With sorting or filtering active the view is then an empty placeholder until the next update (or until the Worker answers), and reading `host.active` in that state clamps the active cell to the header. So when `host.source` changed during the dispatch, `finish` does not touch `host.active`: `settle()` waits for `whenIdle()`, finds the row by the id it had (`source.indexOfId` → `view.viewIndexOf`), makes it active and focused, and then runs `step()`. A press on another cell that commits this way is handled the same (the pressed row is found by id). The pending move is dropped when a key or a press reaches the grid first (`moveToken`), when focus went elsewhere, or when the data changed again.
 
 ### Writes, keys and the view
 
