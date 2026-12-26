@@ -150,6 +150,14 @@ export interface AeGridColumn {
   editor?: AeGridEditor;
   /** Field holding a boolean per row; where it is `true` this column's cell is read-only. */
   readOnlyField?: string;
+  // --- calculated columns
+  /**
+   * Makes this a calculated column: its value in every row is the result of this formula, for
+   * example `"[price] * [qty] * (1 - [discount])"`. `[id]` refers to another column of the same
+   * row. See the README for the language. The column is never editable and ignores `field`.
+   * At most 1,000 characters.
+   */
+  formula?: string;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -389,6 +397,10 @@ export interface AeGridView {
   grandTotal?: boolean;
   /** Column groups slice: ids of collapsed column groups. Present only when there are any. */
   collapsedColumnGroups?: string[];
+  /** Advanced filter slice: the grid-level filter expression. Present only when there is one. */
+  advancedFilter?: AeGridAdvancedFilter;
+  /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
+  sideBar?: { open: AeGridSideBarPanel };
 }
 
 // ---------------------------------------------------------------- column groups slice
@@ -500,6 +512,10 @@ export interface AeGridFilterEventDetail {
   /** Rows in `data`. */
   totalRowCount: number;
   source: AeGridChangeSource;
+  /** Advanced filter slice: `advancedFilter` as validated. Left out while there is none. */
+  advancedFilter?: AeGridAdvancedFilter;
+  /** Advanced filter slice: mode and number of ids of `rowFilter` (never the ids). Left out while there is none. */
+  rowFilter?: AeGridRowFilterInfo;
 }
 
 export interface AeGridSelectEventDetail {
@@ -534,7 +550,9 @@ export interface AeGridViewChangeEventDetail {
     | 'view'
     | 'group'
     | 'expand'
-    | 'column-groups';
+    | 'column-groups'
+    // Side bar slice
+    | 'side-bar';
   source: AeGridChangeSource;
 }
 
@@ -807,4 +825,97 @@ export interface AeGridApplyEditsResult {
   applied: number;
   /** Edits that were not written (at most the first 1,000 are listed). */
   rejected: AeGridRejectedEdit[];
+}
+
+// ---------------------------------------------------------------- advanced filter, side bar and calculated columns
+
+/** One condition of an advanced filter: a column filter plus the id of the column it tests. */
+export type AeGridAdvancedCondition = { column: string } & AeGridFilter;
+
+/**
+ * A group of an advanced filter. `and`: every entry holds. `or`: at least one holds. `not`: not
+ * all of them hold (with one entry: that entry does not hold).
+ */
+export interface AeGridAdvancedGroup {
+  op: 'and' | 'or' | 'not';
+  conditions: Array<AeGridAdvancedCondition | AeGridAdvancedGroup>;
+}
+
+/**
+ * A grid-level filter expression over columns, as data. Groups nest up to 5 levels and a filter
+ * has at most 200 conditions and groups; beyond that no rows match.
+ */
+export interface AeGridAdvancedFilter {
+  op: 'and' | 'or';
+  conditions: Array<AeGridAdvancedCondition | AeGridAdvancedGroup>;
+}
+
+/**
+ * Rows chosen by the page, by id: the data-described replacement for a callback filter. At most
+ * 1,000,000 ids, as an array or a typed array (which is used as it is, without a copy).
+ */
+export interface AeGridRowFilter {
+  /** Row ids (values of the `rowId` field, or row indices without `rowId`). */
+  ids: ArrayLike<AeGridRowId>;
+  /** `include` (default): only these rows are shown. `exclude`: these rows are left out. */
+  mode?: 'include' | 'exclude';
+}
+
+/** `rowFilter` as events report it: never the ids themselves. */
+export interface AeGridRowFilterInfo {
+  mode: 'include' | 'exclude';
+  /** Number of ids in the list. */
+  count: number;
+}
+
+/** A tool panel of the side bar. */
+export type AeGridSideBarPanel = 'columns' | 'filters';
+
+/** The side bar: a collapsible region beside the rows with tool panels. */
+export interface AeGridSideBar {
+  /** The panels, in tab order. Default `['columns', 'filters']`. */
+  panels?: AeGridSideBarPanel[];
+  /** The panel that is open when the side bar appears. Default `null`: collapsed to its tabs. */
+  open?: AeGridSideBarPanel | null;
+  /** Inline edge the side bar is on. Default `'end'`. */
+  position?: 'start' | 'end';
+}
+
+/** Something that keeps a calculated column from being computed. */
+export interface AeGridFormulaIssue {
+  columnId: string;
+  /**
+   * `syntax`: the formula cannot be read. `unknown-column` / `unknown-function`: a name it uses
+   * does not exist. `arguments`: a function has the wrong number of arguments. `too-long` /
+   * `too-complex`: over 1,000 characters or 500 parts. `cycle`: calculated columns refer to each
+   * other in a circle. `too-deep`: more than 16 calculated columns build on one another.
+   * `depends-on-error`: it refers to a calculated column that has an issue. `big-integer`: it
+   * refers to a column holding integers beyond 2^53, which formulas do not compute with.
+   */
+  code:
+    | 'syntax'
+    | 'unknown-column'
+    | 'unknown-function'
+    | 'arguments'
+    | 'too-long'
+    | 'too-complex'
+    | 'cycle'
+    | 'too-deep'
+    | 'depends-on-error'
+    | 'big-integer';
+  message: string;
+  /** Zero-based position in the formula the issue is at, when it has one. */
+  position?: number;
+}
+
+export interface AeGridFormulaIssuesEventDetail {
+  issues: AeGridFormulaIssue[];
+}
+
+/** The side bar changed a column's aggregate. */
+export interface AeGridAggregateChangeEventDetail {
+  columnId: string;
+  /** The new aggregate, or `null` for none. */
+  aggregate: AeGridAggregate | null;
+  source: AeGridChangeSource;
 }

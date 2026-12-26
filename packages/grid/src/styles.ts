@@ -1521,4 +1521,199 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+
+  /* ---------------------------------------------------------------- advanced filter and side bar slice */
+
+  /*
+   * The chrome is a row beside the root wrapper (see internal/chrome.ts). The wrapper gives up
+   * the space the bar and the side bar take, so everything inside it keeps its geometry.
+   */
+  .base {
+    height: calc(100% - var(--_bar, 0px));
+    margin-block-start: var(--_bar, 0px);
+    margin-inline: var(--_side-start, 0px) var(--_side-end, 0px);
+  }
+
+  .chrome {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+  }
+
+  .chrome[hidden],
+  .chrome > [hidden] {
+    display: none;
+  }
+
+  .chrome-bar,
+  .chrome-side {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: auto;
+    color: var(--ae-grid-chrome-fg, var(--ae-grid-header-fg, var(--_fg)));
+    background: var(
+      --ae-grid-chrome-bg,
+      var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
+    );
+  }
+
+  .chrome-bar {
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: var(--_bar, 0px);
+    border-bottom: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-side {
+    inset-block: var(--_bar, 0px) 0;
+    inset-inline-end: 0;
+    width: var(--_side-end, 0px);
+    border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-side.at-start {
+    inset-inline: 0 auto;
+    width: var(--_side-start, 0px);
+    border-inline-start: 0;
+    border-inline-end: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-dialogs {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .chrome [hidden] {
+    display: none;
+  }
+
+  .adv-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 0.5rem;
+  }
+
+  .adv-expression {
+    flex: 1 1 14rem;
+    font-family: var(--ae-grid-expression-font-family, ui-monospace, monospace);
+  }
+
+  .adv-summary {
+    flex: 1 1 10rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(
+      --ae-grid-overlay-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .adv-summary.adv-bar-error,
+  .adv-error {
+    color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+  }
+
+  .adv-bar .popup-button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .popup-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .popup-input[aria-invalid='true'] {
+    border-color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+    border-style: dashed;
+  }
+
+  .adv-builder {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    width: 40rem;
+    max-width: 100%;
+    padding: 0.375rem;
+  }
+
+  .adv-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.375rem;
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-inline-start: 3px solid var(--_accent);
+    border-radius: 4px;
+  }
+
+  .adv-group-head,
+  .adv-group-actions,
+  .adv-condition {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .adv-group-head .popup-input {
+    width: auto;
+    min-width: 10rem;
+  }
+
+  .adv-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adv-condition .popup-input {
+    flex: 1 1 6rem;
+  }
+
+  .adv-custom {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adv-remove {
+    flex: none;
+    width: 1.875rem;
+    height: 1.875rem;
+    padding: 0;
+  }
+
+  .adv-remove::before {
+    content: '×';
+  }
+
+  .adv-error:empty {
+    display: none;
+  }
+
+  @media (forced-colors: active) {
+    .chrome-bar,
+    .chrome-side {
+      border-color: CanvasText;
+    }
+
+    .adv-group {
+      border-color: CanvasText;
+    }
+  }
 `;

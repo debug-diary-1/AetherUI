@@ -1,15 +1,18 @@
 import type { AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type {
+  AdvancedNode,
   Col,
   DistinctValues,
   GroupQuery,
   PipelineQuery,
+  RowFilterSpec,
   RowSource,
   RowView,
 } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
 import type {
+  CoreAdvNode,
   CoreFilter,
   CoreGroupRequest,
   CoreGroups,
@@ -54,6 +57,28 @@ function bigKeyId(col: Col): string {
 }
 
 const NO_GROUPS: GroupQuery = { levels: [], aggregates: [], items: [] };
+
+// ---- advanced filter slice
+/** Prefix of the mask columns of exact number conditions inside the advanced filter. */
+const ADV_MASK = 'mask|adv|';
+/** Prefix of the stored column holding the ids of `grid.rowFilter`. */
+const ROW_FILTER = 'rowfilter|';
+
+/**
+ * A column that exists only to be reduced to keys (the row id field). Only `field`, `path` and
+ * `type` are read from it; the cast keeps this literal independent of what else a `Col` carries.
+ */
+function keyOnlyCol(field: string, type: 'text' | 'number'): Col {
+  return {
+    id: `ae-grid:key:${field}`,
+    field,
+    path: field.includes('.') ? field.split('.') : null,
+    header: '',
+    type,
+    collation: 'binary',
+    special: null,
+  } as unknown as Col;
+}
 
 function isBigArray(value: unknown): boolean {
   return value instanceof BigInt64Array || value instanceof BigUint64Array;
@@ -263,6 +288,8 @@ export class Pipeline {
   >();
   /** Key columns the last query read. */
   private lastNeeded = new Set<string>();
+  /** Advanced filter slice: key columns given as they are (the ids of `grid.rowFilter`), by id. */
+  private provided = new Map<string, KeyColumn>();
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -327,6 +354,8 @@ export class Pipeline {
     // read from the rows on the main thread: all three are rebuilt on demand.
     const derived = [exactKeyId(col), bigKeyId(col)];
     for (const [id, mask] of this.masks) if (mask.field === col.field) derived.push(id);
+    // Advanced filter slice: the row filter marks rows by their ids; a changed id marks anew.
+    if (source.idField && col.field === source.idField) derived.push(...this.provided.keys());
     for (const id of derived) {
       if (this.lastNeeded.has(id)) affects = true;
       this.dropKey(id);
@@ -578,9 +607,10 @@ export class Pipeline {
 
   /** Start producing the key column behind an id. */
   private jobFor(id: string, col: Col): KeyJob {
-    const done = this.keys.get(id);
+    const done = this.keys.get(id) ?? this.provided.get(id);
     if (done) return { key: done, pending: false, fill: () => {} };
-    if (id === maskKeyId(col)) return this.maskJob(id, col);
+    // Advanced filter slice: its exact conditions have masks of their own.
+    if (id === maskKeyId(col) || this.masks.has(id)) return this.maskJob(id, col);
     if (id === exactKeyId(col)) {
       return { key: this.exactKeyColumn(col), pending: false, fill: () => {} };
     }
@@ -592,9 +622,12 @@ export class Pipeline {
   }
 
   private columnFor(id: string, col: Col): KeyColumn {
+    // Advanced filter slice: a column given as it is, and the masks of its exact conditions.
+    const given = this.provided.get(id);
+    if (given) return given;
     if (id === bigKeyId(col)) return this.bigKeyColumn(col);
     if (id === exactKeyId(col)) return this.exactKeyColumn(col);
-    if (id !== maskKeyId(col)) return this.keyColumn(col);
+    if (id !== maskKeyId(col) && !this.masks.has(id)) return this.keyColumn(col);
     let key = this.keys.get(id);
     if (!key) {
       const job = this.maskJob(id, col);
@@ -619,6 +652,96 @@ export class Pipeline {
     }
     return { col: id, kind: 'number', op: 'equals', a: 1 };
   }
+
+  // ---------------------------------------------------------------- advanced filter slice
+
+  /**
+   * Translate the advanced filter. Every condition goes the way a column filter goes: through
+   * `coreFilter`, or, when it must compare integers beyond 2^53 exactly, through a mask column of
+   * its own (keyed by column and operands, so equal conditions share one). Null when a condition
+   * cannot be evaluated: no row passes then.
+   */
+  private buildAdvanced(
+    node: AdvancedNode,
+    needed: Map<string, Col>,
+    used: Set<string>,
+  ): CoreAdvNode | null {
+    if ('items' in node) {
+      const kids: CoreAdvNode[] = [];
+      for (const item of node.items) {
+        const kid = this.buildAdvanced(item, needed, used);
+        if (!kid) return null;
+        kids.push(kid);
+      }
+      return { op: node.op, kids };
+    }
+    const { col, filter: input } = node;
+    if (!col) return null;
+    if (
+      input.kind === 'number' &&
+      col.type === 'number' &&
+      input.op !== 'blank' &&
+      input.op !== 'notBlank' &&
+      (isBigOperand(input.value) || isBigOperand(input.valueTo) || this.isBig(col))
+    ) {
+      const id = `${ADV_MASK}${col.id}|${input.op}|${String(input.value)}|${String(input.valueTo)}`;
+      if (!this.masks.has(id))
+        this.masks.set(id, { filter: input, signature: id, field: col.field });
+      used.add(id);
+      needed.set(id, col);
+      return { f: { col: id, kind: 'number', op: 'equals', a: 1 } };
+    }
+    const filter = coreFilter(col, input, col.type !== 'text');
+    if (!filter) return null;
+    needed.set(filter.col, col);
+    return { f: filter };
+  }
+
+  /** Forget the masks of advanced filter conditions that are no longer part of the filter. */
+  private sweepAdvanced(used: Set<string>): void {
+    for (const id of this.masks.keys()) {
+      if (!id.startsWith(ADV_MASK) || used.has(id)) continue;
+      this.masks.delete(id);
+      this.dropKey(id);
+    }
+  }
+
+  /**
+   * `grid.rowFilter`: the id list is stored like a key column (handed to the Worker once, text in
+   * slices), and the core marks the listed rows from it and from the row id column.
+   */
+  private buildRowFilter(spec: RowFilterSpec, needed: Map<string, Col>): CoreRequest['rows'] {
+    const source = this.source as RowSource;
+    const id = `${ROW_FILTER}${spec.version}`;
+    if (!this.provided.has(id)) {
+      for (const old of this.provided.keys()) {
+        if (!old.startsWith(ROW_FILTER)) continue;
+        this.provided.delete(old);
+        this.dropKey(old);
+      }
+      this.provided.set(id, spec.key);
+    }
+    needed.set(id, keyOnlyCol('', 'text'));
+    const idField = source.idField ?? '';
+    if (!idField) return { ids: id, key: null, exclude: spec.exclude };
+    const stored = source.column?.(idField);
+    const typed =
+      ArrayBuffer.isView(stored) && !isBigArray(stored) && !(stored instanceof DataView);
+    const idCol = keyOnlyCol(idField, typed ? 'number' : 'text');
+    needed.set(keyId(idCol), idCol);
+    return { ids: id, key: keyId(idCol), exclude: spec.exclude };
+  }
+
+  /** The number columns the advanced filter compares, for the sliced first look at them. */
+  private advancedNumberCols(node: AdvancedNode, add: (col: Col) => void): void {
+    if ('items' in node) {
+      for (const item of node.items) this.advancedNumberCols(item, add);
+    } else if (node.col && node.filter.kind === 'number') {
+      add(node.col);
+    }
+  }
+
+  // ---------------------------------------------------------------- end advanced filter slice
 
   // ---------------------------------------------------------------- grouping slice
 
@@ -805,6 +928,15 @@ export class Pipeline {
     // Grouping slice
     if (query.tree) request.tree = this.buildTree(query.tree.parentField, needed);
     else if (query.group) request.group = this.buildGroup(query.group, needed);
+    // Advanced filter slice
+    const usedMasks = new Set<string>();
+    if (query.advanced) {
+      const adv = this.buildAdvanced(query.advanced, needed, usedMasks);
+      if (adv) request.adv = adv;
+      else none = true;
+    }
+    this.sweepAdvanced(usedMasks);
+    if (query.rowFilter) request.rows = this.buildRowFilter(query.rowFilter, needed);
     return { request, needed, none };
   }
 
@@ -982,7 +1114,8 @@ export class Pipeline {
     let job = this.jobFor(id, col);
     let key = job.key;
     const text = key.kind === 's';
-    const n = (this.source as RowSource).rowCount;
+    // Advanced filter slice: a column given as it is has its own length (a list of row ids).
+    const n = this.provided.has(id) ? key.data.length : (this.source as RowSource).rowCount;
     // Cell editing: cells of the column written while it is on its way make the rows already
     // sent stale, so the hand-over starts over with the keys as they are then.
     const version = () => this.edits.get(id) ?? 0;
@@ -1048,6 +1181,8 @@ export class Pipeline {
     };
     for (const item of query.sort) add(item.col);
     for (const spec of query.filters) if (spec.filter.kind === 'number') add(spec.col);
+    // Advanced filter slice
+    if (query.advanced) this.advancedNumberCols(query.advanced, add);
     if (query.group && !query.tree) {
       for (const level of query.group.levels) add(level.col);
       for (const spec of query.group.aggregates) add(spec.col);
@@ -1193,6 +1328,9 @@ export class Pipeline {
       request.sort.length === 0 &&
       !request.group &&
       !request.tree &&
+      // Advanced filter slice
+      !request.adv &&
+      !request.rows &&
       !request.none;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;

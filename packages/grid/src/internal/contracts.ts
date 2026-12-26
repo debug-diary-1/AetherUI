@@ -171,7 +171,38 @@ export interface PipelineQuery {
   group?: GroupQuery;
   /** Grouping slice: tree data, the field holding each row's parent id. Takes precedence over `group`. */
   tree?: { parentField: string };
+  /** Advanced filter slice: the grid-level filter expression, set by its layer in `extendQuery`. */
+  advanced?: AdvancedNode;
+  /** Advanced filter slice: rows kept or left out by id (`grid.rowFilter`). */
+  rowFilter?: RowFilterSpec;
 }
+
+// ---------------------------------------------------------------- advanced filter slice
+
+/**
+ * A node of the advanced filter, resolved against the columns: a group, or one condition. A
+ * condition whose column is null cannot be evaluated; no row passes then.
+ */
+export type AdvancedNode =
+  | { op: 'and' | 'or' | 'not'; items: AdvancedNode[] }
+  | { col: Col | null; filter: AeGridFilter };
+
+/** `grid.rowFilter`, ready for the pipeline. */
+export interface RowFilterSpec {
+  /** The ids: numbers (`kind: 'n'`) or text (`kind: 's'`), stored like a key column. */
+  key: { kind: 'n' | 's'; type: 'text' | 'number'; data: ArrayLike<unknown> };
+  /** Changes whenever the list does. */
+  version: number;
+  exclude: boolean;
+}
+
+/** What a layer adds to `ae-grid-filter`: a key that changes with its state, and detail members. */
+export interface LayerFilterState {
+  key: string;
+  detail: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------- end advanced filter slice
 
 // ---------------------------------------------------------------- grouping slice
 
@@ -565,6 +596,11 @@ export interface GridLayer {
   viewState?(columns: ColumnLookup): Record<string, unknown>;
   /** A view was assigned: take the layer's keys (absent keys mean the default). Return true when the pipeline must run again. */
   applyView?(view: Record<string, unknown>): boolean;
+  /**
+   * Advanced filter slice: the layer's part of what `ae-grid-filter` reports. The event fires
+   * when `key` changed since the last report; `detail` is merged into the event's detail.
+   */
+  filterState?(columns: ColumnLookup): LayerFilterState | null;
 }
 
 // ---- cell editing

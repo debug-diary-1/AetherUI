@@ -1,3 +1,4 @@
+import { advancedFilterLayer } from './advanced-filter.js';
 import { busyLayer } from './busy.js';
 import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
@@ -73,4 +74,5 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
   touchLayer, // long-press cell ranges and range handles for touch
   busyLayer, // the visible busy indicator while the pipeline works
+  advancedFilterLayer, // advanced filter (builder, bar), row filter by id; claims no key or press
 ];

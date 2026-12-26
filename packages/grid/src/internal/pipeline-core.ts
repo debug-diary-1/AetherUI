@@ -114,6 +114,27 @@ export interface CoreGroups {
 
 // ---------------------------------------------------------------- end grouping slice
 
+// ---------------------------------------------------------------- advanced filter slice
+
+/** A node of the advanced filter: a group (`op` over `kids`) or one condition (`f`). */
+export interface CoreAdvNode {
+  /** 'and', 'or' or 'not' (not all of the kids). */
+  op?: string;
+  kids?: CoreAdvNode[];
+  f?: CoreFilter;
+}
+
+/** The rows a page selected by id (`grid.rowFilter`). */
+export interface CoreRowFilter {
+  /** Stored column holding the ids. */
+  ids: string;
+  /** Key column holding every row's id, or null when a row's id is its index. */
+  key: string | null;
+  exclude: boolean;
+}
+
+// ---------------------------------------------------------------- end advanced filter slice
+
 export interface CoreRequest {
   rowCount: number;
   filters: CoreFilter[];
@@ -127,6 +148,9 @@ export interface CoreRequest {
   group?: CoreGroupRequest;
   /** Grouping slice: tree data. Takes precedence over `group`. */
   tree?: CoreTreeRequest;
+  /** Advanced filter slice: the grid-level expression, and the rows kept or left out by id. */
+  adv?: CoreAdvNode;
+  rows?: CoreRowFilter;
 }
 
 export interface CoreResult {
@@ -184,6 +208,9 @@ export function pipelineCore(): PipelineCore {
     /** Parent row of every row (tree data), for the id column named in `parentsFor`. */
     parents?: Int32Array;
     parentsFor?: string;
+    /** Advanced filter slice: on a column of row ids, one byte per row: 1 when its id is listed. */
+    rowMask?: Uint8Array;
+    rowMaskFor?: string;
   };
   /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
   type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
@@ -641,10 +668,99 @@ export function pipelineCore(): PipelineCore {
     };
   }
 
+  // ---------------------------------------------------------------- advanced filter slice
+
+  /**
+   * The advanced filter as one predicate: every condition becomes the same predicate a column
+   * filter would be, and groups combine them with loops that stop at the first decisive answer.
+   * Nothing is allocated per row.
+   */
+  function advPredicate(node: CoreAdvNode, n: number): (i: number) => boolean {
+    if (node.f) {
+      const f = node.f;
+      const col = store[f.col];
+      if (!col) {
+        return function () {
+          return false;
+        };
+      }
+      return f.kind === 'text'
+        ? textPredicate(col, f, n)
+        : f.kind === 'set'
+          ? setPredicate(col, f)
+          : numberPredicate(col, f);
+    }
+    const kids: Array<(i: number) => boolean> = [];
+    const list = node.kids || [];
+    for (let k = 0; k < list.length; k++) kids.push(advPredicate(list[k], n));
+    const count = kids.length;
+    if (node.op === 'or') {
+      return function (i) {
+        for (let k = 0; k < count; k++) if (kids[k](i)) return true;
+        return false;
+      };
+    }
+    if (node.op === 'not') {
+      return function (i) {
+        for (let k = 0; k < count; k++) if (!kids[k](i)) return true;
+        return false;
+      };
+    }
+    return function (i) {
+      for (let k = 0; k < count; k++) if (!kids[k](i)) return false;
+      return true;
+    };
+  }
+
+  /**
+   * One byte per row: 1 when the row's id is in the list. Built once per list and id column. Ids
+   * are compared as numbers when the id column is numeric and as text otherwise; without an id
+   * column a row's id is its index.
+   */
+  function rowMask(spec: CoreRowFilter, n: number): Uint8Array {
+    const ids = store[spec.ids];
+    const mask = new Uint8Array(n);
+    if (!ids) return mask;
+    const cacheKey = (spec.key === null ? '' : spec.key) + '|' + n;
+    if (ids.rowMask && ids.rowMaskFor === cacheKey) return ids.rowMask;
+    const list = ids.data;
+    const idCol = spec.key === null ? undefined : store[spec.key];
+    if (spec.key === null) {
+      for (let j = 0; j < list.length; j++) {
+        const v = list[j];
+        const r = typeof v === 'number' ? v : v === null || v === '' ? NaN : Number(v);
+        if (r >= 0 && r < n && Math.floor(r) === r) mask[r] = 1;
+      }
+    } else if (idCol) {
+      const text = idCol.kind === 's';
+      const wanted = new Set<unknown>();
+      for (let j = 0; j < list.length; j++) {
+        const v = list[j];
+        if (v === null || v === undefined) continue;
+        wanted.add(text ? String(v) : typeof v === 'number' ? v : Number(v));
+      }
+      const data = idCol.data;
+      for (let i = 0; i < n; i++) if (wanted.has(data[i])) mask[i] = 1;
+    }
+    ids.rowMask = mask;
+    ids.rowMaskFor = cacheKey;
+    return mask;
+  }
+
+  // ---------------------------------------------------------------- end advanced filter slice
+
   /** Stage 1: keep rows that pass every column filter and the quick filter. */
   function filterStage(request: CoreRequest): Uint32Array | null {
     if (request.none) return new Uint32Array(0);
     const predicates: Array<(i: number) => boolean> = [];
+    // Advanced filter slice: the row id list is one array lookup, so it is asked first.
+    if (request.rows) {
+      const mask = rowMask(request.rows, request.rowCount);
+      const want = request.rows.exclude ? 0 : 1;
+      predicates.push(function (i) {
+        return mask[i] === want;
+      });
+    }
     for (let k = 0; k < request.filters.length; k++) {
       const f = request.filters[k];
       const col = store[f.col];
@@ -657,6 +773,8 @@ export function pipelineCore(): PipelineCore {
             : numberPredicate(col, f),
       );
     }
+    // Advanced filter slice: after the column filters, before the quick filter (the dearest).
+    if (request.adv) predicates.push(advPredicate(request.adv, request.rowCount));
     if (request.quick) {
       const cols: StoredColumn[] = [];
       for (let k = 0; k < request.quickCols.length; k++) {
