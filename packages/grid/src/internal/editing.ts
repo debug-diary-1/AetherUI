@@ -1,0 +1,899 @@
+/**
+ * Cell editing: one editor element that lives inside the active cell while it is open, the
+ * keyboard flow around it, validation, the `ae-grid-cell-edit` request, writes into the data,
+ * and undo/redo of those writes. See "Cell editing" in INTERNALS.md.
+ */
+import type {
+  AeGridApplyEditsResult,
+  AeGridCellEditEventDetail,
+  AeGridRejectedEdit,
+} from '../types.js';
+import { announce } from './announce.js';
+import type { CellRef, Col, GridHost, GridLayer, LaidCol, RowSource } from './contracts.js';
+import { ROW_DATA } from './contracts.js';
+import {
+  formatEditNumber,
+  parseEdit,
+  sameValue,
+  storageOf,
+  toIsoDay,
+  toStorable,
+} from './edit-spec.js';
+import type { EditorSpec, Storage } from './edit-spec.js';
+import { warn } from './warn.js';
+
+/** Undo steps kept; the oldest are dropped. */
+const MAX_HISTORY_STEPS = 100;
+/** Cell changes kept across all undo steps. */
+const MAX_HISTORY_CELLS = 200_000;
+/** Edits one `applyEdits()` call may carry. */
+const MAX_BULK_EDITS = 100_000;
+const MAX_REJECTED = 1000;
+/** Rows Tab looks through for the next editable cell before it gives up. */
+const MAX_ROW_SCAN = 100;
+const MAX_NUMBER_TEXT = 64;
+
+/** What the element calls for its public editing methods. */
+export interface EditingLayer extends GridLayer {
+  apply(edits: unknown): AeGridApplyEditsResult;
+  undo(fromKeyboard: boolean): boolean;
+  redo(fromKeyboard: boolean): boolean;
+  start(rowIndex: unknown, columnId: unknown): boolean;
+  stop(cancel: boolean): boolean;
+}
+
+type Control = HTMLInputElement | HTMLSelectElement;
+/** State of a control: text, checked, or the index of the chosen option (-1 for the blank one). */
+type Raw = string | boolean | number;
+type Move = 'none' | 'cell' | 'down' | 'up' | 'next' | 'prev';
+
+interface EditState {
+  /** View index of the row; follows the row when the view changes. */
+  row: number;
+  source: number;
+  col: Col;
+  data: RowSource;
+  cell: HTMLElement;
+  control: Control;
+  /** The control's state when the editor opened: an untouched editor commits nothing. */
+  initial: Raw;
+  /** The state that was last found invalid, so the same message is not announced twice. */
+  failed: Raw | undefined;
+  /** The editor had focus last time anyone looked; restored after the editor is moved. */
+  wantsFocus: boolean;
+}
+
+interface Item {
+  source: number;
+  col: Col;
+  value: unknown;
+}
+
+/** One written cell, as kept in the history. */
+interface Change {
+  source: number;
+  colId: string;
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+/** The public properties of the element this layer reads. */
+interface GridProps {
+  editMode?: unknown;
+  readOnlyField?: unknown;
+  rowId?: unknown;
+  locale?: unknown;
+}
+
+const isTrue = (value: unknown) => value === true || value === 1 || value === 'true';
+
+export function editingLayer(): EditingLayer {
+  let host: GridHost | null = null;
+  let edit: EditState | null = null;
+  /** True while this layer makes the grid paint, so `afterPaint` does not start over. */
+  let painting = false;
+  /** True while the editor element is moved between cells. */
+  let moving = false;
+
+  // History of writes the grid made into the current data.
+  let undoStack: Change[][] = [];
+  let redoStack: Change[][] = [];
+  let historyCells = 0;
+  let historySource: RowSource | null = null;
+  let replaying = false;
+
+  // "Is any visible column editable", cached per layout, and the value rows were last painted with.
+  let editableVersion = -1;
+  let editable = false;
+  let paintedEditable = false;
+
+  const fieldCols = new Map<string, Col>();
+
+  // ---------------------------------------------------------------- the editor element
+
+  const box = document.createElement('div');
+  box.className = 'editor';
+  box.setAttribute('part', 'editor');
+  const input = document.createElement('input');
+  const select = document.createElement('select');
+  for (const control of [input, select]) {
+    control.className = 'editor-input';
+    control.setAttribute('part', 'editor-input');
+  }
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  const message = document.createElement('div');
+  message.className = 'editor-message';
+  message.setAttribute('part', 'editor-message');
+  message.id = 'ae-grid-editor-message';
+  message.hidden = true;
+  let selectSpec: EditorSpec | null = null;
+  let selectBlank = false;
+
+  const props = (h: GridHost) => h.element as unknown as GridProps;
+
+  function locale(h: GridHost): string | undefined {
+    const value = props(h).locale;
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  }
+
+  function hasFocus(): boolean {
+    const root = box.getRootNode() as Document | ShadowRoot;
+    const active = root.activeElement;
+    return !!active && box.contains(active);
+  }
+
+  // ---------------------------------------------------------------- what may be edited
+
+  /** A stand-in column for reading a field that has no column of its own. */
+  function fieldCol(field: string): Col {
+    let col = fieldCols.get(field);
+    if (!col) {
+      col = { field, path: field.includes('.') ? field.split('.') : null } as Col;
+      if (fieldCols.size > 100) fieldCols.clear();
+      fieldCols.set(field, col);
+    }
+    return col;
+  }
+
+  function flagged(h: GridHost, source: number, field: unknown): boolean {
+    return (
+      typeof field === 'string' && field !== '' && isTrue(h.source.value(source, fieldCol(field)))
+    );
+  }
+
+  function canEdit(h: GridHost, source: number, col: Col): boolean {
+    if (!col.editable || col.special) return false;
+    // The row id is the row's identity; changing it would detach selection and history.
+    if (col.field === props(h).rowId) return false;
+    return !flagged(h, source, props(h).readOnlyField) && !flagged(h, source, col.readOnlyField);
+  }
+
+  function gridEditable(h: GridHost): boolean {
+    if (h.layout.version !== editableVersion) {
+      editableVersion = h.layout.version;
+      editable = h.layout.cols.some((laid) => laid.col.editable && !laid.col.special);
+    }
+    return editable;
+  }
+
+  /** `aria-readonly` for the renderer: cells that cannot be edited, in a grid that can be. */
+  function readOnly(source: number, col: Col): boolean {
+    const h = host;
+    return !!h && gridEditable(h) && !col.special && !canEdit(h, source, col);
+  }
+
+  // ---------------------------------------------------------------- validation feedback
+
+  function clearInvalid(): void {
+    box.classList.remove('invalid');
+    message.hidden = true;
+    message.textContent = '';
+    for (const control of [input, select]) {
+      control.removeAttribute('aria-invalid');
+      control.removeAttribute('aria-describedby');
+    }
+  }
+
+  function showInvalid(e: EditState, text: string, raw: Raw): void {
+    box.classList.add('invalid');
+    message.textContent = text;
+    message.hidden = false;
+    e.control.setAttribute('aria-invalid', 'true');
+    e.control.setAttribute('aria-describedby', message.id);
+    if (e.failed !== raw) {
+      e.failed = raw;
+      announce(`${e.col.header}: ${text}. Press Escape to discard the change.`);
+    }
+  }
+
+  /** The message hangs below the cell, or above it for the last row, where there is no room below. */
+  function placeMessage(h: GridHost, e: EditState): void {
+    message.classList.toggle('above', e.row > 0 && e.row >= h.view.rowCount - 1);
+  }
+
+  // ---------------------------------------------------------------- opening
+
+  function readRaw(e: EditState): Raw {
+    if (e.control === select) return select.selectedIndex - (selectBlank ? 1 : 0);
+    return input.type === 'checkbox' ? input.checked : input.value;
+  }
+
+  function setUpSelect(spec: EditorSpec, value: unknown): void {
+    let chosen = spec.options.findIndex((option) => sameValue(option.value, value));
+    if (chosen < 0 && value !== null && value !== undefined) {
+      chosen = spec.options.findIndex((option) => String(option.value) === String(value));
+    }
+    const hasEmpty = spec.options.some((option) => option.value === null || option.value === '');
+    const blank = !hasEmpty && (!spec.required || chosen < 0);
+    if (selectSpec !== spec || selectBlank !== blank) {
+      const options: HTMLOptionElement[] = [];
+      if (blank) options.push(new Option('', ''));
+      spec.options.forEach((option, index) =>
+        options.push(new Option(option.label, String(index))),
+      );
+      select.replaceChildren(...options);
+      selectSpec = spec;
+      selectBlank = blank;
+    }
+    select.selectedIndex = chosen < 0 ? (blank ? 0 : -1) : chosen + (blank ? 1 : 0);
+  }
+
+  function setUpInput(h: GridHost, spec: EditorSpec, value: unknown): void {
+    for (const name of ['min', 'max', 'maxlength', 'inputmode']) input.removeAttribute(name);
+    input.checked = false;
+    if (spec.kind === 'boolean') {
+      input.type = 'checkbox';
+      input.checked = isTrue(value);
+      return;
+    }
+    if (spec.kind === 'date') {
+      input.type = 'date';
+      if (spec.min !== null) input.min = toIsoDay(spec.min);
+      if (spec.max !== null) input.max = toIsoDay(spec.max);
+      input.value = toIsoDay(value);
+      return;
+    }
+    input.type = 'text';
+    if (spec.kind === 'number') {
+      input.inputMode = 'decimal';
+      input.maxLength = MAX_NUMBER_TEXT;
+      input.value = formatEditNumber(value, locale(h));
+      return;
+    }
+    input.maxLength = spec.maxLength;
+    input.value =
+      value === null || value === undefined
+        ? ''
+        : value instanceof Date
+          ? value.getTime() === value.getTime()
+            ? value.toISOString()
+            : ''
+          : typeof value === 'object'
+            ? ''
+            : String(value);
+  }
+
+  /** Replace the value with what was typed on the cell (a printable key, or Backspace for nothing). */
+  function seedControl(e: EditState, seed: string): void {
+    const spec = e.col.editor;
+    if (e.control === select) {
+      const lower = seed.toLowerCase();
+      const found = seed
+        ? spec.options.findIndex((option) => option.label.toLowerCase().startsWith(lower))
+        : -1;
+      if (found >= 0) select.selectedIndex = found + (selectBlank ? 1 : 0);
+      else if (!seed && selectBlank) select.selectedIndex = 0;
+    } else if (input.type === 'text') {
+      input.value = seed.slice(0, input.maxLength > 0 ? input.maxLength : undefined);
+    } else if (input.type === 'date' && !seed) {
+      input.value = '';
+    }
+    // A date cannot be started from one character and a checkbox has nothing to type: both keep
+    // their value.
+  }
+
+  function begin(
+    row: unknown,
+    colId: unknown,
+    mode: 'all' | 'end' | 'replace',
+    seed = '',
+  ): boolean {
+    const h = host;
+    if (!h || typeof colId !== 'string' || typeof row !== 'number' || !Number.isInteger(row)) {
+      return false;
+    }
+    if (edit && !finish('none')) return false;
+    const laid = h.layout.byId.get(colId);
+    if (!laid || row < 0 || row >= h.view.rowCount || h.view.kindAt(row) !== ROW_DATA) return false;
+    const source = h.view.sourceAt(row);
+    if (source < 0 || !h.source.isLoaded(source) || !canEdit(h, source, laid.col)) return false;
+    // Makes the cell the active one, so the renderer keeps it in the DOM from here on.
+    h.setActive(row, colId, false);
+    const cell = h.cellElement(row, colId);
+    if (!cell) return false;
+
+    const col = laid.col;
+    const value = h.source.value(source, col);
+    const control: Control = col.editor.kind === 'select' ? select : input;
+    if (control === select) setUpSelect(col.editor, value);
+    else setUpInput(h, col.editor, value);
+    control.setAttribute('aria-label', col.header || col.id);
+    clearInvalid();
+    box.replaceChildren(control, message);
+    const e: EditState = {
+      row,
+      source,
+      col,
+      data: h.source,
+      cell,
+      control,
+      initial: 0,
+      failed: undefined,
+      wantsFocus: true,
+    };
+    e.initial = readRaw(e);
+    if (mode === 'replace') seedControl(e, seed);
+    edit = e;
+    cell.appendChild(box);
+    h.suspendKeys(true);
+    placeMessage(h, e);
+    control.focus({ preventScroll: true });
+    if (control === input && input.type === 'text') {
+      if (mode === 'all') input.select();
+      else input.setSelectionRange(input.value.length, input.value.length);
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- closing
+
+  function close(): EditState | null {
+    const e = edit;
+    if (!e || !host) return null;
+    edit = null;
+    host.suspendKeys(false);
+    box.remove();
+    clearInvalid();
+    return e;
+  }
+
+  /** Discard the editor's value. Focus returns to the cell when the editor had it. */
+  function cancel(): void {
+    const h = host;
+    const focused = hasFocus();
+    const e = close();
+    if (!h || !e || !focused) return;
+    const active = h.active;
+    if (active) h.setActive(active.row, active.col.col.id, true);
+  }
+
+  /**
+   * What committing the editor would change: `null` for nothing, `false` when the value is
+   * invalid (the editor then shows why and stays open).
+   */
+  function resolve(h: GridHost, e: EditState): { value: unknown; old: unknown } | null | false {
+    const raw = readRaw(e);
+    if (raw === e.initial || !canEdit(h, e.source, e.col)) return null;
+    const old = h.source.value(e.source, e.col);
+    const parsed = parseEdit(e.col.editor, raw, {
+      locale: locale(h),
+      storage: storageOf(h.source.column?.(e.col.field)),
+      oldValue: old,
+    });
+    if (!parsed.ok) {
+      showInvalid(e, parsed.message, raw);
+      return false;
+    }
+    return sameValue(old, parsed.value) ? null : { value: parsed.value, old };
+  }
+
+  /** Ask for a change the user made, and write it when the grid is the one that applies edits. */
+  function request(h: GridHost, e: EditState, oldValue: unknown, newValue: unknown): void {
+    const detail: AeGridCellEditEventDetail = {
+      rowId: h.source.rowId(e.source),
+      rowIndex: e.row,
+      columnId: e.col.id,
+      oldValue,
+      newValue,
+      source: 'user',
+    };
+    if (!h.emit('ae-grid-cell-edit', detail, true)) return;
+    // A listener may have replaced the data; the source index then means another row.
+    if (props(h).editMode !== 'apply' || h.source !== e.data) return;
+    syncHistory(h);
+    const done = write(h, [{ source: e.source, col: e.col, value: newValue }]);
+    if (done.length) record(done);
+    else if (!sameValue(h.source.value(e.source, e.col), newValue)) {
+      announce(`${e.col.header}: the value could not be changed`);
+    }
+  }
+
+  /** The next (or previous) cell the user may edit, in reading order from a cell. */
+  function neighbour(h: GridHost, row: number, index: number, dir: 1 | -1) {
+    const cols = h.layout.cols.filter((laid) => laid.col.editable && !laid.col.special);
+    if (dir < 0) cols.reverse();
+    const count = h.view.rowCount;
+    for (
+      let r = row, n = 0;
+      cols.length && r >= 0 && r < count && n <= MAX_ROW_SCAN;
+      r += dir, n++
+    ) {
+      const source = h.view.kindAt(r) === ROW_DATA ? h.view.sourceAt(r) : -1;
+      if (source < 0 || !h.source.isLoaded(source)) continue;
+      for (const laid of cols) {
+        if (r === row && (dir > 0 ? laid.index <= index : laid.index >= index)) continue;
+        if (canEdit(h, source, laid.col)) return { row: r, colId: laid.col.id };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Commit the editor and close it, then move as asked. Returns false, leaving the editor open,
+   * when its value is invalid.
+   */
+  function finish(move: Move): boolean {
+    const h = host;
+    const e = edit;
+    if (!h || !e) return true;
+    const change = resolve(h, e);
+    if (change === false) return false;
+    const focused = hasFocus();
+    close();
+    if (change) request(h, e, change.old, change.value);
+    const at = h.active;
+    if (move === 'none' || !at || at.row < 0) return true;
+    const colId = at.col.col.id;
+    if (move === 'cell') {
+      if (focused) h.setActive(at.row, colId, true);
+    } else if (move === 'down' || move === 'up') {
+      const row = Math.max(0, Math.min(h.view.rowCount - 1, at.row + (move === 'down' ? 1 : -1)));
+      h.setActive(row, colId, true);
+    } else {
+      const next = neighbour(h, at.row, at.col.index, move === 'next' ? 1 : -1);
+      if (!next || !begin(next.row, next.colId, 'all')) h.setActive(at.row, colId, true);
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- writes and history
+
+  function syncHistory(h: GridHost): void {
+    if (h.source === historySource) return;
+    // New data: positions in the old data mean nothing any more.
+    historySource = h.source;
+    undoStack = [];
+    redoStack = [];
+    historyCells = 0;
+  }
+
+  /**
+   * Write values into the data and tell the grid. Values equal to the current ones are skipped.
+   * Returns what changed, with the values as they read back from the data.
+   */
+  function write(h: GridHost, items: readonly Item[], failed?: (item: Item) => void): Change[] {
+    const done: Change[] = [];
+    const touched = new Map<Col, number[]>();
+    const source = h.source;
+    for (const item of items) {
+      const before = source.value(item.source, item.col);
+      if (sameValue(before, item.value)) continue;
+      if (!source.set || !source.set(item.source, item.col, item.value)) {
+        failed?.(item);
+        continue;
+      }
+      done.push({
+        source: item.source,
+        colId: item.col.id,
+        field: item.col.field,
+        before,
+        after: source.value(item.source, item.col),
+      });
+      let list = touched.get(item.col);
+      if (!list) touched.set(item.col, (list = []));
+      list.push(item.source);
+    }
+    for (const [col, sources] of touched) h.cellsChanged(col, sources);
+    return done;
+  }
+
+  function record(step: Change[]): void {
+    // Writes made from an undo or redo event handler belong to that step, not to a new one.
+    if (replaying || step.length === 0) return;
+    undoStack.push(step);
+    redoStack = [];
+    historyCells += step.length;
+    while (
+      undoStack.length > 1 &&
+      (undoStack.length > MAX_HISTORY_STEPS || historyCells > MAX_HISTORY_CELLS)
+    ) {
+      historyCells -= (undoStack.shift() as Change[]).length;
+    }
+  }
+
+  /** View index per source row; one pass over the view when many are asked for. */
+  function viewRows(h: GridHost, sources: readonly number[]): (source: number) => number {
+    if (sources.length <= 8) return (source) => h.view.viewIndexOf(source);
+    const wanted = new Set(sources);
+    const found = new Map<number, number>();
+    for (let i = 0, n = h.view.rowCount; i < n && found.size < wanted.size; i++) {
+      const source = h.view.sourceAt(i);
+      if (wanted.has(source)) found.set(source, i);
+    }
+    return (source) => found.get(source) ?? -1;
+  }
+
+  function replay(kind: 'undo' | 'redo', fromKeyboard: boolean): boolean {
+    const h = host;
+    if (!h || replaying) return false;
+    if (edit && !finish('cell')) return false;
+    syncHistory(h);
+    const step = (kind === 'undo' ? undoStack : redoStack).pop();
+    if (!step) return false;
+    if (kind === 'undo') {
+      redoStack.push(step);
+      historyCells -= step.length;
+    } else {
+      undoStack.push(step);
+      historyCells += step.length;
+    }
+    // Undo walks the step backwards, so a cell written twice ends on its first value.
+    const ordered = kind === 'undo' ? step.slice().reverse() : step;
+    const rowOf = viewRows(
+      h,
+      ordered.map((change) => change.source),
+    );
+    const items: Item[] = [];
+    let done: Change[] = [];
+    replaying = true;
+    try {
+      for (const change of ordered) {
+        const col = h.column(change.colId);
+        if (!col || col.field !== change.field || change.source >= h.source.rowCount) continue;
+        const target = kind === 'undo' ? change.before : change.after;
+        const current = h.source.value(change.source, col);
+        if (sameValue(current, target)) continue;
+        const detail: AeGridCellEditEventDetail = {
+          rowId: h.source.rowId(change.source),
+          rowIndex: rowOf(change.source),
+          columnId: col.id,
+          oldValue: current,
+          newValue: target,
+          source: kind,
+        };
+        if (!h.emit('ae-grid-cell-edit', detail, true)) continue;
+        if (h.source !== historySource) break;
+        items.push({ source: change.source, col, value: target });
+      }
+      if (h.source === historySource) done = write(h, items);
+    } finally {
+      replaying = false;
+    }
+    const cells = `${done.length} ${done.length === 1 ? 'cell' : 'cells'}`;
+    announce(kind === 'undo' ? `Undo: ${cells} restored` : `Redo: ${cells} changed`);
+    if (fromKeyboard && ordered.length && h.source === historySource) {
+      const first = step[0];
+      const row = h.view.viewIndexOf(first.source);
+      if (row >= 0 && h.layout.byId.has(first.colId)) h.setActive(row, first.colId, true);
+    }
+    return true;
+  }
+
+  function apply(input: unknown): AeGridApplyEditsResult {
+    const result: AeGridApplyEditsResult = { applied: 0, rejected: [] };
+    const h = host;
+    if (!h) {
+      warn('applyEdits() was called before the grid rendered; nothing was written');
+      return result;
+    }
+    if (!Array.isArray(input)) {
+      if (input !== undefined && input !== null) {
+        warn('applyEdits() expects an array of { rowId, columnId, value }');
+      }
+      return result;
+    }
+    if (input.length > MAX_BULK_EDITS) {
+      warn(
+        `applyEdits() received ${input.length} edits; only the first ${MAX_BULK_EDITS} are applied`,
+      );
+    }
+    syncHistory(h);
+    const reject = (rowId: unknown, columnId: unknown, reason: AeGridRejectedEdit['reason']) => {
+      if (result.rejected.length < MAX_REJECTED) result.rejected.push({ rowId, columnId, reason });
+    };
+    const storages = new Map<string, Storage>();
+    const items: Item[] = [];
+    const origin = new Map<Item, { rowId: unknown; columnId: unknown }>();
+    const idField = props(h).rowId;
+    const count = Math.min(input.length, MAX_BULK_EDITS);
+    for (let i = 0; i < count; i++) {
+      const entry = input[i] as unknown;
+      const raw = (entry !== null && typeof entry === 'object' ? entry : {}) as Record<
+        string,
+        unknown
+      >;
+      const rowId = raw.rowId;
+      const columnId = typeof raw.columnId === 'number' ? String(raw.columnId) : raw.columnId;
+      const source =
+        typeof rowId === 'string' || typeof rowId === 'number' ? h.source.indexOfId(rowId) : -1;
+      if (source < 0) {
+        reject(rowId, columnId, 'unknown-row');
+        continue;
+      }
+      const col = typeof columnId === 'string' ? h.column(columnId) : undefined;
+      if (!col || col.special) {
+        reject(rowId, columnId, 'unknown-column');
+        continue;
+      }
+      if (col.field === idField) {
+        reject(rowId, columnId, 'not-writable');
+        continue;
+      }
+      let storage = storages.get(col.field);
+      if (!storage) storages.set(col.field, (storage = storageOf(h.source.column?.(col.field))));
+      const stored = toStorable(raw.value, storage);
+      if (!stored.ok) {
+        reject(rowId, columnId, 'invalid-value');
+        continue;
+      }
+      const item = { source, col, value: stored.value };
+      items.push(item);
+      origin.set(item, { rowId, columnId });
+    }
+    const done = write(h, items, (item) => {
+      const from = origin.get(item);
+      if (from) reject(from.rowId, from.columnId, 'not-writable');
+    });
+    record(done);
+    result.applied = done.length;
+    return result;
+  }
+
+  // ---------------------------------------------------------------- input
+
+  function consume(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /** Keys typed while the editor has focus. Anything not handled here is the control's own. */
+  function onEditorKey(event: KeyboardEvent): void {
+    const h = host;
+    const e = edit;
+    if (!h || !e || event.isComposing || event.keyCode === 229) return;
+    const modified = event.ctrlKey || event.metaKey || event.altKey;
+    if (event.key === 'Escape') {
+      consume(event);
+      cancel();
+    } else if (event.key === 'Enter' && !modified) {
+      consume(event);
+      finish(event.shiftKey ? 'up' : 'down');
+    } else if (event.key === 'Tab' && !modified) {
+      consume(event);
+      finish(event.shiftKey ? 'prev' : 'next');
+    } else {
+      // The row may have been scrolled away; bring it back before the key changes the value.
+      reveal(h, e);
+    }
+  }
+
+  function reveal(h: GridHost, e: EditState): void {
+    if (painting) return;
+    painting = true;
+    try {
+      h.setActive(e.row, e.col.id, false);
+    } finally {
+      painting = false;
+    }
+  }
+
+  function onFocusOut(event: FocusEvent): void {
+    const e = edit;
+    // A detached editor is being moved by a paint; `afterPaint` puts it back.
+    if (!e || moving || !box.isConnected) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && box.contains(next)) return;
+    // Still the active element: the window lost focus, not the editor.
+    if (hasFocus()) return;
+    e.wantsFocus = false;
+    if (finish('none')) return;
+    // Invalid. Inside the grid the editor takes focus back; elsewhere the user is let go.
+    const root = box.getRootNode();
+    if (next instanceof Node && root.contains(next)) refocus(e);
+  }
+
+  function refocus(e: EditState): void {
+    e.wantsFocus = true;
+    setTimeout(() => {
+      if (edit === e && box.isConnected && !hasFocus()) e.control.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  function onDoubleClick(event: MouseEvent): void {
+    const h = host;
+    if (!h || event.button !== 0) return;
+    for (const target of event.composedPath()) {
+      if (target === h.body) return;
+      if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'gridcell') continue;
+      const colId = target.getAttribute('data-column-id');
+      const row = Number(target.parentElement?.getAttribute('aria-rowindex')) - 2;
+      if (colId !== null && h.cellElement(row, colId) === target && begin(row, colId, 'all')) {
+        event.preventDefault();
+      }
+      return;
+    }
+  }
+
+  box.addEventListener('keydown', onEditorKey);
+  box.addEventListener('focusout', onFocusOut);
+  box.addEventListener('focusin', () => {
+    if (edit) edit.wantsFocus = true;
+  });
+  const edited = () => {
+    if (edit) edit.failed = undefined;
+    clearInvalid();
+  };
+  box.addEventListener('input', edited);
+  box.addEventListener('change', edited);
+  // The editor is opaque to the grid: presses inside it neither move the active cell nor select.
+  for (const type of ['pointerdown', 'click', 'dblclick']) {
+    box.addEventListener(type, (event) => event.stopPropagation());
+  }
+
+  /** End an edit that lost its cell (row filtered out, data or columns replaced). */
+  function abandon(h: GridHost, e: EditState): void {
+    const focused = e.wantsFocus;
+    close();
+    announce(`${e.col.header}: editing ended because the cell is no longer shown`);
+    const active = h.active;
+    if (focused && active) h.setActive(active.row, active.col.col.id, true);
+  }
+
+  return {
+    name: 'editing',
+
+    connect(h: GridHost): void {
+      host = h;
+      h.setCellReadOnly(readOnly);
+      h.body.addEventListener('dblclick', onDoubleClick);
+      // Focus that lands on the cell of an open editor (Tab into the grid) belongs to the editor.
+      h.body.addEventListener('focusin', (event) => {
+        if (edit && event.target === edit.cell) edit.control.focus({ preventScroll: true });
+      });
+    },
+
+    keydown(event: KeyboardEvent, active: CellRef | null): boolean {
+      const h = host;
+      if (!h || edit) return false;
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === 'z') return replay(event.shiftKey ? 'redo' : 'undo', true);
+        if (key === 'y' && !event.shiftKey) return replay('redo', true);
+        return false;
+      }
+      if (!active || active.row < 0 || event.isComposing) return false;
+      // AltGr reports as Ctrl+Alt on some platforms and still types a character.
+      if ((ctrl || event.altKey) && !event.getModifierState('AltGraph')) return false;
+      const colId = active.col.col.id;
+      switch (event.key) {
+        case 'Enter':
+          return !event.shiftKey && begin(active.row, colId, 'all');
+        case 'F2':
+          return begin(active.row, colId, 'end');
+        case 'Backspace':
+          return begin(active.row, colId, 'replace', '');
+        default:
+          // Space belongs to row selection; named keys ("ArrowUp") are longer than one character.
+          if (event.key === ' ' || [...event.key].length !== 1) return false;
+          return begin(active.row, colId, 'replace', event.key);
+      }
+    },
+
+    pointerdown(event: PointerEvent, hit: CellRef | null): boolean {
+      const h = host;
+      const e = edit;
+      // Presses inside the editor never get here, and a press on a scroll bar is not on a cell.
+      // A press on another cell or a header commits first.
+      if (!h || !e || !hit || finish('none')) return false;
+      // Invalid: the press does nothing, and the editor keeps the focus.
+      event.preventDefault();
+      refocus(e);
+      const root = h.body.getRootNode();
+      const swallow = (click: Event) => click.stopPropagation();
+      root.addEventListener('click', swallow, { capture: true, once: true });
+      // A press that does not end in a click must not swallow a later one.
+      window.addEventListener(
+        'pointerup',
+        () => setTimeout(() => root.removeEventListener('click', swallow, { capture: true }), 0),
+        { capture: true, once: true },
+      );
+      return true;
+    },
+
+    afterPaint(): void {
+      const h = host;
+      if (!h || painting) return;
+      // Rows painted before the grid became editable (or stopped being) carry stale aria-readonly.
+      const now = gridEditable(h);
+      if (now !== paintedEditable) {
+        paintedEditable = now;
+        painting = true;
+        try {
+          h.repaint(true);
+        } finally {
+          painting = false;
+        }
+      }
+      const e = edit;
+      if (!e) return;
+      const active = h.active;
+      let moved = false;
+      if (h.source !== e.data) {
+        abandon(h, e);
+        return;
+      }
+      if (h.view.sourceAt(e.row) !== e.source) {
+        // A new view: the grid keeps the active cell on its row, and the editor goes with it.
+        if (!active || active.row < 0 || h.view.sourceAt(active.row) !== e.source) {
+          abandon(h, e);
+          return;
+        }
+        e.row = active.row;
+        moved = true;
+      }
+      const laid: LaidCol | undefined = h.layout.byId.get(e.col.id);
+      if (!laid || laid.col !== e.col) {
+        abandon(h, e);
+        return;
+      }
+      if (!active || active.row !== e.row || active.col.col.id !== e.col.id) {
+        // The active cell was moved from code: the editor commits as it does on blur.
+        if (!finish('none')) close();
+        return;
+      }
+      const cell = h.cellElement(e.row, e.col.id);
+      if (!cell) {
+        abandon(h, e);
+        return;
+      }
+      if (cell !== e.cell || box.parentNode !== cell) {
+        // The renderer rebound the element the editor was in: move the editor to the cell's
+        // current element and give it back its focus and selection.
+        const text = e.control === input && input.type === 'text';
+        const start = text ? input.selectionStart : null;
+        const end = text ? input.selectionEnd : null;
+        moving = true;
+        try {
+          cell.appendChild(box);
+        } finally {
+          moving = false;
+        }
+        e.cell = cell;
+        if (e.wantsFocus) {
+          e.control.focus({ preventScroll: true });
+          if (start !== null && end !== null) input.setSelectionRange(start, end);
+        }
+      }
+      if (moved) reveal(h, e);
+      placeMessage(h, e);
+    },
+
+    disconnect(): void {
+      close();
+    },
+
+    apply,
+    undo: (fromKeyboard) => replay('undo', fromKeyboard),
+    redo: (fromKeyboard) => replay('redo', fromKeyboard),
+    start: (rowIndex, columnId) => begin(rowIndex, columnId, 'all'),
+    stop(discard: boolean): boolean {
+      if (!edit) return true;
+      if (!discard) return finish('cell');
+      cancel();
+      return true;
+    },
+  };
+}

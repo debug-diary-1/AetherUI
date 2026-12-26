@@ -61,6 +61,10 @@ export interface PipelineCore {
   setColumn(id: string, column: KeyColumn): void;
   reset(): void;
   run(request: CoreRequest): CoreResult;
+  /** Cell editing: overwrite keys of a stored column at these source indices. */
+  patch(id: string, indices: ArrayLike<number>, values: ArrayLike<unknown>): void;
+  /** Cell editing: forget a stored column; it is sent again before the next run that needs it. */
+  drop(id: string): void;
 }
 
 export function pipelineCore(): PipelineCore {
@@ -430,6 +434,18 @@ export function pipelineCore(): PipelineCore {
       index = sortStage(request, index);
       return { index: index };
     },
+    // Cell editing: edited cells change keys in place; ranks derived from the column are rebuilt.
+    patch: function (id, indices, values) {
+      const col = store[id];
+      if (!col) return;
+      const data = col.data as unknown[];
+      for (let k = 0; k < indices.length; k++) data[indices[k]] = values[k];
+      col.rank = undefined;
+      col.rankLocale = undefined;
+    },
+    drop: function (id) {
+      delete store[id];
+    },
   };
 }
 
@@ -441,6 +457,8 @@ export function workerSource(): string {
     ')();onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
     'else if(m.t==="reset")core.reset();' +
+    'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
+    'else if(m.t==="drop")core.drop(m.id);' +
     'else if(m.t==="run"){try{var r=core.run(m.req);' +
     'postMessage({id:m.id,index:r.index},r.index?[r.index.buffer]:[])}' +
     'catch(err){postMessage({id:m.id,error:String(err)})}}};'

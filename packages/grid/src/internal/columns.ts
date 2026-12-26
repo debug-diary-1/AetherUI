@@ -1,6 +1,7 @@
 import type { AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
+import { defaultEditor, normalizeEditor } from './edit-spec.js';
 import { normalizeFormat } from './format.js';
 import { describe, warn } from './warn.js';
 
@@ -100,6 +101,14 @@ function normalizeColumn(input: unknown, position: number): Col | null {
       : finite(raw.header)
         ? String(raw.header)
         : id;
+  // --- cell editing
+  const editable = bool(raw.editable, false, `"${id}".editable`);
+  let readOnlyField: string | null = null;
+  if (raw.readOnlyField !== undefined && raw.readOnlyField !== null) {
+    if (typeof raw.readOnlyField === 'string' && raw.readOnlyField !== '') {
+      readOnlyField = raw.readOnlyField.slice(0, MAX_TEXT);
+    } else warn(`column "${id}": readOnlyField must be a field name`);
+  }
   return {
     id,
     field,
@@ -118,6 +127,10 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     format: raw.format === undefined ? null : normalizeFormat(raw.format, id),
     collation,
     special: null,
+    editable,
+    // The editor description only matters, and is only validated, for editable columns.
+    editor: editable ? normalizeEditor(raw.editor, id, type) : defaultEditor(type),
+    readOnlyField,
   };
 }
 
@@ -139,6 +152,9 @@ const SELECT_COLUMN: Col = {
   format: null,
   collation: 'natural',
   special: 'select',
+  editable: false,
+  editor: defaultEditor('boolean'),
+  readOnlyField: null,
 };
 
 function stringList(value: unknown, what: string): string[] | null {

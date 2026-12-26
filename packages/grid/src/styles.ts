@@ -270,10 +270,116 @@ export const gridStyles = css`
     background: var(--ae-grid-loading-bg, color-mix(in srgb, var(--_bg) 70%, transparent));
   }
 
+  /* --- cell editing: one editor element, placed inside the cell being edited */
+
+  .cell:has(> .editor) {
+    /* The validation message hangs outside the cell; the cell's own text is covered. */
+    overflow: visible;
+    font-size: 0;
+  }
+
+  .row:has(.editor) {
+    z-index: 2;
+  }
+
+  .body:has(.editor-message:not([hidden])) {
+    /* Room for the message under the last row of a short grid. */
+    overflow-clip-margin: 4rem;
+  }
+
+  .editor {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    font-size: var(--ae-grid-font-size, 0.875rem);
+    line-height: normal;
+    color: var(--ae-grid-editor-fg, var(--_fg));
+    background: var(--ae-grid-editor-bg, var(--_bg));
+    outline: 2px solid var(--ae-grid-editor-border-color, var(--_accent));
+    outline-offset: -2px;
+  }
+
+  .editor.invalid {
+    outline-color: var(--ae-grid-editor-invalid-color, var(--ae-color-error, #d92d20));
+  }
+
+  .editor-input {
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    color-scheme: inherit;
+  }
+
+  select.editor-input {
+    padding-inline: calc(var(--ae-grid-cell-padding-x, 0.75rem) - 4px);
+    background: var(--ae-grid-editor-bg, var(--_bg));
+  }
+
+  .editor-input[type='checkbox'] {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0 auto;
+    padding: 0;
+    accent-color: var(--_accent);
+  }
+
+  .editor-input[type='checkbox']:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: 2px;
+  }
+
+  .editor-message {
+    position: absolute;
+    top: 100%;
+    inset-inline-start: 0;
+    z-index: 1;
+    box-sizing: border-box;
+    width: max-content;
+    min-width: 100%;
+    max-width: 20rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    text-align: start;
+    white-space: normal;
+    color: var(--ae-grid-editor-message-fg, var(--ae-text-inverse, Canvas));
+    background: var(
+      --ae-grid-editor-message-bg,
+      var(--ae-grid-editor-invalid-color, var(--ae-color-error, #d92d20))
+    );
+    border-radius: 0 0 0.25rem 0.25rem;
+  }
+
+  .editor-message.above {
+    top: auto;
+    bottom: 100%;
+    border-radius: 0.25rem 0.25rem 0 0;
+  }
+
+  .editor-message[hidden] {
+    display: none;
+  }
+
   @media (forced-colors: active) {
     .row.selected {
       outline: 1px solid Highlight;
       outline-offset: -1px;
+    }
+
+    .editor-message {
+      border: 1px solid CanvasText;
     }
   }
 `;

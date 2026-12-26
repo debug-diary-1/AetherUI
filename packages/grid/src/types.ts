@@ -57,6 +57,42 @@ export type AeGridFormat =
   | AeGridDateFormat
   | AeGridBooleanFormat;
 
+/** Which control edits a cell. */
+export type AeGridEditorKind = 'text' | 'number' | 'date' | 'boolean' | 'select';
+
+/** One choice of a `select` editor. */
+export interface AeGridEditorOption {
+  /** The value written to the cell. */
+  value: string | number | boolean | null;
+  /** Text shown for the choice. Defaults to the value as text. */
+  label?: string;
+}
+
+/** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
+export interface AeGridEditor {
+  /** Default: the column's `type`. */
+  kind?: AeGridEditorKind;
+  /** Choices of a `select` editor (at most 1,000). */
+  options?: AeGridEditorOption[];
+  /** Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. */
+  min?: number | string;
+  /** Largest accepted value, as `min`. */
+  max?: number | string;
+  /** Numbers must be `min` (or 0) plus a whole multiple of `step`. */
+  step?: number;
+  /** Longest accepted text. Default 10,000; 256 when `pattern` is set. */
+  maxLength?: number;
+  /** An empty value is rejected. Default `false`. */
+  required?: boolean;
+  /**
+   * Regular expression source the whole text must match (`text` editors). Patterns that can take
+   * unbounded time (nested or more than three open-ended repetitions, backreferences) are ignored.
+   */
+  pattern?: string;
+  /** Message shown and announced when `pattern` does not match. */
+  patternMessage?: string;
+}
+
 /** One column. Every member is JSON; unknown members are ignored. */
 export interface AeGridColumn {
   /** Stable identifier. Defaults to `field`. */
@@ -93,6 +129,13 @@ export interface AeGridColumn {
    * as characters. `"binary"`: UTF-16 code unit order, the fastest.
    */
   collation?: 'natural' | 'locale' | 'binary';
+  // --- cell editing
+  /** Default `false`. `true` lets the user edit the column's cells. */
+  editable?: boolean;
+  /** The editor and its validation rules. Default: an editor for the column's `type`. */
+  editor?: AeGridEditor;
+  /** Field holding a boolean per row; where it is `true` this column's cell is read-only. */
+  readOnlyField?: string;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -181,7 +224,10 @@ export interface AeGridColumnarData {
   rowCount?: number;
 }
 
-/** Row objects, or columnar data. The grid never copies or mutates either. */
+/**
+ * Row objects, or columnar data. The grid never copies either, and writes to them only when asked:
+ * through `applyEdits()`, undo and redo of such writes, or user edits with `editMode: 'apply'`.
+ */
 export type AeGridData = ReadonlyArray<Record<string, unknown>> | AeGridColumnarData;
 
 /** Position of a cell. `rowIndex` is the index in the sorted and filtered view; `-1` is the header row. */
@@ -247,4 +293,47 @@ export interface AeGridRenderEventDetail {
 
 export interface AeGridCellClickEventDetail extends AeGridCellPosition {
   value: unknown;
+}
+
+// --- cell editing
+
+/** One requested change of a cell value. */
+export interface AeGridCellEditEventDetail {
+  rowId: AeGridRowId;
+  /** Position of the row in the current view, or -1 when it is filtered out. */
+  rowIndex: number;
+  columnId: string;
+  /** The value the cell holds now. */
+  oldValue: unknown;
+  /** The validated value in the form it would be written. */
+  newValue: unknown;
+  /** `user`: an editor was committed. `undo` / `redo`: an earlier write is being reverted or repeated. */
+  source: 'user' | 'undo' | 'redo';
+}
+
+/** A change for `applyEdits()`. */
+export interface AeGridEdit {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** Written as given; `undefined` is written as `null`. */
+  value: unknown;
+}
+
+/** An edit `applyEdits()` did not write, and why. */
+export interface AeGridRejectedEdit {
+  rowId: unknown;
+  columnId: unknown;
+  /**
+   * `unknown-row` / `unknown-column`: no such row id or column id. `not-writable`: the place cannot
+   * be written (the `rowId` field, a frozen row, a missing column array). `invalid-value`: the value
+   * cannot be stored there (for example text in a typed array).
+   */
+  reason: 'unknown-row' | 'unknown-column' | 'not-writable' | 'invalid-value';
+}
+
+export interface AeGridApplyEditsResult {
+  /** Cells whose value changed. Edits equal to the current value are skipped and not counted. */
+  applied: number;
+  /** Edits that were not written (at most the first 1,000 are listed). */
+  rejected: AeGridRejectedEdit[];
 }

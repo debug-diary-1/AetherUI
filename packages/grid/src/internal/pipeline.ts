@@ -9,6 +9,10 @@ import { warn } from './warn.js';
 /** From this many rows on, filtering and sorting run in a Worker instead of on the main thread. */
 export const WORKER_ROW_THRESHOLD = 50_000;
 
+/** Cell editing: above this many edited cells of one column its keys are extracted again instead of patched. */
+const PATCH_LIMIT = 20_000;
+const KEY_TYPES = ['text', 'number', 'date', 'boolean'] as const;
+
 const DAY = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -46,6 +50,13 @@ function toStringKey(value: unknown): string | null {
     default:
       return null;
   }
+}
+
+/** The key of one cell value, as `keyColumn` computes it for a whole column. */
+function keyValue(type: (typeof KEY_TYPES)[number], value: unknown): number | string | null {
+  if (type === 'text') return toStringKey(value);
+  if (type === 'number') return toNumber(value);
+  return type === 'date' ? toEpoch(value) : toBooleanKey(value);
 }
 
 /** Start and end (inclusive) of what a date filter value denotes: a whole day for `YYYY-MM-DD`, else an instant. */
@@ -138,6 +149,8 @@ export class Pipeline {
   private seq = 0;
   private settle: ((view: RowView | null) => void) | null = null;
   private inFlight: { id: number; request: CoreRequest; needed: Map<string, Col> } | null = null;
+  /** Key columns the last query read. */
+  private lastNeeded = new Set<string>();
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -147,8 +160,68 @@ export class Pipeline {
     this.local.reset();
     this.localCols.clear();
     this.workerCols.clear();
+    this.lastNeeded.clear();
     if (this.worker) this.worker.postMessage({ t: 'reset' });
     this.cancel();
+  }
+
+  /** Cell editing: forget every copy of a key column; it is extracted again when next needed. */
+  private dropKey(id: string): void {
+    this.keys.delete(id);
+    if (this.localCols.delete(id)) this.local.drop(id);
+    if (this.workerCols.delete(id)) this.worker?.postMessage({ t: 'drop', id });
+  }
+
+  /**
+   * Cell editing: cells of `col` were written into the source at these source indices. Brings
+   * every cached key of the column's field up to date, here and in the Worker, in time
+   * proportional to the number of cells, and returns whether the last query read the column, in
+   * which case the caller runs the query again.
+   *
+   * This is the one place that decides whether an edit changes the view. A stage that reads data
+   * in another way (grouping keys, aggregates) must make this return true for its columns.
+   */
+  cellsChanged(col: Col, indices: readonly number[]): boolean {
+    const source = this.source;
+    if (!source || indices.length === 0) return false;
+    let affects = false;
+    // Exact (bigint) ranks depend on every value of the column: rebuild them on demand.
+    const exact = exactKeyId(col);
+    if (this.lastNeeded.has(exact)) affects = true;
+    this.dropKey(exact);
+    for (const type of KEY_TYPES) {
+      const id = `${type}|${col.field}`;
+      if (this.lastNeeded.has(id)) affects = true;
+      const cached = this.keys.get(id);
+      const inWorker = this.workerCols.has(id);
+      if (!cached && !inWorker) continue;
+      if (indices.length > PATCH_LIMIT) {
+        this.dropKey(id);
+        continue;
+      }
+      const values: Array<number | string | null> = [];
+      for (const index of indices) {
+        const value = source.value(index, col);
+        values.push(keyValue(type, value));
+        if (type === 'number' && toBigInt(value) !== null) this.bigFields.add(col.field);
+      }
+      if (this.localCols.has(id)) {
+        // The local core shares the cached array; this also drops the ranks derived from it.
+        this.local.patch(id, indices, values);
+      } else if (cached && cached.data !== source.column?.(col.field)) {
+        // (A typed number column is its own key and already holds the new values.)
+        const data = cached.data as unknown[];
+        for (let k = 0; k < indices.length; k++) data[indices[k]] = values[k];
+      }
+      if (inWorker && this.worker) {
+        try {
+          this.worker.postMessage({ t: 'patch', id, i: indices, v: values });
+        } catch {
+          this.dropKey(id);
+        }
+      }
+    }
+    return affects;
   }
 
   /** Drop any result still on its way. */
@@ -382,6 +455,7 @@ export class Pipeline {
     const source = this.source;
     if (!source) return new IndexView(null, 0);
     const { request, needed } = this.build(query);
+    this.lastNeeded = new Set(needed.keys());
     const trivial = request.filters.length === 0 && !request.quick && request.sort.length === 0;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
