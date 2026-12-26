@@ -74,6 +74,26 @@ export function chromeOf(host: GridHost): Chrome {
       else el.style.setProperty(name, value);
     }
   };
+  // The width the side bar really has, in pixels, for what lies inside the wrapper and reaches
+  // out under the side bar (the status bar): `width` may be a share of the grid, and a
+  // percentage means something else inside the wrapper.
+  let sideWidth = '';
+  const measureSide = () => {
+    const width = side.hidden ? 0 : side.getBoundingClientRect().width;
+    const start = side.classList.contains('at-start');
+    const next = width > 0 ? `${start ? 's' : 'e'}${width}` : '';
+    if (next === sideWidth) return;
+    sideWidth = next;
+    base.style.removeProperty('--_side-start-w');
+    base.style.removeProperty('--_side-end-w');
+    if (width > 0)
+      base.style.setProperty(start ? '--_side-start-w' : '--_side-end-w', `${width}px`);
+  };
+  // Watched through a ruler without height: the side bar itself also changes when the status
+  // bar under it does, and nothing here depends on that.
+  const ruler = h('div', 'chrome-side-ruler', { 'aria-hidden': 'true' });
+  side.append(ruler);
+  new ResizeObserver(measureSide).observe(ruler);
   const chrome: Chrome = {
     bar,
     side,
@@ -89,6 +109,7 @@ export function chromeOf(host: GridHost): Chrome {
       setVar('--_side-start', position === 'start' ? width : null);
       setVar('--_side-end', position === 'end' ? width : null);
       sync();
+      measureSide();
     },
     setDialogs(open) {
       dialogs.hidden = !open;

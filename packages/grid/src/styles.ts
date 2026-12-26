@@ -584,8 +584,9 @@ export const gridStyles = css`
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     /* The bar runs under the side bar too, across the whole width of the grid: the rows give
-       room to the side bar, the bar does not (see .chrome-side). */
-    margin-inline: calc(-1 * var(--_side-start, 0px)) calc(-1 * var(--_side-end, 0px));
+       room to the side bar, the bar does not (see .chrome-side). The width is the measured
+       one: a percentage would be of the wrapper here, not of the grid. */
+    margin-inline: calc(-1 * var(--_side-start-w, 0px)) calc(-1 * var(--_side-end-w, 0px));
   }
 
   .status-counts,
@@ -2899,6 +2900,14 @@ export const gridStyles = css`
     width: var(--_side-start, 0px);
     border-inline-start: 0;
     border-inline-end: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-side-ruler {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 0;
+    pointer-events: none;
   }
 
   .chrome-dialogs {

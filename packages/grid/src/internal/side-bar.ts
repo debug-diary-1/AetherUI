@@ -164,7 +164,11 @@ export function sideBarLayer(): SideBarLayer {
     el.append(tablist, panelEl);
     const chrome = chromeOf(grid);
     chrome.side.setAttribute('aria-label', msg('sideBarLabel'));
-    chrome.side.replaceChildren(el);
+    // (The chrome keeps a ruler of its own in the cell.)
+    for (const child of Array.from(chrome.side.children)) {
+      if (!child.classList.contains('chrome-side-ruler')) child.remove();
+    }
+    chrome.side.append(el);
     builtFor = marker();
     if (!listening) {
       // On the grid's own element: they stay when it leaves the document and comes back.

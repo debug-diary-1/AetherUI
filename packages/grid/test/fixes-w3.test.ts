@@ -402,6 +402,8 @@ describe('fixes: third wave, second batch', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       await settle(grid);
+      // Two frames: the bar's new height reaches what is laid out above it after the first.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       await new Promise((resolve) => requestAnimationFrame(resolve));
     };
 
@@ -438,6 +440,10 @@ describe('fixes: third wave, second batch', () => {
       expect(shown.filter((el) => el.hasAttribute('title')).length).to.equal(0);
       const box = bar(grid).getBoundingClientRect();
       const outer = grid.getBoundingClientRect();
+      // The bar runs across the whole grid, under the side bar too (whose width is a share of
+      // the grid at this size), so the items share lines.
+      expect(box.width).to.be.greaterThan(outer.width - 4);
+      expect(box.height).to.be.lessThan(100);
       // No horizontal overflow, in the bar or of the bar.
       expect(bar(grid).scrollWidth).to.be.at.most(bar(grid).clientWidth);
       expect(box.left).to.be.at.least(outer.left - 0.5);
@@ -462,6 +468,13 @@ describe('fixes: third wave, second batch', () => {
       expect(side.bottom).to.be.at.most(box.top + 0.5);
       expect(view.bottom).to.be.at.most(box.top + 0.5);
       expect(side.height).to.be.greaterThan(300);
+      // A grid that grows keeps the bar across its whole width.
+      grid.style.width = '640px';
+      await filled(grid, 7);
+      const wide = grid.getBoundingClientRect();
+      expect(wide.width).to.equal(640);
+      expect(bar(grid).getBoundingClientRect().width).to.be.greaterThan(wide.width - 4);
+      expect(bar(grid).getBoundingClientRect().right).to.be.at.most(wide.right + 0.5);
     });
 
     it('breaks an item between label and value, and gives a cut item a tooltip', async () => {
