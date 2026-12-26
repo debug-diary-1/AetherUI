@@ -13,7 +13,7 @@ import type {
   AeGridRowsCancelEventDetail,
   AeGridRowsRequestEventDetail,
 } from '../src/index';
-import { accessibleNode } from './accessibility';
+import { accessibleNode, scan } from './accessibility';
 import { mount, press, root, row, rows } from './helpers';
 import { keyPress, mouseClick as mouse } from './input';
 import {
@@ -1251,7 +1251,8 @@ describe('ae-grid fourth-round fixes', () => {
           (el) => el.querySelector('.menu-label')?.textContent === label,
         ) as HTMLElement;
       item('Export').focus();
-      press(grid, 'ArrowRight');
+      // The submenu opens towards the inline end.
+      press(grid, grid.getAttribute('dir') === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
       item(MENU[format]).click();
     }
 
@@ -1522,7 +1523,41 @@ describe('ae-grid fourth-round fixes', () => {
         const at = button.getBoundingClientRect();
         await mouse(at.left + at.width / 2, at.top + at.height / 2);
         await until(() => notice(grid) === null, 'the notice to close');
+        // Escape in a cell closes one that stays, too.
+        await fromMenu(grid, 'pdf');
+        await until(() => seen.done.length === 2, 'the second export', 20_000);
+        await wait(700);
+        expect(noticeText(grid)).to.equal(text);
+        expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
+        await keyPress('Escape');
+        await until(() => notice(grid) === null, 'the notice to close on Escape');
       } finally {
+        files.restore();
+      }
+    });
+
+    it('shows the notice inside a right-to-left grid, at its inline end, and it passes the scan', async () => {
+      const { slow, data } = slowRows(8000);
+      const grid = await mount({ columns, data, rowId: 'id', locale: 'en-US' });
+      grid.setAttribute('dir', 'rtl');
+      await grid.whenIdle();
+      const files = downloads();
+      try {
+        slow.on = true;
+        await fromMenu(grid, 'csv');
+        await until(() => /\d of 8,000 rows$/.test(noticeText(grid)), 'the progress of the export');
+        const box = (notice(grid) as HTMLElement).getBoundingClientRect();
+        const within = grid.getBoundingClientRect();
+        expect(box.left).to.be.at.least(within.left);
+        expect(box.right).to.be.at.most(within.right);
+        expect(box.bottom).to.be.at.most(within.bottom);
+        // The inline end of a right-to-left grid is its left half.
+        expect(box.left + box.width / 2).to.be.lessThan(within.left + within.width / 2);
+        expect(await scan(grid)).to.deep.equal([]);
+        await keyPress('Escape');
+        await until(() => notice(grid) === null, 'the notice to close');
+      } finally {
+        slow.on = false;
         files.restore();
       }
     });
