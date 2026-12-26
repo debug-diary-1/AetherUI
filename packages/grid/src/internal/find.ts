@@ -798,15 +798,54 @@ export function findPart(): FindPart {
     return null;
   }
 
-  /** The top inline-end corner of the body, where the bar sits. */
+  /**
+   * What the bar must not cover: the control that has focus (the cell or its editor, a control of
+   * the side bar), or, while focus is in the bar itself, the active cell, which is where a match
+   * the user steps to is shown.
+   */
+  function keepInSight(h: GridHost): DOMRect | null {
+    const root = h.overlay.getRootNode() as ShadowRoot;
+    let focused: Element | null = root.activeElement;
+    if (focused && bar && bar.popup.el.contains(focused)) focused = null;
+    if (focused) {
+      // A composite widget (the tree of the Columns panel) has its focus on one of its items.
+      const item = focused.getAttribute('aria-activedescendant');
+      if (item) focused = root.getElementById(item) ?? focused;
+    } else {
+      const active = h.active;
+      focused = active && active.row >= 0 ? h.cellElement(active.row, active.col.col.id) : null;
+    }
+    return focused ? focused.getBoundingClientRect() : null;
+  }
+
+  /**
+   * The top inline-end corner of the body, where the bar sits. It covers the first rows there,
+   * so when the focused control (or the current match) would be under it, it sits in the bottom
+   * corner instead, unless it would cover the control there as well.
+   */
   function anchor(): DOMRect | null {
     const h = host;
     const viewport = h ? grid().scrollElement : null;
     if (!h || !viewport) return null;
     const rect = viewport.getBoundingClientRect();
     const left = rect.left + viewport.clientLeft;
-    const top = rect.top + viewport.clientTop + viewport.clientHeight - h.bodyHeight;
-    return new DOMRect(left + 8, top + 2, Math.max(0, viewport.clientWidth - 16), 0);
+    const bottom = rect.top + viewport.clientTop + viewport.clientHeight;
+    const top = bottom - h.bodyHeight;
+    const width = Math.max(0, viewport.clientWidth - 16);
+    const atTop = new DOMRect(left + 8, top + 2, width, 0);
+    if (!bar) return atTop;
+    const keep = keepInSight(h);
+    if (!keep) return atTop;
+    const box = bar.popup.el.getBoundingClientRect();
+    // Where the popup would be for an anchor line at `y` (it is placed 2px below its anchor).
+    const covers = (y: number) =>
+      keep.bottom > y &&
+      keep.top < y + 2 + box.height &&
+      keep.right > box.left &&
+      keep.left < box.right;
+    if (!covers(atTop.y)) return atTop;
+    const low = bottom - 4 - box.height;
+    return low > atTop.y && !covers(low) ? new DOMRect(left + 8, low, width, 0) : atTop;
   }
 
   function openBar(): void {
@@ -870,6 +909,10 @@ export function findPart(): FindPart {
       }
     });
 
+    // Focus that moves without a paint (into the side bar, say) may land under the bar.
+    const root = h.overlay.getRootNode() as ShadowRoot;
+    const follow = () => bar?.popup.reposition();
+    root.addEventListener('focusin', follow);
     const popup = openPopup({
       hostCell: cell,
       anchor,
@@ -880,8 +923,11 @@ export function findPart(): FindPart {
       rtl: isRtl(),
       persistent: true,
       alignEnd: true,
+      // Never wider than the grid: its controls wrap instead.
+      maxWidth: () => grid().getBoundingClientRect().width,
       onClose: (restoreFocus) => {
         bar = null;
+        root.removeEventListener('focusin', follow);
         if (detaching) return;
         // Closing the bar ends the find.
         setSpec(null, true);

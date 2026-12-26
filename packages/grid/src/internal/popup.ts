@@ -44,6 +44,8 @@ export interface PopupOptions {
   persistent?: boolean;
   /** Align the popup's inline-end edge with the anchor's instead of the start edges. */
   alignEnd?: boolean;
+  /** Widest the popup may be, in CSS pixels (the find bar stays inside the grid). */
+  maxWidth?(): number;
 }
 
 export interface Popup {
@@ -96,7 +98,8 @@ export function openPopup(options: PopupOptions): Popup {
     const viewWidth = view.clientWidth;
     const viewHeight = view.clientHeight;
     el.style.maxHeight = `${Math.max(120, viewHeight - 2 * MARGIN)}px`;
-    el.style.maxWidth = `${Math.max(160, viewWidth - 2 * MARGIN)}px`;
+    const widest = options.maxWidth ? options.maxWidth() : viewWidth;
+    el.style.maxWidth = `${Math.max(160, Math.min(widest, viewWidth) - 2 * MARGIN)}px`;
     const width = el.offsetWidth;
     const height = el.offsetHeight;
     // Below the anchor; above it when it does not fit below and there is more room above.
