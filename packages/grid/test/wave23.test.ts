@@ -7,8 +7,8 @@
  * parts, and real key and pointer input.
  */
 import { expect } from '@open-wc/testing';
+import { AeGrid } from '../src/index';
 import type {
-  AeGrid,
   AeGridColumn,
   AeGridContextMenuEventDetail,
   AeGridCutEventDetail,
@@ -711,9 +711,37 @@ describe('ae-grid second and third wave together', () => {
           ['o6', 'qty', 77],
         ],
       );
-      expect(result.committed + result.rejected.length).to.equal(3);
-      for (const refusal of result.rejected) expect(refusal.reason).to.equal('not-loaded');
-      expect(grid.pendingCount).to.equal(result.rejected.length);
+      expect(result.committed).to.equal(3);
+      expect(result.rejected).to.deep.equal([]);
+      expect(grid.pendingCount).to.equal(0);
+      // An edit whose row is not loaded in the view that is shown now: it is in the event, the
+      // grid does not write it, and it stays pending with the reason.
+      grid.scrollToRow(350);
+      await settled(grid);
+      grid.focusCell(350, 'qty');
+      expect(grid.paste('5')?.applied).to.equal(1);
+      // (The block of the active row is kept loaded: move it, too.)
+      grid.focusCell(0, 'qty');
+      grid.scrollToRow(0);
+      await settled(grid);
+      grid.sort = [];
+      await settled(grid);
+      expect(grid.pendingEdits).to.deep.equal([
+        { rowId: 'o350', columnId: 'qty', oldValue: undefined, value: 5 },
+      ]);
+      const later = grid.commitEdits();
+      expect(commits.length).to.equal(2);
+      expect(commits[1].edits.map((edit) => [edit.rowId, edit.value])).to.deep.equal([['o350', 5]]);
+      expect(later.committed).to.equal(0);
+      expect(later.rejected.map((item) => [item.rowId, item.columnId, item.reason])).to.deep.equal([
+        ['o350', 'qty', 'not-loaded'],
+      ]);
+      expect(grid.pendingCount).to.equal(1);
+      // Back in sight, the row shows the pending value again.
+      grid.scrollToRow(350);
+      await settled(grid);
+      expect(textAt(grid, 350, 'qty')).to.equal('5');
+      expect(grid.getCellElement(350, 'qty')?.getAttribute('part')).to.contain('cell-pending');
     });
 
     it('shows pending values, renderer labels and calculated values in pinned rows, as text', async () => {
@@ -1760,6 +1788,237 @@ describe('ae-grid second and third wave together', () => {
       const worst = Math.max(0, ...marks.map(([, value]) => value));
       // A shared machine: the bound is generous, the numbers that were seen are in the log.
       expect(worst, report).to.be.below(250);
+    });
+  });
+
+  describe('messages', () => {
+    it('routes the texts of the combined surfaces of both waves through the table', async function () {
+      this.timeout(60000);
+      const mark = '§';
+      const defaults = AeGrid.defaultMessages as Record<string, string>;
+      const marked = Object.fromEntries(
+        Object.entries(defaults).map(([key, text]) => [key, mark + text]),
+      );
+      const m = (text: string) => mark + text;
+      const data = orders(600).map((row) => ({ ...row, name: m(row.name), status: m(row.status) }));
+      const defs = columns().map((column) => ({
+        ...column,
+        header: m(column.header as string),
+        editor: column.id === 'status' ? undefined : column.editor,
+      }));
+      const said: string[] = [];
+      const grid = await mount(
+        {
+          columns: defs,
+          data: data.slice(0, 60),
+          ...EVERYTHING,
+          columnGroups: [
+            {
+              id: 'facts',
+              header: m('Facts'),
+              children: ['price', 'qty', 'total'],
+              collapsible: true,
+            },
+          ],
+          pinnedRows: { top: ['o2'], bottom: ['o3'] },
+          detail: { template: 'keyValue', fields: ['name', 'status'] },
+          notes: [{ rowId: 'o1', columnId: 'name', text: m('A note') }],
+          sideBar: { open: 'columns' },
+          advancedFilterBar: true,
+          grandTotal: true,
+          messages: marked,
+        },
+        { width: 1500, height: 640 },
+      );
+      const region = document.querySelector('[data-ae-grid-announcer]') as HTMLElement;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) if (node.textContent) said.push(node.textContent);
+        }
+      });
+      observer.observe(region, { childList: true, characterData: true, subtree: true });
+      const shadow = root(grid);
+      // Marked, or without words (numbers and symbols), or a row id of the data; a text that is
+      // put together from values and messages ("2020 / Total (sum)") is checked piece by piece.
+      const plain = (text: string) =>
+        text.startsWith(mark) ||
+        /^[\d\s.,:()/%–×✓✗★☆▲▼⋮…·‹›«»↑↓+-]*$/.test(text) ||
+        /^o\d+$/.test(text);
+      const ok = (text: string) =>
+        plain(text) ||
+        text
+          .split(/ \/ |[()]/)
+          .map((piece) => piece.trim())
+          .every(plain);
+      // English that is still there once every marked message has been taken out.
+      // (A phrase that is also part of a message with placeholders cannot be told apart there.)
+      const templates = Object.values(defaults).filter((text) => text.includes('{'));
+      const phrases = Object.values(defaults)
+        .filter(
+          (text) =>
+            text.length >= 6 &&
+            !text.includes('{') &&
+            !templates.some((template) => template.includes(text)),
+        )
+        .sort((a, b) => b.length - a.length);
+      const english = (text: string): string[] => {
+        let rest = text;
+        for (const phrase of phrases) rest = rest.split(mark + phrase).join(' ');
+        return phrases.filter((phrase) => rest.includes(phrase));
+      };
+      const unmarked = (): string[] => {
+        const bad: string[] = [];
+        for (const el of shadow.querySelectorAll('*')) {
+          for (const name of [
+            'aria-label',
+            'placeholder',
+            'title',
+            'aria-description',
+            'aria-roledescription',
+          ]) {
+            const value = el.getAttribute(name);
+            if (value !== null && value !== '' && !ok(value)) bad.push(`${name}="${value}"`);
+            if (value) bad.push(...english(value).map((phrase) => `bare "${phrase}" in ${name}`));
+          }
+        }
+        // Every text of the grid that is not in a style sheet: the data is marked too.
+        const walker = document.createTreeWalker(shadow, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = (node.nodeValue ?? '').trim();
+          const parent = node.parentElement;
+          if (!parent || parent.closest('style')) continue;
+          if (parent.tagName === 'OPTION' && /^(true|false)$/.test(text)) continue;
+          if (text && !ok(text))
+            bad.push(
+              `text "${text}" in <${parent.tagName.toLowerCase()} part="${parent.getAttribute('part') ?? ''}">`,
+            );
+          if (text) bad.push(...english(text).map((phrase) => `bare "${phrase}"`));
+        }
+        return [...new Set(bad)];
+      };
+      const check = (state: string) => expect(unmarked(), state).to.deep.equal([]);
+      const everySubmenu = async (state: string) => {
+        const parents = [
+          ...shadow.querySelectorAll<HTMLElement>('[part~="context-menu"] [aria-haspopup="menu"]'),
+        ];
+        for (const item of parents) {
+          item.focus();
+          press(grid, 'ArrowRight');
+          await pause(20);
+          check(`${state}, submenu ${item.textContent}`);
+          press(grid, 'ArrowLeft');
+        }
+      };
+      grid.setDetailExpanded('o4', true);
+      await grid.whenIdle();
+      check('rows, bands, a detail, the side bar and the status bar');
+
+      // A pending cell (also in the pinned row), a range in the status bar.
+      grid.focusCell(2, 'qty');
+      await grid.paste('9');
+      grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'price', endColumn: 'total' }] as never;
+      await grid.whenIdle();
+      await pause(50);
+      check('a pending cell and a range');
+      grid.ranges = [];
+
+      // The total row and a group row: their menus.
+      grid.group = [{ column: 'status' }];
+      await grid.whenIdle();
+      await openMenu(grid, 0, 'price');
+      check('menu on a group row');
+      await everySubmenu('group row');
+      grid.closeContextMenu();
+      await openMenu(grid, grid.rowCount - 1, 'qty');
+      check('menu on the total row');
+      grid.closeContextMenu();
+      grid.group = [];
+      await grid.whenIdle();
+
+      // Pivot: generated headers, the menu of a pivot cell, the Pivot zone, a refused commit.
+      grid.pivot = PIVOT;
+      await grid.whenIdle();
+      check('pivot');
+      await openMenu(grid, 0, 'pivot:[2020]:total:sum');
+      check('menu on a pivot cell');
+      await everySubmenu('pivot cell');
+      grid.closeContextMenu();
+      grid.openColumnMenu('pivot:[2020]:total:sum');
+      await grid.whenIdle();
+      check('column menu of a generated column');
+      press(grid, 'Escape');
+      // A commit is refused while the pivot is shown, and says so (the console warning is
+      // given once per page; the test of the refusal reads it).
+      const pendingSaid = said.length;
+      expect((await grid.commitEdits()).canceled).to.equal(true);
+      await pause(30);
+      expect(said.slice(pendingSaid).join(' ')).to.contain(m(defaults.batchPivot));
+      await found(grid, m('open'));
+      grid.openFind();
+      await grid.whenIdle();
+      check('find in a pivot');
+      grid.closeFind();
+      grid.find = null;
+      grid.pivot = null;
+      grid.discardEdits();
+      await grid.whenIdle();
+
+      // Server-side rows: loading and failed rows, find in the loaded rows, the note that a
+      // pivot needs the rows, a commit that leaves rows that are not loaded.
+      grid.setDetailExpanded('o4', false);
+      grid.pinnedRows = null as never;
+      grid.columns = defs.filter((column) => !column.formula);
+      grid.data = [];
+      serve(grid, data);
+      grid.remote = { rowCount: data.length };
+      await settled(grid);
+      check('server-side rows');
+      const partial = await found(grid, m('Order 1'));
+      expect(partial.partial).to.equal(true);
+      grid.openFind();
+      await grid.whenIdle();
+      expect(shadow.querySelector('[part~="find-count"]')?.textContent).to.contain(
+        m(defaults.findPartial).split('{text}')[1],
+      );
+      check('find over loaded rows');
+      grid.closeFind();
+      grid.find = null;
+      expect(
+        [...shadow.querySelectorAll('[part="side-zone"] [part="popup-note"]')].some(
+          (el) => el.textContent === m(defaults.sideNoPivotRemote),
+        ),
+      ).to.equal(true);
+      grid.scrollToRow(250);
+      await settled(grid);
+      check('failed rows');
+      grid.scrollToRow(450);
+      await settled(grid);
+      check('loading rows');
+      // A pending edit of a row that the next server view has not loaded.
+      grid.scrollToRow(350);
+      await settled(grid);
+      grid.focusCell(350, 'qty');
+      await grid.paste('7');
+      // (The block of the active row is kept loaded: move it, too.)
+      grid.focusCell(0, 'qty');
+      grid.scrollToRow(0);
+      await settled(grid);
+      grid.sort = [{ column: 'price', direction: 'asc' }];
+      await settled(grid);
+      const result = grid.commitEdits();
+      expect(result.rejected.map((item) => item.message)).to.deep.equal([
+        m(defaults.batchNotLoaded),
+      ]);
+      grid.scrollToRow(0);
+      await settled(grid);
+      await openMenu(grid, 1, 'price');
+      check('menu on a server row');
+      grid.closeContextMenu();
+      observer.disconnect();
+      // What was announced on the way came from the table, too.
+      const bare = said.filter((text) => !ok(text) || english(text).length > 0);
+      expect(bare).to.deep.equal([]);
+      expect(said.length).to.be.greaterThan(5);
     });
   });
 });
