@@ -362,6 +362,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart chart-legend-item - One entry of the legend (a toggle for a series)
  * @csspart chart-tooltip - The tooltip of the point under the pointer or reached with the keyboard
  * @csspart chart-note - What a chart leaves out (cut lists, values that cannot be drawn)
+ * @csspart chart-table-wrap - The scrollable region around the table of a chart's values
  * @csspart chart-table - The table of a chart's values
  * @csspart sparkline-tooltip - The tooltip of a sparkline point
  * @csspart header-group-row - A header row above the column header row: column groups, or the keys of a pivot
@@ -528,6 +529,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-chart-grid-color - Color of the grid lines of a chart
  * @cssproperty --ae-grid-chart-height - Height of the charts under the rows (default 18rem, at most 60% of the grid)
  * @cssproperty --ae-grid-chart-width - Width of the charts beside the rows (default 24rem, at most half of the grid)
+ * @cssproperty --ae-grid-chart-font-size - Text size of a chart (default 0.8125rem)
  * @cssproperty --ae-grid-sparkline-negative - Colour of negative bars and of the marker of negative points of a sparkline
  * @cssproperty --ae-grid-sparkline-marker - Colour of highlighted points of a sparkline
  * @cssproperty --ae-grid-sparkline-axis - Colour of the axis line of a sparkline

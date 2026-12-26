@@ -10,6 +10,7 @@
 - **Tree data.** Rows that name their parent row are shown as an expandable hierarchy with the same keyboard model. See [Tree data](#tree-data).
 - **Column menus and filter UI.** Every header has a menu (sort, filter, pin, group, hide, auto-size); there is a filter panel per column, an optional filter row, column reordering by drag or keyboard, and a column chooser (see [Column menu, filter UI and column chooser](#column-menu-filter-ui-and-column-chooser)).
 - **Cell ranges, clipboard and export.** Spreadsheet-style range selection, copy and paste, and CSV and XLSX export that handle a million rows without freezing the page (see [Cell ranges, clipboard and export](#cell-ranges-clipboard-and-export)).
+- **Charts as data.** A cell range or a pivot charted as SVG by the grid itself: columns, bars, lines, areas, pie, donut and scatter that follow filter, sort and edits, with a keyboard path through the points and a data table. See [Charts](#charts).
 - **Editing as data.** Editors and their validation rules are column JSON; a committed edit is an event you answer, or an in-place write with undo and redo. See [Editing](#editing).
 
 Server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
@@ -167,6 +168,8 @@ await grid.whenIdle();
 | `advancedFilterBar` | `advanced-filter-bar` | `boolean` | `false` | Shows a bar above the header with the advanced filter in words, a field for typing it and an Edit button. |
 | `rowFilter` | – | `{ ids, mode? } \| null` | `null` | Keeps or leaves out rows by id. See [Row filter](#row-filter-rows-by-id). Not part of `view`. |
 | `sideBar` | `side-bar` (boolean) | `boolean \| { panels?, open?, position? }` | `false` | A collapsible side bar with the Columns and Filters tool panels. See [Side bar and tool panels](#side-bar-and-tool-panels). |
+| `charts` | – | `AeGridChart[]` | `[]` | The charts of the grid as data, at most 8; part of `view`. See [Charts](#charts). |
+| `charting` | `charting` | `boolean` | `false` | Adds the Chart submenu to the [cell context menu](#cell-context-menu). Charts in `charts` are shown whatever this says. |
 
 Read-only properties: `formulaIssues` (the calculated columns that cannot be computed, see [Calculated columns](#calculated-columns)), `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -235,6 +238,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `editNote(rowIndex, columnId)` | `boolean` | Opens the note editor on a data cell, as Shift+F2 does. `false` when the cell cannot have a note (a group or total row, a row number), or an open cell editor holds an invalid value. |
 | `closeNote()` | `void` | Closes the note popover, or the note editor without saving. |
 | `openAdvancedFilter()` / `closeAdvancedFilter()` | `void` | Opens the advanced filter builder; closes it without applying what it shows. See [Advanced filter](#advanced-filter). |
+| `createChart(chart?)`, `updateChart(id, changes)`, `removeChart(id)`, `getChartData(id)`, `exportChart(id, options?)`, `focusChart(id)` | see [Charts](#charts) | Add, change and remove a chart; read the numbers it draws; get it as an SVG or PNG file; move focus to its plot. |
 
 ## Columns
 
@@ -1217,6 +1221,7 @@ The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row
   // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
   // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
   // sideBar: { open: 'columns' }                               only while the side bar shows another panel than `grid.sideBar` says
+  // charts: [{ id: 'chart-1', type: 'column', category: 'region', series: ['sales'] }]   only while the grid has charts
 }
 ```
 
@@ -1704,6 +1709,7 @@ The default menu has these items. An item that can never apply to the cell is le
 | `groupByColumn` | Group by this column / Ungroup | Groupable columns. |
 | `pin` | Pin column ▸ `pinLeft`, `pinRight`, `unpin` | |
 | `hideColumn`, `autoSizeColumn` | Hide column / Auto-size this column | Hiding needs another visible column. |
+| `chart` | Chart ▸ `chartColumn`, `chartBar`, `chartLine`, `chartArea`, `chartPie`, `chartDonut`, `chartScatter` | Only while [`charting`](#charts) is on (otherwise left out), on a cell that shows a value. Adds a chart of that type from the selected range, or from the pivot on display; the same as `createChart({ type })`, with `source: 'user'` in the event. |
 | `export` | Export ▸ `exportCsv`, `exportXlsx` | The selected range when there is one of more than one cell, otherwise the current view; the file is downloaded as `export.csv` / `export.xlsx` (message `contextExportFileName`). |
 
 **On other kinds of rows.** The menu only offers what the cell under it can do:
@@ -1878,6 +1884,71 @@ The result is announced ("Filled 12 cells", "Filled 10 cells; 2 skipped because 
 
 Not done: series in text ("Item 1, Item 2"), a custom list series (weekdays), a `fill()` method, and fill by double-clicking the handle.
 
+## Charts
+
+A chart is a few lines of JSON next to the grid's other state. It is drawn as SVG by the grid itself (no chart library), in a panel inside the element, and it follows the rows: filter, sort, edit or replace the data and the chart is computed again.
+
+```js
+grid.charts = [
+  { type: 'column', category: 'region', series: ['sales', 'cost'], stack: 'stacked' },
+  { type: 'line', category: 'month', series: ['sales'], order: 'category', placement: 'side' },
+];
+
+const id = grid.createChart({ type: 'pie' }); // from the selected cells, or from the pivot on display
+grid.updateChart(id, { type: 'donut', title: 'Share of sales' });
+const { categories, series } = await grid.getChartData(id); // the numbers that are drawn
+const file = await grid.exportChart(id, { format: 'png', downloadFileName: 'sales' });
+grid.removeChart(id);
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `id` | Text of at most 64 characters, unique in the grid. | `chart-1`, `chart-2`, … |
+| `type` | `'column'`, `'bar'` (horizontal), `'line'`, `'area'`, `'pie'`, `'donut'`, `'scatter'` | `'column'` |
+| `source` | `'range'`: rows of the data. `'pivot'`: the [pivot](#pivot) on display. | `'range'` |
+| `rows` | `{ start, end }`: the rows at these positions of the current view (as a [cell range](#cell-ranges) names them), or `null` for every row that passes the filters. | `null` |
+| `category` | Id of the column whose values are the categories: text, date, boolean or number. For `scatter`: the number or date column of the x axis. `''`: every row is a point of its own, named by its position. | `''` |
+| `series` | Ids of number columns, at most 50; each is one series. (`aggregate: 'count'` takes any column.) For a pivot chart: ids of generated columns, or empty for all of them. | `[]` |
+| `aggregate` | How the rows of a category become one value: `'sum'`, `'avg'`, `'min'`, `'max'`, `'count'`; or `'none'` for one point per row. | `'sum'` |
+| `stack` | `'none'` (side by side), `'stacked'`, `'percent'` (stacked to 100%). Columns, bars and areas. | `'none'` |
+| `order` | `'data'` (as the rows are: the order of each category's first row, so sorting the grid orders the chart), `'category'` (by the category's value), `'value'` (largest first, by the first series), `'valueAsc'`. | `'data'` |
+| `maxCategories` | Most categories drawn, 1 to 2,000. | `100` |
+| `title` | Text of at most 200 characters. | made from the columns: "Sales by Region" |
+| `placement` | `'below'` the rows, `'side'` (beside them, at the inline end), `'dialog'` (detached, over the grid). | `'below'` |
+| `legend`, `labels`, `table` | Show the legend (when there is more than one series) / the value next to each mark / the data as a table under the chart. | `true`, `false`, `false` |
+| `patterns` | Fill every series with a pattern as well as a colour. | `false` |
+| `hiddenSeries` | Ids of series that are switched off (the legend does this). | `[]` |
+| `live` | `false` freezes the chart: it keeps its numbers until `live` is `true` again. | `true` |
+
+Reading `grid.charts` gives the validated list with only the keys that differ from their defaults. It is part of [`view`](#view-state) (`view.charts`, left out while there is no chart), so a saved view restores its charts. A grid keeps at most 8 charts. Every change fires `ae-grid-chart-change` and `ae-grid-view-change` with `reason: 'charts'`; `ae-grid-chart-render` fires each time a chart has been computed and drawn.
+
+**What is charted.** A `'range'` chart groups rows by the value of `category` and reduces each series column with `aggregate`; empty cells are skipped, a category whose cells are all empty has no mark. The rows are those that pass the column filters, the quick filter, the advanced filter and the row filter; rows inside collapsed groups count. With `rows`, only the data rows at those positions of the view are read (group rows in between are skipped), so the chart shows other rows when the order changes: that is what "the selected range" means in a grid whose rows can be sorted. `createChart()` without `series` reads the selected [cell ranges](#cell-ranges): their rows, the first column that is not a number column as `category`, their number columns as `series` (a range over every row is stored as `rows: null`); without a range it takes every row and the visible columns. It returns the id, or `null` when there is no number column to chart or the grid has 8 charts already.
+
+Sums, averages, minima, maxima and counts are the exact [aggregates](#aggregates) the grid computes for groups; a chart of 1,000,000 rows is aggregated in the Worker (from 50,000 rows) and does not block the page. Categories are cut to `maxCategories` after ordering (so `order: 'value'` with `maxCategories: 10` is a top ten) and series times categories to 5,000 marks; a `scatter` chart of more rows than that shows evenly spaced ones, and charts with `aggregate: 'none'` the first rows. Whatever is cut is said under the chart ("Showing 100 of 100000 categories"), announced, and reported by `getChartData()` (`truncated`, `totalCategories`).
+
+**Pivot.** While a pivot is on display `createChart()` makes a `source: 'pivot'` chart: one category per pivot row that shows no children (the groups while they are collapsed, the leaves when expanded, named `North / Fig`), one series per generated value column (row totals are left out unless `series` names them), the values read from the pivot's cells. It follows the pivot as it changes; when the grid leaves pivot mode the chart says that it has nothing to show. A `'range'` chart keeps charting the rows of the data while a pivot is shown; its `rows` are then ignored, because positions among pivot rows name no rows of the data. Single rows are not on display then, so such a chart needs a `category`, and one with `aggregate: 'none'` or of type `scatter` draws sums per category for that time.
+
+**Numbers a chart cannot draw.** `NaN` is an empty cell. Infinite values, values beyond ±1e300 and sums that overflow are left out and counted in a note. A pie or donut draws only values above zero and says how many categories it left out; when nothing is above zero it says so instead of drawing. It shows the first visible series, and folds what is beyond 12 slices into one slice named "Other (n)". Axis ticks are round numbers that cover every drawn value, zero included for bars, columns and areas.
+
+**The panel.** Every chart has a title, tools (type, stacking, settings, table, SVG and PNG download, placement, remove), the plot, a legend whose entries switch series off and on, notes, and optionally the table. The settings form changes title, category, series, aggregate, order and the number of categories. `charting` (attribute `charting`) adds a **Chart** submenu to the [cell context menu](#cell-context-menu) that charts the selected range, or the pivot, in the chosen type. Charts below the rows share `--ae-grid-chart-height` (18rem, at most 60% of the grid) side by side; charts beside the rows share `--ae-grid-chart-width` (24rem, at most half of the grid) one under another; a detached chart is a non-modal dialog that can be dragged by its header and resized, and Escape docks it again.
+
+**Keyboard and assistive technology.** The plot is one tab stop (`role="application"`, named with the title, the type and the numbers of categories and series). Arrow keys move through the points along the categories (mirrored right to left), ArrowUp and ArrowDown change the series, Home and End go to the first and last point of the series, and Escape leaves the points. Every mark is an image named with its category, series and value ("North, Sales: 1,200"), and the point the keyboard is on shows the tooltip the pointer shows. The table (`table: true`, or the Table button) holds the same numbers as text with row and column headers. The chart panels are cells of the grid's chrome row, as the side bar is: the grid stays one tab stop, and the controls of a chart are tab stops of their own, in front of the grid's active cell in the tab order.
+
+**Colour is not the only cue.** Series colours are eight tokens (`--ae-grid-chart-color-1` to `-8`) with a contrast of at least 3:1 against light and dark surfaces and distinguishable in pairs under the common colour-vision deficiencies; a series keeps its colour when others are hidden. A ninth series repeats the first colour with a pattern. Lines differ by marker shape, and from the fifth series on by dashes. Pie slices are named next to the slice. Under forced colours every series is drawn in the system colours with a pattern of its own (bars, areas, slices, legend) or a dash pattern and marker shape (lines), and `patterns: true` asks for the patterns in any mode.
+
+**Files.** `exportChart(id, { format, downloadFileName, scale })` resolves to a `Blob`: `'svg'` (default) is a standalone drawing with the title and the legend inside it and every colour resolved (no custom properties, scripts, links or fonts to load); `'png'` is that drawing rasterised at `scale` (1 to 4, default 2). With `downloadFileName` the browser also saves it under a sanitised name. Labels are written as text, so nothing in the data can become markup in the file.
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `createChart(chart?)` | `string \| null` | Adds a chart and returns its id; see above for what an omitted `series` means. |
+| `updateChart(id, changes)` | `boolean` | Changes keys of a chart; a key set to `null` returns to its default. The id cannot be changed. `false` for an unknown id and when nothing changed. |
+| `removeChart(id)` | `boolean` | Removes a chart. |
+| `getChartData(id)` | `Promise<AeGridChartData \| null>` | `{ chartId, type, categories, categoryLabel, series: [{ id, label, values, x?, hidden }], rowCount, totalCategories, truncated, partial }` once the chart is computed for the current rows; `values` holds `null` where a category has no value. |
+| `exportChart(id, options?)` | `Promise<Blob \| null>` | The chart as an SVG or PNG file. |
+| `focusChart(id)` | `boolean` | Moves focus to a chart's plot. |
+
+Limits: 8 charts, 50 series, 2,000 categories, 5,000 marks, 12 slices, names of 200 characters. A chart description is validated like every other JSON the grid takes: unknown types and values fall back to the default with a console warning, lists are cut, and nothing in it can run code. With [server-side rows](#server-side-rows) a chart is computed from the rows that are loaded (at most 20,000) and says so (`partial: true`). With [batch editing](#batch-editing) a chart shows committed values, like filters and aggregates. The chart code (about 20 kB gzip) is a set of separate modules that the grid loads when it first has a chart to show; `whenIdle()` waits for it and for charts that are being computed.
+
 ## Cell renderers
 
 `column.cell` says how a column shows its values. It is data: no HTML and no callbacks. A renderer changes what is drawn, never what the cell holds: sorting, filtering, "Filter by this value", copies, exports, a paste and a fill work on the value, and [find](#find-in-grid) on what the widget displays.
@@ -1905,7 +1976,7 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 | `rating` | `max` (1–10, default 5) | Filled and empty stars for the rounded value. | An image named `3 of 5`. |
 | `boolean` | – | ✓ or ✗ for `true`/`false` (also `1`/`0`, `'true'`/`'false'`). | An image named `Yes` / `No`, or the column's `trueText` / `falseText`. |
 | `image` | `srcField` (default: the cell's value), `altField`, `size` (12–96, default 24) | A square image of fixed size. Loaded only from `http:`/`https:` or a `data:image/png|jpeg|gif|webp|avif;base64,…` URL of at most 32,768 characters (no SVG); with `referrerpolicy="no-referrer"`. | The image with `altField`'s value as its text (decorative when there is none). |
-| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'` | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`. |
+| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'`, `'column'`; `points`; `axis`; `tooltip` (see [Sparkline points](#sparkline-points)) | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`; each point is said when the keyboard reaches it. |
 | `button` | `label` (default: the cell's text), `action` (default: the column id; at most 64 characters) | A button. Pressing it fires `ae-grid-cell-action` with `{ rowId, columnId, action }`. | A button. |
 
 - **The value is untouched.** Sorting, filtering, grouping, copy, paste, fill, CSV and XLSX work on the cell's value exactly as for a text column; a copy of a rating is `4`, of a sparkline `3, 5, 4, 8`. Conditional tones, tooltips (of the cell's text), ranges, the fill handle and the pending mark of batch editing apply as usual, and an editable column opens its editor over the widget.
@@ -1913,6 +1984,24 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 - **Keyboard** (the ARIA grid pattern for a cell with one widget): the cell is the stop; Enter on a `link` cell follows the link and on a `button` cell presses the button, and focus stays on the cell. Space presses a button too, also where rows can be selected (the row is then selected from any other cell of it); on a link cell Space selects the row. In an `editable` link or button column Enter still operates the widget, and F2 or a printable key opens the editor.
 - **Performance.** A cell's widget belongs to its cell element and is updated in place when the row is recycled: scrolling a million rows creates no elements. Images are requested as rows scroll in; give the server sensible cache headers.
 - **Bad JSON never fails**: an unknown `kind` or a wrong option is ignored or clamped with one console warning and the cell shows text.
+
+### Sparkline points
+
+```js
+{ id: 'trend', cell: { kind: 'sparkline', points: ['min', 'max'], axis: true } }
+{ id: 'profit', cell: { kind: 'sparkline', variant: 'column' } } // bars from zero, negative ones in another colour
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `variant: 'column'` | Bars that stand on or hang from the line of zero. Bars of negative values are drawn in `--ae-grid-sparkline-negative`, and the axis line is drawn unless `axis` is `false`. (`'bar'` draws every bar in one colour unless `points` marks some.) | – |
+| `points` | Points drawn with a marker: an array of `'first'`, `'last'`, `'min'`, `'max'`, `'negative'`, or `true` for all five. On a line or area a marker is a dot; on bars the bar itself is drawn in the marker colour. `'negative'` uses the negative colour, the others `--ae-grid-sparkline-marker`. Of several lowest or highest values the first is marked. | none |
+| `axis` | Draw the line of zero. When the numbers of a line sparkline do not reach zero, it is drawn at the edge nearest to zero. | `false` (`true` for `'column'`) |
+| `tooltip` | A tooltip for single points. | `true` |
+
+**Tooltip.** Moving the pointer along a sparkline shows the point under it: its position, its value in the grid's locale and what is special about it (`5 of 10: -5 (lowest, negative)`), and marks it on the drawing. With the keyboard, **Alt+ArrowRight** and **Alt+ArrowLeft** on the cell step through the points, **Alt+Home** and **Alt+End** go to the first and last one, and each point is also announced; Escape, any other key, scrolling or a change of the value closes the tooltip. The tooltip is one element for the grid (`part="sparkline-tooltip"`, `role="tooltip"`), placed inside the cell it describes. The sign of a value is never told by colour alone: a negative bar hangs below the axis line, and a negative point lies below it. Under forced colours all bars take the text colour and marked points the system highlight colour.
+
+A sparkline that sets none of these is drawn exactly as before, as one path. An option the grid does not understand is ignored with one console warning.
 
 ### Renderers in code
 
@@ -2419,6 +2508,97 @@ grid.messages = {
 | `formulaNotANumber` | `The result is not a number that can be shown` |
 | `formulaIssuesFound` | `{count} calculated columns cannot be computed` |
 | `formulaIssuesFound#one` | `{count} calculated column cannot be computed` |
+| **Charts** | |
+| `menuChart` | `Chart` |
+| `chartTypeColumn` | `Columns` |
+| `chartTypeBar` | `Bars` |
+| `chartTypeLine` | `Lines` |
+| `chartTypeArea` | `Areas` |
+| `chartTypePie` | `Pie` |
+| `chartTypeDonut` | `Donut` |
+| `chartTypeScatter` | `Scatter` |
+| `chartType` | `Chart type` |
+| `chartStack` | `Stacking` |
+| `chartStackNone` | `Side by side` |
+| `chartStackStacked` | `Stacked` |
+| `chartStackPercent` | `Stacked to 100%` |
+| `chartPlacement` | `Where the chart is shown` |
+| `chartPlaceBelow` | `Below the rows` |
+| `chartPlaceSide` | `Beside the rows` |
+| `chartPlaceDialog` | `In a dialog` |
+| `chartTools` | `Chart tools` |
+| `chartSettings` | `Settings` |
+| `chartTable` | `Table` |
+| `chartDownloadSvg` | `SVG` |
+| `chartDownloadPng` | `PNG` |
+| `chartRemove` | `Remove` |
+| `chartLegend` | `Series` |
+| `chartRole` | `chart` |
+| `chartHint` | `Arrow keys move between points, Up and Down change the series, Home and End go to the first and last point, Escape leaves the points` |
+| `chartPlotLabel` | `{title}. {type}, {categories} categories, {series} series` |
+| `chartPointLabel` | `{category}, {series}: {value}` |
+| `chartSliceLabel` | `{category}: {value}, {share}` |
+| `chartX` | `x` |
+| `chartTableLabel` | `Data of {title}` |
+| `chartCategoryColumn` | `Category` |
+| `chartCategoryNone` | `(one point per row)` |
+| `chartAggNone` | `none (one point per row)` |
+| `chartOrderData` | `As in the rows` |
+| `chartOrderCategory` | `By category` |
+| `chartOrderValue` | `Largest first` |
+| `chartOrderValueAsc` | `Smallest first` |
+| `chartSettingTitle` | `Title` |
+| `chartSettingCategory` | `Categories from` |
+| `chartSettingSeries` | `Series` |
+| `chartSettingAggregate` | `Aggregate` |
+| `chartSettingOrder` | `Order` |
+| `chartSettingMax` | `Most categories` |
+| `chartSettingLegend` | `Legend` |
+| `chartSettingLabels` | `Value labels` |
+| `chartSettingPatterns` | `Patterns` |
+| `chartSettingLive` | `Follow the data` |
+| `chartSeriesAggregate` | `{column} ({aggregate})` |
+| `chartSeriesCount` | `{count} series` |
+| `chartSeriesCount#one` | `{count} series` |
+| `chartTitleBy` | `{series} by {category}` |
+| `chartTitlePivot` | `Pivot` |
+| `chartFileName` | `chart` |
+| `chartBlank` | `(blank)` |
+| `chartOther` | `Other ({count})` |
+| `chartCreated` | `Chart added` |
+| `chartRemoved` | `Chart removed` |
+| `chartSeriesShown` | `{series} shown` |
+| `chartSeriesHidden` | `{series} hidden` |
+| `chartDownloaded` | `{name} downloaded` |
+| `chartDownloadFailed` | `{name} could not be made` |
+| `chartTooMany` | `A grid shows at most {count} charts; remove one first` |
+| `chartNoNumbers` | `Select cells of at least one number column to chart them` |
+| `chartNoSeries` | `No number column to chart` |
+| `chartNeedsCategory` | `Choose a column for the categories` |
+| `chartNoPivot` | `This chart shows a pivot; no pivot is on display` |
+| `chartEmpty` | `No rows to chart` |
+| `chartAllHidden` | `Every series is hidden` |
+| `chartNoValues` | `No values to chart` |
+| `chartPieEmpty` | `A pie needs at least one value above zero` |
+| `chartPieSeries` | `A pie shows one series: {series}` |
+| `chartPieSkipped` | `{count} categories with a zero or negative value are not in the pie` |
+| `chartPieSkipped#one` | `{count} category with a zero or negative value is not in the pie` |
+| `chartNotFinite` | `{count} values are not finite numbers and are not drawn` |
+| `chartNotFinite#one` | `{count} value is not a finite number and is not drawn` |
+| `chartCategoriesCut` | `Showing {shown} of {total} categories` |
+| `chartSeriesCut` | `Showing {shown} of {total} series` |
+| `chartRowsCut` | `Showing the first {shown} of {total} rows` |
+| `chartPointsCut` | `Showing {shown} of {total} rows, evenly spaced` |
+| `chartPartial` | `Only the rows that are loaded are charted` |
+| `chartFrozen` | `The chart does not follow the data` |
+| **Sparkline points** | |
+| `sparkPoint` | `{index} of {count}: {value}` |
+| `sparkPointNoted` | `{index} of {count}: {value} ({notes})` |
+| `sparkFirst` | `first` |
+| `sparkLast` | `last` |
+| `sparkLowest` | `lowest` |
+| `sparkHighest` | `highest` |
+| `sparkNegative` | `negative` |
 
 </details>
 
@@ -2490,6 +2670,8 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Ctrl/⌘+F on a cell or a header cell | Open the [find bar](#find-in-grid). In a cell editor, a popup, the advanced filter bar or the side bar the key is left to the browser. |
 | F3 / Shift+F3 | Next / previous match, while something is being found |
 | Shift+F2 on a data cell | Add or edit the cell's [note](#cell-notes), in every kind of column (F2 without Shift edits the cell). Nothing on a group row, the total row, a pivot cell, a row that is not loaded, a pinned row, or the grid's own columns (row numbers, the checkbox, the detail toggle, where F2 without Shift still moves into the detail). On a header F2 goes to the column's filter with or without Shift. |
+| Alt+ArrowLeft / Alt+ArrowRight, Alt+Home / Alt+End on a sparkline cell | Step through the points of the sparkline and say them (see [Sparkline points](#sparkline-points)); Escape closes the tooltip |
+| Arrow keys, Home, End, Escape in the plot of a chart | Move through the points of the chart (see [Charts](#charts)) |
 
 The range keys are described under [Cell ranges](#cell-ranges); with `cell-selection="none"` the grid leaves Shift+Arrow alone. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
 
@@ -2552,6 +2734,8 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
 | `ae-grid-aggregate-change` | `{ columnId, aggregate, source }` | The user set or removed (`aggregate: null`) a column's aggregate: the Values zone of the side bar's [Columns panel](#columns-panel), or the Aggregate submenu of the column menu. Assigning `aggregates` from code fires `ae-grid-view-change` only. |
 | `ae-grid-formula-issues` | `{ issues }` | The list of calculated columns that cannot be computed changed (also when it became empty). See [Limits and issues](#limits-and-issues). |
+| `ae-grid-chart-change` | `{ chartId, reason, charts, source }` | A chart was added (`reason: 'create'`), changed (`'update'`: also by its own tools and legend), removed (`'remove'`), or `charts` was assigned (`'assign'`, `chartId: null`). `charts` is the list after the change. See [Charts](#charts). |
+| `ae-grid-chart-render` | `{ chartId, type, categories, series, marks, rowCount, totalCategories, truncated }` | A chart was computed and drawn: the numbers of categories, visible series and marks on the drawing, the rows it read, and whether categories or rows were cut. |
 | `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter or Space on its cell (also in an editable column, and where rows can be selected). |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 | `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |
@@ -2566,6 +2750,8 @@ Advanced filter: `ae-grid-filter` also fires when `advancedFilter` or `rowFilter
 Side bar: `ae-grid-view-change` has the additional reason `'side-bar'` (a tool panel was opened or closed). The Values zone of the Columns panel writes `grid.aggregates` (`ae-grid-view-change` with reason `'aggregate'`, and `ae-grid-aggregate-change`); its Pivot zone writes `grid.pivot` (`ae-grid-pivot`).
 
 Calculated columns: `ae-grid-formula-issues` (`{ issues }`) fires when the list of calculated columns that cannot be computed changes; see [Limits and issues](#limits-and-issues).
+
+Charts: `ae-grid-view-change` has the additional reason `'charts'`. Chart events of a nested grid in a [detail](#masterdetail) stop at the detail, like its other events.
 
 ## Rendered DOM
 
@@ -2637,6 +2823,8 @@ Header groups (column groups and pivot keys): `header-group-row`, `header-group-
 Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-positive`, `tone-negative`, `tone-warning`, `tone-info`, `tone-muted` (in addition to `cell`).
 
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
+
+Charts: `chart-dock` (the row or column of docked charts), `chart-dialog` (a detached chart), `chart`, `chart-header`, `chart-title`, `chart-tools`, `chart-settings`, `chart-plot`, `chart-svg`, `chart-mark` (every bar, point and slice), `chart-legend`, `chart-legend-item`, `chart-tooltip`, `chart-note`, `chart-table-wrap`, `chart-table`. Sparklines: `sparkline-tooltip`.
 
 Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
 Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a staged cell, next to `cell`).
@@ -2728,6 +2916,14 @@ Row backgrounds must be opaque, because pinned cells take their background from 
 | `--ae-grid-pinned-row-fg` | Text color of pinned rows |
 | `--ae-grid-pinned-row-font-weight` | Font weight of pinned rows (default 600) |
 | `--ae-grid-pinned-row-border-color` | Line between the pinned rows and the scrolling rows |
+| `--ae-grid-chart-color-1` … `--ae-grid-chart-color-8` | Series colours of [charts](#charts), in order (defaults `#2a78d6`, `#2f8f2f`, `#7d5fe0`, `#d95f0e`, `#c0489a`, `#9a7b00`, `#0a8f7f`, `#d64550`: each at least 3:1 against a light and a dark surface). Keep that contrast when you replace them. |
+| `--ae-grid-chart-bg`, `--ae-grid-chart-fg` | Surface and text colour of chart panels (default: the grid's) |
+| `--ae-grid-chart-axis-color`, `--ae-grid-chart-grid-color` | Axis lines and labels; grid lines |
+| `--ae-grid-chart-height`, `--ae-grid-chart-width` | Height of the charts below the rows (default `18rem`, at most 60% of the grid); width of the charts beside them (default `24rem`, at most 50%) |
+| `--ae-grid-chart-font-size` | Text size of chart panels (default `0.8125rem`) |
+| `--ae-grid-sparkline-negative` | Negative bars and points of a sparkline (default `#d64550`) |
+| `--ae-grid-sparkline-marker` | Marked points of a sparkline and the point of its tooltip (default: the text colour) |
+| `--ae-grid-sparkline-axis` | Axis line of a sparkline |
 
 Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-grid-font-size`.
 
@@ -2747,6 +2943,7 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
+- Charts: a chart of rows grouped by a category is computed where sorting runs (the Worker from 50,000 rows) from the row list of the current view, so it costs one pass over the rows per series and nothing on the main thread beyond handing over a column that was not used before (in slices). Measured on a 4-core development machine with 1,000,000 row objects, a text category with 1,000 values and two series: 0.4 s for the first chart, 0.1 s after an edit or a filter change, 0.25 s after a sort, with no frame later than 17 ms. A chart is computed again when the rows, their order or a value changed, never while scrolling.
 
 What the first sort or the first grouping of a column costs depends on the column, not only on the number of rows: text is ordered by a collator, which runs once per **distinct** string and takes longer for longer strings. At 1,000,000 rows (row objects, Chromium; the time from the assignment until the rows are shown, the work being done in the Worker with no main-thread task of 50 ms), as ranges from what one machine measured to twice that:
 
@@ -2812,6 +3009,10 @@ Combinations that are refused cleanly rather than half done. Each says so (a con
 | Pending values with formulas, filters, sorting, grouping, aggregates and pivot | By design these read committed values until `commitEdits()` (see [Batch editing](#batch-editing)). |
 | `rowFilter` with server-side rows | The grid cannot apply it; requests carry `rowFilter: { mode, count }` for the page to apply. |
 | Moving rows (`rowDrag`) while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote` | The handles are disabled; see [Moving rows](#moving-rows). |
+| [Charts](#charts) with server-side rows | A chart reads the loaded rows only (at most 20,000) and says so (`partial: true`, a note under the chart). Aggregate on the server and chart the result for anything else. |
+| A chart's `rows` while a [pivot](#pivot) is on display | Ignored for that time: a `'range'` chart then charts every row that passes the filters. |
+| Charts with [pending edits](#batch-editing) | A chart shows committed values until `commitEdits()`, like filters and aggregates. |
+| Charts of [pinned rows](#pinned-rows) and of rows inside a [detail](#masterdetail) | Not read: a chart is of the grid's own rows. A nested grid has its own charts. |
 
 ## For maintainers
 
