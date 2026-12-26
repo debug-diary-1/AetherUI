@@ -583,7 +583,9 @@ A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data
 
 ## Cell tooltips
 
-With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. Escape closes the tooltip and nothing else; moving on, scrolling, a press or leaving the grid close it too. The pointer can move onto the tooltip without closing it. Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
+With `tooltip: true` on a column, a cell whose text does not fit shows the whole text in a tooltip (`role="tooltip"`, `part="tooltip"`) half a second after the pointer rests on it **or the cell gets keyboard focus**; the cell refers to it with `aria-describedby`. Escape closes the tooltip and nothing else, also while the focus is somewhere else on the page (a tooltip that came with the pointer can be dismissed without moving the pointer; the key is not taken from the page); moving on, scrolling, a press or leaving the grid close it too. The pointer can move onto the tooltip without closing it. Cells whose text fits have no tooltip, and touch has none (a long press selects, see [Touch](#touch)). The text is at most 1,000 characters and is set as text.
+
+**Headers.** A column header or the header of a [column group](#column-groups) (or of a pivot key) whose text is cut off shows it whole in the same tooltip, on hover and on keyboard focus, without any setting. The header is named by its whole text for assistive technology already (`aria-label`), so the tooltip is not referred to with `aria-describedby`.
 
 ## Grouping and aggregation
 

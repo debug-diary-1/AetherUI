@@ -153,3 +153,165 @@ describe('ae-grid evaluation fixes: the row drag handles follow the rule for mov
     await expect(grid).to.be.accessible();
   });
 });
+
+describe('ae-grid evaluation fixes: tooltips', () => {
+  const longHeader = 'Quarterly revenue after returns and discounts';
+  const longGroup = 'Everything that was measured in the last fiscal year';
+  const headColumns: AeGridColumn[] = [
+    { id: 'short', header: 'Short', width: 160 },
+    { id: 'cut', header: longHeader, width: 90, type: 'number' },
+    { id: 'other', header: 'Other', width: 90, tooltip: true },
+  ];
+  const headData = Array.from({ length: 12 }, (_, i) => ({
+    short: `s${i}`,
+    cut: i,
+    other: `a long text that does not fit into the cell at all, number ${i}`,
+  }));
+  const tooltip = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[role="tooltip"]');
+  /** Text of the tooltip on display, or null: a primitive, so a failed comparison prints. */
+  const tipText = (grid: AeGrid) => tooltip(grid)?.textContent ?? null;
+  const over = (target: Element, related: Element | null, type: string) =>
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        composed: true,
+        pointerType: 'mouse',
+        relatedTarget: related,
+      }),
+    );
+
+  it('shows the whole text of a header that is cut off, on hover and on focus', async () => {
+    const grid = await mount({ columns: headColumns, data: headData });
+    await grid.whenIdle();
+    const cut = grid.getCellElement(-1, 'cut') as HTMLElement;
+    const label = cut.querySelector('[part="header-label"]') as HTMLElement;
+    expect(label.scrollWidth).to.be.greaterThan(label.clientWidth);
+
+    over(label, null, 'pointerover');
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    await wait(650);
+    const tip = tooltip(grid) as HTMLElement;
+    expect(tip.textContent).to.equal(longHeader);
+    expect(tip.getAttribute('part')).to.equal('tooltip');
+    // Drawn whole, next to the header, inside the window.
+    const box = tip.getBoundingClientRect();
+    expect(box.width).to.be.greaterThan(cut.getBoundingClientRect().width);
+    expect(tip.scrollWidth).to.be.at.most(tip.clientWidth + 1);
+    expect(box.left).to.be.at.least(0);
+    expect(box.right).to.be.at.most(window.innerWidth);
+    expect(box.top).to.be.at.least(cut.getBoundingClientRect().bottom);
+    // The header is named already: the tooltip is not read a second time.
+    expect(cut.getAttribute('aria-label')).to.equal(longHeader);
+    expect(cut.hasAttribute('aria-describedby')).to.equal(false);
+    await expect(grid).to.be.accessible();
+    over(cut, grid.getCellElement(-1, 'short'), 'pointerout');
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+
+    // A header that fits has none.
+    over(grid.getCellElement(-1, 'short') as HTMLElement, null, 'pointerover');
+    await wait(650);
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+
+    // On keyboard focus, and Escape takes it away without doing anything else.
+    grid.focusCell(-1, 'cut');
+    await wait(650);
+    expect(tipText(grid)).to.equal(longHeader);
+    press(grid, 'Escape');
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    expect(grid.activeCell).to.deep.include({ rowIndex: -1, columnId: 'cut' });
+    // Moving on closes it too.
+    grid.focusCell(-1, 'cut');
+    press(grid, 'ArrowLeft');
+    await wait(100);
+    press(grid, 'ArrowRight');
+    await wait(650);
+    expect(tipText(grid)).to.equal(longHeader);
+    press(grid, 'ArrowLeft');
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    // A sort by a click on the header does not leave one behind.
+    over(label, null, 'pointerover');
+    await wait(650);
+    cut.click();
+    await grid.whenIdle();
+    await wait(30);
+    const left = tooltip(grid);
+    expect(left === null || left.textContent === longHeader).to.equal(true);
+    expect(root(grid).querySelectorAll('[role="tooltip"]').length).to.be.at.most(1);
+  });
+
+  it('shows the whole text of a column group header that is cut off', async () => {
+    const grid = await mount({
+      columns: headColumns,
+      data: headData,
+      columnGroups: [{ id: 'g', header: longGroup, children: ['cut'] }],
+    });
+    await grid.whenIdle();
+    const group = root(grid).querySelector('[part="header-group-cell"]') as HTMLElement;
+    const label = group.querySelector('[part="header-group-label"]') as HTMLElement;
+    expect(label.scrollWidth).to.be.greaterThan(label.clientWidth);
+    over(label, null, 'pointerover');
+    await wait(650);
+    expect(tipText(grid)).to.equal(longGroup);
+    over(group, grid.getCellElement(0, 'short'), 'pointerout');
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    // By keyboard: up from the column header.
+    grid.focusCell(-1, 'cut');
+    press(grid, 'ArrowUp');
+    await wait(650);
+    expect(root(grid).activeElement === group).to.equal(true);
+    expect(tipText(grid)).to.equal(longGroup);
+    await expect(grid).to.be.accessible();
+    group.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+    );
+    expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    expect(root(grid).activeElement === group).to.equal(true);
+  });
+
+  it('closes a tooltip on Escape while the focus is outside the grid', async () => {
+    const outside = document.createElement('button');
+    outside.textContent = 'Outside';
+    document.body.append(outside);
+    try {
+      const grid = await mount({ columns: headColumns, data: headData });
+      await grid.whenIdle();
+      outside.focus();
+      // A cell of the body.
+      const cell = grid.getCellElement(2, 'other') as HTMLElement;
+      over(cell, null, 'pointerover');
+      await wait(650);
+      expect(tipText(grid)).to.equal(headData[2].other);
+      expect(document.activeElement === outside).to.equal(true);
+      const escape = () =>
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        });
+      const first = escape();
+      outside.dispatchEvent(first);
+      expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+      // The key is not taken from the page.
+      expect(first.defaultPrevented).to.equal(false);
+      // A header.
+      over(grid.getCellElement(-1, 'cut') as HTMLElement, null, 'pointerover');
+      await wait(650);
+      expect(tipText(grid)).to.equal(longHeader);
+      document.body.dispatchEvent(escape());
+      expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+      // Other keys leave it.
+      over(cell, null, 'pointerover');
+      await wait(650);
+      outside.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', bubbles: true, composed: true }),
+      );
+      expect(tooltip(grid) === null, 'no tooltip').to.equal(false);
+      grid.remove();
+      // Nothing listens after the grid is gone.
+      outside.dispatchEvent(escape());
+    } finally {
+      outside.remove();
+    }
+  });
+});
