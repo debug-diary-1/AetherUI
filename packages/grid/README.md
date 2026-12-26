@@ -2260,7 +2260,7 @@ The default menu has these items. An item that can never apply to the cell is le
 | `expand`, `collapse` | Expand / Collapse | A group row, or a tree row with children. |
 | `expandAll`, `collapseAll` | Expand all / Collapse all | A grouped grid or tree data. |
 | `sort` | Sort ▸ `sortAscending`, `sortDescending`, `clearSort` | Sortable columns. |
-| `filterByValue` | Filter by this value | Data cells of filterable columns: sets the column's filter to the cell's value (text equals with case, number or date equals, a set for booleans, `blank` for an empty cell). The value is the stored one: in a [renderer](#cell-renderers) column the value behind the widget, in a [calculated column](#calculated-columns) the result, and for a cell with a [pending](#batch-editing) edit the committed value, since filters run on committed values. |
+| `filterByValue` | Filter by this value | Data cells of filterable columns: sets the column's filter to the cell's value (text equals with case, number or date equals, a set for booleans, `blank` for an empty cell). A boolean column is read as its filters read it: `true`, `1` and `'true'` filter for `true`; `false`, `0` and `'false'` for `false`; anything else is an empty cell (`null`). The value is the stored one: in a [renderer](#cell-renderers) column the value behind the widget, in a [calculated column](#calculated-columns) the result, and for a cell with a [pending](#batch-editing) edit the committed value, since filters run on committed values. |
 | `clearColumnFilter` | Clear this column's filter | The column has a filter. |
 | `groupByColumn` | Group by this column / Ungroup | Groupable columns. |
 | `pin` | Pin column ▸ `pinLeft`, `pinRight`, `unpin` | |

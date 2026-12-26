@@ -88,6 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ae-datatable` renders every row when `paginated` is off. It used to show only the first 10 rows with no page controls to reach the rest.
 - `ae-datatable` honours `page-size` when it is set before `data`, and keeps it when `data` is re-assigned instead of returning to 10.
 - The `ae-datatable` page footer follows filtering and page size changes instead of showing the counts from the last data assignment.
+- `ae-grid`: "Filter by this value" on a cell of a boolean column that holds `1` or `0` filters for what the cell shows. It read only `true` and `'true'` as yes, so a cell holding `1` set the filter to `false` and hid its own row.
 
 ## [0.4.1] - 2026-12-17
 
