@@ -226,11 +226,32 @@ export interface AeGridGroupInfo {
   aggregates: Record<string, AeGridAggregateValue>;
 }
 
+/** Tree data: each row names its parent row. */
+export interface AeGridTree {
+  /** Field holding the id (`rowId` value, or the index without `rowId`) of the row's parent. */
+  parentField: string;
+}
+
+/** Where a data row is in the tree, as reported by `getRow()` while `tree` is set. */
+export interface AeGridTreeInfo {
+  /** Zero-based depth: 0 for rows without a parent. */
+  level: number;
+  /** Direct children after filtering. */
+  childCount: number;
+  /** All rows below this one after filtering. */
+  descendantCount: number;
+  expanded: boolean;
+  /** Id of the parent row, or `null` for a root. */
+  parentId: AeGridRowId | null;
+}
+
 /** What `getRow()` returns for a data row. */
 export interface AeGridDataRowInfo {
   kind?: undefined;
   rowId: AeGridRowId;
   data: Record<string, unknown> | null;
+  /** Present while `tree` is set. */
+  tree?: AeGridTreeInfo;
 }
 
 /** What `getRow()` returns for a group row. */

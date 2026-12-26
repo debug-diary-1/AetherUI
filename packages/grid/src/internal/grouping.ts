@@ -6,6 +6,10 @@
  * that happens afterwards on the main thread: which groups are open, the flattened view that
  * follows from it, painting group rows, and the keyboard and pointer handling of the APG treegrid
  * pattern. Opening or closing a group never runs the pipeline again.
+ *
+ * Tree data (rows that name their parent row) uses the same machinery: the pipeline's tree stage
+ * returns the rows in pre-order with the same node arrays, and here every node is a data row
+ * instead of a group row.
  */
 import type {
   AeGridAggregateValue,
@@ -16,6 +20,8 @@ import type {
   AeGridGroupItem,
   AeGridGroupKey,
   AeGridRowInfo,
+  AeGridTree,
+  AeGridTreeInfo,
 } from '../types.js';
 import { announce } from './announce.js';
 import type {
@@ -44,6 +50,8 @@ const MAX_KEY_TEXT = 500;
 /** Narrowest the label of a group row gets when aggregates follow it. */
 const MIN_LEAD_WIDTH = 160;
 const NONE = 0xffffffff;
+/** CSS pixels in front of a tree cell's text that take a press as "toggle". */
+const TREE_TOGGLE_WIDTH = 26;
 const FN_LABEL: Record<string, string> = {
   sum: 'sum',
   avg: 'average',
@@ -75,6 +83,11 @@ export interface GroupingLayer extends GridLayer {
   setGroupExpanded(path: unknown, expanded: boolean, source: AeGridChangeSource): void;
   /** Description of a group or total row, or null for any other row. */
   describeRow(rowIndex: number, formatter: ValueFormatter): AeGridRowInfo | null;
+  /** Tree data: the validated setting, or null. */
+  readonly tree: AeGridTree | null;
+  setTree(input: unknown): void;
+  /** Tree data: where the data row at a display index is in the tree, or null when rows are not a tree. */
+  treeInfo(rowIndex: number): AeGridTreeInfo | null;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -204,6 +217,7 @@ export function groupingLayer(): GroupingLayer {
   /** Column ids of the levels the remembered groups belong to. */
   let signature: string | undefined;
   let grandTotal = false;
+  let tree: AeGridTree | null = null;
   let defaultExpanded = false;
   /** Groups whose state is the opposite of the default, by path token, oldest first. */
   const toggled = new Map<string, AeGridGroupKey[]>();
@@ -237,6 +251,9 @@ export function groupingLayer(): GroupingLayer {
   const painted = new WeakMap<HTMLElement, string>();
   const applied = new WeakMap<Element, string>();
   const decorated = new Set<HTMLElement>();
+  /** Cells that carry the indentation and toggle of a tree row. */
+  const treeCells = new Set<HTMLElement>();
+  let swallowClick = false;
   let integers: Intl.NumberFormat | null = null;
   let integersLocale = '\u0000';
 
@@ -281,11 +298,14 @@ export function groupingLayer(): GroupingLayer {
   }
 
   function keyOf(d: GroupData, node: number): AeGridGroupKey {
+    // A tree row is identified by its row id.
+    if (d.tree) return d.source.rowId(rowAt(d, node));
     const col = levelCol(d, node);
     return groupKey(d.source.value(rowAt(d, d.start[node]), col), col);
   }
 
   function pathOf(d: GroupData, node: number): AeGridGroupKey[] {
+    if (d.tree) return [keyOf(d, node)];
     const path: AeGridGroupKey[] = [];
     for (let g = node; g >= 0; g = d.parent[g]) path.unshift(keyOf(d, g));
     return path;
@@ -293,6 +313,11 @@ export function groupingLayer(): GroupingLayer {
 
   /** The node with this key path, or -1. Walks the siblings of each level once. */
   function findNode(d: GroupData, path: readonly AeGridGroupKey[]): number {
+    if (d.tree) {
+      const id = path[0];
+      if (path.length !== 1 || (typeof id !== 'string' && typeof id !== 'number')) return -1;
+      return positionOf(d, d.source.indexOfId(id));
+    }
     if (path.length > d.depth) return -1;
     let from = 0;
     let to = d.nodeCount;
@@ -319,6 +344,13 @@ export function groupingLayer(): GroupingLayer {
     open = new Uint8Array(d.nodeCount);
     if (defaultExpanded) open.fill(1);
     if (toggled.size === 0 || d.nodeCount === 0) return;
+    if (d.tree) {
+      for (const path of toggled.values()) {
+        const node = findNode(d, path);
+        if (node >= 0) open[node] = defaultExpanded ? 0 : 1;
+      }
+      return;
+    }
     const root: Trie = { hit: false, next: new Map() };
     for (const path of toggled.values()) {
       if (path.length > d.depth) continue;
@@ -355,7 +387,8 @@ export function groupingLayer(): GroupingLayer {
     }
     if (viewTop.length !== G) viewTop = new Int32Array(G);
     viewTop.fill(-1);
-    const innermost = d.depth - 1;
+    // In a tree every node is one row and none has rows of its own.
+    const innermost = d.tree ? -1 : d.depth - 1;
     let rows = 0;
     let segments = 0;
     for (let g = 0; g < G;) {
@@ -371,7 +404,8 @@ export function groupingLayer(): GroupingLayer {
     }
     segCount = segments;
     dataEnd = d.depth === 0 ? d.rowCount : rows;
-    showTotal = grandTotal;
+    // A tree has no aggregates to total.
+    showTotal = grandTotal && !d.tree;
     cursor = 0;
   }
 
@@ -424,6 +458,7 @@ export function groupingLayer(): GroupingLayer {
   }
 
   function positionOf(d: GroupData, source: number): number {
+    if (!(source >= 0)) return -1;
     if (!d.index) return source < d.rowCount ? source : -1;
     if (!positions) {
       positions = new Uint32Array(d.source.rowCount).fill(NONE);
@@ -439,12 +474,13 @@ export function groupingLayer(): GroupingLayer {
       groups: d,
       kindAt(i) {
         if (showTotal && i === dataEnd) return ROW_TOTAL;
-        if (d.depth === 0) return ROW_DATA;
+        if (d.depth === 0 || d.tree) return ROW_DATA;
         return locate(i) && locOffset === 0 ? ROW_GROUP : ROW_DATA;
       },
       sourceAt(i) {
         if (!(i >= 0) || i >= dataEnd) return -1;
         if (d.depth === 0) return rowAt(d, i);
+        if (d.tree) return locate(i) ? rowAt(d, locNode) : -1;
         if (!locate(i) || locOffset === 0) return -1;
         return rowAt(d, d.start[locNode] + locOffset - 1);
       },
@@ -452,13 +488,14 @@ export function groupingLayer(): GroupingLayer {
         if (!(source >= 0)) return -1;
         const p = positionOf(d, source);
         if (p < 0 || d.depth === 0) return p;
+        if (d.tree) return viewTop[p];
         const leaf = leafAt(d, p);
         const top = viewTop[leaf];
         return top < 0 || !open[leaf] ? -1 : top + 1 + p - d.start[leaf];
       },
       payloadAt(i) {
         if (showTotal && i === dataEnd) return { type: 'total', count: d.rowCount };
-        if (d.depth === 0 || !locate(i) || locOffset !== 0) return undefined;
+        if (d.depth === 0 || d.tree || !locate(i) || locOffset !== 0) return undefined;
         return {
           type: 'group',
           node: locNode,
@@ -582,6 +619,7 @@ export function groupingLayer(): GroupingLayer {
   function setNode(node: number, expanded: boolean, source: AeGridChangeSource): void {
     const d = live();
     if (!d || node < 0 || node >= d.nodeCount || (open[node] === 1) === expanded) return;
+    if (d.tree && d.childCount[node] === 0) return;
     open[node] = expanded ? 1 : 0;
     remember(pathOf(d, node), expanded);
     changed(node, expanded, source);
@@ -669,6 +707,11 @@ export function groupingLayer(): GroupingLayer {
    * Give the rendered rows their treegrid attributes. Row elements are recycled between kinds, so
    * this runs after every paint over the (bounded) rendered rows and writes only what changed.
    */
+  /** The column whose cells show a tree row's indentation and toggle: the first data column. */
+  function treeColumnId(): string | undefined {
+    return host?.layout.cols.find((laid) => !laid.col.special)?.col.id;
+  }
+
   function decorate(): void {
     const h = host;
     if (!h) return;
@@ -678,57 +721,79 @@ export function groupingLayer(): GroupingLayer {
     if ((role === 'grid' || role === 'treegrid') && role !== wanted) {
       h.element.setAttribute('role', wanted);
     }
+    const treeColumn = d && d.tree ? treeColumnId() : undefined;
+    const treeSeen = new Set<HTMLElement>();
     if (!d) {
       for (const row of decorated) undecorate(row);
       decorated.clear();
-      return;
-    }
-    const view = h.view;
-    for (const child of h.body.children) {
-      if (child.getAttribute('role') !== 'row') continue;
-      const row = child as HTMLElement;
-      const i = Number(row.getAttribute('aria-rowindex')) - 2;
-      let signature = 'data';
-      let kind = ROW_DATA;
-      if (showTotal && i === dataEnd) {
-        kind = ROW_TOTAL;
-        signature = 'total';
-      } else if (d.depth > 0 && i < view.rowCount && locate(i)) {
-        const g = locNode;
-        if (locOffset === 0) {
-          kind = ROW_GROUP;
+    } else {
+      const view = h.view;
+      for (const child of h.body.children) {
+        if (child.getAttribute('role') !== 'row') continue;
+        const row = child as HTMLElement;
+        const i = Number(row.getAttribute('aria-rowindex')) - 2;
+        let signature = 'data';
+        let kind = ROW_DATA;
+        if (showTotal && i === dataEnd) {
+          kind = ROW_TOTAL;
+          signature = 'total';
+        } else if (d.depth > 0 && i < view.rowCount && locate(i)) {
+          const g = locNode;
           const set = d.parent[g] < 0 ? d.topCount : d.childCount[d.parent[g]];
-          signature = `group|${d.level[g]}|${d.pos[g]}|${set}|${open[g]}`;
-        } else {
-          signature = `data|${d.depth}|${locOffset}|${d.count[g]}`;
+          if (d.tree) {
+            const state = d.childCount[g] === 0 ? 'leaf' : open[g] ? '1' : '0';
+            signature = `tree|${d.level[g]}|${d.pos[g]}|${set}|${state}`;
+            // The renderer resets a cell's classes whenever it lays it out, so the tree cell is
+            // checked on every paint rather than remembered.
+            const cell = treeColumn === undefined ? null : h.cellElement(i, treeColumn);
+            if (cell) {
+              const value = state === 'leaf' ? 'leaf' : state === '1' ? 'open' : 'closed';
+              if (!cell.classList.contains('tree-cell')) cell.classList.add('tree-cell');
+              if (cell.getAttribute('data-tree') !== value) cell.setAttribute('data-tree', value);
+              treeSeen.add(cell);
+            }
+          } else if (locOffset === 0) {
+            kind = ROW_GROUP;
+            signature = `group|${d.level[g]}|${d.pos[g]}|${set}|${open[g]}`;
+          } else {
+            signature = `data|${d.depth}|${locOffset}|${d.count[g]}`;
+          }
         }
-      }
-      if (applied.get(row) === signature) continue;
-      applied.set(row, signature);
-      decorated.add(row);
-      const parts = signature.split('|');
-      row.classList.toggle('group-row', kind === ROW_GROUP);
-      row.classList.toggle('total-row', kind === ROW_TOTAL);
-      row.setAttribute(
-        'part',
-        kind === ROW_GROUP ? 'row group-row' : kind === ROW_TOTAL ? 'row total-row' : 'row',
-      );
-      if (parts.length < 4) {
-        for (const name of ROW_ATTRIBUTES) row.removeAttribute(name);
-        row.style.removeProperty('--_level');
-        continue;
-      }
-      row.setAttribute('aria-level', String(Number(parts[1]) + 1));
-      row.setAttribute('aria-posinset', parts[2]);
-      row.setAttribute('aria-setsize', parts[3]);
-      if (kind === ROW_GROUP) {
-        row.setAttribute('aria-expanded', parts[4] === '1' ? 'true' : 'false');
-        row.style.setProperty('--_level', parts[1]);
-      } else {
-        row.removeAttribute('aria-expanded');
-        row.style.removeProperty('--_level');
+        if (applied.get(row) === signature) continue;
+        applied.set(row, signature);
+        decorated.add(row);
+        const parts = signature.split('|');
+        row.classList.toggle('group-row', kind === ROW_GROUP);
+        row.classList.toggle('total-row', kind === ROW_TOTAL);
+        row.setAttribute(
+          'part',
+          kind === ROW_GROUP ? 'row group-row' : kind === ROW_TOTAL ? 'row total-row' : 'row',
+        );
+        if (parts.length < 4) {
+          for (const name of ROW_ATTRIBUTES) row.removeAttribute(name);
+          row.style.removeProperty('--_level');
+          continue;
+        }
+        row.setAttribute('aria-level', String(Number(parts[1]) + 1));
+        row.setAttribute('aria-posinset', parts[2]);
+        row.setAttribute('aria-setsize', parts[3]);
+        if (parts[4] === '1' || parts[4] === '0') {
+          row.setAttribute('aria-expanded', parts[4] === '1' ? 'true' : 'false');
+        } else {
+          row.removeAttribute('aria-expanded');
+        }
+        if (parts[0] === 'data') row.style.removeProperty('--_level');
+        else row.style.setProperty('--_level', parts[1]);
       }
     }
+    // Cells that are no longer the tree cell of a rendered tree row lose their marks.
+    for (const cell of treeCells) {
+      if (treeSeen.has(cell)) continue;
+      cell.classList.remove('tree-cell');
+      cell.removeAttribute('data-tree');
+      treeCells.delete(cell);
+    }
+    for (const cell of treeSeen) treeCells.add(cell);
   }
 
   /** Report a change of the applied grouping once it is on screen. */
@@ -774,7 +839,7 @@ export function groupingLayer(): GroupingLayer {
   const onDoubleClick = (event: MouseEvent): void => {
     const i = rowIndexOf(event);
     const d = live();
-    if (!d || d.depth === 0 || onToggle(event) || !locate(i) || locOffset !== 0) return;
+    if (!d || d.depth === 0 || d.tree || onToggle(event) || !locate(i) || locOffset !== 0) return;
     setNode(locNode, open[locNode] === 0, 'user');
   };
 
@@ -786,6 +851,16 @@ export function groupingLayer(): GroupingLayer {
       h.setRowPainter(ROW_GROUP, { paint });
       h.setRowPainter(ROW_TOTAL, { paint });
       h.body.addEventListener('dblclick', onDoubleClick);
+      // The click that ends a press on a tree toggle must not select the row.
+      h.body.addEventListener(
+        'click',
+        (event) => {
+          if (!swallowClick) return;
+          swallowClick = false;
+          event.stopPropagation();
+        },
+        true,
+      );
     },
 
     extendQuery(query: PipelineQuery, columns: ColumnLookup) {
@@ -797,6 +872,11 @@ export function groupingLayer(): GroupingLayer {
         if (signature !== undefined && signature !== next) toggled.clear();
       }
       signature = next;
+      if (tree) {
+        if (cols.length > 0) warn('group is ignored while tree is set');
+        query.tree = { parentField: tree.parentField };
+        return;
+      }
       if (cols.length === 0 && !grandTotal) return;
       const aggregates: AggregateSpec[] = [];
       for (const col of columns.all) {
@@ -820,7 +900,7 @@ export function groupingLayer(): GroupingLayer {
     },
 
     shapesRows(columns) {
-      return grandTotal || resolve(columns).cols.length > 0;
+      return tree !== null || grandTotal || resolve(columns).cols.length > 0;
     },
 
     transformView(view) {
@@ -842,14 +922,12 @@ export function groupingLayer(): GroupingLayer {
     viewState(columns) {
       const { items } = resolve(columns);
       const state: Record<string, unknown> = {};
-      if (items.length > 0) {
-        state.group = items.map((item) => ({ ...item }));
-        if (defaultExpanded || toggled.size > 0) {
-          state.expansion = {
-            default: defaultExpanded ? 'expanded' : 'collapsed',
-            toggled: [...toggled.values()].map((path) => path.slice()),
-          };
-        }
+      if (items.length > 0) state.group = items.map((item) => ({ ...item }));
+      if ((items.length > 0 || tree) && (defaultExpanded || toggled.size > 0)) {
+        state.expansion = {
+          default: defaultExpanded ? 'expanded' : 'collapsed',
+          toggled: [...toggled.values()].map((path) => path.slice()),
+        };
       }
       if (grandTotal) state.grandTotal = true;
       return state;
@@ -889,7 +967,7 @@ export function groupingLayer(): GroupingLayer {
       } else if (expansion !== undefined && expansion !== null) {
         warn('view.expansion must be an object and was ignored');
       }
-      return was || groupInput !== undefined || grandTotal;
+      return was || groupInput !== undefined || grandTotal || tree !== null;
     },
 
     keydown(event, active: CellRef | null) {
@@ -903,6 +981,30 @@ export function groupingLayer(): GroupingLayer {
       const rtl = getComputedStyle(h.element).direction === 'rtl';
       const forward = event.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
       const backward = event.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+      if (d.tree) {
+        // A tree row has cells: its toggle lives in the tree cell, the other cells navigate.
+        if (colId !== treeColumnId()) return false;
+        const parentNode = d.childCount[node] > 0;
+        if (event.key === 'Enter' || event.key === ' ') {
+          const selects = (h.element as { selectionMode?: string }).selectionMode !== 'none';
+          if (!parentNode || (event.key === ' ' && selects)) return false;
+          setNode(node, open[node] === 0, 'user');
+          return true;
+        }
+        if (forward && parentNode && !open[node]) {
+          setNode(node, true, 'user');
+          return true;
+        }
+        if (backward && parentNode && open[node]) {
+          setNode(node, false, 'user');
+          return true;
+        }
+        if (backward && active.col.index === 0 && d.parent[node] >= 0) {
+          h.setActive(viewTop[d.parent[node]], colId, true);
+          return true;
+        }
+        return false;
+      }
       if (locOffset > 0) {
         // A data row: from its first cell, the backward arrow goes up to the row's group.
         if (!backward || active.col.index !== 0) return false;
@@ -929,6 +1031,29 @@ export function groupingLayer(): GroupingLayer {
     pointerdown(event, hit) {
       const d = live();
       const h = host;
+      swallowClick = false;
+      if (d && h && d.tree) {
+        // A press on the toggle in front of a tree cell's text.
+        if (!hit || hit.row < 0 || event.button !== 0 || hit.col.col.id !== treeColumnId()) {
+          return false;
+        }
+        const cell = h.cellElement(hit.row, hit.col.col.id);
+        if (!cell || !locate(hit.row) || d.childCount[locNode] === 0) return false;
+        const node = locNode;
+        const box = cell.getBoundingClientRect();
+        const style = getComputedStyle(cell);
+        const padding = parseFloat(style.paddingInlineStart) || 0;
+        const offset =
+          style.direction === 'rtl' ? box.right - event.clientX : event.clientX - box.left;
+        if (offset > padding || offset < padding - TREE_TOGGLE_WIDTH) return false;
+        h.setActive(hit.row, hit.col.col.id, true);
+        swallowClick = true;
+        window.addEventListener('pointerup', () => setTimeout(() => (swallowClick = false), 0), {
+          once: true,
+        });
+        setNode(node, open[node] === 0, 'user');
+        return true;
+      }
       if (!d || !h || hit || event.button !== 0) return false;
       const i = rowIndexOf(event);
       if (i < 0 || i >= h.view.rowCount || h.view.kindAt(i) === ROW_DATA) return false;
@@ -971,13 +1096,15 @@ export function groupingLayer(): GroupingLayer {
       open.fill(expanded ? 1 : 0);
       changed(-1, expanded, source);
       if (host && data && data.depth > 0) {
-        announce(expanded ? 'All groups expanded' : 'All groups collapsed');
+        const what = data.tree ? 'rows' : 'groups';
+        announce(expanded ? `All ${what} expanded` : `All ${what} collapsed`);
       }
     },
 
     setRowExpanded(rowIndex, expanded, source) {
       const d = live();
       if (!d || d.depth === 0 || !locate(rowIndex) || locOffset !== 0) return false;
+      if (d.tree && d.childCount[locNode] === 0) return false;
       setNode(locNode, expanded, source);
       return true;
     },
@@ -986,6 +1113,10 @@ export function groupingLayer(): GroupingLayer {
       const path = normalizePath(input);
       if (!path) {
         warn(`group key path ${describe(input)} was ignored`);
+        return;
+      }
+      if (tree && path.length !== 1) {
+        warn('with tree data a row is named by one id: [rowId]');
         return;
       }
       const d = live();
@@ -1011,8 +1142,38 @@ export function groupingLayer(): GroupingLayer {
           aggregates: aggregatesOf(d, d.nodeCount),
         };
       }
-      if (d.depth === 0 || !locate(rowIndex) || locOffset !== 0) return null;
+      if (d.depth === 0 || d.tree || !locate(rowIndex) || locOffset !== 0) return null;
       return { kind: 'group', rowId: null, data: null, group: groupInfo(d, locNode, formatter) };
+    },
+
+    get tree() {
+      return tree ? { parentField: tree.parentField } : null;
+    },
+
+    setTree(input) {
+      let next: AeGridTree | null = null;
+      if (isObject(input) && typeof input.parentField === 'string' && input.parentField !== '') {
+        next = { parentField: input.parentField.slice(0, 200) };
+      } else if (input !== null && input !== undefined) {
+        warn('tree must be { parentField: "<field>" } and was ignored');
+      }
+      // Rows are identified differently in a tree: what was remembered no longer applies.
+      if ((next === null) !== (tree === null)) toggled.clear();
+      tree = next;
+    },
+
+    treeInfo(rowIndex) {
+      const d = live();
+      if (!d || !d.tree || !locate(rowIndex)) return null;
+      const node = locNode;
+      const parent = d.parent[node];
+      return {
+        level: d.level[node],
+        childCount: d.childCount[node],
+        descendantCount: d.size[node] - 1,
+        expanded: d.childCount[node] > 0 && open[node] === 1,
+        parentId: parent < 0 ? null : d.source.rowId(rowAt(d, parent)),
+      };
     },
   };
 }

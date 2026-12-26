@@ -384,6 +384,46 @@ export const gridStyles = css`
     white-space: nowrap;
   }
 
+  /* Tree data: the first column's cell is indented (up to 24 levels) and carries the toggle. */
+  .cell.tree-cell {
+    padding-inline-start: calc(
+      var(--ae-grid-cell-padding-x, 0.75rem) + min(var(--_level, 0), 24) *
+        var(--ae-grid-group-indent, 1.25rem) + 1.375rem
+    );
+  }
+
+  .cell.tree-cell::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    inset-inline-start: calc(
+      var(--ae-grid-cell-padding-x, 0.75rem) + min(var(--_level, 0), 24) *
+        var(--ae-grid-group-indent, 1.25rem) + 0.25rem
+    );
+    width: 0.375rem;
+    height: 0.375rem;
+    border-block-end: 2px solid currentColor;
+    border-inline-end: 2px solid currentColor;
+    transform: translateY(-50%) rotate(-45deg);
+    cursor: pointer;
+  }
+
+  .cell.tree-cell:dir(rtl)::before {
+    transform: translateY(-50%) rotate(45deg);
+  }
+
+  .cell.tree-cell[data-tree='open']::before {
+    transform: translateY(-70%) rotate(45deg);
+  }
+
+  .cell.tree-cell[data-tree='open']:dir(rtl)::before {
+    transform: translateY(-70%) rotate(-45deg);
+  }
+
+  .cell.tree-cell[data-tree='leaf']::before {
+    content: none;
+  }
+
   /* ---- end grouping slice ---- */
 
   @media (forced-colors: active) {

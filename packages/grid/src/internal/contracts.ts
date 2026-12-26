@@ -89,6 +89,8 @@ export interface RowSource {
   row(sourceIndex: number): Record<string, unknown> | null;
   /** Whole column as stored by the caller, when the source is columnar. */
   column?(field: string): ArrayLike<unknown> | undefined;
+  /** Grouping slice (tree data): the field holding row ids, `''` when a row's id is its index. */
+  readonly idField?: string;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -136,6 +138,8 @@ export interface PipelineQuery {
   locale: string | undefined;
   /** Grouping slice: set by the grouping layer in `extendQuery`. */
   group?: GroupQuery;
+  /** Grouping slice: tree data, the field holding each row's parent id. Takes precedence over `group`. */
+  tree?: { parentField: string };
 }
 
 // ---------------------------------------------------------------- grouping slice
@@ -178,6 +182,11 @@ export interface AggregateValues {
  * the rows of a group are the contiguous range `start .. start + count` of `index`.
  */
 export interface GroupData {
+  /**
+   * Tree data: the nodes are the rows themselves. Node g is row `index[g]`, shown when all its
+   * ancestors are open; `start` and `count` are empty and there are no levels or aggregates.
+   */
+  readonly tree?: boolean;
   readonly query: GroupQuery;
   readonly source: RowSource;
   /** Source indices of all filtered rows in grouped display order; null = every row in source order. */

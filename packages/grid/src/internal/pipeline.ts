@@ -32,6 +32,8 @@ function bigKeyId(col: Col): string {
   return `big|${col.field}`;
 }
 
+const NO_GROUPS: GroupQuery = { levels: [], aggregates: [], items: [] };
+
 function isBigArray(value: unknown): boolean {
   return value instanceof BigInt64Array || value instanceof BigUint64Array;
 }
@@ -346,6 +348,44 @@ export class Pipeline {
     return { levels, aggs };
   }
 
+  /** Translate a tree-data query: the parent ids (and the row ids they refer to) become key columns. */
+  private buildTree(parentField: string, needed: Map<string, Col>): CoreRequest['tree'] {
+    const source = this.source as RowSource;
+    const idField = source.idField ?? '';
+    const typed = (field: string) => {
+      const stored = source.column?.(field);
+      return ArrayBuffer.isView(stored) && !isBigArray(stored) && !(stored instanceof DataView);
+    };
+    // Typed arrays are compared as numbers without copying; anything else by its text.
+    const type = typed(parentField) && (!idField || typed(idField)) ? 'number' : 'text';
+    const column = (field: string): Col => ({
+      id: `ae-grid:tree:${field}`,
+      field,
+      path: field.includes('.') ? field.split('.') : null,
+      header: '',
+      type,
+      width: 0,
+      minWidth: 0,
+      maxWidth: 0,
+      pin: null,
+      align: 'start',
+      sortable: false,
+      filterable: false,
+      resizable: false,
+      hidden: true,
+      format: null,
+      collation: 'binary',
+      special: null,
+      aggregate: null,
+    });
+    const parent = column(parentField);
+    needed.set(keyId(parent), parent);
+    if (!idField) return { parent: keyId(parent), id: null };
+    const id = column(idField);
+    needed.set(keyId(id), id);
+    return { parent: keyId(parent), id: keyId(id) };
+  }
+
   private wrap(
     result: { index?: Uint32Array | null; groups?: CoreGroups },
     rowCount: number,
@@ -413,7 +453,8 @@ export class Pipeline {
       locale: query.locale,
     };
     // Grouping slice
-    if (query.group) request.group = this.buildGroup(query.group, needed);
+    if (query.tree) request.tree = this.buildTree(query.tree.parentField, needed);
+    else if (query.group) request.group = this.buildGroup(query.group, needed);
     return { request, needed };
   }
 
@@ -497,10 +538,16 @@ export class Pipeline {
     if (!source) return new IndexView(null, 0);
     const { request, needed } = this.build(query);
     const trivial =
-      request.filters.length === 0 && !request.quick && request.sort.length === 0 && !request.group;
+      request.filters.length === 0 &&
+      !request.quick &&
+      request.sort.length === 0 &&
+      !request.group &&
+      !request.tree;
+    // Grouping slice: what the result's group structure answers (a tree has no levels).
+    const group = query.tree ? NO_GROUPS : query.group;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
-    if (!worker) return this.runLocal(request, needed, query.group);
+    if (!worker) return this.runLocal(request, needed, group);
     const id = this.seq;
     try {
       for (const [key, col] of needed) {
@@ -514,9 +561,9 @@ export class Pipeline {
       worker.postMessage({ t: 'run', id, req: request });
     } catch (error) {
       this.onWorkerFailure(String(error));
-      return this.runLocal(request, needed, query.group);
+      return this.runLocal(request, needed, group);
     }
-    this.inFlight = { id, request, needed, group: query.group };
+    this.inFlight = { id, request, needed, group };
     return new Promise<RowView | null>((resolve) => {
       this.settle = resolve;
     });

@@ -84,8 +84,21 @@ export interface CoreAggValues {
   values: Float64Array | Array<bigint | number | null>;
 }
 
-/** The group tree in display pre-order. Rows of node g are `index[start[g] .. start[g] + count[g])`. */
+/** Tree data: rows that name their parent row. */
+export interface CoreTreeRequest {
+  /** Key column with each row's parent id. */
+  parent: string;
+  /** Key column with each row's id, or null when a row's id is its index. */
+  id: string | null;
+}
+
+/**
+ * The group tree in display pre-order. Rows of node g are `index[start[g] .. start[g] + count[g])`.
+ * With `tree` set the nodes are the rows themselves: node g is row `index[g]`, and `start` and
+ * `count` are empty.
+ */
 export interface CoreGroups {
+  tree?: boolean;
   depth: number;
   nodeCount: number;
   topCount: number;
@@ -110,6 +123,8 @@ export interface CoreRequest {
   locale: string | undefined;
   /** Grouping slice. */
   group?: CoreGroupRequest;
+  /** Grouping slice: tree data. Takes precedence over `group`. */
+  tree?: CoreTreeRequest;
 }
 
 export interface CoreResult {
@@ -135,6 +150,9 @@ export function pipelineCore(): PipelineCore {
     usize?: number;
     codes?: Float64Array;
     codeSize?: number;
+    /** Parent row of every row (tree data), for the id column named in `parentsFor`. */
+    parents?: Int32Array;
+    parentsFor?: string;
   };
   let store: Record<string, StoredColumn> = Object.create(null);
 
@@ -1039,6 +1057,161 @@ export function pipelineCore(): PipelineCore {
     };
   }
 
+  /**
+   * Tree data: the source index of every row's parent row, -1 for rows without one. A parent id
+   * that names no row, or the row itself, makes the row a root, and so does the link that would
+   * close a cycle.
+   */
+  function treeParents(request: CoreRequest): Int32Array {
+    const spec = request.tree as CoreTreeRequest;
+    const n = request.rowCount;
+    const col = store[spec.parent];
+    const cacheKey = spec.id === null ? '' : spec.id;
+    if (col && col.parents && col.parentsFor === cacheKey && col.parents.length === n) {
+      return col.parents;
+    }
+    const parents = new Int32Array(n);
+    parents.fill(-1);
+    if (!col) return parents;
+    const ids = spec.id === null ? null : store[spec.id];
+    if (!ids) {
+      // A row's id is its index.
+      for (let i = 0; i < n; i++) {
+        const p = numAt(col, i);
+        if (p >= 0 && p < n && p !== i && Math.floor(p) === p) parents[i] = p;
+      }
+    } else {
+      const rowOf = new Map<unknown, number>();
+      const idData = ids.data;
+      const idText = ids.kind === 's';
+      for (let i = 0; i < n; i++) {
+        const id = idData[i];
+        if (idText ? id === null || id === undefined || id === '' : id !== id) continue;
+        if (!rowOf.has(id)) rowOf.set(id, i);
+      }
+      const data = col.data;
+      const text = col.kind === 's';
+      for (let i = 0; i < n; i++) {
+        const id = data[i];
+        if (text ? id === null || id === undefined || id === '' : id !== id) continue;
+        const p = rowOf.get(id);
+        if (p !== undefined && p !== i) parents[i] = p;
+      }
+    }
+    // Break cycles: walk up from every row; a link back into the path being walked is cut.
+    const state = new Uint8Array(n);
+    const path = new Uint32Array(n);
+    for (let i = 0; i < n; i++) {
+      if (state[i]) continue;
+      let length = 0;
+      let r = i;
+      while (r >= 0 && state[r] === 0) {
+        state[r] = 1;
+        path[length++] = r;
+        r = parents[r];
+      }
+      if (r >= 0 && state[r] === 1) parents[path[length - 1]] = -1;
+      for (let j = 0; j < length; j++) state[path[j]] = 2;
+    }
+    col.parents = parents;
+    col.parentsFor = cacheKey;
+    return parents;
+  }
+
+  /**
+   * Stage 2 for tree data: keep the rows that pass the filters and their ancestors, order siblings
+   * by the sort, and lay the rows out in pre-order (a row, then its children).
+   */
+  function treeStage(request: CoreRequest, filtered: Uint32Array | null): CoreResult {
+    const n = request.rowCount;
+    const parents = treeParents(request);
+    let kept: Uint32Array | null = null;
+    let m = n;
+    if (filtered) {
+      const keep = new Uint8Array(n);
+      m = 0;
+      for (let j = 0; j < filtered.length; j++) {
+        let r = filtered[j];
+        while (r >= 0 && !keep[r]) {
+          keep[r] = 1;
+          m++;
+          r = parents[r];
+        }
+      }
+      kept = new Uint32Array(m);
+      let k = 0;
+      for (let i = 0; i < n; i++) if (keep[i]) kept[k++] = i;
+    }
+    const sorted = sortStage(request, kept);
+    // Children of every row, in sorted order. Slot n holds the roots.
+    const offset = new Uint32Array(n + 2);
+    for (let j = 0; j < m; j++) {
+      const p = parents[sorted ? sorted[j] : j];
+      offset[(p < 0 ? n : p) + 1]++;
+    }
+    for (let i = 0; i <= n; i++) offset[i + 1] += offset[i];
+    const fill = offset.slice(0, n + 1);
+    const list = new Uint32Array(m);
+    for (let j = 0; j < m; j++) {
+      const r = sorted ? sorted[j] : j;
+      const p = parents[r];
+      list[fill[p < 0 ? n : p]++] = r;
+    }
+    const index = new Uint32Array(m);
+    const level = new Uint8Array(m);
+    const parent = new Int32Array(m);
+    const size = new Uint32Array(m);
+    const childCount = new Uint32Array(m);
+    const pos = new Uint32Array(m);
+    // Depth-first with an explicit stack of positions in `list`, and the node that pushed them.
+    const stack = new Uint32Array(m);
+    const stackParent = new Int32Array(m);
+    let top = 0;
+    for (let k = offset[n + 1]; k > offset[n]; k--) {
+      stack[top] = k - 1;
+      stackParent[top++] = -1;
+    }
+    let q = 0;
+    let depth = 0;
+    while (top > 0) {
+      const k = stack[--top];
+      const from = stackParent[top];
+      const r = list[k];
+      index[q] = r;
+      parent[q] = from;
+      level[q] = from < 0 ? 0 : level[from] < 255 ? level[from] + 1 : 255;
+      if (level[q] >= depth) depth = level[q] + 1;
+      pos[q] = k - offset[from < 0 ? n : index[from]] + 1;
+      childCount[q] = offset[r + 1] - offset[r];
+      for (let c = offset[r + 1]; c > offset[r]; c--) {
+        stack[top] = c - 1;
+        stackParent[top++] = q;
+      }
+      q++;
+    }
+    for (let g = m - 1; g >= 0; g--) {
+      size[g]++;
+      if (parent[g] >= 0) size[parent[g]] += size[g];
+    }
+    return {
+      index: index,
+      groups: {
+        tree: true,
+        depth: depth,
+        nodeCount: m,
+        topCount: offset[n + 1] - offset[n],
+        level: level,
+        start: new Uint32Array(0),
+        count: new Uint32Array(0),
+        parent: parent,
+        size: size,
+        childCount: childCount,
+        pos: pos,
+        aggs: [],
+      },
+    };
+  }
+
   // ---------------------------------------------------------------- end grouping slice
 
   return {
@@ -1050,6 +1223,7 @@ export function pipelineCore(): PipelineCore {
     },
     run: function (request) {
       const index = filterStage(request);
+      if (request.tree) return treeStage(request, index);
       if (request.group) return groupStage(request, index);
       return { index: sortStage(request, index) };
     },

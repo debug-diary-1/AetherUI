@@ -50,6 +50,7 @@ import type {
   AeGridRowId,
   AeGridRowInfo,
   AeGridSelectEventDetail,
+  AeGridTree,
   AeGridSortEventDetail,
   AeGridSortItem,
   AeGridView,
@@ -106,6 +107,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} loading - Show the loading state and set `aria-busy`
  * @property {AeGridGroupItem[]} group - Group levels, outermost first; rows are shown under expandable group rows
  * @property {boolean} grandTotal - Show a last row with the aggregates of all rows
+ * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -218,6 +220,7 @@ export class AeGrid extends LitElement {
     // Grouping slice
     group: { attribute: false, noAccessor: true },
     grandTotal: { type: Boolean, attribute: 'grand-total', noAccessor: true },
+    tree: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -546,6 +549,21 @@ export class AeGrid extends LitElement {
     this.requestUpdate();
   }
 
+  /**
+   * Tree data: `{ parentField: 'parentId' }` shows rows as a hierarchy in which each row's
+   * `parentField` holds the id of its parent row. `null` (default) shows a flat list.
+   */
+  get tree(): AeGridTree | null {
+    return this._grouping.tree;
+  }
+
+  set tree(value: AeGridTree | null) {
+    this._grouping.setTree(value);
+    this._pipelineDirty = true;
+    this._viewFlag = { reason: 'group', source: 'api' };
+    this.requestUpdate();
+  }
+
   /** Expand every group. */
   expandAll(): void {
     this._grouping.setAll(true, 'api');
@@ -738,7 +756,10 @@ export class AeGrid extends LitElement {
         format: (value, col) => this._formatter.text(value, col),
       });
     }
-    return { rowId: this._source.rowId(source), data: this._source.row(source) };
+    const info = { rowId: this._source.rowId(source), data: this._source.row(source) };
+    // Grouping slice: with tree data, a row also reports where it is in the tree.
+    const tree = this._grouping.treeInfo(rowIndex);
+    return tree ? { ...info, tree } : info;
   }
 
   /** Set a column's width in CSS pixels (clamped to the column's limits). */
