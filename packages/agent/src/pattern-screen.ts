@@ -1,16 +1,28 @@
 /**
  * Screens a regular expression that arrives as data, before a component compiles and runs it.
  *
- * This is the screen `<ae-grid>` applies to `editor.pattern` (packages/grid/src/internal/
- * edit-spec.ts), with further refusals, so a pattern accepted here is one the grid keeps. The
- * agent package cannot import the grid, which is an optional peer; `test/grid.test.ts` checks
- * the two against each other.
+ * A pattern passes when it compiles in unicode mode and its matching work on short text is
+ * bounded by one of two estimates: the count of this file (`withinCount`), or the closer
+ * analysis of `pattern-cost.ts`, which knows when the next character decides a choice. Each
+ * is a sufficient condition on its own.
  *
- * Stricter than the grid in four ways:
+ * Where the pattern goes adds a condition:
+ * - `'grid'`: `<ae-grid>` applies a screen of its own to `editor.pattern`
+ *   (packages/grid/src/internal/edit-spec.ts) and ignores a pattern that fails it. `gridKeeps`
+ *   is that screen, so a pattern accepted here is one the grid keeps. The agent package cannot
+ *   import the grid, which is an optional peer; `test/grid.test.ts` checks the two against
+ *   each other.
+ * - `'input'`: a browser compiles the `pattern` of an input with the `v` flag. A pattern that
+ *   is not valid that way (`[\w.-]`: there a hyphen in a class is written `\-`) is ignored by
+ *   the browser and never runs, so it is not refused here. A class that holds `&&` or `--`
+ *   is: the `v` flag reads them as set operations, so the class can have other members than
+ *   the estimates assume.
+ *
+ * The count of this file is stricter than the grid's in four ways:
  * - The budget for combinations is 2^15 where the grid allows 2^20: two open-ended repetitions
  *   that can trade characters with what follows them, not four. A repetition whose end is
- *   forced (see `isSafePattern`) does not count while nothing before it is ambiguous, so
- *   `\w+@\w+\.\w+` passes. The grid's own count is applied as well.
+ *   forced (see `withinCount`) does not count while nothing before it is ambiguous, so
+ *   `\w+@\w+\.\w+` passes.
  * - The pattern must compile in unicode mode. Without the `u` flag `\u{1,}` means "one or more
  *   u" and `a{,5}` is literal text, so a scanner that reads braces as escape arguments or skips
  *   them misses the repetition: `(\u{1,})+$` would pass and backtrack exponentially.
@@ -18,6 +30,7 @@
  *   (`a{0,1234567}` has more digits than it reads).
  * - Lookarounds, named groups and group modifiers are refused.
  */
+import { patternCost } from './pattern-cost.js';
 
 const MAX_PATTERN = 256;
 /** Combinations of repetition lengths and alternatives a pattern may have. */
@@ -62,6 +75,22 @@ function compiles(source: string): boolean {
   }
 }
 
+/**
+ * Whether a class holds "&&" or "--". The `v` flag reads them as set operations and the `u`
+ * flag as characters, so the two flags can give one class different members.
+ */
+function hasSetOperation(source: string): boolean {
+  let inClass = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '\\') i += 1;
+    else if (!inClass) inClass = ch === '[';
+    else if (ch === ']') inClass = false;
+    else if (source.startsWith('&&', i) || source.startsWith('--', i)) return true;
+  }
+  return false;
+}
+
 /** Characters that are syntax outside a class in unicode mode; any other is itself. */
 const SYNTAX = new Set('\\^$.*+?()[]{}|/');
 
@@ -101,7 +130,7 @@ function endsAt(atom: string, literal: string): boolean {
 }
 
 /**
- * Whether a pattern is a valid regular expression that can be matched in bounded time.
+ * Whether the count of this file bounds the work of matching a pattern.
  *
  * A backtracking matcher can try every combination of the lengths its optional and repeated
  * parts may take, so the check multiplies those choices and refuses a pattern whose product
@@ -120,9 +149,7 @@ function endsAt(atom: string, literal: string): boolean {
  * repetition counts of more than six digits, patterns longer than 256 characters, and patterns
  * that do not compile in unicode mode.
  */
-export function isSafePattern(source: string): boolean {
-  if (source.length === 0 || source.length > MAX_PATTERN || !compiles(source)) return false;
-
+function withinCount(source: string): boolean {
   /** Per open group: does it contain something of variable length, and how many alternatives? */
   const groups: Array<{ variable: boolean; alternatives: number }> = [
     { variable: false, alternatives: 1 },
@@ -213,4 +240,135 @@ export function isSafePattern(source: string): boolean {
     ways * groups[0].alternatives <= MAX_PATTERN_WAYS &&
     gridWays * groups[0].alternatives <= MAX_GRID_PATTERN_WAYS
   );
+}
+
+// ---------------------------------------------------------------- the grid's own screen
+
+interface GridQuantifier {
+  min: number;
+  max: number;
+  length: number;
+}
+
+/** As in the grid: null when there is no quantifier, `false` for a brace that is not one. */
+function gridQuantifierAt(source: string, at: number): GridQuantifier | null | false {
+  const ch = source[at];
+  let quantifier: GridQuantifier | null = null;
+  if (ch === '*') quantifier = { min: 0, max: Infinity, length: 1 };
+  else if (ch === '+') quantifier = { min: 1, max: Infinity, length: 1 };
+  else if (ch === '?') quantifier = { min: 0, max: 1, length: 1 };
+  else if (ch === '{') {
+    const match = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(at, at + MAX_PATTERN + 8));
+    if (!match) return false;
+    const count = (digits: string) => (digits.length > 9 ? Infinity : Number(digits));
+    const min = count(match[1]);
+    const max = match[2] === undefined ? min : match[3] === '' ? Infinity : count(match[3]);
+    quantifier = { min, max, length: match[0].length };
+  }
+  if (quantifier && source[at + quantifier.length] === '?') quantifier.length += 1;
+  return quantifier;
+}
+
+/**
+ * The screen `<ae-grid>` applies to `editor.pattern`, statement for statement: a product of
+ * the lengths every repetition can take and of the alternatives, at most 2^20, and no repeated
+ * group whose content has a variable length or an alternation.
+ */
+function gridKeeps(source: string): boolean {
+  if (source.length > MAX_PATTERN) return false;
+  const groups: Array<{ variable: boolean; alternatives: number }> = [
+    { variable: false, alternatives: 1 },
+  ];
+  let ways = 1;
+  let i = 0;
+  const n = source.length;
+  const top = () => groups[groups.length - 1];
+  const afterAtom = (groupVariable: boolean | null): boolean => {
+    const quantifier = gridQuantifierAt(source, i);
+    if (quantifier === false) return false;
+    if (!quantifier) {
+      if (groupVariable) top().variable = true;
+      return true;
+    }
+    i += quantifier.length;
+    if (gridQuantifierAt(source, i) !== null) return false;
+    if (groupVariable && quantifier.max > 1) return false;
+    const lengths = quantifier.max - quantifier.min + 1;
+    ways *= lengths > WIDE_REPETITION ? WIDE_REPETITION : lengths;
+    if (quantifier.min !== quantifier.max || groupVariable) top().variable = true;
+    return ways <= MAX_GRID_PATTERN_WAYS;
+  };
+  while (i < n) {
+    const ch = source[i];
+    if (ch === '\\') {
+      const next = source[i + 1];
+      if (next === undefined) return false;
+      if ((next >= '1' && next <= '9') || next === 'k') return false;
+      i += 2;
+      if ((next === 'p' || next === 'P' || next === 'u') && source[i] === '{') {
+        const argument = (next === 'u' ? /^\{[0-9A-Fa-f]{1,6}\}/ : /^\{[A-Za-z0-9_=]{1,64}\}/).exec(
+          source.slice(i, i + 68),
+        );
+        if (!argument) return false;
+        i += argument[0].length;
+      }
+      if (!afterAtom(null)) return false;
+    } else if (ch === '[') {
+      i += 1;
+      while (i < n && source[i] !== ']') i += source[i] === '\\' ? 2 : 1;
+      if (i >= n) return false;
+      i += 1;
+      if (!afterAtom(null)) return false;
+    } else if (ch === '(') {
+      i += 1;
+      if (source[i] === '?') {
+        const head = /^\?(?::|<[A-Za-z_$][\w$]*>)/.exec(source.slice(i, i + 64));
+        if (!head) return false;
+        i += head[0].length;
+      }
+      groups.push({ variable: false, alternatives: 1 });
+      if (groups.length > 32) return false;
+    } else if (ch === ')') {
+      if (groups.length < 2) return false;
+      i += 1;
+      const group = groups.pop() as { variable: boolean; alternatives: number };
+      ways *= group.alternatives;
+      if (!afterAtom(group.variable)) return false;
+    } else if (ch === '|') {
+      top().variable = true;
+      top().alternatives += 1;
+      i += 1;
+    } else if (ch === '*' || ch === '+' || ch === '?' || ch === '{' || ch === '}' || ch === ']') {
+      return false;
+    } else {
+      i += 1;
+      if (!afterAtom(null)) return false;
+    }
+  }
+  return groups.length === 1 && ways * groups[0].alternatives <= MAX_GRID_PATTERN_WAYS;
+}
+
+// ---------------------------------------------------------------- the screen
+
+/** Where a pattern is used, which decides what else it has to satisfy. */
+export type PatternUse = 'any' | 'grid' | 'input';
+
+/**
+ * Why a pattern is refused, or `'ok'`: `'invalid'` when it is empty, too long or not a regular
+ * expression in unicode mode; `'browser'` when a browser could read one of its classes
+ * differently from this screen; `'slow'` when its matching work is not bounded.
+ */
+export function screenPattern(
+  source: string,
+  use: PatternUse = 'any',
+): 'ok' | 'invalid' | 'browser' | 'slow' {
+  if (source.length === 0 || source.length > MAX_PATTERN || !compiles(source)) return 'invalid';
+  if (use === 'input' && hasSetOperation(source)) return 'browser';
+  if (use === 'grid' && !gridKeeps(source)) return 'slow';
+  return withinCount(source) || patternCost(source) <= MAX_PATTERN_WAYS ? 'ok' : 'slow';
+}
+
+/** Whether a pattern is a valid regular expression that can be matched in bounded time. */
+export function isSafePattern(source: string, use: PatternUse = 'any'): boolean {
+  return screenPattern(source, use) === 'ok';
 }

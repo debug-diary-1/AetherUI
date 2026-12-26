@@ -1,5 +1,5 @@
-import { LIMITS, UNSAFE_KEYS } from './limits.js';
-import { isSafePattern } from './pattern-screen.js';
+import { hasAtLeast, hasAtMost, LIMITS, UNSAFE_KEYS } from './limits.js';
+import { screenPattern } from './pattern-screen.js';
 import type { AgentUiSchemaType, AgentUiValidationIssue, AgentUiValueSchema } from './types.js';
 
 /** Issues reported for one property value; checking stops there. */
@@ -31,7 +31,11 @@ export function createNameRegistry(): NameRegistry {
 
 type Kind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object' | 'other';
 
+/** What a budget counts: `x-maxValues`, `x-maxObjects` or `x-maxListItems`. */
+type Counted = 'values' | 'objects' | 'items';
+
 interface ValueBudget {
+  counts: Counted;
   remaining: number;
   max: number;
   path: string;
@@ -45,6 +49,13 @@ interface Run {
   /** The budget that ran out; nothing inside it is visited any more. */
   spent: ValueBudget | undefined;
   names: NameRegistry | undefined;
+  /** The values a whole document may still hold; checking stops when it runs out. */
+  total: ValueCount | undefined;
+}
+
+/** A count of strings, numbers, booleans and nulls shared by every property of a document. */
+export interface ValueCount {
+  remaining: number;
 }
 
 /** JSON kinds only: functions, symbols, class instances, DOM nodes and non-finite numbers are `other`. */
@@ -83,20 +94,39 @@ function report(
 }
 
 function stopped(run: Run): boolean {
-  return run.spent !== undefined || run.issues.length >= run.issueLimit;
+  return (
+    run.spent !== undefined ||
+    run.issues.length >= run.issueLimit ||
+    (run.total !== undefined && run.total.remaining < 0)
+  );
 }
 
-/** Counts one string, number, boolean or null against every enclosing `x-maxValues`. */
-function countValue(run: Run): void {
+const COUNTED_NAMES = {
+  values: 'strings, numbers, booleans and nulls',
+  objects: 'objects',
+  items: 'list items in all',
+};
+const BUDGET_KEYWORDS = [
+  ['x-maxValues', 'values'],
+  ['x-maxObjects', 'objects'],
+  ['x-maxListItems', 'items'],
+] as const;
+
+/**
+ * Counts against every enclosing budget of one kind: a string, number, boolean or null
+ * (`x-maxValues`), an object (`x-maxObjects`) or the items of a list (`x-maxListItems`).
+ */
+function count(run: Run, counted: Counted, amount = 1): void {
   for (const budget of run.budgets) {
-    budget.remaining -= 1;
+    if (budget.counts !== counted) continue;
+    budget.remaining -= amount;
     if (budget.remaining < 0 && !run.spent) {
       run.spent = budget;
       report(
         run,
         budget.path,
         'limit-exceeded',
-        `Value must contain at most ${budget.max} strings, numbers, booleans and nulls.`,
+        `Value must contain at most ${budget.max} ${COUNTED_NAMES[counted]}.`,
       );
     }
   }
@@ -146,17 +176,23 @@ function checkOneOf(
   const tag = schema.discriminator?.propertyName ?? 'kind';
   const variants = schema.oneOf ?? [];
   const actual = own[tag];
+  // A value without the key is checked by the one variant that does not have it either.
+  const untagged = (candidate: AgentUiValueSchema) => candidate.properties?.[tag] === undefined;
   const variant =
     typeof actual === 'string'
       ? variants.find((candidate) => candidate.properties?.[tag]?.const === actual)
-      : undefined;
+      : Object.hasOwn(own, tag)
+        ? undefined
+        : variants.find(untagged);
   if (!variant) {
-    const allowed = variants.map((candidate) => candidate.properties?.[tag]?.const);
+    const allowed = variants
+      .filter((candidate) => !untagged(candidate))
+      .map((candidate) => candidate.properties?.[tag]?.const);
     report(
       run,
       childPath(path, tag),
       'invalid-property',
-      `"${tag}" must be one of ${describeValues(allowed)}.`,
+      `"${tag}" must be one of ${describeValues(allowed)}${variants.some(untagged) ? ', or left out' : ''}.`,
     );
     return INVALID;
   }
@@ -182,15 +218,26 @@ function intlAccepts(kind: keyof typeof intlProbes, value: string): boolean {
   }
 }
 
+/** The longest a string or key may be: an id the component generates has a limit of its own. */
+function maxLengthOf(
+  value: string,
+  schema: {
+    readonly maxLength?: number;
+    readonly 'x-generatedPrefixes'?: readonly string[];
+    readonly 'x-generatedMaxLength'?: number;
+  },
+): number | undefined {
+  const generated = schema['x-generatedMaxLength'];
+  return generated !== undefined && isGenerated(value, schema['x-generatedPrefixes'])
+    ? generated
+    : schema.maxLength;
+}
+
 function checkString(value: string, schema: AgentUiValueSchema, path: string, run: Run): void {
-  if (schema.maxLength !== undefined && value.length > schema.maxLength) {
-    report(
-      run,
-      path,
-      'limit-exceeded',
-      `Text must be at most ${schema.maxLength} characters long.`,
-    );
-  } else if (schema.minLength !== undefined && value.length < schema.minLength) {
+  const maxLength = maxLengthOf(value, schema);
+  if (maxLength !== undefined && !hasAtMost(value, maxLength)) {
+    report(run, path, 'limit-exceeded', `Text must be at most ${maxLength} characters long.`);
+  } else if (schema.minLength !== undefined && !hasAtLeast(value, schema.minLength)) {
     report(
       run,
       path,
@@ -217,13 +264,26 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
     report(run, path, 'invalid-property', `Text must be a valid ${intlNames[schema['x-intl']]}.`);
   } else if (schema['x-numeric'] && !NUMERIC_TEXT.test(value)) {
     report(run, path, 'invalid-property', 'Text must be a decimal number such as "12.5".');
-  } else if (schema['x-safePattern'] && !isSafePattern(value)) {
-    report(
-      run,
-      path,
-      'unsafe-pattern',
-      'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that are not each followed by a literal they cannot match.',
-    );
+  } else if (schema['x-safePattern']) {
+    const use = schema['x-safePattern'];
+    const verdict = screenPattern(value, use === true ? 'any' : use);
+    if (verdict === 'browser') {
+      report(
+        run,
+        path,
+        'unsafe-pattern',
+        'A character class in the pattern of an input must not contain && or --: browsers compile the pattern with the "v" flag, which reads them as set operations.',
+      );
+    } else if (verdict !== 'ok') {
+      report(
+        run,
+        path,
+        'unsafe-pattern',
+        use === 'grid'
+          ? 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that can trade characters with what follows them.'
+          : 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookbehind or named groups, and one that cannot take long to match: no repeated group whose passes can share characters, as in (a+)+ or (a|ab)*, and at most two open-ended repetitions that can trade characters with what follows them.',
+      );
+    }
   } else if (run.names) {
     const defines = schema['x-defines'];
     if (defines !== undefined) {
@@ -233,8 +293,14 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
       known.add(value);
     }
     const ref = schema['x-ref'];
-    if (ref !== undefined) run.names.references.push({ kind: ref, name: value, path });
+    if (ref !== undefined && !isGenerated(value, schema['x-generatedPrefixes']))
+      run.names.references.push({ kind: ref, name: value, path });
   }
+}
+
+/** Whether an id is one the component makes itself, which no document declares. */
+function isGenerated(name: string, prefixes: readonly string[] | undefined): boolean {
+  return prefixes?.some((prefix) => name.startsWith(prefix)) ?? false;
 }
 
 function checkNumber(value: number, schema: AgentUiValueSchema, path: string, run: Run): void {
@@ -270,10 +336,36 @@ function checkArray(
     report(run, path, 'invalid-property', `List must have at least ${schema.minItems} items.`);
     return INVALID;
   }
+  // Counted as a whole before any item is visited, for the same reason.
+  count(run, 'items', length);
   const items = schema.items ?? PRIMITIVE;
   const copy: unknown[] = [];
   for (let index = 0; index < length && !stopped(run); index += 1) {
     copy.push(check(value[index], items, `${path}[${index}]`, run));
+  }
+  const split = schema['x-splitBy'];
+  if (split && !stopped(run)) {
+    // Counted on the copies: plain objects whose keys were read once.
+    let generated = 0;
+    let others = 0;
+    for (const item of copy) {
+      const name =
+        typeof item === 'object' && item !== null
+          ? (item as Record<string, unknown>)[split.property]
+          : undefined;
+      if (typeof name !== 'string') continue;
+      if (isGenerated(name, split.prefixes)) generated += 1;
+      else others += 1;
+    }
+    if (generated > split.maxItems || others > split.maxItems) {
+      report(
+        run,
+        path,
+        'limit-exceeded',
+        `List must have at most ${split.maxItems} items whose "${split.property}" starts with ${describeValues(split.prefixes)}, and at most ${split.maxItems} others.`,
+      );
+      return INVALID;
+    }
   }
   return Object.freeze(copy);
 }
@@ -292,10 +384,54 @@ function checkObject(
       report(run, childPath(path, name), 'invalid-property', `"${name}" is required.`);
     }
   }
-  const properties = schema.properties ?? {};
+  const alternatives = schema.anyOf;
+  if (
+    alternatives &&
+    !alternatives.some((entry) => entry.required.every((name) => Object.hasOwn(value, name)))
+  ) {
+    const names = alternatives.map((entry) =>
+      entry.required.map((name) => `"${name}"`).join(' and '),
+    );
+    report(run, path, 'invalid-property', `Object must have ${names.join(', or ')}.`);
+  }
+  let properties = schema.properties ?? {};
+  for (const [name, dependent] of Object.entries(schema.dependentSchemas ?? {})) {
+    if (!Object.hasOwn(value, name)) continue;
+    // What the object must be now that it has this key: narrower schemas for some properties.
+    properties = { ...properties, ...dependent.properties };
+    for (const needed of dependent.required ?? []) {
+      if (!Object.hasOwn(value, needed)) {
+        report(
+          run,
+          childPath(path, needed),
+          'invalid-property',
+          `"${needed}" is required next to "${name}".`,
+        );
+      }
+    }
+  }
+  if (schema.if && schema.then) {
+    // What the object must be now that one of its properties has one of these values.
+    const [name, test] = Object.entries(schema.if.properties)[0];
+    const actual = Object.hasOwn(value, name) ? value[name] : undefined;
+    if (typeof actual === 'string' && test.enum.includes(actual)) {
+      properties = { ...properties, ...schema.then.properties };
+      for (const needed of schema.then.required ?? []) {
+        if (!Object.hasOwn(value, needed)) {
+          report(
+            run,
+            childPath(path, needed),
+            'invalid-property',
+            `"${needed}" is required when "${name}" is "${actual}".`,
+          );
+        }
+      }
+    }
+  }
   const additional = schema.additionalProperties ?? false;
-  const maxKeyLength = schema.propertyNames?.maxLength;
+  const names = schema.propertyNames;
   const keyRef = schema.propertyNames?.['x-ref'];
+  const generated = schema.propertyNames?.['x-generatedPrefixes'];
   for (const key of keys) {
     if (stopped(run)) return INVALID;
     const keyPath = childPath(path, key);
@@ -305,10 +441,15 @@ function checkObject(
       copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
       report(run, keyPath, 'unknown-property', `Unknown key "${key.slice(0, MAX_KEY_IN_PATH)}".`);
-    } else if (maxKeyLength !== undefined && key.length > maxKeyLength) {
-      report(run, keyPath, 'limit-exceeded', `Keys must be at most ${maxKeyLength} characters.`);
+    } else if (names && !hasAtMost(key, maxLengthOf(key, names) ?? Infinity)) {
+      report(
+        run,
+        keyPath,
+        'limit-exceeded',
+        `Keys must be at most ${maxLengthOf(key, names)} characters.`,
+      );
     } else if (additional !== true) {
-      if (keyRef !== undefined)
+      if (keyRef !== undefined && !isGenerated(key, generated))
         run.names?.references.push({ kind: keyRef, name: key, path: keyPath });
       copy[key] = check(value[key], additional, keyPath, run);
     } else {
@@ -322,6 +463,11 @@ function checkObject(
 function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Run): unknown {
   if (stopped(run)) return INVALID;
   const kind = kindOf(value);
+  // An object counts against the budgets around it, not against one it declares itself.
+  if (kind === 'object') {
+    count(run, 'objects');
+    if (stopped(run)) return INVALID;
+  }
   if (schema.oneOf) {
     if (kind !== 'object') {
       const tag = schema.discriminator?.propertyName ?? 'kind';
@@ -357,9 +503,12 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
     return INVALID;
   }
 
-  const max = schema['x-maxValues'];
-  const budget = max === undefined ? undefined : { remaining: max, max, path };
-  if (budget) run.budgets.push(budget);
+  const budgets: ValueBudget[] = [];
+  for (const [keyword, counts] of BUDGET_KEYWORDS) {
+    const max = schema[keyword];
+    if (max !== undefined) budgets.push({ counts, remaining: max, max, path });
+  }
+  run.budgets.push(...budgets);
 
   let copy: unknown = value;
   if (kind === 'array') copy = checkArray(value as readonly unknown[], schema, path, run);
@@ -367,12 +516,14 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
     const own = readObject(value as object, schema, path, run);
     copy = own ? checkObject(own, schema, path, run) : INVALID;
   } else {
-    countValue(run);
+    count(run, 'values');
+    // The caller reports a document that holds more values than it may.
+    if (run.total) run.total.remaining -= 1;
     if (kind === 'string') checkString(value as string, schema, path, run);
     else if (kind === 'number') checkNumber(value as number, schema, path, run);
   }
 
-  if (budget) {
+  for (const budget of budgets) {
     run.budgets.pop();
     if (run.spent === budget) run.spent = undefined;
   }
@@ -388,6 +539,9 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
  * the work is bounded by the limits the schema declares. Every property is read once, into the
  * copy, so a value that passes is JSON data all the way down and the copy is what was checked.
  * The copy is meaningful only when no issue was added.
+ *
+ * `total` counts the strings, numbers, booleans and nulls of a whole document. When it runs
+ * out (`remaining` below zero) checking stops without an issue: the caller reports it.
  */
 export function checkValueAgainstSchema(
   value: unknown,
@@ -396,6 +550,7 @@ export function checkValueAgainstSchema(
   issues: AgentUiValidationIssue[],
   names?: NameRegistry,
   issueLimit = Infinity,
+  total?: ValueCount,
 ): unknown {
   return check(value, schema, path, {
     issues,
@@ -403,6 +558,7 @@ export function checkValueAgainstSchema(
     budgets: [],
     spent: undefined,
     names,
+    total,
   });
 }
 

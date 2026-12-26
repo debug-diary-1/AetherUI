@@ -33,13 +33,15 @@ renderAgentUi(document.querySelector('#surface')!, {
 
 Agent documents are JSON data. The renderer rejects unknown interface fields and never evaluates handlers, scripts, or HTML. Use `agent-ui.schema.json` for structured model output and keep the runtime validator at the rendering seam.
 
-The default `maxNodes` is 100 and counts the root, nested components, and every text child (including empty strings). The returned `nodeCount` uses the same definition; it excludes component shadow DOM. Validation stops visiting siblings once the budget is exceeded, and rendering leaves existing content intact on failure. `maxDepth` limits component nesting to 12 by default, and `maxPropertyDepth` limits JSON property nesting to 32. Hosts should also bound incoming JSON size before parsing it.
+The default `maxNodes` is 100 and counts the root, nested components, and every text child (including empty strings). The returned `nodeCount` uses the same definition; it excludes component shadow DOM. Validation stops visiting siblings once the budget is exceeded, and rendering leaves existing content intact on failure. `maxDepth` limits component nesting to 12 by default, and `maxPropertyDepth` limits JSON property nesting to 32. `maxValues` limits the strings, numbers, booleans and nulls that all property values of a document hold together to 250,000 by default: the cells of every grid, the entries of every option list. Each grid may inline 100,000 cells, so without this limit a document of many grids, each within its own limits, could keep a page busy for seconds; with it a document is refused (`limit-exceeded` at the property that goes over) before anything is drawn. A host that renders larger trusted documents raises it: `validateAgentUi(document, { maxValues: 1_000_000 })`. Hosts should also bound incoming JSON size before parsing it.
 
-A limit in the policy is a whole number of at least 1. Anything else (`NaN`, `Infinity`, zero, a negative number, a fraction, text) is ignored and the default applies, and a value above the ceiling is lowered to it: 10,000 nodes, 64 levels of components, 64 levels inside a property. Validation therefore cannot be switched off or made to overflow the stack by the policy.
+A limit in the policy is a whole number of at least 1. Anything else (`NaN`, `Infinity`, zero, a negative number, a fraction, text) is ignored and the default applies, and a value above the ceiling is lowered to it: 10,000 nodes, 64 levels of components, 64 levels inside a property, 5,000,000 values. Validation therefore cannot be switched off or made to overflow the stack by the policy.
 
 ## Limits on every document
 
 These apply to every component, whatever the policy. Exceeding one gives `limit-exceeded` at the path of the value, and nothing is rendered.
+
+Lengths are counted in characters the way JSON Schema counts `maxLength`: in Unicode code points. A character outside the basic plane, such as most emoji, is one character although a JavaScript string holds it as two UTF-16 units, so 200 emoji fit where 200 characters do. The schema file and the validator count the same way, for every limit on this page.
 
 | What | Limit |
 | --- | --- |
@@ -48,10 +50,28 @@ These apply to every component, whatever the policy. Exceeding one gives `limit-
 | All of that text in one document, keys included | 200,000 characters |
 | Keys of one object (a node, `props`, `actions`, an object inside a property) | 1,000 |
 | Items of one list inside a property that has no schema | 10,000 |
-| Strings, numbers, booleans and nulls inside a property that has no schema | 10,000 |
+| Values inside one property that has no schema: every list item and object field, and what those hold in turn (the property's own value is not counted, so a list of 10,000 strings fits) | 100,000 |
+| Strings, numbers, booleans and nulls in all property values of a document together | 250,000 unless the policy sets `maxValues` |
 | Issues reported for one document | 100; validation stops there |
 
-A property that has a schema (the columns, data and view of a grid) is checked against the limits of its schema instead, listed under [Data grids](#data-grids); its text does not count towards the 200,000 characters.
+A property that has a schema (the columns, data and view of a grid, the entries of an option list) is checked against the limits of its schema instead, listed under [Data grids](#data-grids) and [Option lists and patterns](#option-lists-and-patterns); its text does not count towards the 200,000 characters. Its values do count towards the 250,000 of the document.
+
+A list that the catalog types as `string[]` (the open items of an accordion, the values of a multiple select) holds text only: a number, null, a list or an object as an item is `invalid-property`.
+
+## Option lists and patterns
+
+The lists of entries that core components take have schemas, declared in `packages/core/agent-contract.mjs`. An entry is checked field by field, because the components write these fields into the page: text where they show text, never a number, null, a list or an object (`invalid-property`).
+
+| Property | An entry is | Limits |
+| --- | --- | --- |
+| `ae-select` `options` | `{ value, label, disabled?, selected? }` | 10,000 entries |
+| `ae-combo` `items` | a string, or `{ id, label, disabled? }` | 10,000 entries |
+| `ae-autocomplete` `options` | a string, or `{ id, text, group?, disabled?, data? }`; `id` is text or a number, `data` holds strings, numbers, booleans or nulls by key | 10,000 entries |
+| `ae-treeview` `data` | `{ id, label, children?, disabled?, icon? }`; `icon` is text | 10,000 nodes in all, 16 levels |
+
+A label, `text` or `group` has at most 2,000 characters; an `id`, a `value`, an `icon` and the name of a field at most 200. An entry may carry other fields, up to 1,000 keys in all. The components do not read them, and each holds text of at most 2,000 characters, a number, a boolean or null, never a list or an object.
+
+`ae-input` `pattern` is a regular expression that the browser checks the text against as soon as the input is drawn. A document's pattern goes through the [pattern screen](#editing) (`unsafe-pattern`) and has at most 256 characters. Without the grid's own condition more passes here than in a grid editor: a repeated group when the next character says where a pass begins (`[a-z0-9]+(-[a-z0-9]+)*`, `(\d{1,3}\.){3}\d{1,3}`), and lookaheads at the start of the pattern (`(?=.*\d)(?=.*[a-z]).{8,}`). A browser compiles the pattern of an input with the `v` flag and ignores, with a message in the console, one that is not valid that way: there a hyphen inside a character class is written `\-` (`[\w.\-]+`, not `[\w.-]+`) and `( ) [ ] { } / |` are escaped. The validator does not refuse such a pattern, since a pattern the browser ignores never runs, but the input then checks nothing; 25 of the 124 everyday patterns in this package's test fixture are written that way. A class that holds `&&` or `--` is refused (`unsafe-pattern`), because the `v` flag reads them as set operations and the class could have other members than the screen assumed. Next to a `pattern` the document's own `value` and `defaultValue` have at most 256 characters each (`limit-exceeded`), because the screen bounds the work for short text. What a person types later is theirs: set `maxlength` where long text should not be typed.
 
 Component names, event names and property names come from the catalog, so they need no limit of their own: an unknown name is rejected, and issue paths and messages quote at most 40 characters of it.
 
@@ -76,13 +96,13 @@ A host that wants its own prefix passes `idPrefix` (a letter followed by up to 6
 
 `validateAgentUi` reads every property of the input exactly once and builds a plain, frozen copy while it checks. `result.document` is that copy, and `renderAgentUi` builds elements from it, never from the object it was given. An input whose getter answers differently the second time, or that changes after validation, therefore cannot render something that was not validated. A property that throws when read gives `invalid-property` (or `invalid-document` outside `props`) instead of an exception, and anything that is not a plain object, a list, a string, a finite number, a boolean or null is rejected.
 
-Properties are assigned in the order of the catalog, never in the order of the document's keys, and a component's contract can name properties to assign last (`assignLast`; for `ae-grid`: `view`, `selectedRowIds`, `ranges`, which need the columns, rows and `rowId` they refer to). Two documents that differ only in key order render the same.
+Properties are assigned in the order of the catalog, never in the order of the document's keys, and a component's contract can name properties to assign last (`assignLast`; for `ae-grid`: `view`, `pinnedRows`, `selectedRowIds`, `ranges`, which need the columns, rows and `rowId` they refer to; pinned rows follow the view because a view without pinned rows unpins what was pinned by id). Two documents that differ only in key order render the same.
 
 Elements receive values of their own: each structured property is copied once more for the element, so an element that changes its data changes neither the caller's object nor the validated copy. `result.document` is the frozen copy the render used.
 
 ## Data grids
 
-A document can describe a whole `<ae-grid>`: columns, rows, sort, filters and pinned columns. `@aetherui-kit/agent` knows the grid's contract but does not load the grid, which is an optional peer. Install `@aetherui-kit/grid` and register the element in the host, as for core components:
+A document can describe a whole `<ae-grid>`: columns, rows, sort, filters and pinned columns, and also groups, a tree, a pivot, grouped headers, pinned rows, a detail under each row and conditional formatting. `@aetherui-kit/agent` knows the grid's contract but does not load the grid, which is an optional peer. Install `@aetherui-kit/grid` and register the element in the host, as for core components:
 
 ```ts
 import '@aetherui-kit/grid/define';
@@ -122,7 +142,7 @@ renderAgentUi(document.querySelector('#surface')!, {
 });
 ```
 
-Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `ranges`, `tree`, `clipboardOptions`, `view`, `selectedRowIds`) is assigned as a property, never as an attribute or HTML. Before anything is rendered, each is checked against a schema, down to every column key, editor rule and cell:
+Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `ranges`, `tree`, `pivot`, `aggregates`, `columnGroups`, `pinnedRows`, `detail`, `clipboardOptions`, `view`, `selectedRowIds`) is assigned as a property, never as an attribute or HTML. Before anything is rendered, each is checked against a schema, down to every column key, editor rule and cell:
 
 | Limit | Value |
 | --- | --- |
@@ -133,10 +153,11 @@ Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `range
 | Column `id`, `field`, `header`, `readOnlyField`, `ariaLabel`, `tree.parentField` | 200 characters |
 | Column `width`, `minWidth`, `maxWidth`, `view.columnWidths` | 24–4000 |
 | `rowHeight`, `headerHeight` | 16–400 |
-| Sort keys | 16 |
+| Sort keys | 16 for columns of the data and 16 for generated `pivot:` columns, in one list |
 | Filter text, `quickFilter` | 1,000 characters |
 | Values in a set filter | 1,000 |
 | Number filter operand | a number, or a decimal string of at most 64 characters |
+| The N of a `top` or `bottom` number filter | a whole number from 1 to 1,000,000,000 |
 | Group levels (`group`, `view.group`) | 8 |
 | `view.expansion.toggled` | 1,000 key paths of at most 8 keys; a text key at most 500 characters |
 | Cell ranges (`ranges`, `view.ranges`) | 64; row indices 0–1,000,000 |
@@ -144,6 +165,21 @@ Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `range
 | Editor `maxLength` | 1–10,000 |
 | Editor `pattern` | 256 characters, screened (see below) |
 | Values in `columns` altogether | 20,000 |
+| Column `flex` | above 0, at most 1,000 |
+| Conditional rules per column | 20 |
+| Conditions in a compound filter | 2 |
+| Textarea editor `rows` | 1–20 |
+| Pivot `rows`, `columns`, `values` | 8, 8, 20 |
+| Pivot `maxColumns` | 1–1,900 (a whole number) |
+| Column groups | 5 levels, 500 groups, 6,000 entries (groups, column ids and `collapsedShows` ids added up); id and header 200 characters |
+| Pinned rows (`pinnedRows`, `view.pinnedRows`) | 50 per band |
+| Detail `fields` | 1–100; field and label 200 characters |
+| Detail `height`, `maxHeight` | 48–2,000 |
+| `view.detailExpanded` | 500 row ids |
+| `view.collapsedColumnGroups` | 500 group ids |
+| `tree.pathDelimiter` | 1–8 characters |
+
+The limits from `flex` down are exactly the grid's own: the grid would clamp or drop what lies beyond them, and a document is told instead. `scripts/agent-artifacts.test.mjs` compares them with the constants in the grid's source.
 
 A document that needs more rows than this is a job for the host application, which can assign `data` on the rendered element itself.
 
@@ -151,11 +187,13 @@ Unknown keys are rejected at every level (`unknown-property`), so a column or an
 
 `locale` must be a language tag `Intl` accepts (`en-US`; `en_US` is rejected), a currency format's `currency` a well-formed currency code and a date format's `timeZone` a time zone the runtime knows (`invalid-property`). The grid would fall back to its defaults without saying so; a document is told instead. The check is one of form, so that Node and every browser give the same verdict: a well-formed tag for a language the runtime has no data for (`xx-YY`) still passes and falls back to the runtime's default.
 
-Column ids are checked across properties once every property is well-formed. Two columns with the same id give `duplicate-id`. A column id that starts with `ae-grid:` or `pivot:` gives `reserved-id`: the grid uses such ids for columns of its own (`ae-grid:select` is the checkbox column) and would drop a column that took one. When the document has `columns`, a column id in `sort`, `filters`, `group`, `ranges` or `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) that no column declares gives `unknown-reference`. A document without `columns`, for a grid whose columns the host assigns, is not checked this way. Field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) are not column ids and are not compared with them.
+Column ids are checked across properties once every property is well-formed. Two columns with the same id give `duplicate-id`. A column id that starts with `ae-grid:` or `pivot:` gives `reserved-id`: the grid uses such ids for columns of its own (`ae-grid:select` is the checkbox column) and would drop a column that took one. The grid's own columns are `ae-grid:select`, `ae-grid:detail`, `ae-grid:rownum` and `ae-grid:rowdrag`. When the document has `columns`, a column id in `sort`, `filters`, `group`, `ranges`, `aggregates`, `pivot`, `columnGroups` or `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`, `aggregates`, `pivot`) that no column declares gives `unknown-reference`. There is one exception: the columns a pivot generates (`pivot:rows`, `pivot:["Norway",2024]:amount:sum`, `pivot:total:amount:sum`) depend on the data, so `sort`, `ranges` and the view's `columnOrder`, `columnWidths`, `pinned` and `hidden` may name an id that starts with `pivot:` without declaring it; the grid ignores one that names no column. Such an id is still text of at most 200 characters, so a generated column whose keys make its id longer cannot be named in a document. Column group ids are a kind of their own: unique among the groups (`duplicate-id`), and `view.collapsedColumnGroups` must name one (`unknown-reference`). A document without `columns`, for a grid whose columns the host assigns, is not checked this way. Field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) are not column ids and are not compared with them.
 
-### `view` or separate properties, not both
+### `view` and separate properties
 
-`view` replaces the whole view: sort, filters, quick filter, column order, widths, pins, hidden columns, groups, expansion, grand total, and selection and ranges when it carries them. Next to a separate `sort`, `filters`, `quickFilter`, `group` or `grandTotal`, the result would depend on which the grid is given first, so a document that sets `view` together with any of them is rejected with `conflicting-properties` at the separate property, whatever the order of the keys. The same goes for `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. Put everything in `view`, or use the separate properties without `view`. The note in the catalog entry, the schema file and the validator say the same.
+`view` replaces the whole view: sort, filters, quick filter, column order, widths, pins, hidden columns, groups, expansion, grand total, pivot, chosen aggregates, open details, rows pinned by id, collapsed column groups, and selection and ranges when it carries them. A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is assigned after it and changes that one aspect, whatever the order of the keys: `{ view: { columnWidths }, sort }` is a sorted grid with those widths. Only the same thing set in both places is rejected, with `conflicting-properties` at the separate property: `view.sort` with `sort`, `view.filters` with `filters`, and likewise `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates` and `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. The keys decide, not their values: `view: { sort: [] }` with `sort` is a conflict, `view: {}` with `sort` is not. The note in the catalog entry, the schema file and the validator say the same.
+
+Some properties exclude each other for another reason, which the issue names: a pivot is shown instead of groups, a tree or column groups, so `pivot` (or `view.pivot`) next to `group`, `tree` or `columnGroups` is rejected; and a document opens a row either into its children or into its detail, so `detail` next to `tree` is rejected (the grid itself can do both). A conflict is decided by the keys that are present: `tree: null` next to `pivot` is still a conflict.
 
 ### Grouping, totals and tree data
 
@@ -173,26 +211,59 @@ Column ids are checked across properties once every property is well-formed. Two
 }
 ```
 
-`group` (or `view.group`) groups rows by up to 8 columns; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown on every group row and on the `grandTotal` row. `tree: { parentField }` shows rows as a tree instead; it needs `rowId`.
+`group` (or `view.group`) groups rows by up to 8 columns; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown on every group row and on the `grandTotal` row. `aggregates: { amount: 'avg', rep: null }` (or `view.aggregates`) chooses them on top of the column definitions. `emptyValues: 'sql'` counts an empty string as a value, as a database does.
+
+`tree: { parentField }` shows rows as a tree instead; it needs `rowId`. `tree: { pathField, pathDelimiter }` builds the tree from each row's own path, written as one string (`"docs/api/grid.md"`), since a cell cannot hold a list. One of the two fields is required. In a tree, aggregates are rolled up into every row that has children.
+
+### Pivot, grouped headers, pinned rows and details
+
+```json
+{
+  "pivot": {
+    "rows": [{ "column": "region" }],
+    "columns": [{ "column": "quarter" }],
+    "values": [{ "column": "amount", "aggregate": "sum" }],
+    "rowTotals": true,
+    "grandTotal": true
+  },
+  "sort": [{ "column": "pivot:total:amount:sum", "direction": "desc" }]
+}
+```
+
+- **`pivot`** turns the rows into a cross table. Its fields name columns of the document; `sort` and the column state of a view name the generated columns. `sort` is one list for the table and the pivot: it may hold entries for columns of the data and for generated `pivot:` columns at once, with or without a pivot set, and the grid keeps the entries of the side that is not shown until it is. A generated id is at most 20,000 characters long. Filters apply to the data before pivoting.
+- **`columnGroups`** puts spanning header cells above the columns: `[{ id, header, children: ['order', { id, children: [...] }], collapsible, collapsedShows }]`. The schema is written out once per level, so a group on a sixth level is refused as `invalid-property` where a column id is expected.
+- **`pinnedRows: { top, bottom }`** keeps rows in view. An entry is the id of a row of `data`, or a row object of its own (a target, a total) with cell values like a row of `data`. A view pins by id only.
+- **`detail: { template: 'keyValue', fields: ['email', { field: 'vat', label: 'VAT number' }] }`** gives every row a toggle that opens a read-only list of its fields, set as text. **The nested grid form of `detail` (`field`, `columns`, `rowId`) is not available in a document** (`unknown-property`). The grid builds that nested grid itself with its default copy options, so the formula guard described under [Copying](#copying) would not cover it, and its rows would have to be lists inside cells. A host that wants a nested grid assigns `element.detail` after rendering.
+- **`top` and `bottom` number filters**: `filters: { amount: { kind: 'number', op: 'top', value: 10 } }` keeps the rows with the 10 largest values of the column, `bottom` the 10 smallest, among the rows that pass every other filter and the quick filter. Rows that tie with the last value kept are kept too, and rows without a value never are. `value` is then a whole number from 1 to 1,000,000,000. The two operators are refused inside a `compound` filter and in `conditional[].when` (`invalid-property`).
+- **`conditional`** on a column marks cells by their value: `[{ when: { op: 'lt', value: 0 }, tone: 'negative', bold: true }]`. `when` is a filter; its `kind` may be left out and is then the column's type, in which case the validator checks the operator and the type of the operands but not that they fit each other. `tone` is one of `positive`, `negative`, `warning`, `info`, `muted`; a rule needs a tone or `bold`. With `of: 'otherColumnId'` the numbers of `when` count in units of that column's value in the same row: `{ when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' }` on a tip column marks a tip of at least 0.2 times the fare. `of` names a column of the document, and `when` must then be one number comparison (`equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`) with a `value`. There are no colors, styles or class names to set, and the grid shows a tone as a mark and a description as well as a tint.
+- **`rowNumbers`, `rowDrag`, `statusBar`, `autoColumns`** are flags. A row move is reported by `ae-grid-row-move`; in `request` mode the grid does not move the row.
+
+**Host-only properties.** `remote` (server-side rows) and `messages` (the texts of the grid's own menus, buttons and announcements) cannot be set by a document. Server-side rows need code in the page that answers the grid's requests, and the labels of the grid's controls belong to the application: a model that could rewrite them could make a menu item say anything. Both are rejected as `unknown-property`, with the reason in the message. The host assigns them on the rendered element.
 
 ### Editing
 
-`editable: true` on a column lets the user edit its cells, with rules in `editor`: `kind` (`text`, `number`, `date`, `boolean`, `select` with `options`), `min`, `max`, `step`, `maxLength`, `required`, `pattern` and `patternMessage`. `readOnlyField` names a boolean field that locks a row.
+`editable: true` on a column lets the user edit its cells, with rules in `editor`: `kind` (`text`, `textarea` with `rows`, `number`, `date`, `boolean`, `select` with `options`), `min`, `max`, `step`, `maxLength`, `required`, `pattern` and `patternMessage`. `min` and `max` are numbers, ISO dates, or strings of digits for whole numbers beyond 2^53 (`"9007199254740993"`): JSON has no BigInt. `readOnlyField` names a boolean field that locks a row.
 
 - **`editMode: 'request'` (the default) writes nothing.** Map `ae-grid-cell-edit` to an action; its detail is `{ rowId, rowIndex, columnId, oldValue, newValue, source }`. The application decides, and applies the change with `element.applyEdits([{ rowId, columnId, value: newValue }])` or by rendering a new document.
 - **`editMode: 'apply'` is allowed in a document.** The grid then writes accepted edits and pastes into its own copy of the inline `data`. The object you passed to `renderAgentUi` and the validated copy stay as they were; read the current rows from `element.data`. The grid cannot reach any other data, refuses field paths through `__proto__`, `constructor` and `prototype`, and still fires the events.
 - **One action per cell.** Delete over a cell range, and undo or redo of a write that changed many cells, fire one `ae-grid-cell-edit` per cell, so a handler receives one action for each. Collect them before calling a model.
 - **A paste** is reported by `ae-grid-paste` with `{ changes, rejected, range, truncated, source }`; each change is `{ rowId, rowIndex, columnId, value, text }`. In `request` mode nothing is written. The action does not carry `applied`, which the grid sets after the event.
 
-`editor.pattern` is a regular expression that arrives as data. The validator compiles it in unicode mode (the `u` flag) and refuses (`unsafe-pattern`) any pattern that does not compile there or that could take long to match: backreferences, lookarounds and named groups; a repeated group that contains a repetition of variable length or an alternation (`(a+)+`, `(a|ab)*`, `(a?){20}`); and patterns whose repetitions and alternatives multiply to more than 32,768 combinations (2^15, where an open-ended repetition such as `+`, `*` or `{2,}` counts as 64): two open-ended repetitions and up to three optional parts pass, three open-ended ones (`a*a*a*b`, `.*a.*b.*c`) do not. A repetition is not counted when its end is forced and nothing before it was counted: it repeats one character class and is followed by a required literal the class cannot match, as each `\w+` in `\w+@\w+\.\w+` or the first part of `[^@\s]+@[^@\s]+\.[^@\s]+`. Four open-ended repetitions are refused in any case, because the grid itself would ignore such a pattern. The slowest pattern found that passes takes about 7 ms to fail on 256 characters (it was about 70 ms on the same machine before). Unicode mode is required because without it a brace can stand for something else than it looks like: `\u{1,}` then means "one or more u" and `a{,5}` is literal text, which hides a repetition from any screen. For the same reason a repetition count of more than six digits is refused. In practice: escape only syntax characters (`\.` and `\{`, not `\-`). This is the screen `<ae-grid>` applies itself, made stricter in these points and with lookarounds and named groups refused, so a pattern the validator accepts is one the grid uses. The grid only checks text of at most 256 characters against a pattern.
+`editor.pattern` is a regular expression that arrives as data. The validator compiles it in unicode mode (the `u` flag) and refuses (`unsafe-pattern`) any pattern that does not compile there or that could take long to match. Two estimates bound the matching work, and a pattern passes when either does.
+
+The first multiplies the choices a backtracking matcher has. It refuses backreferences, lookarounds and named groups; a repeated group that contains a repetition of variable length or an alternation (`(a+)+`, `(a|ab)*`, `(a?){20}`); and patterns whose repetitions and alternatives multiply to more than 32,768 combinations (2^15, where an open-ended repetition such as `+`, `*` or `{2,}` counts as 64): two open-ended repetitions and up to three optional parts pass, three open-ended ones (`a*a*a*b`, `.*a.*b.*c`) do not. A repetition is not counted when its end is forced and nothing before it was counted: it repeats one character class and is followed by a required literal the class cannot match, as each `\w+` in `\w+@\w+\.\w+` or the first part of `[^@\s]+@[^@\s]+\.[^@\s]+`.
+
+The second reads the pattern as a tree and asks, at every choice the matcher has, whether the next character of the text decides it: repeat once more or go on, enter an optional part or skip it, take one alternative or another. A choice costs nothing when the characters that can start one way and the characters that can start the other have nothing in common, so `a*b*c*` and `(0|[1-9]\d*)\.\d+` pass, however many repetitions such a pattern has. A group may repeat when one pass through it has exactly one way to match: `[a-z0-9]+(-[a-z0-9]+)*` passes, because the hyphen that starts a pass cannot be taken by the letters before it, and `(a+)+`, `(-?[a-z]+)*` and `([-a-z]+)*` do not. A group that repeats a bounded number of times counts its ways to that power, and lookaheads at the start of the pattern are checked once each. What remains undecided is multiplied as in the first estimate, times the characters one way can run through, and has the same budget. `.+@.+\..+` and `\S+@\S+\.\S+` stay refused: three repetitions that can trade characters took 6 to 9 ms for a first, failing match on 256 characters, against 2 to 3 ms for the slowest pattern that passes (measured on one machine); `[^@\s]+@[^@\s]+\.[^@\s]+` says nearly the same and passes.
+
+A grid editor has one more condition. `<ae-grid>` applies a screen of its own and ignores a pattern that fails it, so the validator refuses for `editor.pattern` what the grid would ignore: lookaheads, every repeated group whose content has a variable length or an alternation (also `[a-z0-9]+(-[a-z0-9]+)*`), and four open-ended repetitions. A pattern the validator accepts for an editor is one the grid uses. Unicode mode is required because without it a brace can stand for something else than it looks like: `\u{1,}` then means "one or more u" and `a{,5}` is literal text, which hides a repetition from any screen. For the same reason a repetition count of more than six digits is refused. In practice: escape only syntax characters (`\.` and `\{`, not `\-` outside a class). The grid only checks text of at most 256 characters against a pattern.
 
 ### Copying
 
-`cellSelection: 'range'` lets the user select rectangles of cells and copy them. Cell text in an agent document is written by a model, and a spreadsheet runs pasted text that starts with `=`, `+`, `-` or `@` as a formula. The renderer therefore sets `clipboardOptions.guardFormulas` to `true` on every grid it renders, and a document may not set it to `false` (`invalid-property`). A host that trusts the data can assign `element.clipboardOptions` after rendering. Exports (`exportCsv()`, `exportXlsx()`) are methods only the host calls; pass `guardFormulas: true` there too.
+`cellSelection: 'range'` lets the user select rectangles of cells and copy them. Cell text in an agent document is written by a model, and a spreadsheet runs pasted text that starts with `=`, `+`, `-` or `@` as a formula, also behind white space or a zero-width character. The renderer therefore sets `clipboardOptions.guardFormulas` to `true` on every grid it renders, and a document may not set it to `false` (`invalid-property`). The guard covers a cut (Ctrl/⌘+X) as well. A host that trusts the data can assign `element.clipboardOptions` after rendering. Exports (`exportCsv()`, `exportXlsx()`) are methods only the host calls; pass `guardFormulas: true` there too.
 
 ### Grid actions
 
-These events can be mapped to actions: `ae-grid-select`, `ae-grid-cell-click`, `ae-grid-cell-focus`, `ae-grid-sort`, `ae-grid-filter`, `ae-grid-group`, `ae-grid-expand`, `ae-grid-column-resize`, `ae-grid-column-move`, `ae-grid-column-visibility`, `ae-grid-column-pin`, `ae-grid-view-change`, `ae-grid-copy`, `ae-grid-paste`, `ae-grid-export` and `ae-grid-cell-edit`. Three cannot (`unknown-event`), because they fire many times for one gesture and an action usually costs a model call: `ae-grid-render` (while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses). A host that needs them listens on the rendered element.
+These events can be mapped to actions: `ae-grid-select`, `ae-grid-cell-click`, `ae-grid-cell-focus`, `ae-grid-sort`, `ae-grid-filter`, `ae-grid-group`, `ae-grid-expand`, `ae-grid-column-resize`, `ae-grid-column-move`, `ae-grid-column-visibility`, `ae-grid-column-pin`, `ae-grid-view-change`, `ae-grid-copy`, `ae-grid-cut`, `ae-grid-paste`, `ae-grid-export`, `ae-grid-cell-edit`, `ae-grid-pivot`, `ae-grid-detail-toggle`, `ae-grid-column-group-toggle`, `ae-grid-row-move` and `ae-grid-tree-issues`. Six cannot (`unknown-event`). Four fire many times for one gesture, and an action usually costs a model call: `ae-grid-render` (while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection). Two are requests of server-side rows that only code in the page can answer: `ae-grid-rows-request` and `ae-grid-filter-values-request`. A host that needs them listens on the rendered element.
 
 The `detail` an action receives is a size-limited JSON copy: at most 5,000 values, 8 levels of nesting and 10,000 characters per string, without functions, DOM nodes or class instances. Within an object the plain values are copied first and lists last, and a list is cut at whole entries, so the `source`, `range` and `truncated` of a large paste survive while its `changes` are cut after about 1,000 cells. An action whose detail was cut carries `detailTruncated: true`; do not apply a cut change list as if it were complete. `preventDefault()` is not available to an action handler: to veto an edit in `apply` mode, listen to the element's own cancelable event.
 
@@ -202,22 +273,47 @@ Give the grid an `ariaLabel`. Its full contract, with the schema of every proper
 
 ### Schemas for structured properties
 
-A property in the catalog can carry a `schema` (exported types: `AgentUiValueSchema`, `AgentUiSchemaType`). The validator then checks the value against it instead of the property's type text. Schemas use this subset of JSON Schema, with the standard meaning: `type` (one or several of `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`), `enum`, `const`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `items`, `minItems`, `maxItems`, `properties`, `required`, `additionalProperties` (`false` or a schema), `propertyNames.maxLength`, `maxProperties`, and `oneOf` with `discriminator.propertyName`. The same schemas are part of `agent-ui.schema.json`, where a standard JSON Schema validator reads the extensions below as annotations; only `validateAgentUi` and the MCP server enforce them.
+A property in the catalog can carry a `schema` (exported types: `AgentUiValueSchema`, `AgentUiSchemaType`). The validator then checks the value against it instead of the property's type text. Schemas use this subset of JSON Schema, with the standard meaning: `type` (one or several of `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`), `enum`, `const`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `items`, `minItems`, `maxItems`, `properties`, `required`, `additionalProperties` (`false` or a schema), `propertyNames.maxLength`, `maxProperties`, `oneOf` with `discriminator.propertyName` (one variant may leave that key out; it applies to a value without the key), `anyOf` in one form only: a list of `{ required: [...] }`, for an object that needs one of several sets of keys, `dependentSchemas` in one form only: `{ key: { properties, required? } }`, narrower schemas for some properties of an object that has the key, and `if`/`then` in one form only: `if: { properties: { key: { enum: [...] } }, required: [key] }` with `then: { properties, required? }`, narrower schemas for some properties of an object whose `key` has one of those values (the `value` of a `top` or `bottom` number filter is a count). The same schemas are part of `agent-ui.schema.json`, where a standard JSON Schema validator reads the extensions below as annotations; only `validateAgentUi` and the MCP server enforce them.
 
 | Extension | Meaning | Issue code |
 | --- | --- | --- |
 | `x-maxValues` | Caps the number of strings, numbers, booleans and nulls inside a value | `limit-exceeded` |
+| `x-maxObjects` | Caps the number of objects inside a value, at any depth | `limit-exceeded` |
+| `x-maxListItems` | Caps the items of the value and of every list inside it, added up | `limit-exceeded` |
 | `x-keyPath: true` | The string is a field name; no dot-separated part may be `__proto__`, `constructor` or `prototype` | `unsafe-key` |
 | `x-numeric: true` | The string is a decimal number (`"12.5"`, `"1e3"`) | `invalid-property` |
-| `x-safePattern: true` | The string is a regular expression that compiles in unicode mode and passes the screen described under [Editing](#editing) | `unsafe-pattern` |
+| `x-safePattern: true \| "grid" \| "input"` | The string is a regular expression that compiles in unicode mode and passes the screen described under [Editing](#editing). `"grid"`: it is also one `<ae-grid>` keeps for an editor. `"input"`: no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input | `unsafe-pattern` |
 | `x-defines: "<kind>"` | The string declares an id of that kind; ids of a kind are unique within a component | `duplicate-id` |
 | `x-ref: "<kind>"` | The string (or, in `propertyNames`, each key) names a declared id of that kind | `unknown-reference` |
+| `x-generatedPrefixes: [...]` | Next to `x-ref`: an id with one of these prefixes is generated by the component and is not compared with the declared ids | – |
+| `x-generatedMaxLength` | Next to `x-generatedPrefixes`: how long such a generated id may be, in place of `maxLength` | `limit-exceeded` |
+| `x-splitBy: { property, prefixes, maxItems }` | The list holds two lists in one: items whose `property` starts with one of the prefixes, and the others. Neither may hold more than `maxItems` | `limit-exceeded` |
 | `x-reservedPrefixes: [...]` | The string must not start with one of these prefixes, which the component keeps for ids of its own | `reserved-id` |
 | `x-intl: "locale" \| "currency" \| "timeZone"` | The string is a language tag, a currency code or a time zone that `Intl` accepts | `invalid-property` |
 
-A component's catalog entry can also carry `defaults`: property values the renderer assigns when a document is silent, merged under the document's keys for an object value. It can carry `conflicts`: pairs of properties a document must not set together (`conflicting-properties`), and `assignLast`: properties the renderer assigns after all others. A property can carry `idRole` (`id` or `idrefs`) so the renderer knows to prefix it.
+A component's catalog entry can also carry `defaults`: property values the renderer assigns when a document is silent, merged under the document's keys for an object value. It can carry `conflicts`: pairs of properties a document must not set together (`conflicting-properties`), each with an optional `reason` for the message; `assignLast`: properties the renderer assigns after all others; and `hostOnly`: properties of the element that only the host application may set, each with the reason the `unknown-property` issue gives. A property can carry `idRole` (`id` or `idrefs`) so the renderer knows to prefix it.
 
-In `agent-ui.schema.json` every component has a closed `props` and a closed `actions` schema: a standard JSON Schema validator on its own rejects an unknown property, an unknown event, an event that cannot be an action, a reserved id, a conflicting pair, and text over the limits above. `pnpm test:agent-evals` compares the schema file with `validateAgentUi` on a few thousand generated documents. What the schema file cannot express, and only the validator enforces, is listed in the schema's description: unique ids, the text budget of a document, safe URL protocols, the `x-` extensions other than reserved prefixes, and the policy limits.
+In `agent-ui.schema.json` every component has a closed `props` and a closed `actions` schema: a standard JSON Schema validator on its own rejects an unknown property, an unknown event, an event that cannot be an action, a reserved id, a conflicting pair, a prototype key, a field name that reaches a prototype, numeric text that is not a number, and text or lists over their limits. Where an `x-` keyword can be said in standard JSON Schema it is said a second time (`x-reservedPrefixes` and `x-keyPath` as a `not`/`pattern`, `x-numeric` as a `pattern`).
+
+### Rules only the validator checks
+
+The schema file never refuses a document that `validateAgentUi` accepts. The other way round, the validator refuses a schema-valid document only for one of these reasons, which standard JSON Schema cannot express. The schema file lists them under `x-validatorOnly`:
+
+| Rule | What the validator checks |
+| --- | --- |
+| `unique-ids` | An element id (a node `id` or an id property) is used once in a document, and so is every id a property declares with "x-defines", such as a grid column id. |
+| `references` | Text marked "x-ref" (and a key under a `propertyNames` with "x-ref") names an id that the same node declares with "x-defines" of that kind, unless it starts with one of the "x-generatedPrefixes". Checked only when the node declares ids of that kind. |
+| `safe-patterns` | Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with "input" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input. |
+| `intl` | Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts. |
+| `value-budgets` | "x-maxValues", "x-maxObjects" and "x-maxListItems" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together. |
+| `document-values` | All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option). |
+| `untyped-values` | A property that has only a catalog type and no schema holds at most 100,000 values in all (list items, object fields and what those hold), nested at most 32 levels (the `maxPropertyDepth` policy option). |
+| `document-text` | The text children of a document and the strings of properties that have only a catalog type hold at most 200,000 characters in all. |
+| `document-size` | A document has at most 100 nodes and 12 levels of components (the `maxNodes` and `maxDepth` policy options). |
+| `safe-urls` | A URL property (`href`, `src`, `action`, `formAction`) is a relative URL or uses an allowed protocol: https, http, mailto or tel by default (the `allowedUrlProtocols` policy option). |
+| `allowed-components` | With the `allowedComponents` policy option, only the listed components are accepted. |
+
+`pnpm test:agent-evals` holds the two to this: it generates tens of thousands of documents from the schema file (valid values, then one place changed at a time: text at and over its length in ASCII and in characters outside the basic plane, lists at and over their size, numbers at and beyond their range, wrong kinds of value, unknown and prototype keys, missing keys) and fails when the schema refuses what the validator accepts, or when the validator refuses a schema-valid document with an issue that is not one of these rules.
 
 Schemas are generated, not written here. A package declares them in an agent contract module next to its component (`packages/grid/agent-contract.mjs`), and `scripts/generate-agent-artifacts.mjs` refuses a contract that leaves a string, list or object unbounded.
 

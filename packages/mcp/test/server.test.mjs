@@ -64,7 +64,7 @@ test('returns structured validation issues for deeply nested property values', a
       arguments: {
         document: {
           version: '1',
-          root: { component: 'ae-treeview', props: { data } },
+          root: { component: 'ae-accordion', props: { value: data } },
         },
       },
     });
@@ -130,6 +130,55 @@ test('counts text nodes and rejects unknown fields through MCP validation', asyn
   });
 });
 
+test('screens the pattern of a text input through MCP validation', async () => {
+  await withClient(async (client) => {
+    const input = (props) => ({
+      version: '1',
+      root: { component: 'ae-input', props: { label: 'Code', ...props } },
+    });
+    const check = async (props) =>
+      (await client.callTool({ name: 'validate_agent_ui', arguments: { document: input(props) } }))
+        .structuredContent;
+    // More passes for an input than for a grid editor: repeated groups and lookaheads at the start.
+    for (const pattern of [
+      '[a-z0-9]+(-[a-z0-9]+)*',
+      '(\\d{1,3}\\.){3}\\d{1,3}',
+      '(?=.*\\d)(?=.*[a-z]).{8,}',
+      '[\\w.\\-]+@[\\w\\-]+\\.[a-z]{2,}',
+    ]) {
+      assert.deepEqual(await check({ pattern }), { ok: true, nodeCount: 1 }, pattern);
+    }
+    // A browser ignores a pattern that is not valid with the "v" flag, so it never runs.
+    assert.deepEqual(await check({ pattern: '[\\w.-]+' }), { ok: true, nodeCount: 1 });
+    // One that the "v" flag reads differently is refused, and the message says why.
+    const setOperation = await check({ pattern: '[a&&b]+' });
+    assert.equal(setOperation.issues.length, 1);
+    assert.equal(setOperation.issues[0].code, 'unsafe-pattern');
+    assert.match(setOperation.issues[0].message, /"v" flag.*set operations/);
+    for (const pattern of ['(a+)+', '(\\w+\\s?)*', '.+@.+\\..+', 'a(?=b)', '[ --a]']) {
+      const refused = await check({ pattern });
+      assert.deepEqual(
+        refused.issues.map((issue) => `${issue.code} ${issue.path}`),
+        ['unsafe-pattern $.root.props.pattern'],
+        pattern,
+      );
+    }
+    assert.equal((await check({ pattern: '\\d+', value: '1'.repeat(256) })).ok, true);
+    assert.deepEqual(
+      (await check({ pattern: '\\d+', value: '1'.repeat(257) })).issues.map(
+        (issue) => `${issue.code} ${issue.path}`,
+      ),
+      ['limit-exceeded $.root.props.value'],
+    );
+    assert.deepEqual(
+      (await check({ pattern: '\\d+', defaultValue: '1'.repeat(257) })).issues.map(
+        (issue) => `${issue.code} ${issue.path}`,
+      ),
+      ['limit-exceeded $.root.props.defaultValue'],
+    );
+  });
+});
+
 test('returns the grid contract with schemas, limits and a valid example document', async () => {
   await withClient(async (client) => {
     const result = await client.callTool({
@@ -158,10 +207,28 @@ test('returns the grid contract with schemas, limits and a valid example documen
     assert.equal(property('columns').schema.items.additionalProperties, false);
     assert.equal(property('data').schema['x-maxValues'], 100000);
     assert.equal(property('data').attribute, null);
-    for (const name of ['ae-grid-render', 'ae-grid-export-progress', 'ae-grid-range-change']) {
+    for (const name of [
+      'ae-grid-render',
+      'ae-grid-export-progress',
+      'ae-grid-range-change',
+      'ae-grid-status-change',
+      'ae-grid-rows-request',
+      'ae-grid-filter-values-request',
+    ]) {
       assert.equal(component.events.find((event) => event.name === name).action, false, name);
     }
-    for (const name of ['ae-grid-cell-edit', 'ae-grid-paste', 'ae-grid-group', 'ae-grid-expand']) {
+    for (const name of [
+      'ae-grid-cell-edit',
+      'ae-grid-paste',
+      'ae-grid-group',
+      'ae-grid-expand',
+      'ae-grid-pivot',
+      'ae-grid-detail-toggle',
+      'ae-grid-column-group-toggle',
+      'ae-grid-row-move',
+      'ae-grid-tree-issues',
+      'ae-grid-cut',
+    ]) {
       assert.equal(component.events.find((event) => event.name === name).action, undefined, name);
     }
     for (const name of [
@@ -171,11 +238,52 @@ test('returns the grid contract with schemas, limits and a valid example documen
       'editMode',
       'readOnlyField',
       'clipboardOptions',
+      'pivot',
+      'aggregates',
+      'columnGroups',
+      'pinnedRows',
+      'detail',
     ]) {
       assert.ok(property(name)?.schema, `${name} has a schema`);
     }
+    // Flags with an attribute are in the contract by their type; host-only properties are not.
+    for (const name of ['rowNumbers', 'rowDrag', 'statusBar', 'autoColumns', 'emptyValues']) {
+      assert.ok(property(name), name);
+    }
+    for (const name of ['remote', 'messages', 'treeIssues']) {
+      assert.equal(property(name), undefined, name);
+    }
+    assert.deepEqual(Object.keys(component.agent.hostOnly), ['remote', 'messages']);
+    assert.match(component.agent.hostOnly.remote, /row requests/);
+    assert.deepEqual(
+      {
+        pivotRows: property('pivot').schema.properties.rows.maxItems,
+        pivotValues: property('pivot').schema.properties.values.maxItems,
+        pivotColumns: property('pivot').schema.properties.maxColumns.maximum,
+        columnGroups: property('columnGroups').schema['x-maxObjects'],
+        columnGroupEntries: property('columnGroups').schema['x-maxListItems'],
+        pinnedRows: property('pinnedRows').schema.properties.top.maxItems,
+        detailFields: property('detail').schema.properties.fields.maxItems,
+      },
+      {
+        pivotRows: 8,
+        pivotValues: 20,
+        pivotColumns: 1900,
+        columnGroups: 500,
+        columnGroupEntries: 6000,
+        pinnedRows: 50,
+        detailFields: 100,
+      },
+    );
+    assert.deepEqual(Object.keys(property('detail').schema.properties), [
+      'template',
+      'fields',
+      'height',
+      'maxHeight',
+    ]);
+    assert.match(component.agent.notes.join('\n'), /Only the host application can set `remote`/);
     const column = property('columns').schema.items.properties;
-    assert.equal(column.editor.properties.pattern['x-safePattern'], true);
+    assert.equal(column.editor.properties.pattern['x-safePattern'], 'grid');
     assert.equal(column.editor.properties.options.maxItems, 200);
     assert.equal(property('group').schema.maxItems, 8);
     assert.equal(property('ranges').schema.maxItems, 64);
@@ -248,6 +356,67 @@ test('applies the grid schemas and limits through MCP validation', async () => {
       grid({ clipboardOptions: { guardFormulas: false } }),
       'invalid-property $.root.props.clipboardOptions.guardFormulas',
     ],
+    [grid({ remote: { blockSize: 100 } }), 'unknown-property $.root.props.remote'],
+    [grid({ messages: { menuSortAsc: 'x' } }), 'unknown-property $.root.props.messages'],
+    [
+      grid({ detail: { template: 'keyValue', fields: ['n'], columns: [{ id: 'n' }] } }),
+      'unknown-property $.root.props.detail.columns',
+    ],
+    [
+      grid({ pivot: { values: Array.from({ length: 21 }, () => ({ column: 'n' })) } }),
+      'limit-exceeded $.root.props.pivot.values',
+    ],
+    [
+      grid({ pivot: { rows: [{ column: 'n' }] }, group: [{ column: 'n' }] }),
+      'conflicting-properties $.root.props.group',
+    ],
+    [
+      grid({ columns: [{ id: 'n' }], pivot: { rows: [{ column: 'pivot:rows' }] } }),
+      'unknown-reference $.root.props.pivot.rows[0].column',
+    ],
+    [
+      grid({
+        columnGroups: Array.from({ length: 501 }, (_, n) => ({ id: `g${n}`, children: [] })),
+      }),
+      'limit-exceeded $.root.props.columnGroups',
+    ],
+    [
+      grid({
+        columnGroups: [
+          { id: 'a', children: Array.from({ length: 3000 }, () => 'n') },
+          { id: 'b', children: Array.from({ length: 3000 }, () => 'n') },
+        ],
+      }),
+      'limit-exceeded $.root.props.columnGroups',
+    ],
+    [
+      grid({ pinnedRows: { top: Array.from({ length: 51 }, (_, n) => n) } }),
+      'limit-exceeded $.root.props.pinnedRows.top',
+    ],
+    [
+      JSON.parse(
+        '{"version":"1","root":{"component":"ae-grid","props":{"pinnedRows":{"top":[{"__proto__":{"polluted":true}}]}}}}',
+      ),
+      'unsafe-key $.root.props.pinnedRows.top[0].__proto__',
+    ],
+    [
+      grid({ columns: [{ id: 'n', conditional: [{ when: 'value > 1', tone: 'info' }] }] }),
+      'invalid-property $.root.props.columns[0].conditional[0].when',
+    ],
+    [
+      grid({
+        filters: {
+          n: {
+            kind: 'compound',
+            join: 'and',
+            conditions: Array.from({ length: 3 }, () => ({ kind: 'number', op: 'gt', value: 1 })),
+          },
+        },
+      }),
+      'limit-exceeded $.root.props.filters.n.conditions',
+    ],
+    [grid({ columns: [{ id: 'ae-grid:rownum' }] }), 'reserved-id $.root.props.columns[0].id'],
+    [grid({ tree: {} }), 'invalid-property $.root.props.tree'],
   ];
 
   await withClient(async (client) => {
@@ -291,6 +460,141 @@ test('applies the grid schemas and limits through MCP validation', async () => {
     });
     assert.deepEqual(accepted.structuredContent, { ok: true, nodeCount: 1 });
     assert.equal({}.polluted, undefined);
+
+    // The host-only properties say why, through MCP as in the library.
+    const remote = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: { document: grid({ remote: { rowCount: 10 } }) },
+    });
+    assert.match(
+      remote.structuredContent.issues[0].message,
+      /can only be set by the host application.*row requests/,
+    );
+
+    const secondWave = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: grid({
+          ariaLabel: 'Sales',
+          rowId: 'order',
+          rowNumbers: true,
+          statusBar: true,
+          columns: [
+            { id: 'order', type: 'number' },
+            { id: 'region' },
+            { id: 'quarter' },
+            {
+              id: 'amount',
+              type: 'number',
+              flex: 1,
+              conditional: [{ when: { op: 'lt', value: 0 }, tone: 'negative', bold: true }],
+            },
+          ],
+          data: [{ order: 1, region: 'North', quarter: 'Q1', amount: 10 }],
+          detail: { template: 'keyValue', fields: ['region', { field: 'amount', label: 'Sum' }] },
+          pinnedRows: { bottom: [{ region: 'Total', amount: 10 }] },
+          view: {
+            pivot: {
+              rows: [{ column: 'region' }],
+              columns: [{ column: 'quarter' }],
+              values: [{ column: 'amount', aggregate: 'sum' }],
+              rowTotals: true,
+            },
+            sort: [{ column: 'pivot:total:amount:sum', direction: 'desc' }],
+            detailExpanded: [1],
+          },
+        }),
+      },
+    });
+    assert.deepEqual(secondWave.structuredContent, { ok: true, nodeCount: 1 });
+
+    // One sort list for the table and the pivot, and a rule measured against another column.
+    const tips = (props) =>
+      grid({
+        ariaLabel: 'Trips',
+        columns: [
+          { id: 'fare', type: 'number' },
+          {
+            id: 'tip',
+            type: 'number',
+            conditional: [{ when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' }],
+          },
+        ],
+        data: [{ fare: 40, tip: 10 }],
+        ...props,
+      });
+    const pivotKeys = (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        column: `pivot:["k${index}"]:fare:sum`,
+        direction: 'desc',
+      }));
+    const waiting = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: tips({ sort: [{ column: 'fare', direction: 'asc' }, ...pivotKeys(16)] }),
+      },
+    });
+    assert.deepEqual(waiting.structuredContent, { ok: true, nodeCount: 1 });
+    for (const [document, expected] of [
+      [tips({ sort: pivotKeys(17) }), 'limit-exceeded $.root.props.sort'],
+      [
+        tips({ sort: [{ column: `pivot:${'x'.repeat(19_995)}`, direction: 'asc' }] }),
+        'limit-exceeded $.root.props.sort[0].column',
+      ],
+      [
+        tips({
+          columns: [
+            { id: 'fare', type: 'number' },
+            {
+              id: 'tip',
+              conditional: [{ when: { op: 'contains', value: '1' }, of: 'fare', bold: true }],
+            },
+          ],
+        }),
+        'invalid-property $.root.props.columns[1].conditional[0].when.op',
+      ],
+      [
+        tips({
+          columns: [
+            {
+              id: 'tip',
+              conditional: [{ when: { op: 'gte', value: 0.2 }, of: 'fare', bold: true }],
+            },
+          ],
+        }),
+        'unknown-reference $.root.props.columns[0].conditional[0].of',
+      ],
+      [
+        tips({ filters: { tip: { kind: 'number', op: 'top', value: 1_000_000_001 } } }),
+        'limit-exceeded $.root.props.filters.tip.value',
+      ],
+      [
+        tips({
+          filters: {
+            tip: {
+              kind: 'compound',
+              join: 'or',
+              conditions: [{ kind: 'number', op: 'bottom', value: 3 }],
+            },
+          },
+        }),
+        'invalid-property $.root.props.filters.tip.conditions[0].op',
+      ],
+    ]) {
+      const refused = await client.callTool({
+        name: 'validate_agent_ui',
+        arguments: { document },
+      });
+      const issue = refused.structuredContent.issues[0];
+      assert.equal(`${issue.code} ${issue.path}`, expected);
+    }
+    const ranked = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: tips({ filters: { tip: { kind: 'number', op: 'top', value: 1_000_000_000 } } }),
+      },
+    });
+    assert.equal(ranked.structuredContent.ok, true);
   });
 });
 

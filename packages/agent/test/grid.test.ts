@@ -476,7 +476,11 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       ]);
       expect(aggregate(groups[0], 'amount')).to.contain('$53,950.00');
       expect(aggregate(groups[0], 'rep')).to.contain('3');
-      const total = bodyRows(element).find((row) => row.part.contains('total-row')) as HTMLElement;
+      // The grand-total row is shown in a band of its own under the scrolling rows.
+      const total = shadow(element).querySelector<HTMLElement>(
+        '[role="row"][part~="total-row"]',
+      ) as HTMLElement;
+      expect(total.closest('[part="body"]')).to.equal(null);
       expect(aggregate(total, 'amount')).to.contain('$75,930.50');
       // Three groups and the total; collapsed groups show no data rows.
       expect(element.rowCount).to.equal(4);
@@ -804,7 +808,6 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         'a+a+a+a?b',
         '\\w{0,}\\w+\\w{1,}x',
         '.*a.*b.*c',
-        'a*b*c*',
         'a*a*a?a?a?a?b',
         // A literal the repetition can match itself forces nothing.
         '\\w+a\\w+b\\w+c',
@@ -828,6 +831,8 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         '[A-Z]+-\\d+-[a-z]+',
         '\\d+\\.?\\d*',
         'a*a*b',
+        // Three repetitions, none of which can take a character of the next.
+        'a*b*c*',
         '.*foo.*',
         '[A-Z]{2}-[0-9]{4}',
         'a?b?c?d?e?f?',
@@ -870,8 +875,17 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
           corpus.push(`${first}${second}${first}${second}`);
         }
       }
+      // Runs of three repetitions: accepted when the next character ends each of them, which
+      // the grid's own count does not look at.
+      const runs = ['a*', 'b+', 'c*', '-', '\\d+', '[ab]*', 'a?', '(?:a|b)', '(?:-a)?'];
+      for (const first of runs) {
+        for (const second of runs) {
+          for (const third of runs)
+            corpus.push(`${first}${second}${third}`, `${first}${second}${third}x+`);
+        }
+      }
       const kept = corpus.filter((pattern) => issuesOf(withPattern(pattern)).length === 0);
-      expect(kept.length).to.be.greaterThan(100);
+      expect(kept.length).to.be.greaterThan(1000);
       expect(kept.length).to.be.lessThan(corpus.length);
 
       const warnings: string[] = [];
@@ -1220,11 +1234,7 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         grid({ tree: { parentField: '__proto__' } }),
         'unsafe-key $.root.props.tree.parentField',
       ],
-      [
-        'a tree without a parent field',
-        grid({ tree: {} }),
-        'invalid-property $.root.props.tree.parentField',
-      ],
+      ['a tree without a parent field', grid({ tree: {} }), 'invalid-property $.root.props.tree'],
       [
         'a read-only field through the prototype',
         grid({ readOnlyField: 'constructor.prototype' }),

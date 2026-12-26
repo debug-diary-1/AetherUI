@@ -1,6 +1,14 @@
 import { componentCatalog } from './catalog.generated.js';
 import { scanJsonText } from './json-text.js';
-import { isPlainObject, LIMITS, segment, shown, UNSAFE_KEYS } from './limits.js';
+import {
+  characterCount,
+  hasAtMost,
+  isPlainObject,
+  LIMITS,
+  segment,
+  shown,
+  UNSAFE_KEYS,
+} from './limits.js';
 import type {
   AgentUiComponentContract,
   AgentUiDocument,
@@ -16,6 +24,8 @@ import { checkNames, checkValueAgainstSchema, createNameRegistry } from './value
 const DEFAULT_MAX_DEPTH = 12;
 const DEFAULT_MAX_NODES = 100;
 const DEFAULT_MAX_PROPERTY_DEPTH = 32;
+/** `string[]`, `number[]` or `boolean[]`: a list whose items the type text names. */
+const PRIMITIVE_LIST = /^\(?\s*(string|number|boolean)\s*\)?\[\]$/;
 const DEFAULT_URL_PROTOCOLS = ['https:', 'http:', 'mailto:', 'tel:'];
 const URL_PROPERTY = /^(?:href|src|action|formAction)$/i;
 const DOCUMENT_FIELDS = new Set(['version', 'root']);
@@ -83,10 +93,29 @@ function expectedLiteralValues(contractType: string): AgentUiJsonValue[] | undef
   return values;
 }
 
+/**
+ * The kinds an item of a list may have, when every list the type text names is a list of
+ * text, numbers or booleans (`string[]`). Undefined for lists of anything else.
+ */
+function expectedItemKinds(contractType: string): Set<JsonKind> | undefined {
+  const kinds = new Set<JsonKind>();
+  for (const rawPart of contractType.split('|')) {
+    const part = rawPart.trim();
+    const match = PRIMITIVE_LIST.exec(part);
+    if (match) kinds.add(match[1] as JsonKind);
+    else if (/\[\]$|^(?:Readonly)?Array\s*<|^readonly\s+\[|^\[/.test(part)) return undefined;
+  }
+  return kinds.size > 0 ? kinds : undefined;
+}
+
 function matchesPropertyType(value: AgentUiJsonValue, contractType: string): boolean {
   if (/\b(?:any|unknown|AgentUiJsonValue)\b/.test(contractType)) return true;
   const expectedKinds = expectedJsonKinds(contractType);
   if (!expectedKinds || !expectedKinds.has(jsonKind(value))) return false;
+  if (Array.isArray(value)) {
+    const itemKinds = expectedItemKinds(contractType);
+    if (itemKinds && !value.every((item) => itemKinds.has(jsonKind(item)))) return false;
+  }
   const expectedValues = expectedLiteralValues(contractType);
   return !expectedValues || expectedValues.some((expected) => Object.is(expected, value));
 }
@@ -138,7 +167,10 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
   const allowedComponents =
     allowed === undefined || allowed === null ? undefined : new Set(stringList(allowed) ?? []);
   const allowedUrlProtocols = stringList(policy.allowedUrlProtocols) ?? DEFAULT_URL_PROTOCOLS;
+  const maxValues = limit(policy.maxValues, LIMITS.maxValues, LIMITS.maxValuesCeiling);
   const ids = new Set<string>();
+  /** Strings, numbers, booleans and nulls the properties of the document may still hold. */
+  const values = { remaining: maxValues };
   let nodeCount = 0;
   let textLength = 0;
 
@@ -149,7 +181,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
 
   /** Counts text against the per-string and per-document limits. False when it does not fit. */
   const takeText = (text: string, path: string, most: number = LIMITS.maxTextLength): boolean => {
-    if (text.length > most) {
+    if (!hasAtMost(text, most)) {
       report(
         path,
         'limit-exceeded',
@@ -159,7 +191,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
       );
       return false;
     }
-    textLength += text.length;
+    textLength += characterCount(text);
     if (textLength > LIMITS.maxTotalTextLength) {
       report(
         path,
@@ -171,9 +203,20 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
     return true;
   };
 
+  /** Ends validation when the properties of the document hold more values than it may. */
+  const checkValueTotal = (path: string): void => {
+    if (values.remaining >= 0) return;
+    report(
+      path,
+      'limit-exceeded',
+      `The properties of a document must hold at most ${maxValues} values in all.`,
+    );
+    throw HALT;
+  };
+
   /** A name of at most 200 characters; reports and returns false otherwise. */
   const takeName = (value: string, path: string, what: string): boolean => {
-    if (value.length <= LIMITS.maxNameLength) return true;
+    if (hasAtMost(value, LIMITS.maxNameLength)) return true;
     report(
       path,
       'limit-exceeded',
@@ -225,13 +268,23 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
       if (depth > maxPropertyDepth) {
         return fail(path, 'limit-exceeded', `Property value exceeds depth ${maxPropertyDepth}.`);
       }
-      remaining -= 1;
+      // The property's own value is not counted: a list of 10,000 items holds 10,000 values.
+      if (depth > 0) remaining -= 1;
       if (remaining < 0) {
         return fail(
           path,
           'limit-exceeded',
           `Property value must contain at most ${LIMITS.maxPropertyValues} values.`,
         );
+      }
+      const leaf =
+        value === null ||
+        typeof value === 'boolean' ||
+        typeof value === 'string' ||
+        (typeof value === 'number' && Number.isFinite(value));
+      if (leaf) {
+        values.remaining -= 1;
+        checkValueTotal(path);
       }
       if (value === null || typeof value === 'boolean') return value;
       if (typeof value === 'string') return takeText(value, at) ? value : undefined;
@@ -322,10 +375,15 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
       const propertyPath = segment(path, name);
       const property = properties.get(name);
       if (!property) {
+        const reason = Object.hasOwn(contract.hostOnly ?? {}, name)
+          ? contract.hostOnly?.[name]
+          : undefined;
         report(
           propertyPath,
           'unknown-property',
-          `Property ${shown(name)} is not exposed by ${contract.tagName}.`,
+          reason === undefined
+            ? `Property ${shown(name)} is not exposed by ${contract.tagName}.`
+            : `Property ${shown(name)} of ${contract.tagName} can only be set by the host application, not by a document. ${reason}`,
         );
         continue;
       }
@@ -342,6 +400,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
               issues,
               registry,
               LIMITS.maxIssues,
+              values,
             )
           : copyJson(raw, propertyPath);
       } catch (error) {
@@ -350,6 +409,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
         continue;
       }
       if (issues.length >= LIMITS.maxIssues) throw HALT;
+      checkValueTotal(propertyPath);
       if (issues.length > before || value === undefined) continue;
 
       if (!property.schema && !matchesPropertyType(value as AgentUiJsonValue, property.type)) {
@@ -371,6 +431,16 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
     }
 
     const given = new Set(names);
+    for (const { property, when, maxLength } of contract.textLimits ?? []) {
+      const text = props[property];
+      if (given.has(when) && typeof text === 'string' && !hasAtMost(text, maxLength)) {
+        report(
+          segment(path, property),
+          'limit-exceeded',
+          `"${property}" must be at most ${maxLength} characters long in a document that sets "${when}".`,
+        );
+      }
+    }
     for (const conflict of contract.conflicts ?? []) {
       const holder = props[conflict.property];
       const applies =
@@ -384,7 +454,7 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
         report(
           segment(path, name),
           'conflicting-properties',
-          `"${name}" cannot be set together with "${other}": the result would depend on their order. Set one of them.`,
+          `"${name}" cannot be set together with "${other}": ${conflict.reason ?? 'the result would depend on their order'}. Set one of them.`,
         );
       }
     }

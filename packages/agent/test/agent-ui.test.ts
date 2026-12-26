@@ -114,7 +114,7 @@ describe('@aetherui-kit/agent', () => {
   });
 
   it('accepts shared JSON subtrees while rejecting cycles and excessive property depth', () => {
-    const shared = { id: 'shared' };
+    const shared = { id: 'shared', label: 'Shared' };
     expect(
       validateAgentUi({
         version: '1',
@@ -125,18 +125,35 @@ describe('@aetherui-kit/agent', () => {
       }).ok,
     ).to.equal(true);
 
-    const cycle: Record<string, unknown> = {};
-    cycle.self = cycle;
-    expect(
-      validateAgentUi({ version: '1', root: { component: 'ae-treeview', props: { data: cycle } } })
-        .ok,
-    ).to.equal(false);
+    // A node that is its own child: the walk follows the schema, which ends after 16 levels.
+    const cycle: Record<string, unknown> = { id: 'a', label: 'A' };
+    cycle.children = [cycle];
+    const looped = validateAgentUi({
+      version: '1',
+      root: { component: 'ae-treeview', props: { data: [cycle] } },
+    });
+    expect(looped.ok).to.equal(false);
+    if (!looped.ok) {
+      expect(looped.issues.map((issue) => issue.code)).to.deep.equal(['invalid-property']);
+      expect(looped.issues[0].path).to.match(
+        /^\$\.root\.props\.data\[0\](\.children\[0\]){15}\.children$/,
+      );
+    }
+    // In a property that has no schema a cycle is not JSON.
+    const self: unknown[] = [];
+    self.push(self);
+    const cyclic = validateAgentUi({
+      version: '1',
+      root: { component: 'ae-accordion', props: { value: self } },
+    });
+    expect(cyclic.ok).to.equal(false);
+    if (!cyclic.ok) expect(cyclic.issues[0]?.code).to.equal('invalid-node');
 
-    let deeplyNested: Record<string, unknown> = {};
-    for (let index = 0; index < 100; index += 1) deeplyNested = { child: deeplyNested };
+    let deeplyNested: unknown[] = [];
+    for (let index = 0; index < 100; index += 1) deeplyNested = [deeplyNested];
     const result = validateAgentUi({
       version: '1',
-      root: { component: 'ae-treeview', props: { data: deeplyNested } },
+      root: { component: 'ae-accordion', props: { value: deeplyNested } },
     });
     expect(result.ok).to.equal(false);
     if (!result.ok) expect(result.issues[0]?.code).to.equal('limit-exceeded');
@@ -145,18 +162,34 @@ describe('@aetherui-kit/agent', () => {
   it('refuses deeply shared objects by their size as data, without visiting every path', () => {
     // 24 levels that share their children are 16 million values once written out as JSON,
     // and an element would visit every one of them.
-    let shared: Record<string, unknown> = {};
-    for (let index = 0; index < 24; index += 1) shared = { left: shared, right: shared };
+    let shared: unknown[] = [];
+    for (let index = 0; index < 24; index += 1) shared = [shared, shared];
 
     const started = performance.now();
     const result = validateAgentUi({
       version: '1',
-      root: { component: 'ae-treeview', props: { data: [shared] } },
+      root: { component: 'ae-accordion', props: { value: [shared] } },
     });
 
     expect(result.ok).to.equal(false);
     if (!result.ok) {
       expect(result.issues.map((issue) => `${issue.code} ${issue.path}`)).to.deep.equal([
+        'limit-exceeded $.root.props.value',
+      ]);
+    }
+
+    // A tree whose nodes share their children: 2^16 nodes written out, counted as objects.
+    let node: Record<string, unknown> = { id: 'leaf', label: 'Leaf' };
+    for (let index = 0; index < 15; index += 1) {
+      node = { id: `n${index}`, label: 'Node', children: [node, node] };
+    }
+    const tree = validateAgentUi({
+      version: '1',
+      root: { component: 'ae-treeview', props: { data: [node] } },
+    });
+    expect(tree.ok).to.equal(false);
+    if (!tree.ok) {
+      expect(tree.issues.map((issue) => `${issue.code} ${issue.path}`)).to.deep.equal([
         'limit-exceeded $.root.props.data',
       ]);
     }
@@ -164,7 +197,7 @@ describe('@aetherui-kit/agent', () => {
   });
 
   it('accepts a small value that shares an object and copies it as data', () => {
-    const shared = { label: 'Shared' };
+    const shared = { id: 'shared', label: 'Shared' };
     const result = validateAgentUi({
       version: '1',
       root: { component: 'ae-treeview', props: { data: [shared, shared] } },
@@ -172,6 +205,7 @@ describe('@aetherui-kit/agent', () => {
     expect(result.ok).to.equal(true);
     if (result.ok) {
       expect(result.document.root.props?.data).to.deep.equal([shared, shared]);
+      expect(result.document.root.props?.data).to.not.equal(shared);
     }
   });
 

@@ -12,7 +12,7 @@
 - Component implementation or public-interface changes: read `docs/agents/component-authoring.md` and the nearest tests.
 - Generated catalog, LLM documentation, or schema changes: read `scripts/generate-agent-artifacts.mjs`; edit its inputs rather than generated outputs.
 - Runtime-generated UI changes: read `packages/agent/README.md`; preserve validation before rendering and action identifiers instead of executable handlers.
-- Structured JSON properties a model may set (grid columns, data, view): edit the package's agent contract (`packages/grid/agent-contract.mjs`), never the generated schemas.
+- Structured JSON properties a model may set (grid columns, data, view): edit the package's agent contract (`packages/grid/agent-contract.mjs`, `packages/core/agent-contract.mjs`), never the generated schemas.
 - Release changes: reconcile package contents with `scripts/check-packages.mjs` and perform a consumer smoke test.
 
 ## Invariants

@@ -1,0 +1,84 @@
+/**
+ * Rules of `validateAgentUi` that the published JSON Schema cannot express.
+ *
+ * A document the schema file accepts can still be refused by the validator, and only for one of
+ * these reasons. The generator publishes the list in the schema file (`x-validatorOnly`) and in
+ * `llms-full.txt`; `scripts/agent-schema-parity.test.mjs` generates documents from the schema and
+ * fails when the validator refuses a schema-valid document for any other reason, or accepts one
+ * the schema refuses.
+ *
+ * `matches` recognises the issues a rule produces, by code and message.
+ */
+export const validatorOnlyRules = [
+  {
+    id: 'unique-ids',
+    rule: 'An element id (a node `id` or an id property) is used once in a document, and so is every id a property declares with "x-defines", such as a grid column id.',
+    matches: (issue) => issue.code === 'duplicate-id',
+  },
+  {
+    id: 'references',
+    rule: 'Text marked "x-ref" (and a key under a `propertyNames` with "x-ref") names an id that the same node declares with "x-defines" of that kind, unless it starts with one of the "x-generatedPrefixes". Checked only when the node declares ids of that kind.',
+    matches: (issue) => issue.code === 'unknown-reference',
+  },
+  {
+    id: 'safe-patterns',
+    rule: 'Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with "input" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input.',
+    matches: (issue) => issue.code === 'unsafe-pattern',
+  },
+  {
+    id: 'intl',
+    rule: 'Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts.',
+    matches: (issue) =>
+      issue.code === 'invalid-property' &&
+      /^Text must be a valid (?:language tag|currency code|time zone)\.$/.test(issue.message),
+  },
+  {
+    id: 'value-budgets',
+    rule: '"x-maxValues", "x-maxObjects" and "x-maxListItems" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together.',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' && /^Value must contain at most \d+ /.test(issue.message),
+  },
+  {
+    id: 'document-values',
+    rule: 'All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option).',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' &&
+      /^The properties of a document must hold at most \d+ values in all\.$/.test(issue.message),
+  },
+  {
+    id: 'untyped-values',
+    rule: 'A property that has only a catalog type and no schema holds at most 100,000 values in all (list items, object fields and what those hold), nested at most 32 levels (the `maxPropertyDepth` policy option).',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' &&
+      /^Property value (?:must contain at most \d+ values|exceeds depth \d+)\.$/.test(
+        issue.message,
+      ),
+  },
+  {
+    id: 'document-text',
+    rule: 'The text children of a document and the strings of properties that have only a catalog type hold at most 200,000 characters in all.',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' &&
+      /^The text of a document must be at most \d+ characters in all\.$/.test(issue.message),
+  },
+  {
+    id: 'document-size',
+    rule: 'A document has at most 100 nodes and 12 levels of components (the `maxNodes` and `maxDepth` policy options).',
+    matches: (issue) =>
+      issue.code === 'limit-exceeded' && /^Document exceeds (?:depth )?\d+/.test(issue.message),
+  },
+  {
+    id: 'safe-urls',
+    rule: 'A URL property (`href`, `src`, `action`, `formAction`) is a relative URL or uses an allowed protocol: https, http, mailto or tel by default (the `allowedUrlProtocols` policy option).',
+    matches: (issue) => issue.code === 'unsafe-url',
+  },
+  {
+    id: 'allowed-components',
+    rule: 'With the `allowedComponents` policy option, only the listed components are accepted.',
+    matches: () => false,
+  },
+];
+
+/** The rule that explains an issue, or undefined when the schema should have refused it too. */
+export const validatorOnlyRuleOf = (issue) =>
+  validatorOnlyRules.find((rule) => rule.matches(issue))?.id;

@@ -13,12 +13,26 @@ export const MAX_MAX_REQUEST_BYTES = 256 * MIB;
  * would take longer than any valid request does.
  */
 export const MAX_REQUEST_OBJECT_KEYS = 100_000;
+/**
+ * Bytes of answers that may wait for the client to read them. Past this the server stops
+ * reading requests until the client has taken what is waiting, so a client that sends
+ * requests and reads nothing fills its own pipe instead of the server's memory.
+ */
+export const MAX_PENDING_OUTPUT_BYTES = 16 * MIB;
 /** Bytes kept from each end of a refused line, to find the id of the request. */
 const EDGE = 4096;
 
 const NEWLINE = Buffer.from('\n');
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
+
+/** Where the answers go, as far as the guard needs to know. */
+export interface OutputGate {
+  /** Bytes written and not yet taken by the reader. */
+  pending(): number;
+  /** Calls back once the reader has taken everything that was waiting, or is gone. */
+  whenDrained(callback: () => void): void;
+}
 
 export type RefusalReason = 'too-large' | 'too-many-keys';
 export interface Refusal {
@@ -158,6 +172,12 @@ function lastBytes(buffers: readonly Buffer[], count: number): Buffer {
  * line passes through whole when it is at most `maxBytes` long and passes `scanRequest`.
  * Any other line is dropped without being kept in memory and reported to `refuse`, so the
  * client gets an answer and the transport never sees input that would make it close.
+ *
+ * With an `output` gate the guard also keeps the server from answering faster than the client
+ * reads. Requests are handed over one at a time: after each, the server gets a turn of the
+ * event loop to answer (every tool of this server answers within that turn), and while more
+ * than `maxPendingOutput` bytes of answers wait to be read, no further request is read. The
+ * stream stops taking input meanwhile, so standard input fills up and the client blocks.
  */
 export class RequestGuard extends Transform {
   private parts: Buffer[] = [];
@@ -169,21 +189,39 @@ export class RequestGuard extends Transform {
   constructor(
     private readonly maxBytes: number,
     private readonly refuse: (refusal: Refusal) => void,
+    private readonly output?: OutputGate,
+    private readonly maxPendingOutput = MAX_PENDING_OUTPUT_BYTES,
   ) {
     super();
   }
 
   override _transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
-    for (let start = 0; start < chunk.length;) {
-      const newline = chunk.indexOf(0x0a, start);
-      const end = newline === -1 ? chunk.length : newline;
-      if (end > start) this.accept(chunk.subarray(start, end));
-      if (newline === -1) break;
-      this.finishLine();
-      start = newline + 1;
-    }
-    done();
+    let start = 0;
+    const next = (): void => {
+      while (start < chunk.length) {
+        const newline = chunk.indexOf(0x0a, start);
+        const end = newline === -1 ? chunk.length : newline;
+        if (end > start) this.accept(chunk.subarray(start, end));
+        if (newline === -1) break;
+        const answered = this.finishLine();
+        start = newline + 1;
+        if (answered && this.output) {
+          // The answer is written in a later turn: look at the output after it, not now.
+          setImmediate(this.whenOutputFits, next);
+          return;
+        }
+      }
+      done();
+    };
+    next();
   }
+
+  /** Runs `next` now, or once the client has read the answers that are waiting. */
+  private readonly whenOutputFits = (next: () => void): void => {
+    const output = this.output as OutputGate;
+    if (output.pending() > this.maxPendingOutput) output.whenDrained(next);
+    else next();
+  };
 
   /** Input that ends without a newline is not a request. */
   override _flush(done: TransformCallback): void {
@@ -205,7 +243,9 @@ export class RequestGuard extends Transform {
     this.size += piece.length;
   }
 
-  private finishLine(): void {
+  /** Ends the line read so far. True when it was a request: handed over, or refused. */
+  private finishLine(): boolean {
+    const answered = this.oversized || this.size > 0;
     if (this.oversized) {
       this.refuse({ id: requestId(this.head, this.tail), reason: 'too-large' });
     } else if (this.size > 0) {
@@ -217,6 +257,7 @@ export class RequestGuard extends Transform {
       } else this.push(line);
     }
     this.reset();
+    return answered;
   }
 
   private reset(): void {

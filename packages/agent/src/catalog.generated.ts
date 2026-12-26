@@ -124,7 +124,71 @@ export const componentCatalog = [
       {
         "name": "options",
         "attribute": "options",
-        "type": "(string|AutocompleteOption)[]"
+        "type": "(string|AutocompleteOption)[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ],
+            "required": [
+              "id",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "data": {
+                "type": "object",
+                "maxProperties": 1000,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                }
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            },
+            "maxLength": 2000
+          }
+        }
       },
       {
         "name": "placeholder",
@@ -350,7 +414,48 @@ export const componentCatalog = [
       {
         "name": "items",
         "attribute": "items",
-        "type": "(string|ComboItem)[]"
+        "type": "(string|ComboItem)[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ],
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            },
+            "maxLength": 2000
+          }
+        }
       },
       {
         "name": "placeholder",
@@ -494,6 +599,32 @@ export const componentCatalog = [
     "tagName": "ae-grid",
     "properties": [
       {
+        "name": "aggregates",
+        "attribute": null,
+        "type": "Record<string, AeGridAggregate|null>",
+        "schema": {
+          "type": "object",
+          "maxProperties": 200,
+          "propertyNames": {
+            "maxLength": 200,
+            "x-ref": "column"
+          },
+          "additionalProperties": {
+            "enum": [
+              "sum",
+              "avg",
+              "min",
+              "max",
+              "count",
+              "countDistinct",
+              "first",
+              "last",
+              null
+            ]
+          }
+        }
+      },
+      {
         "name": "ariaLabel",
         "attribute": "aria-label",
         "type": "string",
@@ -502,6 +633,11 @@ export const componentCatalog = [
           "minLength": 1,
           "maxLength": 200
         }
+      },
+      {
+        "name": "autoColumns",
+        "attribute": "auto-columns",
+        "type": "boolean"
       },
       {
         "name": "cellSelection",
@@ -544,6 +680,235 @@ export const componentCatalog = [
             },
             "groupRows": {
               "type": "boolean"
+            },
+            "groupHeaders": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      {
+        "name": "columnGroups",
+        "attribute": null,
+        "type": "AeGridColumnGroup[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 500,
+          "x-maxObjects": 500,
+          "x-maxListItems": 6000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "children"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-defines": "column-group"
+              },
+              "header": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 6000,
+                "items": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "children"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-defines": "column-group"
+                    },
+                    "header": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 6000,
+                      "items": {
+                        "type": [
+                          "string",
+                          "object"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "children"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-defines": "column-group"
+                          },
+                          "header": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "children": {
+                            "type": "array",
+                            "maxItems": 6000,
+                            "items": {
+                              "type": [
+                                "string",
+                                "object"
+                              ],
+                              "additionalProperties": false,
+                              "required": [
+                                "id",
+                                "children"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "x-defines": "column-group"
+                                },
+                                "header": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "children": {
+                                  "type": "array",
+                                  "maxItems": 6000,
+                                  "items": {
+                                    "type": [
+                                      "string",
+                                      "object"
+                                    ],
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "id",
+                                      "children"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200,
+                                        "x-defines": "column-group"
+                                      },
+                                      "header": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "children": {
+                                        "type": "array",
+                                        "maxItems": 6000,
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        }
+                                      },
+                                      "collapsible": {
+                                        "type": "boolean"
+                                      },
+                                      "collapsedShows": {
+                                        "type": "array",
+                                        "maxItems": 6000,
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 200,
+                                          "x-ref": "column"
+                                        }
+                                      }
+                                    },
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-ref": "column"
+                                  }
+                                },
+                                "collapsible": {
+                                  "type": "boolean"
+                                },
+                                "collapsedShows": {
+                                  "type": "array",
+                                  "maxItems": 6000,
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                    "x-ref": "column"
+                                  }
+                                }
+                              },
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-ref": "column"
+                            }
+                          },
+                          "collapsible": {
+                            "type": "boolean"
+                          },
+                          "collapsedShows": {
+                            "type": "array",
+                            "maxItems": 6000,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-ref": "column"
+                            }
+                          }
+                        },
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    },
+                    "collapsible": {
+                      "type": "boolean"
+                    },
+                    "collapsedShows": {
+                      "type": "array",
+                      "maxItems": 6000,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    }
+                  },
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                }
+              },
+              "collapsible": {
+                "type": "boolean"
+              },
+              "collapsedShows": {
+                "type": "array",
+                "maxItems": 6000,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                }
+              }
             }
           }
         }
@@ -606,6 +971,11 @@ export const componentCatalog = [
                 "type": "number",
                 "minimum": 24,
                 "maximum": 4000
+              },
+              "flex": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
               },
               "pin": {
                 "enum": [
@@ -814,6 +1184,7 @@ export const componentCatalog = [
                   "kind": {
                     "enum": [
                       "text",
+                      "textarea",
                       "number",
                       "date",
                       "boolean",
@@ -864,6 +1235,11 @@ export const componentCatalog = [
                     "type": "number",
                     "exclusiveMinimum": 0
                   },
+                  "rows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
                   "maxLength": {
                     "type": "integer",
                     "minimum": 1,
@@ -876,7 +1252,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "x-safePattern": true
+                    "x-safePattern": "grid"
                   },
                   "patternMessage": {
                     "type": "string",
@@ -889,6 +1265,440 @@ export const componentCatalog = [
                 "minLength": 1,
                 "maxLength": 200,
                 "x-keyPath": true
+              },
+              "conditional": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "when"
+                  ],
+                  "anyOf": [
+                    {
+                      "required": [
+                        "tone"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "bold"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "when": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "text"
+                            },
+                            "op": {
+                              "enum": [
+                                "contains",
+                                "notContains",
+                                "equals",
+                                "notEquals",
+                                "startsWith",
+                                "endsWith",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "caseSensitive": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string",
+                                "boolean"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "date"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "before",
+                                "after",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            },
+                            "valueTo": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "values"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "set"
+                            },
+                            "values": {
+                              "type": "array",
+                              "maxItems": 1000,
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
+                                ],
+                                "maxLength": 1000
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "join",
+                            "conditions"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "compound"
+                            },
+                            "join": {
+                              "enum": [
+                                "and",
+                                "or"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 2,
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "kind",
+                                      "op"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "text"
+                                      },
+                                      "op": {
+                                        "enum": [
+                                          "contains",
+                                          "notContains",
+                                          "equals",
+                                          "notEquals",
+                                          "startsWith",
+                                          "endsWith",
+                                          "blank",
+                                          "notBlank"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      },
+                                      "caseSensitive": {
+                                        "type": "boolean"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "kind",
+                                      "op"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "number"
+                                      },
+                                      "op": {
+                                        "enum": [
+                                          "equals",
+                                          "notEquals",
+                                          "lt",
+                                          "lte",
+                                          "gt",
+                                          "gte",
+                                          "between",
+                                          "blank",
+                                          "notBlank"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": [
+                                          "number",
+                                          "string"
+                                        ],
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "x-numeric": true
+                                      },
+                                      "valueTo": {
+                                        "type": [
+                                          "number",
+                                          "string"
+                                        ],
+                                        "minLength": 1,
+                                        "maxLength": 64,
+                                        "x-numeric": true
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "kind",
+                                      "op"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "date"
+                                      },
+                                      "op": {
+                                        "enum": [
+                                          "equals",
+                                          "notEquals",
+                                          "before",
+                                          "after",
+                                          "between",
+                                          "blank",
+                                          "notBlank"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": [
+                                          "string",
+                                          "number"
+                                        ],
+                                        "maxLength": 64
+                                      },
+                                      "valueTo": {
+                                        "type": [
+                                          "string",
+                                          "number"
+                                        ],
+                                        "maxLength": 64
+                                      }
+                                    }
+                                  }
+                                ],
+                                "discriminator": {
+                                  "propertyName": "kind"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "op"
+                          ],
+                          "properties": {
+                            "op": {
+                              "enum": [
+                                "contains",
+                                "notContains",
+                                "equals",
+                                "notEquals",
+                                "startsWith",
+                                "endsWith",
+                                "blank",
+                                "notBlank",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between",
+                                "before",
+                                "after"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean"
+                              ],
+                              "maxLength": 1000
+                            },
+                            "valueTo": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            },
+                            "caseSensitive": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      ],
+                      "discriminator": {
+                        "propertyName": "kind"
+                      }
+                    },
+                    "of": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
+                    "tone": {
+                      "enum": [
+                        "positive",
+                        "negative",
+                        "warning",
+                        "info",
+                        "muted"
+                      ]
+                    },
+                    "bold": {
+                      "type": "boolean"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "of": {
+                      "properties": {
+                        "when": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "op",
+                            "value"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "tooltip": {
+                "type": "boolean"
               }
             }
           }
@@ -955,6 +1765,67 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "detail",
+        "attribute": null,
+        "type": "AeGridDetail",
+        "schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "template",
+            "fields"
+          ],
+          "properties": {
+            "template": {
+              "const": "keyValue"
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": [
+                  "string",
+                  "object"
+                ],
+                "minLength": 1,
+                "maxLength": 200,
+                "x-keyPath": true,
+                "additionalProperties": false,
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-keyPath": true
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            },
+            "height": {
+              "type": "number",
+              "minimum": 48,
+              "maximum": 2000
+            },
+            "maxHeight": {
+              "type": "number",
+              "minimum": 48,
+              "maximum": 2000
+            }
+          }
+        }
+      },
+      {
         "name": "editMode",
         "attribute": "edit-mode",
         "type": "'request'|'apply'",
@@ -964,6 +1835,11 @@ export const componentCatalog = [
             "apply"
           ]
         }
+      },
+      {
+        "name": "emptyValues",
+        "attribute": "empty-values",
+        "type": "'blank'|'sql'"
       },
       {
         "name": "filterRow",
@@ -1036,7 +1912,9 @@ export const componentCatalog = [
                       "gte",
                       "between",
                       "blank",
-                      "notBlank"
+                      "notBlank",
+                      "top",
+                      "bottom"
                     ]
                   },
                   "value": {
@@ -1057,6 +1935,31 @@ export const componentCatalog = [
                     "maxLength": 64,
                     "x-numeric": true
                   }
+                },
+                "if": {
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "top",
+                        "bottom"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "value": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000000
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
                 }
               },
               {
@@ -1119,6 +2022,152 @@ export const componentCatalog = [
                         "null"
                       ],
                       "maxLength": 1000
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "join",
+                  "conditions"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "compound"
+                  },
+                  "join": {
+                    "enum": [
+                      "and",
+                      "or"
+                    ]
+                  },
+                  "conditions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "text"
+                            },
+                            "op": {
+                              "enum": [
+                                "contains",
+                                "notContains",
+                                "equals",
+                                "notEquals",
+                                "startsWith",
+                                "endsWith",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "caseSensitive": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "number"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "lt",
+                                "lte",
+                                "gt",
+                                "gte",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            },
+                            "valueTo": {
+                              "type": [
+                                "number",
+                                "string"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "x-numeric": true
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "op"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "date"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "notEquals",
+                                "before",
+                                "after",
+                                "between",
+                                "blank",
+                                "notBlank"
+                              ]
+                            },
+                            "value": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            },
+                            "valueTo": {
+                              "type": [
+                                "string",
+                                "number"
+                              ],
+                              "maxLength": 64
+                            }
+                          }
+                        }
+                      ],
+                      "discriminator": {
+                        "propertyName": "kind"
+                      }
                     }
                   }
                 }
@@ -1207,6 +2256,161 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "pinnedRows",
+        "attribute": null,
+        "type": "AeGridPinnedRows",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "object"
+                ],
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                },
+                "maxLength": 200
+              }
+            },
+            "bottom": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "object"
+                ],
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                },
+                "maxLength": 200
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "pivot",
+        "attribute": null,
+        "type": "AeGridPivot",
+        "schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rows": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  }
+                }
+              }
+            },
+            "columns": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  }
+                }
+              }
+            },
+            "values": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "min",
+                      "max",
+                      "count",
+                      "countDistinct",
+                      "first",
+                      "last"
+                    ]
+                  }
+                }
+              }
+            },
+            "rowTotals": {
+              "type": "boolean"
+            },
+            "grandTotal": {
+              "type": "boolean"
+            },
+            "maxColumns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1900
+            }
+          }
+        }
+      },
+      {
         "name": "quickFilter",
         "attribute": "quick-filter",
         "type": "string",
@@ -1244,13 +2448,21 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
               },
               "endColumn": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
               }
             }
           }
@@ -1266,6 +2478,11 @@ export const componentCatalog = [
           "maxLength": 200,
           "x-keyPath": true
         }
+      },
+      {
+        "name": "rowDrag",
+        "attribute": "row-drag",
+        "type": "boolean"
       },
       {
         "name": "rowHeight",
@@ -1287,6 +2504,11 @@ export const componentCatalog = [
           "maxLength": 200,
           "x-keyPath": true
         }
+      },
+      {
+        "name": "rowNumbers",
+        "attribute": "row-numbers",
+        "type": "boolean"
       },
       {
         "name": "selectedRowIds",
@@ -1315,7 +2537,14 @@ export const componentCatalog = [
         "type": "AeGridSortItem[]",
         "schema": {
           "type": "array",
-          "maxItems": 16,
+          "maxItems": 32,
+          "x-splitBy": {
+            "property": "column",
+            "prefixes": [
+              "pivot:"
+            ],
+            "maxItems": 16
+          },
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -1328,7 +2557,11 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
               },
               "direction": {
                 "enum": [
@@ -1347,6 +2580,11 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "statusBar",
+        "attribute": "status-bar",
+        "type": "boolean"
+      },
+      {
         "name": "tree",
         "attribute": null,
         "type": "AeGridTree",
@@ -1356,8 +2594,17 @@ export const componentCatalog = [
             "null"
           ],
           "additionalProperties": false,
-          "required": [
-            "parentField"
+          "anyOf": [
+            {
+              "required": [
+                "parentField"
+              ]
+            },
+            {
+              "required": [
+                "pathField"
+              ]
+            }
           ],
           "properties": {
             "parentField": {
@@ -1365,6 +2612,17 @@ export const componentCatalog = [
               "minLength": 1,
               "maxLength": 200,
               "x-keyPath": true
+            },
+            "pathField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-keyPath": true
+            },
+            "pathDelimiter": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8
             }
           }
         }
@@ -1379,7 +2637,14 @@ export const componentCatalog = [
           "properties": {
             "sort": {
               "type": "array",
-              "maxItems": 16,
+              "maxItems": 32,
+              "x-splitBy": {
+                "property": "column",
+                "prefixes": [
+                  "pivot:"
+                ],
+                "maxItems": 16
+              },
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1392,7 +2657,11 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000
                   },
                   "direction": {
                     "enum": [
@@ -1471,7 +2740,9 @@ export const componentCatalog = [
                           "gte",
                           "between",
                           "blank",
-                          "notBlank"
+                          "notBlank",
+                          "top",
+                          "bottom"
                         ]
                       },
                       "value": {
@@ -1492,6 +2763,31 @@ export const componentCatalog = [
                         "maxLength": 64,
                         "x-numeric": true
                       }
+                    },
+                    "if": {
+                      "properties": {
+                        "op": {
+                          "enum": [
+                            "top",
+                            "bottom"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000000
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
                     }
                   },
                   {
@@ -1557,6 +2853,152 @@ export const componentCatalog = [
                         }
                       }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "join",
+                      "conditions"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "compound"
+                      },
+                      "join": {
+                        "enum": [
+                          "and",
+                          "or"
+                        ]
+                      },
+                      "conditions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 2,
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "op"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "text"
+                                },
+                                "op": {
+                                  "enum": [
+                                    "contains",
+                                    "notContains",
+                                    "equals",
+                                    "notEquals",
+                                    "startsWith",
+                                    "endsWith",
+                                    "blank",
+                                    "notBlank"
+                                  ]
+                                },
+                                "value": {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                "caseSensitive": {
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "op"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "number"
+                                },
+                                "op": {
+                                  "enum": [
+                                    "equals",
+                                    "notEquals",
+                                    "lt",
+                                    "lte",
+                                    "gt",
+                                    "gte",
+                                    "between",
+                                    "blank",
+                                    "notBlank"
+                                  ]
+                                },
+                                "value": {
+                                  "type": [
+                                    "number",
+                                    "string"
+                                  ],
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "x-numeric": true
+                                },
+                                "valueTo": {
+                                  "type": [
+                                    "number",
+                                    "string"
+                                  ],
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "x-numeric": true
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "kind",
+                                "op"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "date"
+                                },
+                                "op": {
+                                  "enum": [
+                                    "equals",
+                                    "notEquals",
+                                    "before",
+                                    "after",
+                                    "between",
+                                    "blank",
+                                    "notBlank"
+                                  ]
+                                },
+                                "value": {
+                                  "type": [
+                                    "string",
+                                    "number"
+                                  ],
+                                  "maxLength": 64
+                                },
+                                "valueTo": {
+                                  "type": [
+                                    "string",
+                                    "number"
+                                  ],
+                                  "maxLength": 64
+                                }
+                              }
+                            }
+                          ],
+                          "discriminator": {
+                            "propertyName": "kind"
+                          }
+                        }
+                      }
+                    }
                   }
                 ],
                 "discriminator": {
@@ -1575,7 +3017,11 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
               }
             },
             "columnWidths": {
@@ -1583,7 +3029,11 @@ export const componentCatalog = [
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
               },
               "additionalProperties": {
                 "type": "number",
@@ -1602,7 +3052,11 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000
                   }
                 },
                 "right": {
@@ -1612,7 +3066,11 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000
                   }
                 }
               }
@@ -1624,7 +3082,11 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "x-generatedPrefixes": [
+                  "pivot:"
+                ],
+                "x-generatedMaxLength": 20000
               }
             },
             "selection": {
@@ -1663,13 +3125,21 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000
                   },
                   "endColumn": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-ref": "column"
+                    "x-ref": "column",
+                    "x-generatedPrefixes": [
+                      "pivot:"
+                    ],
+                    "x-generatedMaxLength": 20000
                   }
                 }
               }
@@ -1744,6 +3214,162 @@ export const componentCatalog = [
             },
             "grandTotal": {
               "type": "boolean"
+            },
+            "pivot": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    }
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      }
+                    }
+                  }
+                },
+                "values": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-ref": "column"
+                      },
+                      "aggregate": {
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "min",
+                          "max",
+                          "count",
+                          "countDistinct",
+                          "first",
+                          "last"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "rowTotals": {
+                  "type": "boolean"
+                },
+                "grandTotal": {
+                  "type": "boolean"
+                },
+                "maxColumns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1900
+                }
+              }
+            },
+            "aggregates": {
+              "type": "object",
+              "maxProperties": 200,
+              "propertyNames": {
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "additionalProperties": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count",
+                  "countDistinct",
+                  "first",
+                  "last",
+                  null
+                ]
+              }
+            },
+            "detailExpanded": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              }
+            },
+            "pinnedRows": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "top": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 200
+                  }
+                },
+                "bottom": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 200
+                  }
+                }
+              }
+            },
+            "collapsedColumnGroups": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column-group"
+              }
             }
           }
         }
@@ -1763,6 +3389,11 @@ export const componentCatalog = [
       {
         "name": "ae-grid-cell-focus",
         "type": "CustomEvent<AeGridCellFocusEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-column-group-toggle",
+        "type": "CustomEvent<AeGridColumnGroupToggleEventDetail>",
         "detail": "bounded-json"
       },
       {
@@ -1791,6 +3422,16 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-cut",
+        "type": "CustomEvent<AeGridCutEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-detail-toggle",
+        "type": "CustomEvent<AeGridDetailToggleEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-expand",
         "type": "CustomEvent<AeGridExpandEventDetail>",
         "detail": "bounded-json"
@@ -1816,6 +3457,16 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-pivot",
+        "type": "CustomEvent<AeGridPivotEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-row-move",
+        "type": "CustomEvent<AeGridRowMoveEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-select",
         "type": "CustomEvent<AeGridSelectEventDetail>",
         "detail": "bounded-json"
@@ -1823,6 +3474,11 @@ export const componentCatalog = [
       {
         "name": "ae-grid-sort",
         "type": "CustomEvent<AeGridSortEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-tree-issues",
+        "type": "CustomEvent<AeGridTreeIssues>",
         "detail": "bounded-json"
       },
       {
@@ -1839,12 +3495,51 @@ export const componentCatalog = [
     "conflicts": [
       {
         "property": "view",
+        "key": "sort",
         "with": [
-          "sort",
-          "filters",
-          "quickFilter",
-          "group",
+          "sort"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "filters",
+        "with": [
+          "filters"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "quickFilter",
+        "with": [
+          "quickFilter"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "group",
+        "with": [
+          "group"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "grandTotal",
+        "with": [
           "grandTotal"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "pivot",
+        "with": [
+          "pivot"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "aggregates",
+        "with": [
+          "aggregates"
         ]
       },
       {
@@ -1860,13 +3555,66 @@ export const componentCatalog = [
         "with": [
           "ranges"
         ]
+      },
+      {
+        "property": "view",
+        "key": "pinnedRows",
+        "with": [
+          "pinnedRows"
+        ]
+      },
+      {
+        "property": "pivot",
+        "with": [
+          "group",
+          "tree",
+          "columnGroups"
+        ],
+        "reason": "a pivot is shown instead of groups, a tree or column groups"
+      },
+      {
+        "property": "view",
+        "key": "pivot",
+        "with": [
+          "group",
+          "tree",
+          "columnGroups"
+        ],
+        "reason": "a pivot is shown instead of groups, a tree or column groups"
+      },
+      {
+        "property": "view",
+        "key": "group",
+        "with": [
+          "pivot"
+        ],
+        "reason": "a pivot is shown instead of groups"
+      },
+      {
+        "property": "detail",
+        "with": [
+          "tree"
+        ],
+        "reason": "a row opens either its children or its detail in a document"
       }
     ],
     "assignLast": [
       "view",
+      "aggregates",
+      "filters",
+      "grandTotal",
+      "group",
+      "pivot",
+      "quickFilter",
+      "sort",
+      "pinnedRows",
       "selectedRowIds",
       "ranges"
-    ]
+    ],
+    "hostOnly": {
+      "remote": "Server-side rows need code in the page that answers the grid's row requests; a document is data and inlines its rows in `data`.",
+      "messages": "The texts of the grid's own controls and announcements belong to the application, not to a model."
+    }
   },
   {
     "tagName": "ae-input",
@@ -1939,7 +3687,12 @@ export const componentCatalog = [
       {
         "name": "pattern",
         "attribute": "pattern",
-        "type": "string"
+        "type": "string",
+        "schema": {
+          "type": "string",
+          "maxLength": 256,
+          "x-safePattern": "input"
+        }
       },
       {
         "name": "placeholder",
@@ -1992,6 +3745,18 @@ export const componentCatalog = [
       {
         "name": "ae-input-input",
         "type": "CustomEvent<{value: string}>"
+      }
+    ],
+    "textLimits": [
+      {
+        "property": "value",
+        "when": "pattern",
+        "maxLength": 256
+      },
+      {
+        "property": "defaultValue",
+        "when": "pattern",
+        "maxLength": 256
       }
     ]
   },
@@ -2337,7 +4102,47 @@ export const componentCatalog = [
       {
         "name": "options",
         "attribute": "options",
-        "type": "SelectOption[]"
+        "type": "SelectOption[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label"
+            ],
+            "properties": {
+              "value": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "selected": {
+                "type": "boolean"
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            }
+          }
+        }
       },
       {
         "name": "placeholder",
@@ -2785,7 +4590,664 @@ export const componentCatalog = [
       {
         "name": "data",
         "attribute": "data",
-        "type": "TreeNode[]"
+        "type": "TreeNode[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 10000,
+          "x-maxObjects": 10000,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 10000,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "icon": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 10000,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "icon": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "children": {
+                            "type": "array",
+                            "maxItems": 10000,
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                "disabled": {
+                                  "type": "boolean"
+                                },
+                                "icon": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "children": {
+                                  "type": "array",
+                                  "maxItems": 10000,
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "maxLength": 2000
+                                      },
+                                      "disabled": {
+                                        "type": "boolean"
+                                      },
+                                      "icon": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "children": {
+                                        "type": "array",
+                                        "maxItems": 10000,
+                                        "items": {
+                                          "type": "object",
+                                          "required": [
+                                            "id",
+                                            "label"
+                                          ],
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "label": {
+                                              "type": "string",
+                                              "maxLength": 2000
+                                            },
+                                            "disabled": {
+                                              "type": "boolean"
+                                            },
+                                            "icon": {
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "children": {
+                                              "type": "array",
+                                              "maxItems": 10000,
+                                              "items": {
+                                                "type": "object",
+                                                "required": [
+                                                  "id",
+                                                  "label"
+                                                ],
+                                                "properties": {
+                                                  "id": {
+                                                    "type": "string",
+                                                    "maxLength": 200
+                                                  },
+                                                  "label": {
+                                                    "type": "string",
+                                                    "maxLength": 2000
+                                                  },
+                                                  "disabled": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "icon": {
+                                                    "type": "string",
+                                                    "maxLength": 200
+                                                  },
+                                                  "children": {
+                                                    "type": "array",
+                                                    "maxItems": 10000,
+                                                    "items": {
+                                                      "type": "object",
+                                                      "required": [
+                                                        "id",
+                                                        "label"
+                                                      ],
+                                                      "properties": {
+                                                        "id": {
+                                                          "type": "string",
+                                                          "maxLength": 200
+                                                        },
+                                                        "label": {
+                                                          "type": "string",
+                                                          "maxLength": 2000
+                                                        },
+                                                        "disabled": {
+                                                          "type": "boolean"
+                                                        },
+                                                        "icon": {
+                                                          "type": "string",
+                                                          "maxLength": 200
+                                                        },
+                                                        "children": {
+                                                          "type": "array",
+                                                          "maxItems": 10000,
+                                                          "items": {
+                                                            "type": "object",
+                                                            "required": [
+                                                              "id",
+                                                              "label"
+                                                            ],
+                                                            "properties": {
+                                                              "id": {
+                                                                "type": "string",
+                                                                "maxLength": 200
+                                                              },
+                                                              "label": {
+                                                                "type": "string",
+                                                                "maxLength": 2000
+                                                              },
+                                                              "disabled": {
+                                                                "type": "boolean"
+                                                              },
+                                                              "icon": {
+                                                                "type": "string",
+                                                                "maxLength": 200
+                                                              },
+                                                              "children": {
+                                                                "type": "array",
+                                                                "maxItems": 10000,
+                                                                "items": {
+                                                                  "type": "object",
+                                                                  "required": [
+                                                                    "id",
+                                                                    "label"
+                                                                  ],
+                                                                  "properties": {
+                                                                    "id": {
+                                                                      "type": "string",
+                                                                      "maxLength": 200
+                                                                    },
+                                                                    "label": {
+                                                                      "type": "string",
+                                                                      "maxLength": 2000
+                                                                    },
+                                                                    "disabled": {
+                                                                      "type": "boolean"
+                                                                    },
+                                                                    "icon": {
+                                                                      "type": "string",
+                                                                      "maxLength": 200
+                                                                    },
+                                                                    "children": {
+                                                                      "type": "array",
+                                                                      "maxItems": 10000,
+                                                                      "items": {
+                                                                        "type": "object",
+                                                                        "required": [
+                                                                          "id",
+                                                                          "label"
+                                                                        ],
+                                                                        "properties": {
+                                                                          "id": {
+                                                                            "type": "string",
+                                                                            "maxLength": 200
+                                                                          },
+                                                                          "label": {
+                                                                            "type": "string",
+                                                                            "maxLength": 2000
+                                                                          },
+                                                                          "disabled": {
+                                                                            "type": "boolean"
+                                                                          },
+                                                                          "icon": {
+                                                                            "type": "string",
+                                                                            "maxLength": 200
+                                                                          },
+                                                                          "children": {
+                                                                            "type": "array",
+                                                                            "maxItems": 10000,
+                                                                            "items": {
+                                                                              "type": "object",
+                                                                              "required": [
+                                                                                "id",
+                                                                                "label"
+                                                                              ],
+                                                                              "properties": {
+                                                                                "id": {
+                                                                                  "type": "string",
+                                                                                  "maxLength": 200
+                                                                                },
+                                                                                "label": {
+                                                                                  "type": "string",
+                                                                                  "maxLength": 2000
+                                                                                },
+                                                                                "disabled": {
+                                                                                  "type": "boolean"
+                                                                                },
+                                                                                "icon": {
+                                                                                  "type": "string",
+                                                                                  "maxLength": 200
+                                                                                },
+                                                                                "children": {
+                                                                                  "type": "array",
+                                                                                  "maxItems": 10000,
+                                                                                  "items": {
+                                                                                    "type": "object",
+                                                                                    "required": [
+                                                                                      "id",
+                                                                                      "label"
+                                                                                    ],
+                                                                                    "properties": {
+                                                                                      "id": {
+                                                                                        "type": "string",
+                                                                                        "maxLength": 200
+                                                                                      },
+                                                                                      "label": {
+                                                                                        "type": "string",
+                                                                                        "maxLength": 2000
+                                                                                      },
+                                                                                      "disabled": {
+                                                                                        "type": "boolean"
+                                                                                      },
+                                                                                      "icon": {
+                                                                                        "type": "string",
+                                                                                        "maxLength": 200
+                                                                                      },
+                                                                                      "children": {
+                                                                                        "type": "array",
+                                                                                        "maxItems": 10000,
+                                                                                        "items": {
+                                                                                          "type": "object",
+                                                                                          "required": [
+                                                                                            "id",
+                                                                                            "label"
+                                                                                          ],
+                                                                                          "properties": {
+                                                                                            "id": {
+                                                                                              "type": "string",
+                                                                                              "maxLength": 200
+                                                                                            },
+                                                                                            "label": {
+                                                                                              "type": "string",
+                                                                                              "maxLength": 2000
+                                                                                            },
+                                                                                            "disabled": {
+                                                                                              "type": "boolean"
+                                                                                            },
+                                                                                            "icon": {
+                                                                                              "type": "string",
+                                                                                              "maxLength": 200
+                                                                                            },
+                                                                                            "children": {
+                                                                                              "type": "array",
+                                                                                              "maxItems": 10000,
+                                                                                              "items": {
+                                                                                                "type": "object",
+                                                                                                "required": [
+                                                                                                  "id",
+                                                                                                  "label"
+                                                                                                ],
+                                                                                                "properties": {
+                                                                                                  "id": {
+                                                                                                    "type": "string",
+                                                                                                    "maxLength": 200
+                                                                                                  },
+                                                                                                  "label": {
+                                                                                                    "type": "string",
+                                                                                                    "maxLength": 2000
+                                                                                                  },
+                                                                                                  "disabled": {
+                                                                                                    "type": "boolean"
+                                                                                                  },
+                                                                                                  "icon": {
+                                                                                                    "type": "string",
+                                                                                                    "maxLength": 200
+                                                                                                  },
+                                                                                                  "children": {
+                                                                                                    "type": "array",
+                                                                                                    "maxItems": 10000,
+                                                                                                    "items": {
+                                                                                                      "type": "object",
+                                                                                                      "required": [
+                                                                                                        "id",
+                                                                                                        "label"
+                                                                                                      ],
+                                                                                                      "properties": {
+                                                                                                        "id": {
+                                                                                                          "type": "string",
+                                                                                                          "maxLength": 200
+                                                                                                        },
+                                                                                                        "label": {
+                                                                                                          "type": "string",
+                                                                                                          "maxLength": 2000
+                                                                                                        },
+                                                                                                        "disabled": {
+                                                                                                          "type": "boolean"
+                                                                                                        },
+                                                                                                        "icon": {
+                                                                                                          "type": "string",
+                                                                                                          "maxLength": 200
+                                                                                                        }
+                                                                                                      },
+                                                                                                      "maxProperties": 1000,
+                                                                                                      "propertyNames": {
+                                                                                                        "maxLength": 200
+                                                                                                      },
+                                                                                                      "additionalProperties": {
+                                                                                                        "type": [
+                                                                                                          "string",
+                                                                                                          "number",
+                                                                                                          "boolean",
+                                                                                                          "null"
+                                                                                                        ],
+                                                                                                        "maxLength": 2000
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                },
+                                                                                                "maxProperties": 1000,
+                                                                                                "propertyNames": {
+                                                                                                  "maxLength": 200
+                                                                                                },
+                                                                                                "additionalProperties": {
+                                                                                                  "type": [
+                                                                                                    "string",
+                                                                                                    "number",
+                                                                                                    "boolean",
+                                                                                                    "null"
+                                                                                                  ],
+                                                                                                  "maxLength": 2000
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          },
+                                                                                          "maxProperties": 1000,
+                                                                                          "propertyNames": {
+                                                                                            "maxLength": 200
+                                                                                          },
+                                                                                          "additionalProperties": {
+                                                                                            "type": [
+                                                                                              "string",
+                                                                                              "number",
+                                                                                              "boolean",
+                                                                                              "null"
+                                                                                            ],
+                                                                                            "maxLength": 2000
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    },
+                                                                                    "maxProperties": 1000,
+                                                                                    "propertyNames": {
+                                                                                      "maxLength": 200
+                                                                                    },
+                                                                                    "additionalProperties": {
+                                                                                      "type": [
+                                                                                        "string",
+                                                                                        "number",
+                                                                                        "boolean",
+                                                                                        "null"
+                                                                                      ],
+                                                                                      "maxLength": 2000
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              },
+                                                                              "maxProperties": 1000,
+                                                                              "propertyNames": {
+                                                                                "maxLength": 200
+                                                                              },
+                                                                              "additionalProperties": {
+                                                                                "type": [
+                                                                                  "string",
+                                                                                  "number",
+                                                                                  "boolean",
+                                                                                  "null"
+                                                                                ],
+                                                                                "maxLength": 2000
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        },
+                                                                        "maxProperties": 1000,
+                                                                        "propertyNames": {
+                                                                          "maxLength": 200
+                                                                        },
+                                                                        "additionalProperties": {
+                                                                          "type": [
+                                                                            "string",
+                                                                            "number",
+                                                                            "boolean",
+                                                                            "null"
+                                                                          ],
+                                                                          "maxLength": 2000
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "maxProperties": 1000,
+                                                                  "propertyNames": {
+                                                                    "maxLength": 200
+                                                                  },
+                                                                  "additionalProperties": {
+                                                                    "type": [
+                                                                      "string",
+                                                                      "number",
+                                                                      "boolean",
+                                                                      "null"
+                                                                    ],
+                                                                    "maxLength": 2000
+                                                                  }
+                                                                }
+                                                              }
+                                                            },
+                                                            "maxProperties": 1000,
+                                                            "propertyNames": {
+                                                              "maxLength": 200
+                                                            },
+                                                            "additionalProperties": {
+                                                              "type": [
+                                                                "string",
+                                                                "number",
+                                                                "boolean",
+                                                                "null"
+                                                              ],
+                                                              "maxLength": 2000
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "maxProperties": 1000,
+                                                      "propertyNames": {
+                                                        "maxLength": 200
+                                                      },
+                                                      "additionalProperties": {
+                                                        "type": [
+                                                          "string",
+                                                          "number",
+                                                          "boolean",
+                                                          "null"
+                                                        ],
+                                                        "maxLength": 2000
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "maxProperties": 1000,
+                                                "propertyNames": {
+                                                  "maxLength": 200
+                                                },
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "string",
+                                                    "number",
+                                                    "boolean",
+                                                    "null"
+                                                  ],
+                                                  "maxLength": 2000
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "maxProperties": 1000,
+                                          "propertyNames": {
+                                            "maxLength": 200
+                                          },
+                                          "additionalProperties": {
+                                            "type": [
+                                              "string",
+                                              "number",
+                                              "boolean",
+                                              "null"
+                                            ],
+                                            "maxLength": 2000
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "maxProperties": 1000,
+                                    "propertyNames": {
+                                      "maxLength": 200
+                                    },
+                                    "additionalProperties": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean",
+                                        "null"
+                                      ],
+                                      "maxLength": 2000
+                                    }
+                                  }
+                                }
+                              },
+                              "maxProperties": 1000,
+                              "propertyNames": {
+                                "maxLength": 200
+                              },
+                              "additionalProperties": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
+                                ],
+                                "maxLength": 2000
+                              }
+                            }
+                          }
+                        },
+                        "maxProperties": 1000,
+                        "propertyNames": {
+                          "maxLength": 200
+                        },
+                        "additionalProperties": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ],
+                          "maxLength": 2000
+                        }
+                      }
+                    }
+                  },
+                  "maxProperties": 1000,
+                  "propertyNames": {
+                    "maxLength": 200
+                  },
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            }
+          }
+        }
       },
       {
         "name": "emptyMessage",

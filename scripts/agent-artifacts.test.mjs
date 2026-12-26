@@ -167,9 +167,63 @@ test('core property-only fields stay out of the agent contract', () => {
   for (const component of catalog.components) {
     for (const property of component.properties) {
       assert.equal(typeof property.attribute, 'string', `${component.tagName}.${property.name}`);
-      assert.equal(property.schema, undefined, `${component.tagName}.${property.name}`);
     }
   }
+});
+
+test('core properties that take lists of entries or a pattern have a schema', async () => {
+  const core = (await import('../packages/core/agent-contract.mjs')).default;
+  const { checkAgentContract } = await import('./agent-contract-rules.mjs');
+  for (const contract of core) checkAgentContract(contract, 'packages/core/agent-contract.mjs');
+  const withSchema = catalog.components.flatMap((component) =>
+    component.properties
+      .filter((property) => property.schema)
+      .map((property) => `${component.tagName}.${property.name}`),
+  );
+  assert.deepEqual(withSchema.sort(), [
+    'ae-autocomplete.options',
+    'ae-combo.items',
+    'ae-input.pattern',
+    'ae-select.options',
+    'ae-treeview.data',
+  ]);
+  // No property of the catalog takes a list or an object of anything: a list either has a
+  // schema or names the kind of its items (`string[]`), and nothing is typed as an object.
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  for (const component of agentCatalog.components) {
+    const { properties } = schema.$defs[`${component.tagName}.props`];
+    for (const property of component.properties) {
+      if (property.schema) continue;
+      const published = properties[property.name];
+      const text = JSON.stringify(published);
+      assert.ok(!text.includes('#/$defs/jsonValue'), `${component.tagName}.${property.name}`);
+      if (published.type === 'array') {
+        assert.deepEqual(published.items, { type: 'string', maxLength: 20_000 }, property.name);
+      }
+    }
+  }
+  // The same limits in every core contract, and the text limit next to a pattern in the schema.
+  const input = agentCatalog.components.find((component) => component.tagName === 'ae-input');
+  assert.deepEqual(input.agent.textLimits, [
+    { property: 'value', when: 'pattern', maxLength: 256 },
+    { property: 'defaultValue', when: 'pattern', maxLength: 256 },
+  ]);
+  assert.deepEqual(schema.$defs['ae-input.props'].allOf, [
+    { if: { required: ['pattern'] }, then: { properties: { value: { maxLength: 256 } } } },
+    { if: { required: ['pattern'] }, then: { properties: { defaultValue: { maxLength: 256 } } } },
+  ]);
+  // A browser compiles the pattern of an input with the "v" flag: the screen for it also
+  // refuses a class that flag reads as a set operation.
+  assert.equal(
+    input.properties.find((property) => property.name === 'pattern').schema['x-safePattern'],
+    'input',
+  );
+  const tree = agentCatalog.components.find((component) => component.tagName === 'ae-treeview');
+  const data = tree.properties.find((property) => property.name === 'data').schema;
+  let levels = 0;
+  for (let node = data.items; node; node = node.properties.children?.items) levels += 1;
+  assert.equal(levels, tree.agent.limits.maxTreeDepth);
+  assert.equal(data['x-maxObjects'], tree.agent.limits.maxOptions);
 });
 
 test('the document schema and the validator catalog carry the grid property schemas', async () => {
@@ -187,11 +241,83 @@ test('the document schema and the validator catalog carry the grid property sche
       },
     },
   );
-  assert.deepEqual(schema.$defs['ae-grid.props'].properties.data, gridProperty('data').schema);
-  // Reserved id prefixes are published a second time as a standard keyword.
-  const { not, ...columnId } = schema.$defs['ae-grid.props'].properties.columns.items.properties.id;
-  assert.deepEqual(columnId, gridProperty('columns').schema.items.properties.id);
-  assert.deepEqual(not, { pattern: '^(?:ae-grid:|pivot:)' });
+  // What the "x-" keywords mean is published a second time in standard keywords where JSON
+  // Schema can say it; taking those away leaves the contract schema.
+  const withoutStandardCopies = (value) => {
+    if (Array.isArray(value)) return value.map(withoutStandardCopies);
+    if (value === null || typeof value !== 'object') return value;
+    const copy = {};
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'not' && (value['x-reservedPrefixes'] || value['x-keyPath'])) continue;
+      if (key === 'pattern' && value['x-numeric']) continue;
+      if (key === 'allOf' && value['x-splitBy']) continue;
+      if (key === 'anyOf' && value['x-generatedMaxLength'] !== undefined) {
+        copy.maxLength = child[0].maxLength;
+        continue;
+      }
+      copy[key] = withoutStandardCopies(child);
+    }
+    if (copy.propertyNames?.not) {
+      const { not: _unsafe, ...names } = copy.propertyNames;
+      if (Object.keys(names).length > 0) copy.propertyNames = names;
+      else delete copy.propertyNames;
+    }
+    return copy;
+  };
+  const contractSchema = (name) => {
+    // An object with free keys is published with the validator's own key limit.
+    const withKeyLimit = (value) => {
+      if (Array.isArray(value)) return value.map(withKeyLimit);
+      if (value === null || typeof value !== 'object') return value;
+      const copy = Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [key, withKeyLimit(child)]),
+      );
+      if (value.additionalProperties !== undefined && value.additionalProperties !== false) {
+        copy.maxProperties = Math.min(value.maxProperties ?? 1000, 1000);
+      }
+      return copy;
+    };
+    return withKeyLimit(gridProperty(name).schema);
+  };
+  const publishedProperties = schema.$defs['ae-grid.props'].properties;
+  for (const name of ['data', 'columns', 'view', 'filters', 'pinnedRows', 'tree']) {
+    assert.deepEqual(withoutStandardCopies(publishedProperties[name]), contractSchema(name), name);
+  }
+  const columnId = publishedProperties.columns.items.properties.id;
+  assert.deepEqual(columnId.not, {
+    anyOf: [
+      { type: 'string', pattern: '^(?:ae-grid:|pivot:)' },
+      { type: 'string', pattern: '(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)' },
+    ],
+  });
+  // A row takes keys of the document's choosing: never a prototype key, at most 200 of them.
+  assert.deepEqual(publishedProperties.data.items.propertyNames, {
+    maxLength: 200,
+    not: { enum: ['__proto__', 'constructor', 'prototype'] },
+  });
+  assert.equal(publishedProperties.data.items.maxProperties, 200);
+  const numeric = JSON.stringify(publishedProperties.filters).match(
+    /"x-numeric":true,"pattern":"([^"]+)"/,
+  );
+  assert.ok(numeric, 'numeric text has a pattern');
+  for (const [text, valid] of [
+    ['12.5', true],
+    ['-3', true],
+    ['.5e-3', true],
+    ['1E3', true],
+    ['1,5', false],
+    ['0x10', false],
+    [' 1', false],
+    ['', false],
+  ]) {
+    assert.equal(new RegExp(JSON.parse(`"${numeric[1]}"`), 'u').test(text), valid, text);
+  }
+  // An element has one id, also for a standard validator.
+  assert.deepEqual(
+    schema.$defs.node.allOf.find((rule) => rule.if.properties.component.const === 'ae-tab').then
+      .not,
+    { required: ['id', 'props'], properties: { props: { required: ['id'] } } },
+  );
   assert.deepEqual(
     Object.keys(schema.$defs['ae-grid.props'].properties).sort(),
     agentCatalog.components
@@ -258,6 +384,11 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   const ranges = await source('internal/ranges.ts');
   const editSpec = await source('internal/edit-spec.ts');
   assert.ok(limits.maxNumberTextLength <= constant(viewState, 'MAX_NUMBER_TEXT'));
+  // The "top" and "bottom" filters are described before the grid of this checkout has them.
+  if (/const MAX_RANK_COUNT\b/.test(viewState)) {
+    assert.equal(limits.maxRankCount, constant(viewState, 'MAX_RANK_COUNT'));
+  }
+  assert.equal(limits.maxRankCount, 1_000_000_000);
   assert.ok(limits.maxGroupLevels <= constant(grouping, 'MAX_GROUP_LEVELS'));
   assert.ok(limits.maxToggledGroups <= constant(grouping, 'MAX_TOGGLED'));
   assert.ok(limits.maxGroupKeyLength <= constant(grouping, 'MAX_KEY_TEXT'));
@@ -289,8 +420,77 @@ test('the validator screens regular expressions at least as strictly as the grid
   assert.equal(number(grid, 'MAX_PATTERN_WAYS'), 2 ** 20);
 
   const pattern = gridContract.properties.columns.items.properties.editor.properties.pattern;
-  assert.equal(pattern['x-safePattern'], true);
+  assert.equal(pattern['x-safePattern'], 'grid');
   assert.ok(pattern.maxLength <= number(grid, 'MAX_PATTERN'));
+
+  // For an editor the validator also runs the grid's screen itself (`gridKeeps`). Both are
+  // loaded from their sources here and must decide every pattern of a corpus the same way.
+  const { default: ts } = await import('typescript');
+  const load = (source) =>
+    import(
+      `data:text/javascript;base64,${Buffer.from(
+        ts.transpileModule(source, {
+          compilerOptions: { module: 'ESNext', target: 'ES2022' },
+        }).outputText,
+      ).toString('base64')}`
+    );
+  const constants = (text, names) =>
+    names.map((name) => text.match(new RegExp(`^const ${name} = .*$`, 'm'))[0]).join('\n');
+  const gridScreen = await load(
+    `${constants(grid, ['MAX_PATTERN', 'MAX_PATTERN_WAYS', 'WIDE_REPETITION'])}\n${grid.slice(
+      grid.indexOf('interface Quantifier'),
+      grid.indexOf('function compilePattern'),
+    )}`,
+  );
+  const start = agent.indexOf('interface GridQuantifier');
+  const end = agent.indexOf(
+    '// ---------------------------------------------------------------- the screen',
+  );
+  assert.ok(start > 0 && end > start, 'the copy of the grid screen has moved; update this test');
+  const copy = await load(
+    `${constants(agent, ['MAX_PATTERN', 'MAX_GRID_PATTERN_WAYS', 'WIDE_REPETITION'])}\n${agent
+      .slice(start, end)
+      .replace('function gridKeeps', 'export function gridKeeps')}`,
+  );
+  const parts = [
+    'a',
+    'a+',
+    'a*',
+    'a?',
+    '\\d{1,3}',
+    '(?:a|b)',
+    '(a+)',
+    '(?<n>a)',
+    '[ab]',
+    'b{2,}',
+    '.',
+    '-',
+  ];
+  const suffixes = ['', '+', '*', '?', '{2}', '{1,70}', '{0,1234567890}', '{,2}', '+?'];
+  const corpus = ['', '(a', 'a)', '[a-', 'a{', 'a}', ']', '(?=a)a', '(?<=a)b', '(a)\\1', '\\k<n>'];
+  corpus.push(
+    '\\u{1F600}+',
+    '\\u{1,}',
+    '\\p{L}+',
+    '\\p{1,}',
+    'a'.repeat(257),
+    '('.repeat(33) + ')'.repeat(33),
+  );
+  for (const first of parts) {
+    for (const second of parts) {
+      for (const suffix of suffixes) {
+        corpus.push(`(?:${first}${second})${suffix}`, `(${first}|${second})${suffix}${first}`);
+      }
+      corpus.push(`${first}${second}${first}${second}${first}`);
+    }
+  }
+  let kept = 0;
+  for (const source of corpus) {
+    const expected = gridScreen.isSafePattern(source);
+    assert.equal(copy.gridKeeps(source), expected, source.slice(0, 60));
+    if (expected) kept += 1;
+  }
+  assert.ok(kept > 200 && kept < corpus.length - 200, `${kept} of ${corpus.length} kept`);
 });
 
 test('the grid contract screens every new kind of input and keeps noisy events out of actions', async () => {
@@ -315,17 +515,179 @@ test('the grid contract screens every new kind of input and keeps noisy events o
   const kinds = property('filters').schema.additionalProperties.oneOf.map(
     (variant) => variant.properties.kind.const,
   );
-  assert.deepEqual(kinds, ['text', 'number', 'date', 'set']);
+  assert.deepEqual(kinds, ['text', 'number', 'date', 'set', 'compound']);
 
   const offered = grid.events.filter((event) => event.action !== false).map((event) => event.name);
-  for (const name of ['ae-grid-render', 'ae-grid-export-progress', 'ae-grid-range-change']) {
+  for (const name of [
+    'ae-grid-render',
+    'ae-grid-export-progress',
+    'ae-grid-range-change',
+    'ae-grid-status-change',
+    'ae-grid-rows-request',
+    'ae-grid-filter-values-request',
+  ]) {
     assert.ok(!offered.includes(name), name);
   }
-  for (const name of ['ae-grid-cell-edit', 'ae-grid-paste', 'ae-grid-group', 'ae-grid-expand']) {
+  for (const name of [
+    'ae-grid-cell-edit',
+    'ae-grid-paste',
+    'ae-grid-group',
+    'ae-grid-expand',
+    'ae-grid-pivot',
+    'ae-grid-detail-toggle',
+    'ae-grid-column-group-toggle',
+    'ae-grid-row-move',
+    'ae-grid-tree-issues',
+    'ae-grid-cut',
+  ]) {
     assert.ok(offered.includes(name), name);
   }
   // An event added to the grid is a decision: an action, or listed under nonActionEvents.
-  assert.equal(grid.events.length, 19, 'decide whether the new grid event may be an action');
+  assert.equal(grid.events.length, 28, 'decide whether the new grid event may be an action');
+  assert.equal(offered.length, 22);
+});
+
+test("second-wave limits for agent documents are exactly the grid's", async () => {
+  const source = async (file) =>
+    readFile(new URL(`../packages/grid/src/internal/${file}`, import.meta.url), 'utf8');
+  // A constant of the grid as written: a number, or a product or difference of a number and
+  // another constant (`3 * MAX_COLUMNS`, `MAX_COLUMNS - 100`).
+  const constant = (text, name, known = {}) => {
+    const match = text.match(new RegExp(`const ${name} = ([^;]+);`));
+    assert.ok(match, `packages/grid/src no longer defines ${name}; update this test`);
+    const terms = match[1].split(/\s*([*-])\s*/);
+    const number = (term) => {
+      const value = /^[\d_]+$/.test(term) ? Number(term.replaceAll('_', '')) : known[term];
+      assert.ok(Number.isFinite(value), `${name} = ${match[1]} is not read by this test`);
+      return value;
+    };
+    if (terms.length === 1) return number(terms[0]);
+    assert.equal(terms.length, 3, `${name} = ${match[1]} is not read by this test`);
+    return terms[1] === '*'
+      ? number(terms[0]) * number(terms[2])
+      : number(terms[0]) - number(terms[2]);
+  };
+  const { limits } = gridContract;
+  const MAX_COLUMNS = constant(await source('columns.ts'), 'MAX_COLUMNS');
+
+  const pivot = await source('pivot.ts');
+  assert.equal(limits.maxPivotRows, constant(pivot, 'MAX_PIVOT_ROWS'));
+  assert.equal(limits.maxPivotColumns, constant(pivot, 'MAX_PIVOT_COLUMNS'));
+  assert.equal(limits.maxPivotValues, constant(pivot, 'MAX_PIVOT_VALUES'));
+  assert.equal(
+    limits.maxPivotGeneratedColumns,
+    constant(pivot, 'HARD_MAX_COLUMNS', { MAX_COLUMNS }),
+  );
+
+  const detail = await source('detail.ts');
+  assert.equal(limits.maxDetailFields, constant(detail, 'MAX_FIELDS'));
+  assert.equal(limits.minDetailHeight, constant(detail, 'MIN_HEIGHT'));
+  assert.equal(limits.maxDetailHeight, constant(detail, 'MAX_HEIGHT'));
+  assert.equal(limits.maxDetailExpanded, constant(detail, 'MAX_DETAIL_EXPANDED'));
+  assert.equal(limits.maxNameLength, constant(detail, 'MAX_TEXT'));
+
+  assert.equal(limits.maxPinnedRows, constant(await source('pinned-rows.ts'), 'MAX_PINNED_ROWS'));
+
+  const groups = await source('column-groups.ts');
+  assert.equal(limits.maxColumnGroupDepth, constant(groups, 'MAX_GROUP_DEPTH'));
+  assert.equal(limits.maxColumnGroups, constant(groups, 'MAX_COLUMN_GROUPS'));
+  assert.equal(limits.maxColumnGroupEntries, constant(groups, 'MAX_ENTRIES', { MAX_COLUMNS }));
+  assert.equal(limits.maxNameLength, constant(groups, 'MAX_TEXT'));
+
+  assert.equal(
+    limits.maxConditionalRules,
+    constant(await source('conditional.ts'), 'MAX_CONDITIONAL_RULES'),
+  );
+  assert.equal(
+    limits.maxFilterConditions,
+    constant(await source('view-state.ts'), 'MAX_FILTER_CONDITIONS'),
+  );
+  assert.equal(limits.maxFlex, constant(await source('columns.ts'), 'MAX_FLEX'));
+  assert.equal(limits.maxEditorRows, constant(await source('edit-spec.ts'), 'MAX_ROWS'));
+  // The delimiter of a tree path has no named constant: `setTree` compares its length.
+  const delimiter = (await source('grouping.ts')).match(
+    /delimiter\.length >= (\d+) && delimiter\.length <= (\d+)/,
+  );
+  assert.ok(delimiter, 'packages/grid/src no longer checks tree.pathDelimiter this way');
+  assert.deepEqual(delimiter.slice(1).map(Number), [1, limits.maxPathDelimiterLength]);
+
+  // The schemas carry exactly these numbers.
+  const { properties } = gridContract;
+  const column = properties.columns.items.properties;
+  assert.equal(properties.pivot.properties.rows.maxItems, limits.maxPivotRows);
+  assert.equal(properties.pivot.properties.columns.maxItems, limits.maxPivotColumns);
+  assert.equal(properties.pivot.properties.values.maxItems, limits.maxPivotValues);
+  assert.equal(properties.pivot.properties.maxColumns.maximum, limits.maxPivotGeneratedColumns);
+  assert.equal(properties.detail.properties.fields.maxItems, limits.maxDetailFields);
+  assert.deepEqual(
+    [properties.detail.properties.height.minimum, properties.detail.properties.height.maximum],
+    [limits.minDetailHeight, limits.maxDetailHeight],
+  );
+  assert.equal(properties.pinnedRows.properties.top.maxItems, limits.maxPinnedRows);
+  assert.equal(properties.pinnedRows.properties.bottom.maxItems, limits.maxPinnedRows);
+  assert.equal(properties.columnGroups['x-maxObjects'], limits.maxColumnGroups);
+  assert.equal(properties.columnGroups['x-maxListItems'], limits.maxColumnGroupEntries);
+  assert.equal(column.conditional.maxItems, limits.maxConditionalRules);
+  assert.equal(column.flex.maximum, limits.maxFlex);
+  assert.equal(column.editor.properties.rows.maximum, limits.maxEditorRows);
+  assert.equal(properties.view.properties.detailExpanded.maxItems, limits.maxDetailExpanded);
+  // Column groups are written out once per level the grid reads, and no deeper.
+  let depth = 0;
+  for (let group = properties.columnGroups.items; group?.properties; depth += 1) {
+    group = group.properties.children.items;
+  }
+  assert.equal(depth, limits.maxColumnGroupDepth);
+});
+
+test('host-only grid properties and the nested detail grid stay out of documents', async () => {
+  const catalog = await readJson('../packages/agent/component-catalog.json');
+  const grid = catalog.components.find((component) => component.tagName === 'ae-grid');
+  const names = grid.properties.map((property) => property.name);
+  assert.deepEqual(Object.keys(grid.agent.hostOnly), ['remote', 'messages']);
+  for (const name of ['remote', 'messages', 'treeIssues']) assert.ok(!names.includes(name), name);
+  for (const name of [
+    'aggregates',
+    'autoColumns',
+    'columnGroups',
+    'detail',
+    'emptyValues',
+    'pinnedRows',
+    'pivot',
+    'rowDrag',
+    'rowNumbers',
+    'statusBar',
+  ]) {
+    assert.ok(names.includes(name), name);
+  }
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  const props = schema.$defs['ae-grid.props'].properties;
+  assert.deepEqual(props.emptyValues, { enum: ['blank', 'sql'] });
+  for (const name of ['autoColumns', 'rowDrag', 'rowNumbers', 'statusBar']) {
+    assert.deepEqual(props[name], { type: 'boolean' }, name);
+  }
+  // Only the read-only field list: the nested grid would escape the forced copy guard.
+  assert.deepEqual(Object.keys(props.detail.properties), [
+    'template',
+    'fields',
+    'height',
+    'maxHeight',
+  ]);
+  assert.deepEqual(Object.keys(gridContract.notExposed.AeGridDetail), [
+    'field',
+    'columns',
+    'rowId',
+  ]);
+  assert.deepEqual(props.clipboardOptions.properties.guardFormulas, { const: true });
+
+  const { checkAgentContract } = await import('./agent-contract-rules.mjs');
+  const flag = { type: 'boolean' };
+  for (const hostOnly of [{ a: 'reason' }, { b: '' }, { b: 1 }, ['b']]) {
+    assert.throws(
+      () => checkAgentContract({ tagName: 'ae-x', properties: { a: flag }, hostOnly }, 'x.mjs'),
+      /hostOnly must map/,
+      JSON.stringify(hostOnly),
+    );
+  }
 });
 
 test('every key of the grid public JSON types is in the agent contract or deliberately left out', async () => {
@@ -348,7 +710,15 @@ test('every key of the grid public JSON types is in the agent contract or delibe
   for (const [typeName, schema] of Object.entries(gridContractModule.publicTypes)) {
     const declared = members.get(typeName);
     assert.ok(declared, `${typeName} is no longer an interface in packages/grid/src/types.ts`);
-    const leftOut = gridContract.notExposed[typeName] ?? [];
+    const reasons = gridContract.notExposed[typeName] ?? {};
+    const leftOut = Object.keys(reasons);
+    for (const [key, reason] of Object.entries(reasons)) {
+      assert.ok(
+        typeof reason === 'string' && reason.length > 20,
+        `${typeName}.${key} needs a reason`,
+      );
+      assert.ok(declared.includes(key), `notExposed.${typeName}.${key} is not a key of the type`);
+    }
     const inSchema = Object.keys(schema.properties);
     for (const key of declared) {
       assert.ok(
@@ -356,9 +726,18 @@ test('every key of the grid public JSON types is in the agent contract or delibe
         `${typeName}.${key} is not in packages/grid/agent-contract.mjs. Add a schema with limits for it, or list it under notExposed.${typeName}, then run pnpm generate:agent-artifacts.`,
       );
     }
+    // A key may be described before the type of this checkout has it, when the contract says so.
+    const ahead = gridContractModule.aheadOfTypes[typeName] ?? {};
+    for (const [key, reason] of Object.entries(ahead)) {
+      assert.ok(inSchema.includes(key), `aheadOfTypes.${typeName}.${key} is not in the schema`);
+      assert.ok(
+        typeof reason === 'string' && reason.length > 20,
+        `${typeName}.${key} needs a reason`,
+      );
+    }
     for (const key of inSchema) {
       assert.ok(
-        declared.includes(key),
+        declared.includes(key) || Object.hasOwn(ahead, key),
         `packages/grid/agent-contract.mjs describes ${typeName}.${key}, which the type does not have.`,
       );
     }
@@ -394,7 +773,10 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
       /propertyNames/,
     ],
     [{ type: 'string', maxLength: 5, pattern: '^a' }, /unsupported schema keyword "pattern"/],
-    [{ type: 'string', maxLength: 5, 'x-safePattern': 'yes' }, /x-safePattern must be true/],
+    [
+      { type: 'string', maxLength: 5, 'x-safePattern': 'yes' },
+      /x-safePattern must be true, "grid" or "input"/,
+    ],
     [{ type: 'string', maxLength: 5, 'x-ref': 'Column Id' }, /x-ref must name a kind of id/],
     [{ type: 'string', maxLength: 5, 'x-intl': 'calendar' }, /x-intl must be/],
     [
@@ -409,7 +791,133 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
         propertyNames: { maxLength: 5, pattern: '^a' },
         additionalProperties: { type: 'number' },
       },
-      /propertyNames supports maxLength and x-ref only/,
+      /propertyNames supports maxLength, x-ref and x-generatedPrefixes only/,
+    ],
+    [{ type: 'array', maxItems: 3, items: { type: 'number' }, 'x-maxObjects': -1 }, /x-maxObjects/],
+    [
+      { type: 'array', maxItems: 3, items: { type: 'number' }, 'x-maxListItems': 'many' },
+      /x-maxListItems/,
+    ],
+    [{ type: 'string', maxLength: 5, 'x-generatedPrefixes': ['pivot:'] }, /needs x-ref/],
+    [
+      { type: 'string', maxLength: 5, 'x-ref': 'column', 'x-generatedMaxLength': 50 },
+      /x-generatedMaxLength must be/,
+    ],
+    [
+      {
+        type: 'array',
+        maxItems: 4,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { a: { type: 'boolean' } },
+        },
+        'x-splitBy': { property: 'b', prefixes: ['p:'], maxItems: 2 },
+      },
+      /x-splitBy must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'boolean' } },
+        dependentSchemas: { a: { properties: { b: { type: 'boolean' } } } },
+      },
+      /dependentSchemas\.a must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'boolean' }, b: { type: 'boolean' } },
+        dependentSchemas: { a: { properties: { b: { type: 'string' } } } },
+      },
+      /dependentSchemas\.a\.properties\.b: a string needs maxLength/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { const: 'x' } }, required: ['a'] },
+        then: { properties: { b: { type: 'integer' } } },
+      },
+      /if\/then must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { enum: ['x'] } }, required: ['a'] },
+      },
+      /if\/then must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { enum: ['x'] } }, required: ['a'] },
+        then: { properties: { c: { type: 'integer' } } },
+      },
+      /if\/then must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { enum: ['x', 'y'] }, b: { type: 'number' } },
+        if: { properties: { a: { enum: ['x'] } }, required: ['a'] },
+        then: { properties: { b: { type: 'string' } } },
+      },
+      /then\.properties\.b: a string needs maxLength/,
+    ],
+    [
+      { type: 'string', maxLength: 5, 'x-ref': 'column', 'x-generatedPrefixes': 'pivot:' },
+      /x-generatedPrefixes must be/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'boolean' } },
+        anyOf: [{ required: ['a'] }, { required: ['b'] }],
+      },
+      /anyOf must list/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'boolean' }, b: { type: 'boolean' } },
+        anyOf: [{ required: ['a'] }, { type: 'object' }],
+      },
+      /anyOf must list/,
+    ],
+    [
+      {
+        discriminator: { propertyName: 'kind' },
+        oneOf: [
+          { type: 'object', additionalProperties: false, properties: {} },
+          { type: 'object', additionalProperties: false, properties: {} },
+        ],
+      },
+      /only one variant may leave out "kind"/,
+    ],
+    [
+      {
+        discriminator: { propertyName: 'kind' },
+        oneOf: [
+          {
+            type: 'object',
+            maxProperties: 2,
+            propertyNames: { maxLength: 5 },
+            additionalProperties: { type: 'number' },
+          },
+        ],
+      },
+      /the variant without "kind" needs additionalProperties: false/,
     ],
     [{ $ref: '#/$defs/x' }, /unsupported schema keyword/],
     [{}, /declare type/],
@@ -576,8 +1084,9 @@ test('the document schema closes the properties and events of every component', 
     ['unknown literal', { component: 'ae-button', props: { variant: 'evil' } }],
     ['reserved column id', grid({ columns: [{ id: 'ae-grid:select' }] })],
     ['reserved pivot column id', grid({ columns: [{ id: 'pivot:1' }] })],
-    ['view next to sort', grid({ sort: [], view: {} })],
-    ['view next to grandTotal', grid({ view: {}, grandTotal: true })],
+    ['view.sort next to sort', grid({ sort: [], view: { sort: [] } })],
+    ['view.grandTotal next to grandTotal', grid({ view: { grandTotal: false }, grandTotal: true })],
+    ['view.pivot next to group', grid({ view: { pivot: {} }, group: [] })],
     [
       'view selection next to selectedRowIds',
       grid({ selectedRowIds: [], view: { selection: [] } }),
@@ -592,6 +1101,89 @@ test('the document schema closes the properties and events of every component', 
     assert.equal(accepts(root), false, label);
   }
   assert.equal(accepts(grid({ selectedRowIds: [], view: { sort: [] } })), true);
+
+  // What the newer "x-" keywords mean is in standard keywords too: a generated id may be
+  // longer than a name, a sort list holds 16 keys for each side, "of" narrows "when", and
+  // the value of a "top" or "bottom" filter is a count.
+  const keys = (count, id) =>
+    Array.from({ length: count }, (_, index) => ({ column: id(index), direction: 'asc' }));
+  const own = (index) => `c${index}`;
+  const generated = (index) => `pivot:["k${index}"]:amount:sum`;
+  const rule = (extra) =>
+    grid({ columns: [{ id: 'tip', conditional: [{ bold: true, ...extra }] }] });
+  const rank = (op, value) => ({ kind: 'number', op, ...(value === undefined ? {} : { value }) });
+  for (const [label, root, expected] of [
+    [
+      'a generated id of 20,000 characters',
+      grid({ sort: keys(1, () => `pivot:${'x'.repeat(19_994)}`) }),
+      true,
+    ],
+    [
+      'a generated id of 20,001 characters',
+      grid({ sort: keys(1, () => `pivot:${'x'.repeat(19_995)}`) }),
+      false,
+    ],
+    ['a column id of 201 characters', grid({ sort: keys(1, () => 'x'.repeat(201)) }), false],
+    [
+      'a generated width key of 20,000 characters',
+      grid({ view: { columnWidths: { [`pivot:${'x'.repeat(19_994)}`]: 100 } } }),
+      true,
+    ],
+    [
+      'a generated width key of 20,001 characters',
+      grid({ view: { columnWidths: { [`pivot:${'x'.repeat(19_995)}`]: 100 } } }),
+      false,
+    ],
+    ['16 sort keys of each side', grid({ sort: [...keys(16, own), ...keys(16, generated)] }), true],
+    ['17 sort keys of the data', grid({ sort: [...keys(17, own), ...keys(1, generated)] }), false],
+    [
+      '17 sort keys of a pivot',
+      grid({ view: { sort: [...keys(1, own), ...keys(17, generated)] } }),
+      false,
+    ],
+    [
+      'a rule measured against another column',
+      rule({ when: { op: 'gte', value: 0.2 }, of: 'fare' }),
+      true,
+    ],
+    [
+      'such a rule with a text condition',
+      rule({ when: { op: 'contains', value: 'a' }, of: 'fare' }),
+      false,
+    ],
+    ['such a rule without a value', rule({ when: { op: 'gte' }, of: 'fare' }), false],
+    ['the same condition without "of"', rule({ when: { op: 'contains', value: 'a' } }), true],
+    ['the 1,000,000,000 largest values', grid({ filters: { fare: rank('top', 1e9) } }), true],
+    ['the 1,000,000,001 largest values', grid({ filters: { fare: rank('top', 1e9 + 1) } }), false],
+    ['the smallest values without a count', grid({ filters: { fare: rank('bottom') } }), false],
+    ['a count as text', grid({ view: { filters: { fare: rank('bottom', '3') } } }), false],
+    ['a fraction for another operator', grid({ filters: { fare: rank('gte', 2.5) } }), true],
+    [
+      'the largest values as one of two conditions',
+      grid({ filters: { fare: { kind: 'compound', join: 'and', conditions: [rank('top', 3)] } } }),
+      false,
+    ],
+    ['the largest values as the condition of a rule', rule({ when: rank('top', 3) }), false],
+  ]) {
+    assert.equal(accepts(root), expected, label);
+  }
+  // A view that does not carry the key is no conflict, not even an empty one.
+  assert.equal(accepts(grid({ sort: [], group: [], filters: {}, view: {} })), true);
+  assert.equal(accepts(grid({ sort: [], view: { filters: {} } })), true);
+});
+
+test('the catalog says apply-mode edits go to a copy the grid owns', async () => {
+  const stale = /objects? (?:you )?passed to the renderer\)|into the document's own inline/;
+  for (const file of [
+    'packages/agent/component-catalog.json',
+    'packages/mcp/component-catalog.json',
+    'packages/docs/public/component-catalog.json',
+    'packages/docs/public/llms-full.txt',
+  ]) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, stale, file);
+    assert.match(text, /its own copy of the document\\?'s inline `data`/, file);
+  }
 });
 
 test('the limits the generator publishes are the ones the validator enforces', async () => {
@@ -601,6 +1193,10 @@ test('the limits the generator publishes are the ones the validator enforces', a
   );
   const limit = (name) =>
     Number(source.match(new RegExp(`${name}: ([\\d_]+)`))[1].replaceAll('_', ''));
+  const validator = await readFile(
+    new URL('../packages/agent/src/validate.ts', import.meta.url),
+    'utf8',
+  );
   const schema = await readJson('../packages/agent/agent-ui.schema.json');
   const { node, jsonValue } = schema.$defs;
   assert.equal(node.properties.id.maxLength, limit('maxNameLength'));
@@ -610,12 +1206,23 @@ test('the limits the generator publishes are the ones the validator enforces', a
   assert.equal(jsonValue.anyOf[4].maxItems, limit('maxListItems'));
   assert.equal(jsonValue.anyOf[5].maxProperties, limit('maxObjectKeys'));
   assert.equal(jsonValue.anyOf[5].propertyNames.maxLength, limit('maxNameLength'));
-  assert.match(schema.description, new RegExp(limit('maxTotalTextLength').toLocaleString('en-US')));
-
-  const validator = await readFile(
-    new URL('../packages/agent/src/validate.ts', import.meta.url),
-    'utf8',
+  // The rules the schema cannot express name the validator's own numbers.
+  const rule = (id) => schema['x-validatorOnly'].find((entry) => entry.id === id).rule;
+  const shown = (name) => limit(name).toLocaleString('en-US');
+  assert.ok(rule('document-text').includes(`${shown('maxTotalTextLength')} characters`));
+  assert.ok(rule('document-values').includes(`at most ${shown('maxValues')} strings`));
+  assert.ok(rule('untyped-values').includes(`at most ${shown('maxPropertyValues')} values`));
+  const defaults = Object.fromEntries(
+    [...validator.matchAll(/const DEFAULT_(MAX_\w+) = (\d+);/g)].map((match) => [
+      match[1],
+      match[2],
+    ]),
   );
+  assert.ok(
+    rule('document-size').includes(`${defaults.MAX_NODES} nodes and ${defaults.MAX_DEPTH} levels`),
+  );
+  assert.ok(rule('untyped-values').includes(`at most ${defaults.MAX_PROPERTY_DEPTH} levels`));
+
   assert.ok(validator.includes(`/${node.properties.id.pattern}/`), 'the id pattern is the same');
 
   const llms = await readFile(new URL('../packages/docs/public/llms.txt', import.meta.url), 'utf8');
@@ -643,7 +1250,18 @@ test('every id the grid reserves for its own columns starts with a reserved pref
       );
     }
   }
-  assert.ok(reserved.includes('SELECT_COLUMN_ID = ae-grid:select'), reserved.join(', '));
+  for (const id of [
+    'SELECT_COLUMN_ID = ae-grid:select',
+    'DETAIL_COLUMN_ID = ae-grid:detail',
+    'ROW_NUMBER_COLUMN_ID = ae-grid:rownum',
+    'ROW_DRAG_COLUMN_ID = ae-grid:rowdrag',
+  ]) {
+    assert.ok(reserved.includes(id), `${id} missing from ${reserved.join(', ')}`);
+  }
+  // The pivot's generated ids are the one kind a document may refer to without declaring it.
+  const pivot = await readFile(new URL('internal/pivot.ts', directory), 'utf8');
+  assert.match(pivot, /const PIVOT_ROWS_ID = 'pivot:rows'/);
+  assert.deepEqual(gridContractModule.generatedColumnIdPrefixes, ['pivot:']);
 });
 
 test('the catalog marks id properties and conflicting properties for the validator', async () => {
@@ -682,11 +1300,43 @@ test('the catalog marks id properties and conflicting properties for the validat
   }
   const grid = contracts.find((component) => component.tagName === 'ae-grid');
   assert.deepEqual(grid.conflicts, gridContract.conflicts);
-  assert.deepEqual(grid.assignLast, ['view', 'selectedRowIds', 'ranges']);
-  assert.deepEqual(
-    gridContract.conflicts.filter((conflict) => !conflict.key).flatMap((conflict) => conflict.with),
-    ['sort', 'filters', 'quickFilter', 'group', 'grandTotal'],
-  );
+  // The view first, then what changes one aspect of it, then what needs the rows.
+  assert.deepEqual(grid.assignLast, [
+    'view',
+    'aggregates',
+    'filters',
+    'grandTotal',
+    'group',
+    'pivot',
+    'quickFilter',
+    'sort',
+    'pinnedRows',
+    'selectedRowIds',
+    'ranges',
+  ]);
+  const excludedBy = (property, key) =>
+    gridContract.conflicts
+      .filter((entry) => entry.property === property && entry.key === key)
+      .flatMap((entry) => entry.with);
+  // Only the same thing in both places conflicts: no entry excludes a property for any view.
+  assert.deepEqual(excludedBy('view'), []);
+  for (const key of ['sort', 'filters', 'quickFilter', 'grandTotal', 'aggregates', 'ranges']) {
+    assert.deepEqual(excludedBy('view', key), [key]);
+  }
+  assert.deepEqual(excludedBy('view', 'selection'), ['selectedRowIds']);
+  assert.deepEqual(excludedBy('view', 'pinnedRows'), ['pinnedRows']);
+  assert.deepEqual(excludedBy('view', 'group'), ['group', 'pivot']);
+  assert.deepEqual(excludedBy('view', 'pivot'), ['pivot', 'group', 'tree', 'columnGroups']);
+  // Every separate property that a view also carries is assigned after the view.
+  for (const entry of gridContract.conflicts.filter((conflict) => conflict.property === 'view')) {
+    for (const name of entry.with) {
+      if (name === 'tree' || name === 'columnGroups') continue;
+      assert.ok(grid.assignLast.indexOf(name) > 0, name);
+    }
+  }
+  assert.deepEqual(excludedBy('pivot'), ['group', 'tree', 'columnGroups']);
+  assert.deepEqual(excludedBy('detail'), ['tree']);
+  assert.deepEqual(grid.hostOnly, gridContract.hostOnly);
   assert.match(gridContract.notes.join(' '), /conflicting-properties/);
   assert.match(gridContract.notes.join(' '), /reserved-id/);
 });
