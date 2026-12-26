@@ -1,5 +1,6 @@
 import type { AeGridFormat } from '../types.js';
 import type { Col } from './contracts.js';
+import { sparkText } from './cell-spec.js';
 import { describe, warn } from './warn.js';
 
 const MAX_CELL_TEXT = 2000;
@@ -241,6 +242,11 @@ export class CellFormatter {
 
   text(value: unknown, col: Col): string {
     if (value === null || value === undefined) return '';
+    // Charts slice: a sparkline cell of points with an x is its points, `x: y`.
+    if (col.cell && col.cell.kind === 'sparkline' && typeof value === 'object') {
+      const points = sparkText(value, col.cell);
+      if (points !== null) return cap(points);
+    }
     const format = col.format;
     if (format && format.kind === 'boolean') {
       if (value === true) return format.trueText ?? 'true';

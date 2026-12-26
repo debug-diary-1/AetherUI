@@ -258,7 +258,7 @@ describe('ae-grid sparkline points with an x', () => {
       );
     });
 
-    it('column bars and marked points follow the dates; the cell still sorts, copies and filters by its value', async () => {
+    it('column bars and marked points follow the dates, and the value of the cell is left as it is', async () => {
       const grid = await mount(
         {
           columns: columnsWith({
@@ -291,6 +291,61 @@ describe('ae-grid sparkline points with an x', () => {
       expect(tipOf(grid)?.textContent).to.equal('Jan 3, 2024: -4 (lowest, negative)');
       // The value of the cell is untouched: the data still holds the objects.
       expect((grid.data[0] as { trend: unknown[] }).trend.length).to.equal(3);
+    });
+
+    it('as text (export, copy) a cell of points is its points, x and value', async () => {
+      const grid = await mount(
+        {
+          columns: [
+            { id: 'name', header: 'Name' },
+            { id: 'week', header: 'Week', cell: { kind: 'sparkline' } },
+            {
+              id: 'load',
+              header: 'Load',
+              cell: { kind: 'sparkline', xKey: 'at', yKey: 'ms', xAxis: 'time' },
+            },
+            { id: 'curve', header: 'Curve', cell: { kind: 'sparkline', xAxis: 'number' } },
+            { id: 'plain', header: 'Plain', cell: { kind: 'sparkline' } },
+          ],
+          data: [
+            {
+              name: 'a',
+              week: [
+                ['Mon', 3],
+                ['Tue', 8],
+              ],
+              load: [
+                { at: '2024-01-09', ms: 95 },
+                { at: '2024-01-01T06:30:00Z', ms: 120 },
+                { at: 'never', ms: 1 },
+              ],
+              curve: [
+                [10, 5],
+                [0.5, 1],
+              ],
+              plain: [3, 8, 5],
+            },
+          ],
+        },
+        SIZE,
+      );
+      const csv = await (await grid.exportCsv({ values: 'formatted' })).text();
+      expect(csv.trim().split(/\r?\n/)).to.deep.equal([
+        'Name,Week,Load,Curve,Plain',
+        'a,"Mon: 3, Tue: 8","2024-01-01T06:30:00.000Z: 120, 2024-01-09: 95","0.5: 1, 10: 5","3, 8, 5"',
+      ]);
+      grid.ranges = [{ startRow: 0, endRow: 0, startColumn: 'name', endColumn: 'plain' }];
+      await grid.whenIdle();
+      const copied = await grid.copy();
+      expect(copied.text.trim()).to.equal(
+        [
+          'a',
+          'Mon: 3, Tue: 8',
+          '2024-01-01T06:30:00.000Z: 120, 2024-01-09: 95',
+          '0.5: 1, 10: 5',
+          '3, 8, 5',
+        ].join('\t'),
+      );
     });
 
     it('drops what is no date and shows text when nothing is left', async () => {

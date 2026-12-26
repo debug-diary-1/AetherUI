@@ -38,6 +38,7 @@ import { adoptChartStyles } from './chart-styles.js';
 import type { ChartViews, ChartsApi } from './charts.js';
 import { chromeOf } from './chrome.js';
 import type { Col, GridHost } from './contracts.js';
+import { toEpoch } from './format.js';
 import type { MessageKey } from './messages.js';
 import { h } from './popup.js';
 import { warn } from './warn.js';
@@ -1301,13 +1302,13 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
             op: 'equals',
             value: typeof key === 'bigint' ? key.toString() : (key as number | string),
           };
-        case 'date':
-          if (blank) return { kind: 'date', op: 'blank' };
-          return {
-            kind: 'date',
-            op: 'equals',
-            value: key instanceof Date ? key.getTime() : (key as string | number),
-          };
+        case 'date': {
+          // The moment, not the text: `2024-03-05` as text would mean the whole day, and a
+          // category is one moment.
+          const time = toEpoch(key);
+          if (blank || time !== time) return { kind: 'date', op: 'blank' };
+          return { kind: 'date', op: 'equals', value: time };
+        }
         case 'boolean':
           return { kind: 'set', values: [blank ? null : key === true || key === 'true'] };
         default:
@@ -1326,17 +1327,40 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         return;
       }
       const column = col.header || col.id;
-      const wanted = filterOf(col, current.keys[mark.category]);
       const filters = { ...(filtersOf(host) as AeGridFilters) };
-      const same = JSON.stringify(filters[col.id]) === JSON.stringify(wanted);
+      // The one category the grid is filtered to, however that filter was written: it goes.
+      const picked = current.selected;
+      const same =
+        !!picked &&
+        picked[mark.category] === true &&
+        picked.filter((chosen) => chosen).length === 1;
       if (same) delete filters[col.id];
-      else filters[col.id] = wanted;
-      host.setFilters(filters, 'user');
-      announce(
+      else filters[col.id] = filterOf(col, current.keys[mark.category]);
+      say(
         same
           ? msg('chartFilterOff', { column })
           : msg('chartFilterOn', { column, category: current.categories[mark.category] }),
       );
+      host.setFilters(filters, 'user');
+    }
+
+    /**
+     * Say what the chart did to the filters, with the rows that are left. The grid announces
+     * the rows itself when the filter is applied, and the live region holds one text: both are
+     * said together then.
+     */
+    function say(text: string): void {
+      announce(text);
+      const element = host.element;
+      const onFilter = (event: Event): void => {
+        element.removeEventListener('ae-grid-filter', onFilter);
+        const detail = (event as CustomEvent<{ rowCount: number; totalRowCount: number }>).detail;
+        const rows = msg('rowsShown', { count: detail.rowCount, total: detail.totalRowCount });
+        queueMicrotask(() => announce(msg('chartFilterSaid', { change: text, rows })));
+      };
+      element.addEventListener('ae-grid-filter', onFilter);
+      // A filter that changes nothing fires no event.
+      setTimeout(() => element.removeEventListener('ae-grid-filter', onFilter), 5000);
     }
 
     function clearFilter(): void {
@@ -1347,8 +1371,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       delete filters[col.id];
       // The button goes with the filter: the keyboard goes on in the chart.
       if (root.activeElement === clearButton) plot.focus({ preventScroll: true });
+      say(msg('chartFilterOff', { column: col.header || col.id }));
       host.setFilters(filters, 'user');
-      announce(msg('chartFilterOff', { column: col.header || col.id }));
     }
 
     /** The line that says what the grid is filtered to through this chart. */

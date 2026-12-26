@@ -653,6 +653,7 @@ export const DEFAULT_MESSAGES = {
   chartFilterClear: 'Clear filter',
   chartFilterOn: 'Grid filtered to {column}: {category}',
   chartFilterOff: 'Filter on {column} cleared',
+  chartFilterSaid: '{change}. {rows}',
   chartFilterOther: 'This slice holds several categories and cannot filter the grid',
   chartMarkFiltered: '{name} (in the filter)',
   chartSettingTime: 'Dates on a time axis',

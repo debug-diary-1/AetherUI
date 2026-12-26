@@ -458,6 +458,34 @@ export function sparkPoints(
 }
 
 /**
+ * Charts slice: the text of a sparkline cell whose value is a list of points with an x, for
+ * what writes cells as formatted text (copy, export): `x: y` per point, in the order they are
+ * drawn. Null for any other value: that is text as it always was.
+ */
+export function sparkText(
+  value: unknown,
+  spec: Pick<CellSpec, 'xKey' | 'yKey' | 'xAxis'>,
+): string | null {
+  if (!Array.isArray(value)) return null;
+  const data = sparkPoints(value, spec);
+  if (!data.xs && !data.labels) return null;
+  const parts: string[] = [];
+  for (let i = 0; i < data.values.length; i++) {
+    let x = '';
+    if (data.labels) x = data.labels[i];
+    else if (data.xs) {
+      // A date as the grid writes dates in text: ISO 8601, the day alone at midnight UTC.
+      x =
+        spec.xAxis === 'time'
+          ? new Date(data.xs[i]).toISOString().replace('T00:00:00.000Z', '')
+          : String(data.xs[i]);
+    }
+    parts.push(x === '' ? String(data.values[i]) : `${x}: ${data.values[i]}`);
+  }
+  return parts.join(', ');
+}
+
+/**
  * The `d` of a sparkline path in a box of `width` × `height` (y grows downwards). With `at`
  * (charts slice) the points stand at those shares of the width instead of evenly.
  */

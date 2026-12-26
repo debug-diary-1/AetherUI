@@ -172,6 +172,8 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       click(markOf(grid, 'r', 'units', category));
       expect(live()).to.equal('Grid filtered to Region: South');
       await settled(grid);
+      // Said once more with what the grid says of every filter, so that neither is lost.
+      expect(live()).to.equal('Grid filtered to Region: South. 60 of 240 rows shown');
       // The grid: a column filter by the stored value, set as by a user.
       expect(grid.filters).to.deep.equal({
         region: { kind: 'text', op: 'equals', value: 'South', caseSensitive: true },
@@ -241,6 +243,7 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       click(markOf(grid, 'r', 'units', 2));
       expect(live()).to.equal('Filter on Region cleared');
       await settled(grid);
+      expect(live()).to.equal('Filter on Region cleared. 240 of 240 rows shown');
       expect(grid.filters).to.deep.equal({});
       expect(grid.rowCount).to.equal(240);
       expect(outlines(grid, 'r')).to.deep.equal([]);
@@ -459,7 +462,7 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       click(markOf(grid, 'd', 'units', 2));
       await settled(grid);
       expect(grid.filters).to.deep.equal({
-        day: { kind: 'date', op: 'equals', value: '2024-01-07' },
+        day: { kind: 'date', op: 'equals', value: Date.parse('2024-01-07') },
       });
       expect(grid.rowCount).to.equal(data.filter((row) => row.day === '2024-01-07').length);
       expect((await dataOf(grid, 'd')).times).to.deep.equal(days.times);
@@ -696,6 +699,98 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       expect(grid.advancedFilter !== null).to.equal(true);
     });
 
+    it('large data with an advanced filter: a click, then another filter straight away', async () => {
+      const data = sales(60_000);
+      const grid = await mount({ columns, data, rowId: 'id' } as never, SIZE);
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [
+          { column: 'product', kind: 'text', op: 'contains', value: 'ea' },
+          { column: 'cost', kind: 'number', op: 'gt', value: 3 },
+        ],
+      };
+      grid.charts = [byRegion, { id: 'plain', category: 'product', series: ['units'] }];
+      const names = (await dataOf(grid, 'r')).categories;
+      await settled(grid);
+      const advanced = data.filter((row) => row.product === 'Bread' && row.cost > 3);
+      expect(grid.rowCount).to.equal(advanced.length);
+      click(markOf(grid, 'r', 'units', 1));
+      // Before anything has settled: the next change of the filters.
+      grid.filters = { ...grid.filters, year: { kind: 'number', op: 'equals', value: 2021 } };
+      await settled(grid);
+      await dataOf(grid, 'r');
+      await settled(grid);
+      const others = advanced.filter((row) => row.year === 2021);
+      const both = others.filter((row) => row.region === names[1]);
+      expect(Object.keys(grid.filters).sort()).to.deep.equal(['region', 'year']);
+      expect(grid.rowCount).to.equal(both.length);
+      const sums = sumBy(
+        others,
+        (row) => row.region,
+        (row) => row.units,
+      );
+      // Every category the other filters leave, in the order of their rows.
+      const after = await dataOf(grid, 'r');
+      expect(after.categories).to.deep.equal([...sums.keys()]);
+      expect(after.series[0].values).to.deep.equal([...sums.values()]);
+      expect(after.categories.length).to.equal(4);
+      const chosen = after.categories.indexOf(names[1] as string);
+      expect(outlines(grid, 'r')).to.deep.equal([`${chosen}-${chosen}`]);
+      // The view's own advanced filter still holds after the chart's requests: a change that
+      // runs the view again gives the rows it should.
+      grid.filters = { region: grid.filters.region };
+      await settled(grid);
+      expect(grid.rowCount).to.equal(advanced.filter((row) => row.region === names[1]).length);
+      const plain = await dataOf(grid, 'plain');
+      const perProduct = sumBy(
+        advanced.filter((row) => row.region === names[1]),
+        (row) => row.product,
+        (row) => row.units,
+      );
+      expect(plain.series[0].values).to.deep.equal(
+        plain.categories.map((name) => perProduct.get(name)),
+      );
+    });
+
+    it('tree data: Enter on a point filters and Enter again takes the filter away', async () => {
+      const data = sales(90).map((row, i) => ({
+        ...row,
+        parent: i % 9 === 0 ? null : `s${i - (i % 9)}`,
+      }));
+      const grid = await mount(
+        { columns, data, rowId: 'id', tree: { parentField: 'parent' } } as never,
+        SIZE,
+      );
+      grid.charts = [byRegion];
+      await settled(grid);
+      const before = await dataOf(grid, 'r');
+      const sums = sumBy(
+        data,
+        (row) => row.region,
+        (row) => row.units,
+      );
+      expect(before.categories).to.deep.equal([...sums.keys()]);
+      expect(before.series[0].values).to.deep.equal([...sums.values()]);
+      const plot = plotOf(grid, 'r');
+      plot.focus();
+      key(plot, 'ArrowRight');
+      key(plot, 'End');
+      key(plot, 'Enter');
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({
+        region: { kind: 'text', op: 'equals', value: before.categories[3], caseSensitive: true },
+      });
+      const during = await dataOf(grid, 'r');
+      expect(during.categories).to.deep.equal(before.categories);
+      expect(during.series[0].values).to.deep.equal(before.series[0].values);
+      expect(outlines(grid, 'r')).to.deep.equal(['3-3']);
+      expect((activeMark(grid, 'r') as Element).getAttribute('data-category')).to.equal('3');
+      key(plot, 'Enter');
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({});
+      expect((await dataOf(grid, 'r')).categories).to.deep.equal(before.categories);
+    });
+
     it('grouped rows and a pivot on display: the chart reads rows of the data either way', async () => {
       const { grid, data } = await gridWith([byRegion], { group: [{ column: 'product' }] });
       const names = (await dataOf(grid, 'r')).categories;
@@ -704,13 +799,30 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
         (row) => row.region,
         (row) => row.units,
       );
-      click(markOf(grid, 'r', 'units', 1));
+      // The order of the data, not of the groups: the same before and after the chart filters.
+      expect(names).to.deep.equal([...sums.keys()]);
+      const plot = plotOf(grid, 'r');
+      plot.focus();
+      key(plot, 'ArrowRight');
+      key(plot, 'ArrowRight');
+      key(plot, 'Enter');
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({
+        region: { kind: 'text', op: 'equals', value: names[1], caseSensitive: true },
+      });
+      let after = await dataOf(grid, 'r');
+      expect(after.categories).to.deep.equal(names);
+      expect(after.series[0].values).to.deep.equal(names.map((name) => sums.get(name)));
+      expect(outlines(grid, 'r')).to.deep.equal(['1-1']);
+      // The point is still that category: Enter again takes the filter away.
+      expect((activeMark(grid, 'r') as Element).getAttribute('data-category')).to.equal('1');
+      key(plot, 'Enter');
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({});
+      expect((await dataOf(grid, 'r')).categories).to.deep.equal(names);
+      key(plot, 'Enter');
       await settled(grid);
       expect(Object.keys(grid.filters)).to.deep.equal(['region']);
-      let after = await dataOf(grid, 'r');
-      expect([...after.categories].sort()).to.deep.equal([...names].sort());
-      expect(after.series[0].values).to.deep.equal(after.categories.map((name) => sums.get(name)));
-      expect(outlines(grid, 'r').length).to.equal(1);
       grid.group = [];
       grid.pivot = {
         rows: [{ column: 'product' }],
@@ -722,8 +834,9 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       ];
       await settled(grid);
       after = await dataOf(grid, 'r');
-      expect(after.series[0].values).to.deep.equal(after.categories.map((name) => sums.get(name)));
-      expect(outlines(grid, 'r').length).to.equal(1);
+      expect(after.categories).to.deep.equal(names);
+      expect(after.series[0].values).to.deep.equal(names.map((name) => sums.get(name)));
+      expect(outlines(grid, 'r')).to.deep.equal(['1-1']);
       // The chart of the pivot follows the filter, and does not filter itself.
       const chosen = names[1];
       const pivoted = await dataOf(grid, 'pv');
@@ -740,6 +853,107 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       click(marks(grid, 'pv')[0]);
       await settled(grid);
       expect(JSON.stringify(grid.filters)).to.equal(kept);
+    });
+  });
+
+  describe('the filter is exactly the category', () => {
+    const count = (id: string, category: string, more: Partial<AeGridChart> = {}): AeGridChart => ({
+      id,
+      type: 'column',
+      category,
+      series: ['n'],
+      aggregate: 'count',
+      filterByCategory: true,
+      ...more,
+    });
+
+    it('for moments of one day, text that differs in case or spaces, and numbers held as text', async () => {
+      const whens = [
+        '2024-03-05',
+        '2024-03-05T08:00:00Z',
+        '2024-03-05T08:00:00Z',
+        '2024-03-05T17:30:00Z',
+        '2024-03-06',
+        Date.parse('2024-03-05T17:30:00Z'),
+      ];
+      const words = ['north', 'North', 'NORTH', ' North', 'North ', 'Nörth', 'north'];
+      const amounts = [5, '5', 5.0, '05', 50, '5e0', 7];
+      const data = Array.from({ length: 84 }, (_, i) => ({
+        id: `e${i}`,
+        when: whens[i % whens.length],
+        word: words[i % words.length],
+        amount: amounts[i % amounts.length],
+        n: 1,
+      }));
+      const grid = await mount(
+        {
+          columns: [
+            {
+              id: 'when',
+              header: 'When',
+              type: 'date',
+              format: { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' },
+            },
+            { id: 'word', header: 'Word', collation: 'locale' },
+            { id: 'amount', header: 'Amount', type: 'number' },
+            { id: 'n', header: 'N', type: 'number' },
+          ],
+          data,
+          rowId: 'id',
+        } as never,
+        SIZE,
+      );
+      grid.charts = [count('w', 'when'), count('t', 'word'), count('a', 'amount')];
+      await settled(grid);
+      for (const id of ['w', 't', 'a']) {
+        const before = await dataOf(grid, id);
+        expect(before.series[0].values.reduce((sum, value) => sum + (value ?? 0), 0)).to.equal(84);
+        for (let c = 0; c < before.categories.length; c++) {
+          click(markOf(grid, id, 'n', c));
+          await settled(grid);
+          // The rows that are left are the rows of the bar, no more and no fewer.
+          expect(grid.rowCount, `${id} ${before.categories[c]}`).to.equal(
+            before.series[0].values[c],
+          );
+          expect(outlines(grid, id), `${id} ${before.categories[c]}`).to.deep.equal([`${c}-${c}`]);
+          const now = await dataOf(grid, id);
+          expect(now.series[0].values).to.deep.equal(before.series[0].values);
+        }
+        clearOf(grid, id).click();
+        await settled(grid);
+        expect(grid.rowCount).to.equal(84);
+      }
+      // What the categories were: three moments of 5 March and one of 6 March; six spellings;
+      // 5 (in five spellings), 50 and 7.
+      expect((await dataOf(grid, 'w')).categories.length).to.equal(4);
+      expect((await dataOf(grid, 't')).categories.length).to.equal(6);
+      expect((await dataOf(grid, 'a')).series[0].values).to.deep.equal([60, 12, 12]);
+    });
+
+    it('a filter written another way is read, and a click on its one category takes it away', async () => {
+      const { grid, data } = await gridWith([
+        { id: 'd', type: 'column', category: 'day', series: ['units'], filterByCategory: true },
+      ]);
+      const days = await dataOf(grid, 'd');
+      // As the context menu or a saved view writes a day: the text of the date.
+      grid.filters = { day: { kind: 'date', op: 'equals', value: '2024-01-04' } };
+      await settled(grid);
+      const at = days.categories.indexOf('Jan 4, 2024');
+      expect(outlines(grid, 'd')).to.deep.equal([`${at}-${at}`]);
+      expect(grid.rowCount).to.equal(data.filter((row) => row.day === '2024-01-04').length);
+      click(markOf(grid, 'd', 'units', at));
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({});
+      // Of several categories in the filter, a click keeps the one.
+      grid.filters = { day: { kind: 'date', op: 'before', value: '2024-01-08' } };
+      await settled(grid);
+      expect(outlines(grid, 'd').length).to.equal(1);
+      expect(barText(grid, 'd')).to.equal('The grid is filtered to 3 of these categories.');
+      click(markOf(grid, 'd', 'units', at));
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({
+        day: { kind: 'date', op: 'equals', value: Date.parse('2024-01-04') },
+      });
     });
   });
 

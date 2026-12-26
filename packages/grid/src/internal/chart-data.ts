@@ -553,7 +553,9 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
     // A time axis is in the order of time: the earliest categories are the ones that are kept.
     order: timed(spec) && category.type === 'date' ? 'category' : spec.order,
     locale: h.locale,
-    ...(filtered ? { except: true } : {}),
+    // Also without a filter of the column yet: the chart reads the same rows, in the same
+    // order, before and after it filters (the view on display may be grouped; these rows are not).
+    ...(crossing ? { except: true } : {}),
   });
   if (!pending) return finish(h, loadedModel(h, spec, category, cols, model));
   const source = h.dataSource;

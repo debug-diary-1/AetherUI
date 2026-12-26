@@ -2075,7 +2075,11 @@ export class Pipeline {
 
   // ---------------------------------------------------------------- end grouping slice
 
-  private build(query: PipelineQuery): {
+  private build(
+    query: PipelineQuery,
+    /** Charts slice: a request beside the view's keeps the masks the view's request uses. */
+    beside = false,
+  ): {
     request: CoreRequest;
     needed: Map<string, Col>;
     /** A filter cannot be evaluated, so no row passes. */
@@ -2200,7 +2204,7 @@ export class Pipeline {
       if (adv) request.adv = adv;
       else none = true;
     }
-    this.sweepAdvanced(usedMasks);
+    if (!beside) this.sweepAdvanced(usedMasks);
     if (query.rowFilter) request.rows = this.buildRowFilter(query.rowFilter, needed);
     return { request, needed, none };
   }
@@ -2470,11 +2474,11 @@ export class Pipeline {
       };
       if (except) {
         // The same requests a run would make of these filters, with the key columns they read.
-        // The column's own filter first: a build forgets the masks of advanced filter
-        // conditions it does not use, and the one that uses the view's must be the last.
-        const own = this.build(except.own);
+        // They are made beside the view's request: the masks of the advanced filter that the
+        // view (and the Worker) holds stay as they are.
+        const own = this.build(except.own, true);
         if (own.none) own.request.none = true;
-        const others = this.build(except.others);
+        const others = this.build(except.others, true);
         if (others.none) others.request.none = true;
         spec.req = others.request;
         spec.mark = own.request;
