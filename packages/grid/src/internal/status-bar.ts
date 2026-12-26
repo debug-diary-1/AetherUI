@@ -37,6 +37,11 @@ interface GridElement extends HTMLElement {
   readonly selectedCount: number;
   selectionMode: string;
   ranges: AeGridResolvedRange[];
+  filters: Record<string, unknown>;
+  quickFilter: string;
+  advancedFilter: unknown;
+  rowFilter: unknown;
+  group: Array<{ limit?: number }>;
 }
 
 interface Box {
@@ -76,6 +81,30 @@ export function statusBarLayer(): GridLayer {
   let numberLocale: string | undefined;
 
   const grid = () => (host as GridHost).element as GridElement;
+
+  /** Whether a filter is set, and whether a group level keeps its first groups only. */
+  let narrowed = { filter: false, limit: false };
+  let narrowedFor: unknown = null;
+
+  /**
+   * What takes rows out of the view. The settings are read when the view was computed again,
+   * which every change of them causes, not with every paint.
+   */
+  function narrowing(h: GridHost): { filter: boolean; limit: boolean } {
+    if (narrowedFor !== h.dataView) {
+      narrowedFor = h.dataView;
+      const el = grid();
+      narrowed = {
+        filter:
+          Object.keys(el.filters).length > 0 ||
+          el.quickFilter !== '' ||
+          el.advancedFilter !== null ||
+          el.rowFilter !== null,
+        limit: el.group.some((level) => level.limit !== undefined),
+      };
+    }
+    return narrowed;
+  }
 
   function number(value: number): string {
     const locale = grid().locale || undefined;
@@ -142,7 +171,7 @@ export function statusBarLayer(): GridLayer {
     const h = host;
     if (!h || !bar) return;
     const el = grid();
-    const loaded = h.source.loadedCount?.();
+    const loaded = loadedRows(h);
     const detail: AeGridStatusEventDetail = {
       rowCount: el.totalRowCount,
       filteredRowCount: el.filteredRowCount,
@@ -155,6 +184,11 @@ export function statusBarLayer(): GridLayer {
     if (json === reported) return;
     reported = json;
     h.emit('ae-grid-status-change', detail);
+  }
+
+  /** Server-side rows: the data rows that are loaded. A pivot's rows are groups: it has none. */
+  function loadedRows(h: GridHost): number | undefined {
+    return h.source.derived ? undefined : h.source.loadedCount?.();
   }
 
   function showStats(): void {
@@ -379,16 +413,27 @@ export function statusBarLayer(): GridLayer {
     const filtered = el.filteredRowCount;
     const selected = el.selectedCount;
     const selecting = el.selectionMode !== 'none';
-    const loaded = h.source.loadedCount?.();
+    const loaded = loadedRows(h);
+    // Server-side rows: the server filters, and the grid is told the rows that pass only.
+    const remote = h.source.resultRowCount !== undefined;
+    const { filter, limit } = narrowing(h);
     const msg = h.msg;
-    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}|${loaded}|${msg('statusRows')}|${msg('statusSelected')}`;
+    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}|${loaded}|${remote}|${filter}|${limit}|${msg('statusRows')}|${msg('statusSelected')}`;
     if (nextCounts !== countsKey && countsEl) {
       countsKey = nextCounts;
-      const children = [item('rows', msg('statusRows'), number(total))];
+      const children: HTMLElement[] = [];
+      // `Rows` are the rows there are, `Filtered` those that pass the filters. A server's
+      // result under a filter is the second number only: nobody has said how many rows it
+      // left out, so there is no first one to show.
+      if (remote && filter) {
+        children.push(item('filtered', msg('statusFiltered'), number(filtered)));
+      } else children.push(item('rows', msg('statusRows'), number(total)));
       if (loaded !== undefined) {
         children.push(item('loaded', msg('statusLoaded'), number(loaded)));
       }
-      if (filtered !== total) {
+      // Only while something is set that takes rows out (a filter, or a group level that keeps
+      // its first groups): never because of which rows are on display.
+      if (!remote && (filter || limit) && filtered !== total) {
         children.push(item('filtered', msg('statusFiltered'), number(filtered)));
       }
       if (selecting || selected > 0) {

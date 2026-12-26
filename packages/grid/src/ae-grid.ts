@@ -1339,9 +1339,14 @@ export class AeGrid extends LitElement {
     return this._pipelineView ?? this._view;
   }
 
-  /** Number of data rows that pass the filters, whether or not they are inside collapsed groups. */
+  /**
+   * Number of data rows that pass the filters (and a group `limit`), whether or not they are on
+   * display: rows inside collapsed groups and on other pages count, group rows and the total row
+   * do not. With `remote` the server filters and the grid cannot count what it left out: this is
+   * then the same number as `totalRowCount`.
+   */
   get filteredRowCount(): number {
-    return this._dataView.rowCount;
+    return this._source.resultRowCount?.() ?? this._dataView.rowCount;
   }
 
   /**
@@ -2556,9 +2561,13 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end calculated columns slice
 
-  /** Number of rows in `data`. */
+  /**
+   * Number of rows in `data`, whatever is shown of them (filters, groups, a tree, a pivot and
+   * pages do not change it). With `remote`: the data rows of the server's result as far as the
+   * server has said, under the filters that are set; never group rows or rows on display only.
+   */
   get totalRowCount(): number {
-    return this._source.rowCount;
+    return this._source.resultRowCount?.() ?? this._source.rowCount;
   }
 
   /** The cell that has (or will receive) focus. `rowIndex` -1 is the header row. */

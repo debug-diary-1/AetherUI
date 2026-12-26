@@ -161,8 +161,17 @@ export interface RowSource {
   release?(): void;
   /** False while a row is not available yet (remote sources). */
   isLoaded(sourceIndex: number): boolean;
-  /** Remote sources only: how many rows are loaded now. Cheap (counts blocks, not rows). */
+  /**
+   * Remote sources only: how many data rows are loaded now (group rows are not data rows).
+   * Cheap (counts blocks, not rows).
+   */
   loadedCount?(): number;
+  /**
+   * Remote sources only: the data rows of the server's result as far as the server has said,
+   * whatever the result is shaped like (a list, groups, a tree, a pivot) and whichever of them
+   * are on display. `rowCount` is the number of rows of the top level.
+   */
+  resultRowCount?(): number;
   /** The row as an object, for callers of the public API. */
   row(sourceIndex: number): Record<string, unknown> | null;
   /** Whole column as stored by the caller, when the source is columnar. */

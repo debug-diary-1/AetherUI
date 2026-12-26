@@ -11,7 +11,15 @@ import type {
   AeGridRowsRequestEventDetail,
 } from '../src/index';
 import { mount, root, rows } from './helpers';
-import { sales, serverGrid, settle, treeColumns, treeTable, wait } from './server-fake';
+import {
+  saleColumns,
+  sales,
+  serverGrid,
+  settle,
+  treeColumns,
+  treeTable,
+  wait,
+} from './server-fake';
 
 /** The keys of a value, sorted, with the keys of what it holds: `{a, b: [{c}]}`. */
 function keysOf(value: unknown): string {
@@ -676,6 +684,176 @@ describe('ae-grid fourth-round fixes', () => {
         truncated: false,
       });
       expect(shown(grid)).to.deep.equal(['count=0']);
+    });
+  });
+
+  describe('the row counts of the status bar in every row mode', () => {
+    const table = sales(5000);
+    const north = table.filter((row) => row.region === 'North').length;
+    /** The counts as the bar shows them, with what the properties and the event say. */
+    function counts(grid: AeGrid): string {
+      const items = [...root(grid).querySelectorAll('[part="status-counts"] [data-item]')];
+      return items.map((el) => el.textContent).join(' | ');
+    }
+    const firstKey = (grid: AeGrid) => {
+      const first = grid.getRow(0);
+      return first && first.kind === 'group' ? first.group.key : null;
+    };
+
+    it('groups from a server: data rows, no Filtered without a filter', async () => {
+      const { grid, server } = await serverGrid(
+        table,
+        { group: true },
+        { group: [{ column: 'region' }], statusBar: true, locale: 'en-US' },
+      );
+      // Four groups are on display; the rows are the 5,000 the groups say they hold.
+      expect(grid.rowCount).to.equal(4);
+      expect(counts(grid)).to.equal('Rows: 5,000 | Loaded: 0');
+      const key = firstKey(grid);
+      const inside = table.filter((row) => row.region === key).length;
+      grid.setGroupExpanded([key], true);
+      await settle(grid, server);
+      expect(grid.rowCount).to.equal(4 + inside);
+      expect(counts(grid)).to.equal('Rows: 5,000 | Loaded: 100');
+      expect(grid.totalRowCount).to.equal(5000);
+      expect(grid.filteredRowCount).to.equal(5000);
+      // A filter: the server's result is the rows that pass, and the bar calls them that.
+      grid.filters = { region: { kind: 'text', op: 'equals', value: 'North' } };
+      await settle(grid, server);
+      expect(counts(grid)).to.equal(`Filtered: ${north.toLocaleString('en-US')} | Loaded: 0`);
+      grid.filters = {};
+      grid.quickFilter = 'North';
+      await settle(grid, server);
+      expect(counts(grid)).to.equal(`Filtered: ${north.toLocaleString('en-US')} | Loaded: 0`);
+      // Without it the group that was open is open again.
+      grid.quickFilter = '';
+      await settle(grid, server);
+      expect(counts(grid)).to.equal('Rows: 5,000 | Loaded: 100');
+    });
+
+    it('groups from a server: the count of the total row, or what is known without counts', async () => {
+      const told = await serverGrid(
+        table,
+        { group: true },
+        { group: [{ column: 'region' }], grandTotal: true, statusBar: true, locale: 'en-US' },
+        // A server whose groups do not say how many rows they hold; the total does.
+        { silentGroups: true },
+      );
+      expect(counts(told.grid)).to.equal('Rows: 5,000 | Loaded: 0');
+      told.grid.remove();
+      const silent = await serverGrid(
+        table,
+        { group: true },
+        { group: [{ column: 'region' }], statusBar: true, locale: 'en-US' },
+        { silentGroups: true },
+      );
+      // Nobody has said anything about rows yet.
+      expect(counts(silent.grid)).to.equal('Rows: 0 | Loaded: 0');
+      const key = firstKey(silent.grid);
+      const inside = table.filter((row) => row.region === key).length;
+      silent.grid.setGroupExpanded([key], true);
+      await settle(silent.grid, silent.server);
+      expect(counts(silent.grid)).to.equal(`Rows: ${inside.toLocaleString('en-US')} | Loaded: 100`);
+    });
+
+    it('pages, a tree and a pivot from a server', async () => {
+      const paged = await serverGrid(
+        table,
+        { rowCount: 5000 },
+        { pagination: { pageSize: 50 }, statusBar: true, locale: 'en-US' },
+      );
+      // The view holds the 50 rows of the page; the result has 5,000.
+      expect(paged.grid.rowCount).to.equal(50);
+      expect(counts(paged.grid)).to.equal('Rows: 5,000 | Loaded: 50');
+      expect(paged.grid.filteredRowCount).to.equal(5000);
+      paged.grid.remove();
+
+      const tree = await serverGrid(
+        treeTable(5, 3, 3),
+        { tree: true },
+        { columns: treeColumns, statusBar: true, locale: 'en-US' },
+      );
+      expect(counts(tree.grid)).to.equal('Rows: 5 | Loaded: 5');
+      tree.grid.setRowExpanded(0, true);
+      await settle(tree.grid, tree.server);
+      // The rows of the levels that are open: five top rows and three children.
+      expect(counts(tree.grid)).to.equal('Rows: 8 | Loaded: 8');
+      tree.grid.remove();
+
+      const pivot = await serverGrid(
+        table,
+        { pivot: true },
+        {
+          statusBar: true,
+          locale: 'en-US',
+          pivot: {
+            rows: [{ column: 'region' }],
+            columns: [{ column: 'year' }],
+            values: [{ column: 'qty', aggregate: 'sum' }],
+            grandTotal: true,
+          },
+        },
+      );
+      // The rows of a pivot are groups: none of them is a loaded row of the data.
+      expect(pivot.grid.rowCount).to.equal(5);
+      expect(counts(pivot.grid)).to.equal('Rows: 5,000');
+    });
+
+    it('the event reports the same numbers', async () => {
+      const { grid, server } = await serverGrid(
+        table,
+        { group: true },
+        { group: [{ column: 'region' }], statusBar: true },
+      );
+      const seen: AeGridStatusEventDetail[] = [];
+      grid.addEventListener('ae-grid-status-change', (event) => {
+        seen.push((event as CustomEvent<AeGridStatusEventDetail>).detail);
+      });
+      grid.setGroupExpanded([firstKey(grid)], true);
+      await settle(grid, server);
+      expect(last(seen)).to.deep.equal({
+        rowCount: 5000,
+        filteredRowCount: 5000,
+        loadedRowCount: 100,
+        selectedCount: 0,
+        range: null,
+      });
+    });
+
+    it('local rows: Filtered while a filter or a group limit takes rows out, and only then', async () => {
+      const grid = await mount({
+        columns: saleColumns,
+        data: table,
+        rowId: 'id',
+        statusBar: true,
+        locale: 'en-US',
+      });
+      expect(counts(grid)).to.equal('Rows: 5,000');
+      // Which rows are on display changes nothing: closed groups, a page, a pivot.
+      grid.group = [{ column: 'region' }];
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(4);
+      expect(counts(grid)).to.equal('Rows: 5,000');
+      grid.group = [];
+      grid.pagination = { pageSize: 50 };
+      await grid.whenIdle();
+      expect(counts(grid)).to.equal('Rows: 5,000');
+      grid.pagination = null;
+      grid.pivot = { rows: [{ column: 'region' }], values: [{ column: 'qty', aggregate: 'sum' }] };
+      await grid.whenIdle();
+      expect(counts(grid)).to.equal('Rows: 5,000');
+      grid.pivot = null;
+      grid.filters = { region: { kind: 'text', op: 'equals', value: 'North' } };
+      await grid.whenIdle();
+      expect(counts(grid)).to.equal(`Rows: 5,000 | Filtered: ${north.toLocaleString('en-US')}`);
+      grid.filters = {};
+      // A level that keeps its two largest groups takes the rows of the others out.
+      grid.group = [{ column: 'region', orderBy: 'count', direction: 'desc', limit: 2 }];
+      await grid.whenIdle();
+      expect(counts(grid)).to.equal(
+        `Rows: 5,000 | Filtered: ${grid.filteredRowCount.toLocaleString('en-US')}`,
+      );
+      expect(grid.filteredRowCount).to.be.lessThan(5000);
     });
   });
 });

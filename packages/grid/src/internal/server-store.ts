@@ -457,20 +457,77 @@ export class ServerStore {
     return writeRowField(this.rowAt(at.level, at.index), col, this.idField, value);
   }
 
-  /** Number of loaded rows of the levels on display. */
+  /** Whether the rows of a level are rows of the data (the rows of the others are groups). */
+  private holdsData(level: Level): boolean {
+    const kind = this.shape.kind;
+    if (kind === 'pivot') return false;
+    return kind !== 'group' || level.depth >= this.shape.depth;
+  }
+
+  /** Number of loaded data rows of the levels on display; group rows are not rows of the data. */
   loadedCount(): number {
     let total = 0;
     const visit = (level: Level): void => {
-      for (const [b, block] of level.blocks) {
-        if (block.state !== LOADED) continue;
-        total += block.partial
-          ? block.rows.length
-          : Math.max(0, Math.min(this.size, level.count - b * this.size));
+      if (this.holdsData(level)) {
+        for (const [b, block] of level.blocks) {
+          if (block.state !== LOADED) continue;
+          total += block.partial
+            ? block.rows.length
+            : Math.max(0, Math.min(this.size, level.count - b * this.size));
+        }
       }
       for (const child of level.open.values()) visit(child);
     };
     visit(this.root);
     return total;
+  }
+
+  private resultCount = 0;
+  private resultVersion = -1;
+
+  /**
+   * Data rows of the server's result, as far as the server has said: never groups, never the
+   * total row, and not only the rows on display.
+   *
+   * A flat list: the rows of the list. Groups and a pivot: the count of the total (`total.count`)
+   * when the server sent one; else what the loaded top-level groups say they hold (`count`), and
+   * for a group that does not say, the rows known under it. A tree: the rows of the levels that
+   * are open, since nobody has said what the closed rows hold.
+   */
+  resultRowCount(): number {
+    if (this.resultVersion === this.version) return this.resultCount;
+    const kind = this.shape.kind;
+    const rowsOf = (level: Level): number => (level.known ? level.count : level.seenEnd);
+    /** The rows under a level whose own rows are groups without a count, or tree rows. */
+    const below = (level: Level): number => {
+      let total = 0;
+      if (this.holdsData(level)) {
+        total = rowsOf(level);
+        // Tree rows are data rows and have rows under them.
+        for (const child of level.open.values()) total += below(child);
+        return total;
+      }
+      for (const [b, block] of level.blocks) {
+        if (block.state !== LOADED || !block.meta) continue;
+        for (let i = 0; i < block.meta.length; i++) {
+          const meta = block.meta[i];
+          if (!meta) continue;
+          if (meta.count >= 0) total += meta.count;
+          else {
+            const child = level.open.get(b * this.size + i);
+            if (child) total += below(child);
+          }
+        }
+      }
+      return total;
+    };
+    let count: number;
+    if (kind === 'flat') count = this.root.count;
+    else if (kind !== 'tree' && this.total && this.total.count >= 0) count = this.total.count;
+    else count = below(this.root);
+    this.resultCount = count;
+    this.resultVersion = this.version;
+    return count;
   }
 
   // ---------------------------------------------------------------- blocks
@@ -1170,6 +1227,10 @@ export class ServerSource implements RowSource {
 
   loadedCount(): number {
     return this.store.loadedCount();
+  }
+
+  resultRowCount(): number {
+    return this.store.resultRowCount();
   }
 
   row(source: number): Row | null {

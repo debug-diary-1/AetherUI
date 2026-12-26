@@ -1444,11 +1444,21 @@ export interface AeGridRangeStats {
 
 /** Detail of `ae-grid-status-change`: what the status bar shows. */
 export interface AeGridStatusEventDetail {
-  /** Rows in `data`; with server-side rows, the rows of the server's result as far as known. */
+  /**
+   * Rows in `data` (`totalRowCount`), whatever is on display. With server-side rows: the data
+   * rows of the server's result as far as the server has said (for groups and a pivot the count
+   * of the total or of the top-level groups, never the number of groups).
+   */
   rowCount: number;
-  /** Rows that pass the filters (with server-side rows the same as `rowCount`). */
+  /**
+   * Data rows that pass the filters (`filteredRowCount`), on display or not. With server-side
+   * rows the same as `rowCount`: the server filters.
+   */
   filteredRowCount: number;
-  /** Server-side rows only: how many of the rows are loaded now. */
+  /**
+   * Server-side rows only: how many data rows are loaded now (group rows are not counted).
+   * Absent for a pivot from a server, whose rows are all groups.
+   */
   loadedRowCount?: number;
   selectedCount: number;
   /** `null` while no cells are selected. */
