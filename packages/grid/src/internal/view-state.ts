@@ -1,6 +1,7 @@
 import type { AeGridCondition, AeGridFilter, AeGridFilters, AeGridSortItem } from '../types.js';
 import type { ColumnModel } from './columns.js';
 import { MAX_COLUMNS } from './columns.js';
+import { normalizeCustomFilter } from './custom-filter.js';
 import { toEpoch } from './format.js';
 import { describe, warn } from './warn.js';
 
@@ -219,6 +220,12 @@ export function normalizeFilter(
       // One condition is that condition.
       if (conditions.length === 1) return conditions[0];
       return { kind: 'compound', join: raw.join, conditions };
+    }
+    case 'custom': {
+      // Components slice: data only (see custom-filter.ts); never half of a compound.
+      const custom = quiet ? null : normalizeCustomFilter(raw, what, normalizeFilter);
+      if (custom) return custom;
+      break;
     }
     case 'set': {
       if (!Array.isArray(raw.values)) break;

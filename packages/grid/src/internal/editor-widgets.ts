@@ -6,6 +6,7 @@
  * the validation message are the editing layer's as for any editor. See INTERNALS.md.
  */
 import { announce } from './announce.js';
+import { customEditorWidget } from './component-parts.js';
 import type { Col, GridHost } from './contracts.js';
 import type { EditorSpec, ParseContext, Parsed } from './edit-spec.js';
 import { toIsoDay, toStorable } from './edit-spec.js';
@@ -45,6 +46,8 @@ export interface WidgetContext {
   locale: string | undefined;
   /** Commit the editor as a press elsewhere would; focus returns to the cell. */
   commit(): void;
+  /** Components slice: what was typed on the cell to open the editor; null when nothing was. */
+  typed?: string | null;
 }
 
 export interface EditorWidget {
@@ -1121,6 +1124,9 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
 
 /** The control of a richer editor, set up on the editing layer's input; null for a base editor. */
 export function openWidget(ctx: WidgetContext): EditorWidget | null {
+  // Components slice: a registered editor, when the page allows it; else the control below.
+  const custom = customEditorWidget(ctx);
+  if (custom) return custom;
   switch (ctx.spec.extra ? ctx.spec.extra.widget : null) {
     case 'number':
       return numberWidget(ctx);

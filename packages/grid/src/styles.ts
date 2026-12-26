@@ -3363,4 +3363,108 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+
+  /* ---- Components slice: the places a page-registered component fills. Structural only: what
+     a component draws is its own; these keep it inside the place. */
+
+  /* Header content instead of the header text (the label stays in the cell for the renderer). */
+  .header-custom {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+  }
+
+  .header-cell[data-header-custom] > .header-label {
+    display: none;
+  }
+
+  /* An editor of the page: it fills the editor box; the layer's own input stays as the thing
+     the layer focuses and is out of sight. */
+  .editor-custom {
+    flex: 1 1 auto;
+    min-width: 0;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    outline: none;
+  }
+
+  .editor.custom > .editor-input {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .filter-custom-body {
+    outline: none;
+  }
+
+  .side-custom {
+    box-sizing: border-box;
+    height: 100%;
+    overflow: auto;
+    padding: 0.5rem;
+    outline: none;
+  }
+
+  /* Custom status items: a row of one cell on each side of the bar's own numbers. */
+  .status-custom,
+  .status-custom-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 1rem;
+    min-width: 0;
+  }
+
+  .status-custom.at-start {
+    order: -1;
+  }
+
+  .status-custom.at-end {
+    order: 1;
+    margin-inline-start: auto;
+  }
+
+  .menu-custom {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* A custom overlay takes the place of the loading or the empty state. */
+  .overlay-custom {
+    position: absolute;
+    inset: calc(var(--_hh) + var(--_bt, 0px)) 0 var(--_bb, 0px) 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    pointer-events: none;
+    color: var(
+      --ae-grid-overlay-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .overlay-custom.loading {
+    z-index: 4;
+    background: var(--ae-grid-loading-bg, color-mix(in srgb, var(--_bg) 70%, transparent));
+  }
+
+  .overlay-custom-content {
+    pointer-events: auto;
+  }
+
+  .base.has-status-bar > .overlay-custom {
+    bottom: var(--_sbh, var(--ae-grid-status-bar-height, 2rem));
+  }
+
+  .base[data-custom-overlay='loading'] > .overlay.loading,
+  .base[data-custom-overlay='empty'] > .overlay.empty {
+    display: none;
+  }
 `;

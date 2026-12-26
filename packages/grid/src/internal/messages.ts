@@ -492,6 +492,9 @@ export const DEFAULT_MESSAGES = {
   formulaNotANumber: 'The result is not a number that can be shown',
   formulaIssuesFound: '{count} calculated columns cannot be computed',
   'formulaIssuesFound#one': '{count} calculated column cannot be computed',
+  // ---- components slice
+  statusItemsLabel: 'Status bar items',
+  editCustomInvalid: 'The editor returned a value this cell cannot hold',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;

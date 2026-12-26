@@ -20,6 +20,9 @@ import type {
 } from '../types.js';
 import { announce } from './announce.js';
 import { autoSizeColumns, setColumnPinned, setColumnsHidden } from './column-ops.js';
+import { menuItemContent } from './component-parts.js';
+import { normalizeRef, refJson } from './components.js';
+import type { ComponentRef } from './components.js';
 import type { CellRef, Col, GridHost, LaidCol, RenderWindow } from './contracts.js';
 import { ROW_DATA, ROW_GROUP, ROW_TOTAL, dataRowAt } from './contracts.js';
 import { buildMenu } from './menu.js';
@@ -85,7 +88,15 @@ const builtInIds: ReadonlySet<string> = new Set(BUILT_IN);
 type Item =
   | { kind: 'separator' }
   | { kind: 'builtin'; id: BuiltIn }
-  | { kind: 'custom'; id: string; label: string; icon: string | undefined; disabled: boolean }
+  | {
+      kind: 'custom';
+      id: string;
+      label: string;
+      icon: string | undefined;
+      disabled: boolean;
+      /** Components slice: the registered component that draws the item, or null. */
+      content: ComponentRef | null;
+    }
   | { kind: 'sub'; label: string; icon: string | undefined; items: Item[] };
 
 const b = (id: BuiltIn): Item => ({ kind: 'builtin', id });
@@ -204,7 +215,14 @@ export function normalizeContextMenu(input: unknown): false | null | Item[] {
         );
         continue;
       }
-      out.push({ kind: 'custom', id: raw.id, label, icon, disabled: raw.disabled === true });
+      out.push({
+        kind: 'custom',
+        id: raw.id,
+        label,
+        icon,
+        disabled: raw.disabled === true,
+        content: normalizeRef(raw.content, `contextMenu: the content of item ${describe(raw.id)}`),
+      });
       kept++;
     }
     return out;
@@ -227,6 +245,7 @@ function toJson(items: readonly Item[]): unknown[] {
               label: item.label,
               ...(item.icon ? { icon: item.icon } : {}),
               ...(item.disabled ? { disabled: true } : {}),
+              ...(item.content ? { content: refJson(item.content) } : {}),
             }
           : {
               label: item.label,
@@ -643,7 +662,24 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         const id = `i${++serial}`;
         if (item.kind === 'custom') {
           actions.set(id, { custom: item.id });
-          out.push({ id, label: item.label, icon: item.icon, disabled: item.disabled });
+          const entry: MenuEntry = {
+            id,
+            label: item.label,
+            icon: item.icon,
+            disabled: item.disabled,
+          };
+          // Components slice: the page's content in the item, while the page allows it.
+          if (item.content) {
+            entry.fill = menuItemContent(host as GridHost, item.content, {
+              id: item.id,
+              label: item.label,
+              disabled: item.disabled,
+              target: t.detail,
+              choose: () => choose(id),
+              close: () => close(true),
+            });
+          }
+          out.push(entry);
           continue;
         }
         if (item.kind === 'sub') {
@@ -980,6 +1016,7 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         content: menu.el,
         rtl: isRtl(),
         onClose: (restoreFocus) => {
+          menu.release();
           if (current === opened) current = null;
           if (!restoreFocus || host !== h) return;
           const active = h.active;

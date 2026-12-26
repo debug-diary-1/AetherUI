@@ -4,8 +4,16 @@
  * wrapper, and with it the viewport, gets narrower and nothing else has to know. Which panel is
  * open is view state. See INTERNALS.md, "Side bar".
  */
-import type { AeGridChangeSource, AeGridSideBar, AeGridSideBarPanel } from '../types.js';
+import type {
+  AeGridChangeSource,
+  AeGridSideBar,
+  AeGridSideBarCustomPanel,
+  AeGridSideBarPanel as BuiltInPanel,
+} from '../types.js';
 import { chromeOf } from './chrome.js';
+import { componentsVersion, customToolPanel, toolPanelAvailable } from './component-parts.js';
+import { normalizeRef, refJson } from './components.js';
+import type { ComponentRef } from './components.js';
 import type { GridHost, GridLayer } from './contracts.js';
 import { h } from './popup.js';
 import { buildColumnsPanel } from './side-columns.js';
@@ -19,14 +27,30 @@ export interface SideBarLayer extends GridLayer {
   set(value: unknown): void;
 }
 
+/**
+ * A panel: `'columns'`, `'filters'`, or (components slice) the id of a panel the page registered.
+ */
+type AeGridSideBarPanel = string;
+
+/** Components slice: a panel drawn by a registered component. */
+interface CustomPanel {
+  id: string;
+  label: string;
+  ref: ComponentRef;
+}
+
+const MAX_CUSTOM_LABEL = 100;
+
 interface Config {
+  /** Components slice: the custom panels among `panels`, by id. */
+  custom: Map<string, CustomPanel>;
   panels: AeGridSideBarPanel[];
   position: 'start' | 'end';
   /** The panel the `sideBar` property opens: what a view without the key returns to. */
   open: AeGridSideBarPanel | null;
 }
 
-const PANELS: readonly AeGridSideBarPanel[] = ['columns', 'filters'];
+const PANELS: readonly BuiltInPanel[] = ['columns', 'filters'];
 const TAB_STRIP = '2.25rem';
 const OPEN_WIDTH = 'min(var(--ae-grid-side-bar-width, 19rem), 80%)';
 
@@ -34,7 +58,9 @@ let instances = 0;
 
 function normalize(input: unknown): Config | null {
   if (input === false || input === null || input === undefined) return null;
-  if (input === true) return { panels: [...PANELS], position: 'end', open: null };
+  if (input === true) {
+    return { custom: new Map(), panels: [...PANELS], position: 'end', open: null };
+  }
   if (typeof input !== 'object' || Array.isArray(input)) {
     warn('sideBar must be false, true or an object { panels, open, position }; it is off');
     return null;
@@ -44,11 +70,30 @@ function normalize(input: unknown): Config | null {
       ? (input as Record<string, unknown>)[key]
       : undefined;
   let panels: AeGridSideBarPanel[] = [];
+  const custom = new Map<string, CustomPanel>();
   const rawPanels = own('panels');
   if (Array.isArray(rawPanels)) {
     for (const entry of rawPanels.slice(0, 16)) {
       if (PANELS.includes(entry) && !panels.includes(entry)) panels.push(entry);
-      else warn(`sideBar.panels: ${JSON.stringify(String(entry)).slice(0, 40)} was ignored`);
+      else if (entry !== null && typeof entry === 'object') {
+        // Components slice: `{ kind: 'custom', name, id?, label?, params? }`.
+        const ref = normalizeRef(entry, 'sideBar.panels entry');
+        if (!ref) continue;
+        const raw = entry as Record<string, unknown>;
+        const id = typeof raw.id === 'string' && raw.id !== '' ? raw.id.slice(0, 100) : ref.name;
+        if (PANELS.includes(id as BuiltInPanel) || panels.includes(id)) {
+          warn(
+            `sideBar.panels: the id ${JSON.stringify(id).slice(0, 40)} is taken; the panel was ignored`,
+          );
+          continue;
+        }
+        const label =
+          typeof raw.label === 'string' && raw.label !== ''
+            ? raw.label.slice(0, MAX_CUSTOM_LABEL)
+            : ref.name;
+        custom.set(id, { id, label, ref });
+        panels.push(id);
+      } else warn(`sideBar.panels: ${JSON.stringify(String(entry)).slice(0, 40)} was ignored`);
     }
   } else if (rawPanels !== undefined) warn('sideBar.panels must be an array');
   if (panels.length === 0) panels = [...PANELS];
@@ -62,7 +107,7 @@ function normalize(input: unknown): Config | null {
   else if (rawOpen !== undefined && rawOpen !== null) {
     warn('sideBar.open must name one of the panels or be null');
   }
-  return { panels, position: rawPosition === 'start' ? 'start' : 'end', open };
+  return { custom, panels, position: rawPosition === 'start' ? 'start' : 'end', open };
 }
 
 export function sideBarLayer(): SideBarLayer {
@@ -82,11 +127,44 @@ export function sideBarLayer(): SideBarLayer {
   let listening = false;
 
   const label = (kind: AeGridSideBarPanel) =>
+    (config as Config).custom.get(kind)?.label ??
     (host as GridHost).msg(kind === 'columns' ? 'sideColumns' : 'sideFilters');
+
+  /** (Components slice: the id of a custom panel is any text, so its tab is numbered.) */
+  const tabId = (kind: AeGridSideBarPanel) =>
+    config && config.custom.has(kind)
+      ? `${prefix}-tab-x${config.panels.indexOf(kind)}`
+      : `${prefix}-tab-${kind}`;
+
+  /** Components slice: the panels that have a tab now (a custom one only while it may run). */
+  const shownPanels = (): AeGridSideBarPanel[] => {
+    const c = config as Config;
+    if (c.custom.size === 0) return c.panels;
+    return c.panels.filter((id) => {
+      const entry = c.custom.get(id);
+      return !entry || toolPanelAvailable(host as GridHost, entry.ref);
+    });
+  };
+
+  /** Whether a custom panel, or the filter panel of a column, is drawn by a component. */
+  let usesFor: unknown = null;
+  let uses = false;
+  const usesComponents = (): boolean => {
+    const grid = host as GridHost;
+    if (!config) return false;
+    if (config.custom.size > 0) return true;
+    if (usesFor !== grid.layout) {
+      usesFor = grid.layout;
+      uses = grid.dataColumns().some((col) => !!col.filterPanel);
+    }
+    return uses;
+  };
 
   const marker = () => {
     const msg = (host as GridHost).msg;
-    return `${msg('sideBarLabel')}|${msg('sideColumns')}|${msg('sideFilters')}|${msg('clear')}`;
+    // (Components slice: with custom panels, the switches and the registry are part of it.)
+    const extra = usesComponents() ? `|${componentsVersion(host as GridHost)}` : '';
+    return `${msg('sideBarLabel')}|${msg('sideColumns')}|${msg('sideFilters')}|${msg('clear')}${extra}`;
   };
 
   const setOpen = (next: AeGridSideBarPanel | null, source: AeGridChangeSource | null) => {
@@ -120,7 +198,7 @@ export function sideBarLayer(): SideBarLayer {
       role: 'tabpanel',
       id: `${prefix}-panel`,
     });
-    tabs = (config as Config).panels.map((kind) => {
+    tabs = shownPanels().map((kind) => {
       const tab = h(
         'button',
         'side-tab',
@@ -128,7 +206,7 @@ export function sideBarLayer(): SideBarLayer {
           part: 'side-tab',
           type: 'button',
           role: 'tab',
-          id: `${prefix}-tab-${kind}`,
+          id: tabId(kind),
           'data-panel': kind,
           'aria-controls': `${prefix}-panel`,
         },
@@ -207,19 +285,29 @@ export function sideBarLayer(): SideBarLayer {
       panel?.release();
       panel = null;
       panelKind = open;
-      if (open) {
+      const entry = open ? config.custom.get(open) : undefined;
+      if (entry) {
+        // Components slice: a panel of the page; null when it may not run (it has no tab then).
+        const grid = host;
+        panel = customToolPanel(grid, entry.ref, entry.id, () => {
+          setOpen(null, 'user');
+          tabs.find((tab) => tab.getAttribute('data-panel') === entry.id)?.focus();
+        });
+      } else if (open) {
         panel =
           open === 'columns'
             ? buildColumnsPanel(host, `${prefix}-c`)
             : buildFiltersPanel(host, `${prefix}-f`);
+      }
+      if (open && panel) {
         panelEl.replaceChildren(panel.el);
-        panelEl.setAttribute('aria-labelledby', `${prefix}-tab-${open}`);
+        panelEl.setAttribute('aria-labelledby', tabId(open));
       } else panelEl.replaceChildren();
     }
-    panelEl.hidden = open === null;
+    panelEl.hidden = open === null || panel === null;
     (el as HTMLElement).classList.toggle('at-start', config.position === 'start');
     layout = host.layout;
-    chromeOf(host).setSide(config.position, open ? OPEN_WIDTH : TAB_STRIP);
+    chromeOf(host).setSide(config.position, open && panel ? OPEN_WIDTH : TAB_STRIP);
     // The tree sizes its window from its height, which it has only now.
     panel?.refresh();
   }
@@ -239,7 +327,21 @@ export function sideBarLayer(): SideBarLayer {
     },
 
     get() {
-      return config ? { panels: [...config.panels], open, position: config.position } : false;
+      if (!config) return false;
+      const c = config;
+      return {
+        // (Components slice: a custom panel reads back as the description it was given.)
+        panels: c.panels.map((id) => {
+          const entry = c.custom.get(id);
+          if (!entry) return id as BuiltInPanel;
+          const out: AeGridSideBarCustomPanel = { ...refJson(entry.ref) };
+          if (entry.id !== entry.ref.name) out.id = entry.id;
+          if (entry.label !== entry.ref.name) out.label = entry.label;
+          return out;
+        }),
+        open,
+        position: c.position,
+      };
     },
 
     set(value) {
@@ -248,6 +350,8 @@ export function sideBarLayer(): SideBarLayer {
         next !== null &&
         config !== null &&
         next.position === config.position &&
+        next.custom.size === 0 &&
+        config.custom.size === 0 &&
         next.panels.join() === config.panels.join();
       config = next;
       if (!same && el) {

@@ -26,6 +26,7 @@ import {
 } from './column-ops.js';
 import type { CellRef, Col, GridHost, GridLayer, LaidCol, RenderWindow } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT } from './contracts.js';
+import { customFilterPanel } from './component-parts.js';
 import { buildFilterPanel, describeFilter, MAX_SET_FILTER_VALUES } from './filter-panel.js';
 import type { FilterPanel } from './filter-panel.js';
 import { createFilterCell } from './filter-row.js';
@@ -206,6 +207,7 @@ export function columnMenuLayer(): GridLayer {
         rtl: isRtl(),
         onClose: (restoreFocus) => {
           panel?.flush();
+          panel?.release?.();
           if (current === opened) current = null;
           closed = { kind, columnId, at: performance.now() };
           if (kind === 'menu') button()?.setAttribute('aria-expanded', 'false');
@@ -462,6 +464,7 @@ export function columnMenuLayer(): GridLayer {
       msg: host.msg,
       close: () => closeCurrent(true),
       resized: () => current?.popup.reposition(),
+      custom: (options) => customFilterPanel(host, options),
     });
     show(
       'filter',

@@ -73,6 +73,8 @@ function modeFor(col: Col, filter: AeGridFilter | undefined): Mode {
   if (filter && filter.kind === 'invalid') return 'summary';
   // Two conditions do not fit one small control: they are shown in words and edited in the panel.
   if (filter && filter.kind === 'compound') return 'summary';
+  // Components slice: a custom filter is edited in its panel and shown here in words.
+  if (filter && filter.kind === 'custom') return 'summary';
   const unary =
     !!filter && filter.kind !== 'set' && (filter.op === 'blank' || filter.op === 'notBlank');
   switch (col.type) {

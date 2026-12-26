@@ -2,6 +2,7 @@ import type { AeGridAggregate, AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
 import { normalizeCell } from './cell-spec.js';
+import { normalizeRef } from './components.js';
 import { normalizeConditional } from './conditional.js';
 import { defaultEditor } from './edit-spec.js';
 import { richEditor } from './editors-spec.js';
@@ -193,6 +194,9 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
     // --- cell renderers slice
     cell: normalizeCell(raw.cell, id),
+    // Components slice: references to registered components, as data.
+    headerCell: normalizeRef(raw.headerCell, `column "${id}".headerCell`),
+    filterPanel: normalizeRef(raw.filterPanel, `column "${id}".filterPanel`),
   };
 }
 

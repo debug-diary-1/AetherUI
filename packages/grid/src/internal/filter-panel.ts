@@ -3,6 +3,7 @@
  * filter JSON (`AeGridFilter`); there is no second model. A column can be filtered by a condition
  * that fits its type (text, number or date) or by a set of its distinct values.
  */
+import { builtInFilter } from './custom-filter.js';
 import type { AeGridCondition, AeGridFilter } from '../types.js';
 import { defaultMsg, type MessageKey, type Msg } from './messages.js';
 import { createCheckList } from './check-list.js';
@@ -111,6 +112,8 @@ export function orderOperands(
 export function describeFilter(filter: AeGridFilter, msg: Msg = defaultMsg): string {
   // What the grid keeps for a filter it could not understand; it matches no rows.
   if (filter.kind === 'invalid') return msg('filterIsInvalid');
+  // Components slice: a custom filter is described by the built-in filter it stands for.
+  if (filter.kind === 'custom') return describeFilter(filter.filter, msg);
   if (filter.kind === 'set') return msg('filterIsValues', { count: filter.values.length });
   if (filter.kind === 'compound') {
     return filter.conditions
@@ -169,6 +172,11 @@ export interface FilterPanelOptions {
   close(): void;
   /** The panel changed size. */
   resized(): void;
+  /**
+   * Components slice: asked first. A panel drawn by the component the column names
+   * (`column.filterPanel`), or null for the built-in one.
+   */
+  custom?(options: FilterPanelOptions): FilterPanel | null;
 }
 
 export interface FilterPanel {
@@ -176,6 +184,10 @@ export interface FilterPanel {
   focus(): void;
   /** Apply a change that is still waiting for typing to pause. */
   flush(): void;
+  /** Components slice: the panel is taken away for good (a component is destroyed). */
+  release?(): void;
+  /** Components slice: true while the panel keeps itself up to date with the grid's filters. */
+  live?(): boolean;
 }
 
 function field(label: string, control: HTMLElement): HTMLElement {
@@ -186,8 +198,12 @@ function field(label: string, control: HTMLElement): HTMLElement {
 
 export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const { col, msg } = options;
+  // Components slice: the column's registered panel; and of a custom filter the built-in panel
+  // shows the filter it stands for.
+  const custom = options.custom?.(options);
+  if (custom) return custom;
   const kind = conditionKind(col);
-  let current = options.current;
+  let current = builtInFilter(options.current);
   const el = h('div', 'filter-panel', { part: 'filter-panel' });
   el.appendChild(
     h(
@@ -212,7 +228,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     timer = window.setTimeout(flush, INPUT_DELAY);
   };
   const apply = (filter: AeGridFilter | null) => {
-    current = filter ?? undefined;
+    current = builtInFilter(filter ?? undefined);
     options.apply(filter);
   };
 

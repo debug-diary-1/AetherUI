@@ -21,6 +21,11 @@ export interface MenuEntry {
   items?: MenuItems;
   /** A named icon: the item gets a `menu-icon menu-icon-<name>` part in front of its label. */
   icon?: string;
+  /**
+   * Components slice: called with the item's element once it is built, to put content of the
+   * page next to the label. Returns what to call when the menu is taken away, or null.
+   */
+  fill?(item: HTMLElement): (() => void) | null;
 }
 
 /** `null` is a separator. */
@@ -31,6 +36,8 @@ const TYPE_AHEAD_RESET = 600;
 export interface Menu {
   readonly el: HTMLElement;
   focusFirst(): void;
+  /** Components slice: the menu is taken away; what `MenuEntry.fill` returned is called. */
+  release(): void;
 }
 
 // ---- context menu slice: submenus
@@ -71,10 +78,13 @@ export function buildMenu(
   // Context menu slice: the open submenu, if any, and how to open the one of an item.
   let openSub: { item: HTMLElement; el: HTMLElement; menu: Menu } | null = null;
   const subs = new Map<HTMLElement, MenuItems>();
+  /** Components slice: what the filled items of this menu want called when it goes. */
+  const releases: Array<() => void> = [];
   const closeSub = (focusItem: boolean) => {
     const sub = openSub;
     if (!sub) return;
     openSub = null;
+    sub.menu.release();
     sub.el.remove();
     sub.item.setAttribute('aria-expanded', 'false');
     if (focusItem) sub.item.focus({ preventScroll: true });
@@ -161,6 +171,9 @@ export function buildMenu(
     }
     el.appendChild(element);
     elements.push(element);
+    // Components slice.
+    const release = item.fill?.(element);
+    if (release) releases.push(release);
   }
   if (el.lastElementChild?.getAttribute('role') === 'separator') el.lastElementChild.remove();
 
@@ -270,5 +283,12 @@ export function buildMenu(
           element.getAttribute('aria-checked') === 'true',
       ),
     );
-  return { el, focusFirst: () => focusAt(start()) };
+  return {
+    el,
+    focusFirst: () => focusAt(start()),
+    release() {
+      closeSub(false);
+      for (const release of releases.splice(0)) release();
+    },
+  };
 }
