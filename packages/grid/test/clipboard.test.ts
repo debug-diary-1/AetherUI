@@ -253,6 +253,7 @@ describe('ae-grid clipboard: copy', () => {
         headers: false,
         html: true,
         guardFormulas: false,
+        groupRows: false,
       });
       grid.focusCell(0, 'amount');
       grid.ranges = [{ startRow: 0, startColumn: 'amount' }];

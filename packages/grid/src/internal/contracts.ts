@@ -296,6 +296,11 @@ export interface GridHost {
   readonly body: HTMLElement;
   readonly layout: ColumnLayout;
   readonly view: RowView;
+  /**
+   * Every filtered data row in the grid's order, whether or not it is displayed (rows of collapsed
+   * groups are not). The same object as `view` while no layer shapes the rows.
+   */
+  readonly dataView: RowView;
   readonly source: RowSource;
   readonly metrics: RowMetrics;
   /** Subtract from a row's virtual top (`metrics.top`) to get its offset inside `body`. */
@@ -325,6 +330,8 @@ export interface GridHost {
   setSort(sort: AeGridSortItem[], source: AeGridChangeSource): void;
   /** Change the column filters; events and view state follow. */
   setFilters(filters: AeGridFilters, source: AeGridChangeSource): void;
+  /** Change the group levels (`group` of the element); events and view state follow. */
+  setGroup(group: AeGridGroupItem[], source: AeGridChangeSource): void;
   /** Column order, widths, pins and hidden columns. */
   columnState(): ColumnState;
   /** Replace column order, widths, pins and hidden columns; a view-change event follows. */

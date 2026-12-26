@@ -319,8 +319,32 @@ export const gridStyles = css`
 
   /* The label stays in view while the row scrolls sideways, so the cell must not clip it. */
   .cell.group-cell {
+    display: flex;
     overflow: visible;
     padding: 0;
+    background: inherit;
+  }
+
+  /* Holders of the aggregates of pinned columns: no width of their own, stuck to their edge. */
+  .group-pin {
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    width: 0;
+    height: 100%;
+    background: inherit;
+  }
+
+  .group-pin-start {
+    inset-inline-start: 0;
+  }
+
+  .group-pin-end {
+    inset-inline-end: 0;
+    margin-inline-start: auto;
+  }
+
+  .group-pin .group-value {
     background: inherit;
   }
 

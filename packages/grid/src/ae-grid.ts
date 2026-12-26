@@ -624,9 +624,13 @@ export class AeGrid extends LitElement {
   }
 
   set group(value: AeGridGroupItem[]) {
-    this._grouping.setGroup(value, 'api');
+    this._setGroup(value, 'api');
+  }
+
+  private _setGroup(value: AeGridGroupItem[], source: AeGridChangeSource): void {
+    this._grouping.setGroup(value, source);
     this._pipelineDirty = true;
-    this._viewFlag = { reason: 'group', source: 'api' };
+    this._viewFlag = { reason: 'group', source };
     this.requestUpdate();
   }
 
@@ -1864,6 +1868,9 @@ export class AeGrid extends LitElement {
       get view() {
         return grid._view;
       },
+      get dataView() {
+        return grid._dataView;
+      },
       get source() {
         return grid._source;
       },
@@ -1893,6 +1900,7 @@ export class AeGrid extends LitElement {
       emit: (name, detail) => grid._emit(name, detail),
       setRowPainter: (kind, painter) => renderer.setRowPainter(kind, painter),
       setSort: (sort, source) => grid._setSort(sort, source),
+      setGroup: (group, source) => grid._setGroup(group, source),
       setFilters: (filters, source) => {
         grid._filtersInput = filters;
         grid._modelsDirty = true;

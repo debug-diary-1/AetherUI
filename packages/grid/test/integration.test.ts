@@ -1330,3 +1330,744 @@ describe('ae-grid integration: one million rows', () => {
     expect(isOpen(grid)).to.equal(false);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Grouping with ranges, clipboard, export, column menus and filters.
+// ---------------------------------------------------------------------------------------------
+
+const groupedColumns = [
+  { id: 'id', header: 'ID', width: 90 },
+  { id: 'name', header: 'Name', width: 140 },
+  {
+    id: 'amount',
+    header: 'Amount',
+    type: 'number' as const,
+    width: 110,
+    aggregate: 'sum' as const,
+  },
+  { id: 'joined', header: 'Joined', type: 'date' as const, width: 130 },
+  { id: 'active', header: 'Active', type: 'boolean' as const, width: 90 },
+  { id: 'city', header: 'City', width: 110 },
+  { id: 'rows', header: 'Rows', field: 'id', width: 90, aggregate: 'count' as const },
+];
+
+const options = (grid: AeGrid) => [...root(grid).querySelectorAll<HTMLElement>('[role="option"]')];
+const kinds = (grid: AeGrid, count = grid.rowCount) =>
+  Array.from({ length: count }, (_, i) => grid.getRowKind(i));
+const until = async (test: () => boolean) => {
+  for (let i = 0; i < 200 && !test(); i++) await wait(10);
+  expect(test()).to.equal(true);
+};
+
+/** Reference: the sum of `amount` and the number of rows per city, with plain objects. */
+function byCity(list: Person[]) {
+  const out = new Map<string, { count: number; sum: number }>();
+  for (const person of list) {
+    const entry = out.get(person.city) ?? { count: 0, sum: 0 };
+    entry.count++;
+    entry.sum += person.amount ?? 0;
+    out.set(person.city, entry);
+  }
+  return out;
+}
+
+/**
+ * Reference: the raw cells of a displayed row for the given columns, from what `getRow` reports.
+ * A group row and the total row: the label in the first column without an aggregate, the
+ * aggregates in their columns.
+ */
+function rawCells(grid: AeGrid, rowIndex: number, ids: string[]): string[] {
+  const info = grid.getRow(rowIndex);
+  if (!info) return ['?'];
+  const byId = new Map(groupedColumns.map((column) => [column.id, column]));
+  if (info.kind !== 'group' && info.kind !== 'total') {
+    const record = info.data as Record<string, unknown>;
+    return ids.map((id) => rawText(record[byId.get(id)?.field ?? id]));
+  }
+  const aggregates = info.kind === 'group' ? info.group.aggregates : info.aggregates;
+  const label =
+    info.kind === 'group' ? `${info.group.text} (${info.group.count})` : `Total (${info.count})`;
+  const labelId = ids.find((id) => !('aggregate' in (byId.get(id) ?? {})));
+  return ids.map((id) =>
+    id === labelId ? label : id in aggregates ? rawText(aggregates[id]) : '',
+  );
+}
+
+async function grouped(extra: Record<string, unknown> = {}): Promise<AeGrid> {
+  const grid = await mount({
+    columns: groupedColumns,
+    data,
+    rowId: 'id',
+    group: [{ column: 'city' }],
+    grandTotal: true,
+    ...extra,
+  });
+  return grid;
+}
+
+describe('ae-grid integration: ranges, copy and export over group rows', () => {
+  it('extends a range across group rows and the total row from the keyboard and by dragging', async () => {
+    const grid = await grouped();
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    const first = (grid.getRow(0) as { group: { count: number } }).group.count;
+    // Group, its rows, then the other three groups and the total row.
+    expect(kinds(grid).join()).to.equal(
+      [
+        'group',
+        ...Array.from({ length: first }, () => 'data'),
+        'group',
+        'group',
+        'group',
+        'total',
+      ].join(),
+    );
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    const last = grid.rowCount - 1;
+
+    // From the last data row of the open group down over three group rows to the total row.
+    grid.scrollToRow(last);
+    grid.focusCell(first, 'name');
+    for (let i = 0; i < 4; i++) press(grid, 'ArrowDown', { shiftKey: true });
+    press(grid, 'ArrowRight', { shiftKey: true });
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([
+      { startRow: first, endRow: last, startColumn: 'name', endColumn: 'amount' },
+    ]);
+    // A range is a rectangle of rows and columns: group and total rows in it count as rows.
+    expect(changes[changes.length - 1].cellCount).to.equal(5 * 2);
+    expect(focused(grid)).to.deep.equal([first + 2, 2]);
+    // One rectangle from the top of the first row to the bottom of the total row.
+    const box = shownRanges(grid)[0].getBoundingClientRect();
+    const top = (row(grid, first) as Element).getBoundingClientRect();
+    const bottom = (row(grid, last) as Element).getBoundingClientRect();
+    const left = (cell(grid, first, 2) as Element).getBoundingClientRect();
+    const right = (cell(grid, first, 3) as Element).getBoundingClientRect();
+    expect(Math.abs(box.top - top.top)).to.be.below(2);
+    expect(Math.abs(box.bottom - bottom.bottom)).to.be.below(2);
+    expect(Math.abs(box.left - left.left)).to.be.below(2);
+    expect(Math.abs(box.right - right.right)).to.be.below(2);
+    // Only data cells are marked selected: a group row has no cells of its own.
+    expect(cell(grid, first, 2)?.getAttribute('aria-selected')).to.equal('true');
+    for (const index of [first + 1, last]) {
+      const full = (row(grid, index) as Element).querySelector('[role="gridcell"]') as Element;
+      expect(full.hasAttribute('aria-selected')).to.equal(false);
+    }
+    // Ctrl+C copies the data rows of the range; the group rows and the total row are left out.
+    expect(copied(grid)).to.equal(renderedText(grid, first, first, ['name', 'amount']));
+
+    // Ctrl+A: every displayed row, the total row included.
+    press(grid, 'a', { ctrlKey: true });
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: last, startColumn: 'id', endColumn: 'rows' },
+    ]);
+    const all = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    expect(all.rowCount).to.equal(first);
+    expect(all.text).to.equal(
+      Array.from({ length: first }, (_, i) =>
+        rawCells(
+          grid,
+          i + 1,
+          groupedColumns.map((column) => column.id),
+        ).join('\t'),
+      ).join('\n'),
+    );
+    press(grid, 'Escape');
+    expect(grid.ranges).to.deep.equal([]);
+
+    // Dragging from a data cell over a group row to the row below it.
+    grid.scrollToRow(0);
+    await grid.whenIdle();
+    grid.setRowExpanded(first + 1, true);
+    await grid.whenIdle();
+    expect(grid.getRowKind(first + 2)).to.equal('data');
+    grid.scrollToRow(first + 2);
+    await grid.whenIdle();
+    pointer('pointerdown', cell(grid, first, 2) as Element, ...center(cell(grid, first, 2)));
+    pointer('pointermove', window, ...center(cell(grid, first + 2, 4)));
+    pointer('pointerup', window, ...center(cell(grid, first + 2, 4)));
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([
+      { startRow: first, endRow: first + 2, startColumn: 'name', endColumn: 'joined' },
+    ]);
+    expect(shownRanges(grid).length).to.equal(1);
+    expect(copied(grid)).to.equal(
+      [
+        renderedText(grid, first, first, ['name', 'amount', 'joined']),
+        renderedText(grid, first + 2, first + 2, ['name', 'amount', 'joined']),
+      ].join('\n'),
+    );
+  });
+
+  it('gives a group row its own keys first, and Shift+arrows to the range', async () => {
+    const grid = await grouped({ selectionMode: 'multiple' });
+    const expands = collect<{ expanded: boolean; source: string }>(grid, 'ae-grid-expand');
+    grid.focusCell(1, 'name');
+    press(grid, 'ArrowDown', { shiftKey: true });
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'name' },
+    ]);
+    // Enter, Space and the arrows on a group row open and close it; no row gets selected.
+    for (const [key, expanded] of [
+      ['Enter', true],
+      [' ', false],
+      ['ArrowRight', true],
+      ['ArrowLeft', false],
+    ] as const) {
+      expect(press(grid, key)).to.equal(false);
+      await grid.whenIdle();
+      expect(expands[expands.length - 1]).to.deep.include({ expanded, source: 'user' });
+      expect(grid.getRow(1)).to.deep.include({ kind: 'group' });
+      expect(focused(grid)).to.deep.equal([3, 1]);
+    }
+    expect(expands.length).to.equal(4);
+    expect(grid.selectedRowIds).to.deep.equal([]);
+    // A plain arrow that opened or closed the group is not navigation: the range is still there.
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'name' },
+    ]);
+    // Shift+ArrowRight is the range's also on a group row.
+    press(grid, 'ArrowRight', { shiftKey: true });
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'amount' },
+    ]);
+    expect(expands.length).to.equal(4);
+    // Escape clears the range and leaves the groups alone.
+    press(grid, 'Escape');
+    expect(grid.ranges).to.deep.equal([]);
+    expect(expands.length).to.equal(4);
+  });
+
+  it('copies and exports group rows on request, the same way in every format', async () => {
+    const grid = await grouped({ filters: { amount: { kind: 'number', op: 'gte', value: 0 } } });
+    const passing = data.filter((person) => person.amount !== null && person.amount >= 0);
+    const reference = byCity(passing);
+    const ids = ['name', 'amount', 'city', 'rows'];
+    const labels = ['Name', 'Amount', 'City', 'Rows'];
+
+    // All groups closed: the default export still holds every filtered data row, in the order
+    // the grid shows them in when all groups are open.
+    expect(grid.rowCount).to.equal(reference.size + 1);
+    expect(grid.filteredRowCount).to.equal(passing.length);
+    const closed = await (await grid.exportCsv({ columns: ids })).text();
+    grid.expandAll();
+    await grid.whenIdle();
+    const dataRows: number[] = [];
+    for (let i = 0; i < grid.rowCount; i++) if (grid.getRowKind(i) === 'data') dataRows.push(i);
+    expect(dataRows.length).to.equal(passing.length);
+    const lines = (indices: number[]) =>
+      indices.map((i) => `${rawCells(grid, i, ids).map(field).join(',')}\r\n`).join('');
+    const head = `${labels.join(',')}\r\n`;
+    expect(closed).to.equal(head + lines(dataRows));
+    expect(await (await grid.exportCsv({ columns: ids })).text()).to.equal(closed);
+    const sheet = await sheetRows(await grid.exportXlsx({ columns: ids, compress: false }));
+    expect(sheet.length).to.equal(passing.length + 1);
+
+    // With group rows: the rows as displayed. Two groups closed, so their rows are not in it.
+    grid.setRowExpanded(0, false);
+    await grid.whenIdle();
+    grid.setRowExpanded(grid.rowCount - 2, false);
+    await grid.whenIdle();
+    const displayed = Array.from({ length: grid.rowCount }, (_, i) => i);
+    const withGroups = await (await grid.exportCsv({ columns: ids, groupRows: true })).text();
+    expect(withGroups).to.equal(head + lines(displayed));
+    // Independent of `getRow`: the group lines hold the key, the count and the sums.
+    const groupLines = withGroups.split('\r\n').filter((line) => / \(\d+\),/.test(line));
+    expect(groupLines).to.deep.equal([
+      ...[...reference.keys()].sort().map((city) => {
+        const entry = reference.get(city) as { count: number; sum: number };
+        return `${city} (${entry.count}),${entry.sum},,${entry.count}`;
+      }),
+      `Total (${passing.length}),${passing.reduce((sum, p) => sum + (p.amount ?? 0), 0)},,${passing.length}`,
+    ]);
+    const sheetWithGroups = await sheetRows(
+      await grid.exportXlsx({ columns: ids, groupRows: true, compress: false }),
+    );
+    expect(sheetWithGroups.length).to.equal(grid.rowCount + 1);
+    expect(sheetWithGroups[1].slice(0, 2)).to.deep.equal(groupLines[0].split(',').slice(0, 2));
+
+    // A range over group rows: copy and both exports write the same rows.
+    grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'name', endColumn: 'amount' }];
+    const plain = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    const rangeData = [0, 1, 2, 3].filter((i) => grid.getRowKind(i) === 'data');
+    expect(plain.rowCount).to.equal(rangeData.length);
+    expect(plain.text).to.equal(
+      rangeData.map((i) => rawCells(grid, i, ['name', 'amount']).join('\t')).join('\n'),
+    );
+    const rich = (await grid.copy({ values: 'raw', groupRows: true })) as AeGridCopyResult;
+    expect(rich).to.deep.include({ rowCount: 4, columnCount: 2, cellCount: 8 });
+    expect(rich.text).to.equal(
+      [0, 1, 2, 3].map((i) => rawCells(grid, i, ['name', 'amount']).join('\t')).join('\n'),
+    );
+    const rangeCsv = await (
+      await grid.exportCsv({ scope: 'range', groupRows: true, headers: false })
+    ).text();
+    expect(rangeCsv).to.equal(lines([0, 1, 2, 3]).replace(/,[^,\r]*,[^,\r]*\r\n/g, '\r\n'));
+    // Ctrl+C follows `clipboardOptions`.
+    grid.clipboardOptions = { values: 'raw', groupRows: true };
+    grid.focusCell(1, 'name');
+    expect(copied(grid)).to.equal(rich.text);
+    // Formatted text: a count is a count, not a value of its column.
+    grid.ranges = [{ startRow: 0, endRow: 0, startColumn: 'id', endColumn: 'rows' }];
+    const shown = (await grid.copy({ groupRows: true })) as AeGridCopyResult;
+    const info = grid.getRow(0) as { group: { text: string; count: number } };
+    const amountText = (row(grid, 0) as Element).querySelector(
+      '[part="group-value"][data-column-id="amount"]',
+    ) as HTMLElement;
+    expect(shown.text.split('\t')).to.deep.equal([
+      `${info.group.text} (${info.group.count})`,
+      '',
+      (amountText.lastChild as Text).data,
+      '',
+      '',
+      '',
+      String(info.group.count),
+    ]);
+  });
+
+  it('keeps ranges as positions when groups open and close and when the grouping changes', async () => {
+    const grid = await grouped();
+    grid.expandAll();
+    await grid.whenIdle();
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    const whole = grid.rowCount;
+    grid.ranges = [{ startRow: 2, endRow: whole - 1, startColumn: 'name', endColumn: 'city' }];
+    await grid.whenIdle();
+    expect(changes.length).to.equal(1);
+
+    // Closing a group moves other rows under the range; the rectangle is cut to the view.
+    grid.setRowExpanded(0, false);
+    await grid.whenIdle();
+    const shorter = grid.rowCount;
+    expect(shorter).to.be.below(whole);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 2, endRow: shorter - 1, startColumn: 'name', endColumn: 'city' },
+    ]);
+    expect(changes.length).to.equal(2);
+    expect(changes[1]).to.deep.include({ cellCount: (shorter - 2) * 5, source: 'api' });
+    expect(shownRanges(grid).length).to.equal(1);
+
+    grid.collapseAll();
+    await grid.whenIdle();
+    // Four groups and the total row are left.
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 2, endRow: 4, startColumn: 'name', endColumn: 'city' },
+    ]);
+    expect(((await grid.copy()) as AeGridCopyResult).text).to.equal('');
+
+    // Another grouping, no grouping, tree-less flat rows: the range stays a rectangle of positions.
+    grid.group = [{ column: 'active' }, { column: 'city' }];
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([
+      {
+        startRow: 2,
+        endRow: Math.min(4, grid.rowCount - 1),
+        startColumn: 'name',
+        endColumn: 'city',
+      },
+    ]);
+    grid.group = [];
+    grid.grandTotal = false;
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(data.length);
+    expect(grid.getAttribute('role')).to.equal('grid');
+    const range = grid.ranges[0];
+    expect(((await grid.copy()) as AeGridCopyResult).text).to.equal(
+      renderedText(grid, range.startRow, range.endRow, [
+        'name',
+        'amount',
+        'joined',
+        'active',
+        'city',
+      ]),
+    );
+    // A range whose rows are all gone is dropped, with the event.
+    grid.ranges = [{ startRow: 200, endRow: 210, startColumn: 'name', endColumn: 'city' }];
+    await grid.whenIdle();
+    grid.group = [{ column: 'city' }];
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(4);
+    expect(grid.ranges).to.deep.equal([]);
+    expect(changes[changes.length - 1]).to.deep.include({ cellCount: 0, source: 'api' });
+    expect(shownRanges(grid).length).to.equal(0);
+  });
+});
+
+describe('ae-grid integration: grouping with column menus and filters', () => {
+  it('groups and ungroups from the header menu', async () => {
+    const grid = await mount({ columns: groupedColumns, data, rowId: 'id' });
+    const groups = collect<{ group: unknown[]; source: string }>(grid, 'ae-grid-group');
+    const views = collect<{ reason: string; source: string }>(grid, 'ae-grid-view-change');
+    await choose(grid, 'city', 'Group by this column');
+    expect(grid.group.map((item) => item.column)).to.deep.equal(['city']);
+    expect(grid.getAttribute('role')).to.equal('treegrid');
+    expect(grid.rowCount).to.equal(4);
+    expect(groups.length).to.equal(1);
+    expect(groups[0].source).to.equal('user');
+    expect(views.filter((view) => view.reason === 'group')).to.deep.equal([
+      { ...views[0], reason: 'group', source: 'user' },
+    ]);
+    expect(live()).to.contain('Grouped by City');
+    // Focus is back on the header the menu belongs to.
+    expect(focused(grid)).to.deep.equal([1, 6]);
+
+    // A second level from another column's menu, then the first one removed.
+    await choose(grid, 'active', 'Group by this column');
+    expect(grid.group.map((item) => item.column)).to.deep.equal(['city', 'active']);
+    grid.focusCell(-1, 'city');
+    press(grid, 'ArrowDown', { altKey: true });
+    await grid.whenIdle();
+    expect(menuItem(grid, 'Group by this column')).to.equal(undefined);
+    menuItem(grid, 'Ungroup').click();
+    await grid.whenIdle();
+    expect(grid.group.map((item) => item.column)).to.deep.equal(['active']);
+    expect(groups[groups.length - 1].source).to.equal('user');
+    await choose(grid, 'active', 'Ungroup');
+    expect(grid.group).to.deep.equal([]);
+    expect(grid.getAttribute('role')).to.equal('grid');
+    expect(grid.rowCount).to.equal(data.length);
+
+    // Tree data has its own hierarchy: no grouping in the menu.
+    grid.tree = { parentField: 'missing' };
+    await grid.whenIdle();
+    grid.openColumnMenu('city');
+    await grid.whenIdle();
+    expect(isOpen(grid)).to.equal(true);
+    expect(menuItem(grid, 'Group by this column')).to.equal(undefined);
+    expect(menuItem(grid, 'Ungroup')).to.equal(undefined);
+  });
+
+  it('filters grouped rows from the filter panel and the filter row', async () => {
+    const grid = await grouped({ filterRow: true });
+    const reference = byCity(data);
+    // The list of values counts data rows, not group rows.
+    grid.openColumnFilter('city');
+    const mode = (popup(grid) as HTMLElement).querySelector('select') as HTMLSelectElement;
+    mode.value = 'values';
+    mode.dispatchEvent(new Event('input', { bubbles: true }));
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => options(grid).length > 0);
+    expect(
+      options(grid).map((el) => [el.children[1].textContent, el.children[2].textContent]),
+    ).to.deep.equal(
+      [...reference.keys()].sort().map((city) => [city, String(reference.get(city)?.count)]),
+    );
+    (options(grid).find((el) => el.children[1].textContent === 'Lima') as HTMLElement).click();
+    await grid.whenIdle();
+    grid.closePopups();
+    expect(grid.filters.city).to.deep.equal({ kind: 'set', values: ['Kyiv', 'Oslo', 'Pune'] });
+    // Three groups and the total row are left; the total follows the filter.
+    expect(grid.rowCount).to.equal(4);
+    expect(kinds(grid).join()).to.equal('group,group,group,total');
+    const kept = data.filter((person) => person.city !== 'Lima');
+    expect(grid.filteredRowCount).to.equal(kept.length);
+    expect(grid.getRow(3)).to.deep.include({ kind: 'total', count: kept.length });
+
+    // A condition typed into the filter row narrows every group.
+    await typeAndEnter(grid, filterInput(grid, 'amount'), '>= 20');
+    const narrowed = byCity(kept.filter((person) => person.amount !== null && person.amount >= 20));
+    for (let i = 0; i < 3; i++) {
+      const info = grid.getRow(i) as {
+        group: { key: string; count: number; aggregates: Record<string, number> };
+      };
+      expect(info.group.count).to.equal(narrowed.get(info.group.key)?.count);
+      expect(info.group.aggregates.amount).to.equal(narrowed.get(info.group.key)?.sum);
+    }
+    // Keys typed into a filter input are the input's, also with the grid in treegrid mode.
+    const input = filterInput(grid, 'name');
+    input.focus();
+    const before = snapshot(grid);
+    for (const key of ['Enter', ' ', 'ArrowLeft', 'ArrowRight', 'a']) {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      input.dispatchEvent(event);
+      if (key !== 'Enter') expect(event.defaultPrevented, key).to.equal(false);
+    }
+    await grid.whenIdle();
+    expect(snapshot(grid)).to.equal(before);
+
+    // A filter that leaves nothing: no groups, the total row says zero.
+    await typeAndEnter(grid, filterInput(grid, 'amount'), '> 1000000');
+    expect(grid.filteredRowCount).to.equal(0);
+    expect(kinds(grid).join()).to.equal('total');
+    expect(grid.getRow(0)).to.deep.include({ kind: 'total', count: 0 });
+  });
+
+  it('keeps aggregates under their columns when columns move, hide and pin', async () => {
+    const grid = await grouped();
+    const valueOf = (rowIndex: number, id: string) =>
+      (row(grid, rowIndex) as Element).querySelector<HTMLElement>(
+        `[part="group-value"][data-column-id="${id}"]`,
+      );
+    const aligned = (rowIndex: number, id: string) => {
+      const value = (valueOf(rowIndex, id) as Element).getBoundingClientRect();
+      const head = header(grid, id).getBoundingClientRect();
+      expect(Math.abs(value.left - head.left), `${id} left`).to.be.below(1.5);
+      expect(Math.abs(value.right - head.right), `${id} right`).to.be.below(1.5);
+    };
+    const total = grid.rowCount - 1;
+    for (const index of [0, total]) {
+      aligned(index, 'amount');
+      aligned(index, 'rows');
+    }
+    grid.moveColumn('amount', 5);
+    await grid.whenIdle();
+    expect(headerIds(grid)).to.deep.equal([
+      'id',
+      'name',
+      'joined',
+      'active',
+      'city',
+      'amount',
+      'rows',
+    ]);
+    aligned(0, 'amount');
+    grid.setColumnVisible('rows', false);
+    await grid.whenIdle();
+    expect(valueOf(0, 'rows')).to.equal(null);
+    aligned(total, 'amount');
+    grid.setColumnVisible('rows', true);
+
+    // Pinned to either side, the aggregates stay under their headers while the rest scrolls.
+    grid.setColumnPin('amount', 'left');
+    grid.setColumnPin('rows', 'right');
+    grid.setColumnWidth('name', 400);
+    await grid.whenIdle();
+    for (const left of [0, 150, 1000]) {
+      viewport(grid).scrollLeft = left;
+      viewport(grid).dispatchEvent(new Event('scroll'));
+      await grid.whenIdle();
+      for (const index of [0, total]) {
+        aligned(index, 'amount');
+        aligned(index, 'rows');
+      }
+    }
+    expect(viewport(grid).scrollLeft).to.be.greaterThan(100);
+    // Right to left as well.
+    grid.dir = 'rtl';
+    await grid.whenIdle();
+    viewport(grid).scrollLeft = -120;
+    viewport(grid).dispatchEvent(new Event('scroll'));
+    await grid.whenIdle();
+    aligned(0, 'amount');
+    aligned(total, 'rows');
+    // Copy and export follow the same column order.
+    grid.dir = 'ltr';
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    const csv = await (await grid.exportCsv({ groupRows: true })).text();
+    const ids = headerIds(grid);
+    expect(ids[0]).to.equal('amount');
+    expect(ids[ids.length - 1]).to.equal('rows');
+    expect(csv.split('\r\n').slice(1, 4)).to.deep.equal(
+      [0, 1, 2].map((i) => rawCells(grid, i, ids).map(field).join(',')),
+    );
+  });
+
+  it('round-trips a view with groups, expansion, the total row and everything else', async () => {
+    const grid = await grouped({ selectionMode: 'multiple' });
+    await choose(grid, 'name', 'Sort descending');
+    await choose(grid, 'joined', 'Hide column');
+    await choose(grid, 'amount', 'Pin left');
+    grid.moveColumn('city', 1);
+    grid.setColumnWidth('name', 201);
+    grid.filters = { amount: { kind: 'number', op: 'gt', value: 5 } };
+    grid.group = [{ column: 'city' }, { column: 'active' }];
+    await grid.whenIdle();
+    grid.setGroupExpanded(['Oslo'], true);
+    grid.setGroupExpanded(['Oslo', true], true);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 1, endRow: 3, startColumn: 'city', endColumn: 'name' }];
+    await grid.whenIdle();
+
+    const saved = JSON.parse(JSON.stringify(grid.getView({ ranges: true }))) as AeGridView;
+    expect(saved.group).to.deep.equal(grid.group);
+    expect(saved.grandTotal).to.equal(true);
+    expect(saved.expansion).to.deep.equal({
+      default: 'collapsed',
+      toggled: [['Oslo'], ['Oslo', true]],
+    });
+    expect(JSON.stringify(grid.view)).to.not.contain('"ranges"');
+
+    const fresh = await mount({ columns: groupedColumns, data, rowId: 'id', view: saved });
+    expect(fresh.getView({ ranges: true })).to.deep.equal(saved);
+    expect(fresh.rowCount).to.equal(grid.rowCount);
+    expect(kinds(fresh).join()).to.equal(kinds(grid).join());
+    expect(headerIds(fresh)).to.deep.equal(headerIds(grid));
+    expect(fresh.getAttribute('role')).to.equal('treegrid');
+    for (let i = 0; i < grid.rowCount; i++) {
+      expect(JSON.stringify(fresh.getRow(i))).to.equal(JSON.stringify(grid.getRow(i)));
+    }
+    expect(shownRanges(fresh).length).to.equal(1);
+    // The same view with the columns assigned afterwards.
+    const late = await mount({ view: saved });
+    Object.assign(late, { columns: groupedColumns, data, rowId: 'id' });
+    await late.whenIdle();
+    expect(late.getView({ ranges: true })).to.deep.equal(saved);
+    expect(kinds(late).join()).to.equal(kinds(grid).join());
+  });
+
+  it('is accessible in treegrid mode with a range, the filter row and a popup', async () => {
+    const grid = await grouped({
+      filterRow: true,
+      selectionMode: 'multiple',
+      checkboxSelection: true,
+    });
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 0, endRow: 3, startColumn: 'name', endColumn: 'amount' }];
+    await grid.whenIdle();
+    expect(grid.getAttribute('role')).to.equal('treegrid');
+    expect(cell(grid, 1, 3)?.getAttribute('aria-selected')).to.equal('true');
+    await expect(grid).to.be.accessible();
+    for (const open of [
+      () => grid.openColumnMenu('city'),
+      () => grid.openColumnFilter('amount'),
+      () => grid.openColumnChooser(),
+    ]) {
+      open();
+      await grid.whenIdle();
+      expect(isOpen(grid)).to.equal(true);
+      await expect(grid).to.be.accessible();
+    }
+    grid.closePopups();
+    // Focus on a group row with a range around it.
+    grid.focusCell(0, 'name');
+    await grid.whenIdle();
+    await expect(grid).to.be.accessible();
+  });
+});
+
+describe('ae-grid integration: one million grouped rows', () => {
+  const n = 1_000_000;
+  const id = new Float64Array(n);
+  const low = new Uint8Array(n);
+  const high = new Uint32Array(n);
+  const value = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const h = Math.imul(i + 1, 2654435761) >>> 0;
+    id[i] = i;
+    low[i] = h % 7;
+    high[i] = h % 250_000;
+    // Quarter steps: every partial sum is exact in a double.
+    value[i] = ((h >>> 8) % 4001) / 4 - 500;
+  }
+  const columns = [
+    { id: 'id', type: 'number' as const, width: 100 },
+    { id: 'low', type: 'number' as const, width: 100 },
+    { id: 'high', type: 'number' as const, width: 100 },
+    { id: 'value', type: 'number' as const, width: 140, aggregate: 'sum' as const },
+  ];
+
+  it('selects, copies and exports with a low-cardinality and a high-cardinality grouping', async function () {
+    this.timeout(180_000);
+    const grid = await mount({
+      columns,
+      data: { columns: { id, low, high, value }, rowCount: n },
+      group: [{ column: 'low' }],
+      grandTotal: true,
+    });
+    const bounded = () => {
+      expect(rows(grid).length).to.be.below(60);
+      expect(root(grid).querySelectorAll('*').length).to.be.below(1500);
+    };
+    const count = new Uint32Array(7);
+    const sum = new Float64Array(7);
+    for (let i = 0; i < n; i++) {
+      count[low[i]]++;
+      sum[low[i]] += value[i];
+    }
+    expect(grid.rowCount).to.equal(8);
+    expect(grid.filteredRowCount).to.equal(n);
+    bounded();
+
+    // Seven groups: open one, select across it into the next group row, copy with group rows.
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(8 + count[0]);
+    grid.focusCell(count[0] - 1, 'id');
+    await grid.whenIdle();
+    for (let i = 0; i < 3; i++) press(grid, 'ArrowDown', { shiftKey: true });
+    press(grid, 'ArrowRight', { ctrlKey: true, shiftKey: true });
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([
+      { startRow: count[0] - 1, endRow: count[0] + 2, startColumn: 'id', endColumn: 'value' },
+    ]);
+    expect(shownRanges(grid).length).to.equal(1);
+    const some = (await grid.copy({ values: 'raw', groupRows: true })) as AeGridCopyResult;
+    const lines = some.text.split('\n');
+    expect(lines.length).to.equal(4);
+    expect(lines[2]).to.equal(`1 (${count[1]})\t\t\t${sum[1]}`);
+    expect(lines[3]).to.equal(`2 (${count[2]})\t\t\t${sum[2]}`);
+    bounded();
+
+    // Ctrl+A, then an export of the selection with its group rows: every displayed row.
+    press(grid, 'a', { ctrlKey: true });
+    expect(grid.ranges[0]).to.deep.include({ startRow: 0, endRow: grid.rowCount - 1 });
+    const selection = await (
+      await grid.exportCsv({ scope: 'range', groupRows: true, headers: false, columns: ['id'] })
+    ).text();
+    let newlines = 0;
+    for (let i = selection.indexOf('\n'); i >= 0; i = selection.indexOf('\n', i + 1)) newlines++;
+    expect(newlines).to.equal(grid.rowCount);
+    expect(selection.startsWith(`0 (${count[0]}),,,${sum[0]}\r\n`)).to.equal(true);
+    expect(selection.endsWith(`Total (${n}),,,${sum.reduce((a, b) => a + b, 0)}\r\n`)).to.equal(
+      true,
+    );
+    press(grid, 'Escape');
+
+    // The whole view: all million data rows, whatever is open.
+    grid.collapseAll();
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(8);
+    const whole = await (await grid.exportCsv({ columns: ['low'], headers: false })).text();
+    expect(whole.length).to.equal(n * 3);
+    expect(whole.startsWith('0\r\n')).to.equal(true);
+    expect(whole.endsWith('6\r\n')).to.equal(true);
+    bounded();
+
+    // 250,000 groups, all open: 1,250,001 rows. A range far down, across group rows.
+    grid.group = [{ column: 'high' }];
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(250_001);
+    grid.expandAll();
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(n + 250_001);
+    bounded();
+    const top = 1_000_000;
+    grid.ranges = [{ startRow: top, endRow: top + 999, startColumn: 'high', endColumn: 'value' }];
+    grid.scrollToRow(top + 5);
+    await grid.whenIdle();
+    expect(shownRanges(grid).length).to.equal(1);
+    bounded();
+    const far = (await grid.copy({ values: 'raw', groupRows: true })) as AeGridCopyResult;
+    expect(far.rowCount).to.equal(1000);
+    const want: string[] = [];
+    for (let i = top; i < top + 1000; i++) {
+      const info = grid.getRow(i);
+      if (info?.kind === 'group') {
+        want.push(`${info.group.text} (${info.group.count})\t${info.group.aggregates.value}`);
+      } else {
+        const record = info?.data as { high: number; value: number };
+        want.push(`${record.high}\t${record.value}`);
+      }
+    }
+    expect(far.text).to.equal(want.join('\n'));
+    expect(want.some((line) => line.includes('('))).to.equal(true);
+    const dataOnly = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    expect(dataOnly.text).to.equal(want.filter((line) => !line.includes('(')).join('\n'));
+
+    // Closing everything under the range cuts it to the view, with the event.
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    grid.collapseAll();
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(250_001);
+    expect(grid.ranges).to.deep.equal([]);
+    expect(changes.length).to.equal(1);
+    bounded();
+  });
+});

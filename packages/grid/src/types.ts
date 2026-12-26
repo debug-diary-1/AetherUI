@@ -481,6 +481,12 @@ export interface AeGridCopyOptions {
   html?: boolean;
   /** Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. Default `false`. */
   guardFormulas?: boolean;
+  /**
+   * Also write the group rows and the total row inside the selection: the group's key and row
+   * count in the first column without an aggregate, the aggregates in their columns.
+   * Default `false`: only data rows are copied.
+   */
+  groupRows?: boolean;
 }
 
 export interface AeGridCopyResult {
@@ -542,8 +548,17 @@ export interface AeGridPasteOptions {
 
 /** What `exportCsv()` and `exportXlsx()` write. Plain data apart from `signal`. */
 export interface AeGridExportOptions {
-  /** `"view"` (default): every row of the current view. `"range"`: the selected cell ranges. */
+  /**
+   * `"view"` (default): every data row that passes the filters, in the grid's order, including the
+   * rows of collapsed groups. `"range"`: the selected cell ranges.
+   */
   scope?: 'view' | 'range';
+  /**
+   * Also write the group rows and the total row: the group's key and row count in the first column
+   * without an aggregate, the aggregates in their columns. The file then holds the rows as
+   * displayed, so the rows of collapsed groups are not in it. Default `false`.
+   */
+  groupRows?: boolean;
   /** Ids of the columns to write, in this order. Default: the visible columns in display order. */
   columns?: string[];
   /** Write the column headers first. Default `true`. */

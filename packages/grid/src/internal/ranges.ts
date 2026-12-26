@@ -24,10 +24,18 @@ import type {
 } from '../types.js';
 import { announce } from './announce.js';
 import type { Block, CellSnapshot } from './cell-io.js';
-import { rowTotal, walkChunked, walkSync } from './cell-io.js';
+import { rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
 import { Slicer } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
-import type { CellRef, ColumnLayout, GridHost, GridLayer, LaidCol } from './contracts.js';
+import type {
+  CellRef,
+  Col,
+  ColumnLayout,
+  GridHost,
+  GridLayer,
+  LaidCol,
+  RowView,
+} from './contracts.js';
 import { CsvWriter } from './export-csv.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
@@ -143,6 +151,7 @@ function copyOptions(input: unknown, base?: AeGridCopyOptions): Required<AeGridC
     headers: flag(raw, 'headers', base?.headers ?? false, 'copy options'),
     html: flag(raw, 'html', base?.html ?? true, 'copy options'),
     guardFormulas: flag(raw, 'guardFormulas', base?.guardFormulas ?? false, 'copy options'),
+    groupRows: flag(raw, 'groupRows', base?.groupRows ?? false, 'copy options'),
   };
 }
 
@@ -751,9 +760,51 @@ export function rangesLayer(): GridLayer & RangesApi {
 
   // ---------------------------------------------------------------- reading cells
 
-  function snapshot(blocks: Block[]): CellSnapshot {
+  /**
+   * What a copy or an export reads. `view` is the rows the blocks count in. With `groupRows`, group
+   * rows and the total row are written too: their label (key and row count) stands in the first
+   * column of the block that has no aggregate, and every column with an aggregate holds it.
+   * The rows describe themselves through the element's `getRow()`, so this layer knows nothing
+   * about how groups are stored.
+   */
+  function snapshot(
+    blocks: Block[],
+    view: RowView,
+    raw: boolean,
+    groupRows: boolean,
+  ): CellSnapshot {
     const h = host as GridHost;
-    return { blocks, view: h.view, source: h.source, format: (value, col) => h.format(value, col) };
+    const format = (value: unknown, col: Col): string =>
+      value instanceof SummaryText ? value.text : h.format(value, col);
+    if (!groupRows) return { blocks, view, source: h.source, format };
+    let label = '';
+    let labelCol: Col | undefined;
+    let aggregates: Record<string, unknown> = {};
+    return {
+      blocks,
+      view,
+      source: h.source,
+      format,
+      summary(viewIndex, block) {
+        const info = grid().getRow(viewIndex);
+        if (!info || (info.kind !== 'group' && info.kind !== 'total')) return false;
+        const rows = info.kind === 'group' ? info.group.count : info.count;
+        label = `${info.kind === 'group' ? info.group.text : 'Total'} (${raw ? rows : count(rows)})`;
+        aggregates = info.kind === 'group' ? info.group.aggregates : info.aggregates;
+        labelCol = block.cols.find((col) => !col.aggregate);
+        return true;
+      },
+      summaryValue(col) {
+        if (col === labelCol) return new SummaryText(label);
+        if (!col.aggregate) return undefined;
+        const value = aggregates[col.id];
+        if (value === null || value === undefined) return undefined;
+        // A count is a count whatever the column holds: it is not formatted like the column.
+        return !raw && (col.aggregate === 'count' || col.aggregate === 'countDistinct')
+          ? new SummaryText(count(value as number))
+          : value;
+      },
+    };
   }
 
   /** The selected cells as blocks: every range in the order it was made, else the active cell. */
@@ -878,7 +929,7 @@ export function rangesLayer(): GridLayer & RangesApi {
           });
     }
     const cells = rows * columns;
-    const shot = snapshot(blocks);
+    const shot = snapshot(blocks, host.view, options.values === 'raw', options.groupRows);
     const withHtml = options.html && cells <= MAX_HTML_CELLS;
     const writer = new ClipboardWriter(shot, {
       raw: options.values === 'raw',
@@ -1129,6 +1180,11 @@ export function rangesLayer(): GridLayer & RangesApi {
     const h = host as GridHost;
     const raw = plainObject(input, what);
     const scope = pick(raw, 'scope', ['view', 'range'] as const, 'view', what);
+    const groupRows = flag(raw, 'groupRows', false, what);
+    // The whole view without group rows is every filtered data row in the grid's order, also the
+    // rows of collapsed groups: what a file holds does not depend on which groups are open.
+    // With group rows, and for ranges, it is the rows as displayed.
+    const view = scope === 'view' && !groupRows ? h.dataView : h.view;
     let blocks: Block[];
     if (scope === 'range') {
       blocks = selectionBlocks();
@@ -1150,16 +1206,17 @@ export function rangesLayer(): GridLayer & RangesApi {
       } else if (raw.columns !== undefined) {
         warn(`${what}.columns must be an array of column ids and was ignored`);
       }
-      blocks = cols.length > 0 ? [{ top: 0, bottom: h.view.rowCount - 1, cols }] : [];
+      blocks = cols.length > 0 ? [{ top: 0, bottom: view.rowCount - 1, cols }] : [];
     }
     const signal = raw.signal;
     let name: string | null = null;
     if (typeof raw.downloadFileName === 'string') name = raw.downloadFileName;
     else if (raw.downloadFileName !== undefined) warn(`${what}.downloadFileName must be a string`);
+    const values = pick(raw, 'values', ['raw', 'formatted'] as const, 'raw', what);
     return {
-      shot: snapshot(blocks),
+      shot: snapshot(blocks, view, values === 'raw', groupRows),
       headers: flag(raw, 'headers', true, what),
-      raw: pick(raw, 'values', ['raw', 'formatted'] as const, 'raw', what) === 'raw',
+      raw: values === 'raw',
       signal:
         signal !== null && typeof signal === 'object' && 'aborted' in signal
           ? (signal as AbortSignal)

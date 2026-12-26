@@ -23,6 +23,31 @@ export interface CellSnapshot {
   source: RowSource;
   /** Text of a value as the grid shows it. */
   format(value: unknown, col: Col): string;
+  /**
+   * Rows that are not data rows (group rows, the total row). When present, the walkers call it
+   * for such a row; returning true means the row is written, and its cells are then read through
+   * `cellValue` with `SUMMARY_ROW` as the source index. Absent: such rows are left out.
+   */
+  summary?(viewIndex: number, block: Block): boolean;
+  /** Value of a cell of the row last accepted by `summary`. */
+  summaryValue?(col: Col): unknown;
+}
+
+/** Source index the walkers give a sink for a row accepted by `CellSnapshot.summary`. */
+export const SUMMARY_ROW = -1;
+
+/** Value of a cell, for a data row or for a row accepted by `CellSnapshot.summary`. */
+export function cellValue(snapshot: CellSnapshot, sourceIndex: number, col: Col): unknown {
+  if (sourceIndex !== SUMMARY_ROW) return snapshot.source.value(sourceIndex, col);
+  return snapshot.summaryValue ? snapshot.summaryValue(col) : undefined;
+}
+
+/**
+ * Text that stands in a cell of a summary row as it is, whatever the column's type and format
+ * (the label of a group, a count). `CellSnapshot.format` returns its text.
+ */
+export class SummaryText {
+  constructor(readonly text: string) {}
 }
 
 /** Rows a snapshot covers (including rows that turn out not to be data rows). */
@@ -32,7 +57,11 @@ export function rowTotal(blocks: readonly Block[]): number {
   return total;
 }
 
-/** Receives data rows in order. Returning `false` stops the walk (a limit was reached). */
+/**
+ * Receives rows in order: data rows by source index, and `SUMMARY_ROW` for a row the snapshot's
+ * `summary` accepted (read cells with `cellValue`). Returning `false` stops the walk (a limit
+ * was reached).
+ */
 export interface RowSink {
   row(sourceIndex: number, block: Block): boolean | void;
   /** Called between time slices, for sinks that have asynchronous output to flush. */
@@ -51,9 +80,12 @@ export function walkSync(snapshot: CellSnapshot, sink: RowSink, maxRows = Infini
   let rows = 0;
   for (const block of snapshot.blocks) {
     for (let v = block.top; v <= block.bottom; v++) {
-      const sourceIndex = snapshot.view.sourceAt(v);
-      // Rows that are not data rows (group headers, detail rows) have no cells to give.
-      if (sourceIndex < 0) continue;
+      let sourceIndex = snapshot.view.sourceAt(v);
+      if (sourceIndex < 0) {
+        // Rows that are not data rows have cells only when the snapshot describes them.
+        if (!snapshot.summary || !snapshot.summary(v, block)) continue;
+        sourceIndex = SUMMARY_ROW;
+      }
       if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
       rows++;
     }
@@ -80,8 +112,11 @@ export async function walkChunked(
     const every = Math.max(1, Math.floor(320 / Math.max(1, block.cols.length)));
     for (let v = block.top; v <= block.bottom; v++) {
       passed++;
-      const sourceIndex = snapshot.view.sourceAt(v);
-      if (sourceIndex < 0) continue;
+      let sourceIndex = snapshot.view.sourceAt(v);
+      if (sourceIndex < 0) {
+        if (!snapshot.summary || !snapshot.summary(v, block)) continue;
+        sourceIndex = SUMMARY_ROW;
+      }
       if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
       rows++;
       if (++sinceCheck < every) continue;

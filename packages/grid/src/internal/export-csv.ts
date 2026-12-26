@@ -1,6 +1,6 @@
 /** CSV (RFC 4180) writer for export. No DOM. */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
-import { formattedText, guardFormula, rawText } from './cell-io.js';
+import { cellValue, formattedText, guardFormula, rawText } from './cell-io.js';
 
 export interface CsvWriterOptions {
   delimiter: ',' | ';' | '\t';
@@ -62,7 +62,7 @@ export class CsvWriter implements RowSink {
     if (!this.headed) this.header(block);
     const fields: string[] = [];
     for (const col of block.cols) {
-      const value = snapshot.source.value(sourceIndex, col);
+      const value = cellValue(snapshot, sourceIndex, col);
       const cell = options.raw
         ? rawText(snapshot, value, col)
         : formattedText(snapshot, value, col);

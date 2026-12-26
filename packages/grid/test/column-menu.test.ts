@@ -111,6 +111,7 @@ describe('ae-grid column menu', () => {
       'Pin left',
       'Pin right',
       'Unpin',
+      'Group by this column',
       'Auto-size this column',
       'Auto-size all columns',
       'Hide column',
@@ -121,7 +122,7 @@ describe('ae-grid column menu', () => {
     expect(menuItem(grid, 'Sort ascending').getAttribute('aria-checked')).to.equal('false');
     expect(menuItem(grid, 'Clear sort').getAttribute('aria-disabled')).to.equal('true');
     expect(menuItem(grid, 'Filter…').getAttribute('aria-haspopup')).to.equal('dialog');
-    expect(root(grid).querySelectorAll('[role="separator"]').length).to.equal(4);
+    expect(root(grid).querySelectorAll('[role="separator"]').length).to.equal(5);
 
     // Focus is on the first item; arrows wrap; Home and End jump.
     expect(activeLabel(grid)).to.equal('Sort ascending');

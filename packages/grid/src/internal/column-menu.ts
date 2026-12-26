@@ -1,10 +1,17 @@
 /**
  * Column menus slice: the header menu, the filter panel and filter row, column reordering by
  * pointer and keyboard, and the column chooser. Everything here changes the grid only through
- * `GridHost.setSort`, `setFilters` and `setColumnState`, so events and `grid.view` stay the single
+ * `GridHost.setSort`, `setFilters`, `setGroup` and `setColumnState`, so events and `grid.view` stay the single
  * record of what happened. See INTERNALS.md, "Column menus".
  */
-import type { AeGridChangeSource, AeGridFilter, AeGridFilters, AeGridSortItem } from '../types.js';
+import type {
+  AeGridChangeSource,
+  AeGridFilter,
+  AeGridFilters,
+  AeGridGroupItem,
+  AeGridSortItem,
+  AeGridTree,
+} from '../types.js';
 import { announce } from './announce.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
@@ -49,6 +56,8 @@ interface GridElement extends HTMLElement {
   locale: string;
   sort: AeGridSortItem[];
   filters: AeGridFilters;
+  group: AeGridGroupItem[];
+  tree: AeGridTree | null;
   readonly scrollElement: HTMLElement | null;
 }
 
@@ -219,6 +228,13 @@ export function columnMenuLayer(): GridLayer {
       { id: 'pin-right', label: 'Pin right', checked: pin === 'right' },
       { id: 'unpin', label: 'Unpin', disabled: !pin },
       null,
+    );
+    // Grouping: tree data has its own hierarchy, so the item is left out there.
+    if (!grid.tree) {
+      const grouped = grid.group.some((item) => item.column === col.id);
+      items.push({ id: 'group', label: grouped ? 'Ungroup' : 'Group by this column' }, null);
+    }
+    items.push(
       { id: 'autosize', label: 'Auto-size this column', disabled: !col.resizable },
       { id: 'autosize-all', label: 'Auto-size all columns' },
       null,
@@ -282,6 +298,17 @@ export function columnMenuLayer(): GridLayer {
       case 'filter-clear':
         setFilter(col.id, null);
         break;
+      case 'group': {
+        // Added as the innermost level; the other levels keep their settings.
+        const group = grid.group;
+        const grouped = group.some((item) => item.column === col.id);
+        host.setGroup(
+          grouped ? group.filter((item) => item.column !== col.id) : [...group, { column: col.id }],
+          'user',
+        );
+        announce(grouped ? `No longer grouped by ${name}` : `Grouped by ${name}`);
+        break;
+      }
       case 'pin-left':
       case 'pin-right': {
         const side = id === 'pin-left' ? 'left' : 'right';

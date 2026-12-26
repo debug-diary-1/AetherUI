@@ -671,6 +671,11 @@ export function groupingLayer(): GroupingLayer {
       );
     }
     const children: HTMLElement[] = [lead];
+    // Aggregates of pinned columns sit in a holder that sticks to its edge like a pinned cell.
+    const pinStart = document.createElement('span');
+    pinStart.className = 'group-pin group-pin-start';
+    const pinEnd = document.createElement('span');
+    pinEnd.className = 'group-pin group-pin-end';
     const layout = state.layout;
     let firstX = Infinity;
     for (const laid of layout.cols) {
@@ -689,14 +694,21 @@ export function groupingLayer(): GroupingLayer {
       firstX = Math.min(firstX, x);
       const value = element('span', 'group-value');
       value.setAttribute('data-column-id', laid.col.id);
-      value.style.cssText = `inset-inline-start:${x}px;width:${laid.width}px;text-align:${laid.col.align}`;
+      value.style.cssText =
+        laid.region === 2
+          ? `inset-inline-end:${layout.rightWidth - laid.x - laid.width}px;width:${laid.width}px;text-align:${laid.col.align}`
+          : `inset-inline-start:${x}px;width:${laid.width}px;text-align:${laid.col.align}`;
       // Screen readers hear which column and function a number belongs to.
       const name = document.createElement('span');
       name.className = 'visually-hidden';
       name.textContent = `${laid.col.header} ${FN_LABEL[fn]}: `;
       value.append(name, aggregateText(d, a, node, h));
-      children.push(value);
+      if (laid.region === 0) pinStart.append(value);
+      else if (laid.region === 2) pinEnd.append(value);
+      else children.push(value);
     }
+    if (pinStart.firstChild) children.unshift(pinStart);
+    if (pinEnd.firstChild) children.push(pinEnd);
     lead.style.maxWidth = firstX === Infinity ? '' : `${Math.max(MIN_LEAD_WIDTH, firstX)}px`;
     cell.replaceChildren(...children);
   }

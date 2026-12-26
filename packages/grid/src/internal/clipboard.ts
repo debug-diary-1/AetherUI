@@ -4,7 +4,7 @@
  */
 import type { AeGridPasteRejection } from '../types.js';
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
-import { formattedText, guardFormula, rawText } from './cell-io.js';
+import { cellValue, formattedText, guardFormula, rawText } from './cell-io.js';
 import type { Col } from './contracts.js';
 
 /** Characters after which the text for the clipboard is cut (V8 strings end near 2^29). */
@@ -93,7 +93,7 @@ export class ClipboardWriter implements RowSink {
     const fields: string[] = [];
     const texts: string[] = [];
     for (const col of block.cols) {
-      const value = snapshot.source.value(sourceIndex, col);
+      const value = cellValue(snapshot, sourceIndex, col);
       const cell = options.raw
         ? rawText(snapshot, value, col)
         : formattedText(snapshot, value, col);

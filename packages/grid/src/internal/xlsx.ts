@@ -4,7 +4,7 @@
  * headers, dates and number formats). No DOM, so it also runs outside a browser.
  */
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
-import { formattedText, isNumericText } from './cell-io.js';
+import { cellValue, formattedText, isNumericText } from './cell-io.js';
 import type { Col } from './contracts.js';
 import { toEpoch } from './format.js';
 
@@ -484,7 +484,7 @@ export class XlsxWriter implements RowSink {
     const cols = block.cols;
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c];
-      const value = snapshot.source.value(sourceIndex, col);
+      const value = cellValue(snapshot, sourceIndex, col);
       if (value === null || value === undefined || value === '') continue;
       const ref = names[c] + r;
       if (!raw) {
