@@ -2348,6 +2348,7 @@ grid.removeChart(id);
 | `stack` | `'none'` (side by side), `'stacked'`, `'percent'` (stacked to 100%). Columns, bars and areas. | `'none'` |
 | `order` | `'data'` (as the rows are: the order of each category's first row, so sorting the grid orders the chart), `'category'` (by the category's value), `'value'` (largest first, by the first series), `'valueAsc'`. | `'data'` |
 | `maxCategories` | Most categories drawn, 1 to 2,000. | `100` |
+| `axis` | `'category'`: the categories stand side by side. `'time'`: the categories of a `date` column stand where their dates are (see [A time axis](#a-time-axis)); for `line`, `area` and `column`. | `'category'` |
 | `title` | Text of at most 200 characters. | made from the columns: "Sales by Region" |
 | `placement` | `'below'`: under the rows, the status bar and the pager, across the whole width of the grid. `'side'`: beside the rows at the inline end, between the rows and the side bar, down to the status bar; while the grid has less than 512 px beside the side bar such a chart is shown below instead (the setting stays, and the chart returns when there is room). `'dialog'`: detached, over the grid. | `'below'` |
 | `legend`, `labels`, `table` | Show the legend (when there is more than one series) / the value next to each mark / the data as a table under the chart. | `true`, `false`, `false` |
@@ -2388,6 +2389,28 @@ The last row is the worst case: a legend of 50 entries and a table 51 cells wide
 
 **Keyboard and assistive technology.** The plot is one tab stop (`role="application"`, named with the title, the type and the numbers of categories and series). Arrow keys move through the points along the categories (mirrored right to left), ArrowUp and ArrowDown change the series, Home and End go to the first and last point of the series, and Escape leaves the points. Every mark is an image named with its category, series and value ("North, Sales: 1,200"; in a chart of more than 250 values the one mark the keyboard or the pointer is on), and the point the keyboard is on shows the tooltip the pointer shows. The legend of series is a toolbar with one tab stop: ArrowRight and ArrowLeft (mirrored right to left; ArrowDown and ArrowUp do the same) move between its entries and wrap, Home and End go to the first and the last, Space or Enter switches the series off or on (`aria-pressed`), and the entry that has the focus is scrolled into sight and keeps the focus when the chart is drawn again. The legend of a pie is a list of its slices; when it has to scroll it is a tab stop itself, so the keyboard scrolls it. The table (`table: true`, or the Table button) holds the same numbers as text with row and column headers, a page of rows at a time when there are many. The chart panels are cells of the grid's chrome row, as the side bar is: the grid stays one tab stop, and the controls of a chart are tab stops of their own, in front of the grid's active cell in the tab order.
 
+#### A time axis
+
+```js
+grid.columns = [{ id: 'day', type: 'date', format: { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' } }, { id: 'sales', type: 'number' }];
+grid.charts = [{ type: 'line', category: 'day', series: ['sales'], axis: 'time' }];
+```
+
+With `axis: 'time'` the categories of a `date` column are placed on a time scale: every point, area corner or column stands where its date is, so three days in a row are close together and a gap of three weeks is three weeks wide. The rows of one date are still one category, reduced with `aggregate`.
+
+| | |
+| --- | --- |
+| Types | `line`, `area`, `column` (also stacked). A `scatter` chart over a date column has a time axis without being asked. `bar`, `pie` and `donut` keep their categories, and `axis: 'time'` changes nothing there. |
+| Order | The order of time, whatever `order` says and however the grid is sorted. `maxCategories` keeps the earliest dates. |
+| Ends | A line or an area runs from its first date to its last. Columns are as wide as the two nearest dates allow (at most 44 px a series), and half of that room is added at both ends so the first and the last column are whole. |
+| Ticks | On boundaries of the calendar, in the unit the span calls for: 1, 5, 15, 30 seconds or minutes; 1, 3, 6, 12 hours; 1, 2 days; 1, 2 weeks (Mondays); 1, 3, 6 months; 1, 2, 5, 10, … years. About one tick per 96 px, at most 24; a name that would run into its neighbour is left out and its line stays. Ticks lie inside the data: a time axis does not begin before its first date. |
+| Time zone | The zone the column shows its dates in: `format.timeZone` of the category column, else the zone of the browser. Midnight, Monday and the first of a month are that zone's, also across a change of the clock. |
+| Names of ticks | `Intl.DateTimeFormat` in the grid's `locale`, with as much of the date as the step tells apart: `2024`, `Mar 2024`, `Mar 5` (with the year on an axis of more than 300 days), `14:00` (with the day on an axis of more than 20 hours), `10:00:15`. |
+| No date | A category whose value is empty or cannot be read as a date is left out and counted in a note ("1 category has no date and is left out"). So are moments beyond what a date can be (±8.64e15 ms). With a category column that is not a `date` column the chart keeps its categories and says so in a note. |
+| Reading it back | Every mark carries `data-x` (milliseconds since 1970); the category axis is `data-axis="time"` with `data-unit` and `data-step`, and every tick `data-tick`; `getChartData()` returns `times`. The table, the tooltip and the names of the marks show the date as the column formats it. |
+
+The settings form of the chart has the setting as a checkbox, **Dates on a time axis**.
+
 #### The floating panel
 
 A chart with `placement: 'dialog'` is a floating panel beside the work, not a step in it: a dialog that is **not modal** (`role="dialog"`, `aria-modal="false"`, named by the chart's title and described by a sentence that says how the keyboard leaves it). It is part of the saved state like every other placement, so it is shown when the data says so, also on load and without a gesture; shown that way it takes no focus, nothing in the page or the grid becomes inert, and the rows under it stay in use (drag the panel aside by its header). Detached with the chart's own placement control, the focus stays on that control, inside the panel.
@@ -2411,7 +2434,7 @@ Escape pressed anywhere else does not touch a floating chart: it belongs to the 
 | `createChart(chart?)` | `string \| null` | Adds a chart and returns its id; see above for what an omitted `series` means. |
 | `updateChart(id, changes)` | `boolean` | Changes keys of a chart; a key set to `null` returns to its default. The id cannot be changed. `false` for an unknown id and when nothing changed. |
 | `removeChart(id)` | `boolean` | Removes a chart. |
-| `getChartData(id)` | `Promise<AeGridChartData \| null>` | `{ chartId, type, categories, categoryLabel, series: [{ id, label, values, x?, hidden }], rowCount, totalCategories, truncated, partial }` once the chart is computed for the current rows; `values` holds `null` where a category has no value. |
+| `getChartData(id)` | `Promise<AeGridChartData \| null>` | `{ chartId, type, categories, categoryLabel, times?, series: [{ id, label, values, x?, hidden }], rowCount, totalCategories, truncated, partial }` once the chart is computed for the current rows; `values` holds `null` where a category has no value, and `times` (only on a [time axis](#a-time-axis)) the moment of each category in milliseconds since 1970. |
 | `exportChart(id, options?)` | `Promise<Blob \| null>` | The chart as an SVG or PNG file. |
 | `focusChart(id)` | `boolean` | Moves focus to a chart's plot. |
 
@@ -3260,6 +3283,7 @@ grid.messages = {
 | `chartSettingLabels` | `Value labels` |
 | `chartSettingPatterns` | `Patterns` |
 | `chartSettingLive` | `Follow the data` |
+| `chartSettingTime` | `Dates on a time axis` |
 | `chartSeriesAggregate` | `{column} ({aggregate})` |
 | `chartSeriesCount` | `{count} series` |
 | `chartSeriesCount#one` | `{count} series` |
@@ -3289,6 +3313,9 @@ grid.messages = {
 | `chartNotFinite` | `{count} values are not finite numbers and are not drawn` |
 | `chartNotFinite#one` | `{count} value is not a finite number and is not drawn` |
 | `chartCategoriesCut` | `Showing {shown} of {total} categories` |
+| `chartNoDate` | `{count} categories have no date and are left out` |
+| `chartNoDate#one` | `{count} category has no date and is left out` |
+| `chartNoTime` | `A time axis needs a date column; the categories are shown side by side` |
 | `chartSeriesCut` | `Showing {shown} of {total} series` |
 | `chartRowsCut` | `Showing the first {shown} of {total} rows` |
 | `chartPointsCut` | `Showing {shown} of {total} rows, evenly spaced` |

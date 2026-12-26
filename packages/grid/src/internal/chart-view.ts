@@ -20,6 +20,7 @@ import type { ChartModel, ChartSeries } from './chart-data.js';
 import { chartData, computeChart } from './chart-data.js';
 import type { DrawOptions, DrawPaint, Drawn, DrawnMark, LegendEntry } from './chart-draw.js';
 import { CHART_COLORS, drawChart, shapePath } from './chart-draw.js';
+import { clockOf } from './chart-time.js';
 import type { ChartSpec } from './chart-spec.js';
 import {
   CHART_AGGREGATES,
@@ -135,6 +136,9 @@ function dataKey(spec: ChartSpec): string {
     spec.aggregate,
     spec.order,
     spec.maxCategories,
+    // A time axis orders and cuts the categories by time, where the type has one.
+    spec.axis === 'time' &&
+      (spec.type === 'line' || spec.type === 'area' || spec.type === 'column'),
     spec.type === 'scatter',
     // A pie draws one series: which series are drawn, and so the title, depend on it.
     spec.type === 'pie' || spec.type === 'donut',
@@ -593,6 +597,12 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         box.addEventListener('change', () => update({ [name]: box.checked }));
         settings.appendChild(field(key, box, true));
       }
+      // Dates where they are in time, for the types that have such an axis.
+      const time = h('input', '', { type: 'checkbox' });
+      time.dataset.k = 'axis';
+      time.checked = spec.axis === 'time';
+      time.addEventListener('change', () => update({ axis: time.checked ? 'time' : 'category' }));
+      settings.appendChild(field('chartSettingTime', time, true));
       if (focusKey) {
         for (const control of settings.querySelectorAll<HTMLElement>('[data-k]')) {
           if (control.dataset.k === focusKey) control.focus({ preventScroll: true });
@@ -645,7 +655,15 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         msg,
         embed: false,
         ...formats(current),
+        ...timing(current),
       };
+    }
+
+    /** The clock a time axis is ticked by: the zone the category column shows its dates in. */
+    function timing(current: ChartModel): Pick<DrawOptions, 'clock' | 'locale'> {
+      const format = current.categoryCol ? current.categoryCol.format : null;
+      const zone = format && format.kind === 'date' ? format.timeZone : undefined;
+      return { clock: clockOf(zone), locale: host.locale };
     }
 
     // ---- drawing

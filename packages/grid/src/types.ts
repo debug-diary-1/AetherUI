@@ -2402,6 +2402,13 @@ export interface AeGridChart {
   order?: 'data' | 'category' | 'value' | 'valueAsc';
   /** Most categories drawn: 1 to 2,000, default 100. A chart that has more says so. */
   maxCategories?: number;
+  /**
+   * `'time'`: the categories of a date column stand on a time scale, where their dates are, in
+   * the order of time; the axis is ticked by units of the calendar. For `line`, `area` and
+   * `column`; other types and other columns keep their categories. A `scatter` chart over a
+   * date column always has a time axis. Default `'category'`.
+   */
+  axis?: 'category' | 'time';
   /** Heading of the chart and its accessible name; at most 200 characters. */
   title?: string;
   /**
@@ -2438,6 +2445,11 @@ export interface AeGridChartData {
   categories: string[];
   /** Header of the category column, `''` when the categories are row numbers. */
   categoryLabel: string;
+  /**
+   * A chart whose categories stand on a time axis (`axis: 'time'`): the moment of each category,
+   * in milliseconds since 1970, ascending. Left out otherwise.
+   */
+  times?: number[];
   series: Array<{
     /** Column id. */
     id: string;

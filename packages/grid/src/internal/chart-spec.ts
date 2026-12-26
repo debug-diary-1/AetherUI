@@ -39,6 +39,7 @@ export const CHART_AGGREGATES = ['sum', 'avg', 'min', 'max', 'count', 'none'] as
 export const CHART_STACKS = ['none', 'stacked', 'percent'] as const;
 export const CHART_ORDERS = ['data', 'category', 'value', 'valueAsc'] as const;
 export const CHART_PLACEMENTS = ['below', 'side', 'dialog'] as const;
+export const CHART_AXES = ['category', 'time'] as const;
 
 /** A validated chart: every key present. */
 export interface ChartSpec {
@@ -52,6 +53,8 @@ export interface ChartSpec {
   stack: (typeof CHART_STACKS)[number];
   order: (typeof CHART_ORDERS)[number];
   maxCategories: number;
+  /** `time`: the categories of a date column stand where their dates are. */
+  axis: (typeof CHART_AXES)[number];
   title: string;
   placement: (typeof CHART_PLACEMENTS)[number];
   legend: boolean;
@@ -190,6 +193,7 @@ export function normalizeChart(input: unknown, where = 'chart'): ChartSpec | nul
     stack: oneOf(own(input, 'stack'), CHART_STACKS, 'none', `${what}.stack`),
     order: oneOf(own(input, 'order'), CHART_ORDERS, 'data', `${what}.order`),
     maxCategories,
+    axis: oneOf(own(input, 'axis'), CHART_AXES, 'category', `${what}.axis`),
     title,
     placement: oneOf(own(input, 'placement'), CHART_PLACEMENTS, 'below', `${what}.placement`),
     legend: flag(own(input, 'legend'), true, `${what}.legend`),
@@ -254,6 +258,7 @@ export function chartJson(spec: ChartSpec): AeGridChart {
   if (spec.stack !== 'none') out.stack = spec.stack;
   if (spec.order !== 'data') out.order = spec.order;
   if (spec.maxCategories !== DEFAULT_CHART_CATEGORIES) out.maxCategories = spec.maxCategories;
+  if (spec.axis !== 'category') out.axis = spec.axis;
   if (spec.title !== '') out.title = spec.title;
   if (spec.placement !== 'below') out.placement = spec.placement;
   if (!spec.legend) out.legend = false;

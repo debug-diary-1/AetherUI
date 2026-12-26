@@ -13,6 +13,7 @@ import {
   MAX_CHART_MARKS,
   MAX_CHART_SERIES,
 } from './chart-spec.js';
+import { placeable } from './chart-time.js';
 import type { Col, GridHost } from './contracts.js';
 import { PIVOT_ID_PREFIX, dataRowAt } from './contracts.js';
 import { toEpoch, toNumber } from './format.js';
@@ -38,6 +39,16 @@ export interface ChartModel {
   categories: string[];
   categoryLabel: string;
   categoryCol: Col | null;
+  /**
+   * The stored value of each category (of its first row); `undefined` for the category of rows
+   * without one, and where categories are not values of a column (row numbers, a pivot).
+   */
+  keys: unknown[];
+  /**
+   * A time axis: the moment of each category (epoch milliseconds), ascending; null when the
+   * categories stand side by side.
+   */
+  times: number[] | null;
   series: ChartSeries[];
   rowCount: number;
   total: number;
@@ -48,6 +59,12 @@ export interface ChartModel {
   /** Why nothing can be drawn; `''` when something can. */
   empty: string;
 }
+
+/** The stored value of a category; a value that says nothing (empty, NaN) is `undefined`. */
+const keyOf = (value: unknown): unknown =>
+  value === null || value === '' || (typeof value === 'number' && value !== value)
+    ? undefined
+    : value;
 
 /** A number a chart can place: finite and not so large that a span of two overflows. */
 export const drawable = (value: number): boolean => Math.abs(value) <= 1e300;
@@ -74,6 +91,8 @@ function blankModel(spec: ChartSpec): ChartModel {
     categories: [],
     categoryLabel: '',
     categoryCol: null,
+    keys: [],
+    times: null,
     series: [],
     rowCount: 0,
     total: 0,
@@ -116,8 +135,46 @@ function seriesLabel(h: GridHost, spec: ChartSpec, col: Col): string {
   return h.msg('chartSeriesAggregate', { column: name, aggregate: h.msg(key) });
 }
 
+/** The chart types whose categories can stand on a time axis. */
+const timed = (spec: ChartSpec): boolean =>
+  spec.axis === 'time' && (spec.type === 'line' || spec.type === 'area' || spec.type === 'column');
+
+/**
+ * A time axis: every category gets the moment of its date, categories without one are left out
+ * and counted, and the rest stand in the order of time (which is the order a line is drawn in).
+ */
+function placeInTime(h: GridHost, model: ChartModel): void {
+  const spec = model.spec;
+  if (!timed(spec) || model.empty !== '') return;
+  const col = model.categoryCol;
+  if (!col || col.type !== 'date' || spec.source === 'pivot') {
+    if (model.categories.length > 0) model.notes.push(h.msg('chartNoTime'));
+    return;
+  }
+  const count = model.categories.length;
+  const at: number[] = [];
+  const moments: number[] = [];
+  for (let c = 0; c < count; c++) {
+    const time = c < model.keys.length ? toEpoch(model.keys[c]) : NaN;
+    moments.push(time);
+    if (placeable(time)) at.push(c);
+  }
+  const left = count - at.length;
+  if (left > 0) model.notes.push(h.msg('chartNoDate', { count: left }, left));
+  at.sort((a, b) => moments[a] - moments[b] || a - b);
+  const pick = <T>(list: T[]): T[] => at.map((c) => list[c]);
+  model.categories = pick(model.categories);
+  model.keys = pick(model.keys);
+  model.times = at.map((c) => moments[c]);
+  for (const series of model.series) {
+    series.values = pick(series.values);
+    if (series.x) series.x = pick(series.x);
+  }
+}
+
 function finish(h: GridHost, model: ChartModel): ChartModel {
   const spec = model.spec;
+  placeInTime(h, model);
   for (let c = 0; c < model.categories.length; c++) model.categories[c] = clip(model.categories[c]);
   for (const series of model.series) series.label = clip(series.label);
   model.categoryLabel = clip(model.categoryLabel);
@@ -230,6 +287,7 @@ function rowsModel(h: GridHost, spec: ChartSpec, category: Col | null, cols: Col
     model.categories.push(
       xCol ? h.format(source.value(at, xCol), xCol) || h.msg('chartBlank') : String(i + 1),
     );
+    if (xCol) model.keys.push(keyOf(source.value(at, xCol)));
     for (const series of model.series) {
       series.values.push(toNumber(source.value(at, series.col as Col)));
       if (series.x) series.x.push(x);
@@ -370,6 +428,7 @@ function loadedModel(
       slot = model.categories.length;
       slots.set(name, slot);
       model.categories.push(name);
+      model.keys.push(keyOf(source.value(at, category)));
       counts.push(cols.map(() => 0));
       for (const series of model.series) series.values.push(NaN);
     }
@@ -399,6 +458,7 @@ function loadedModel(
   if (model.categories.length > limit) {
     model.notes.push(h.msg('chartCategoriesCut', { shown: limit, total: model.categories.length }));
     model.categories.length = limit;
+    model.keys.length = Math.min(model.keys.length, limit);
     for (const series of model.series) series.values.length = limit;
     model.truncated = true;
   }
@@ -470,7 +530,8 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
     series: asked.map((col) => ({ col, fn })),
     rows: spec.rows && !pivoting ? { top: spec.rows.start, bottom: spec.rows.end } : null,
     limit,
-    order: spec.order,
+    // A time axis is in the order of time: the earliest categories are the ones that are kept.
+    order: timed(spec) && category.type === 'date' ? 'category' : spec.order,
     locale: h.locale,
   });
   if (!pending) return finish(h, loadedModel(h, spec, category, cols, model));
@@ -478,11 +539,9 @@ export async function computeChart(h: GridHost, spec: ChartSpec): Promise<ChartM
   const values = await pending;
   if (!values || h.dataSource !== source) return null;
   for (let c = 0; c < values.first.length; c++) {
-    model.categories.push(
-      c === values.blank
-        ? h.msg('chartBlank')
-        : h.format(source.value(values.first[c], category), category),
-    );
+    const key = c === values.blank ? undefined : source.value(values.first[c], category);
+    model.categories.push(c === values.blank ? h.msg('chartBlank') : h.format(key, category));
+    model.keys.push(keyOf(key));
   }
   for (let s = 0; s < model.series.length; s++) {
     model.series[s].values = Array.from(values.values[asked.indexOf(cols[s])]);
@@ -506,6 +565,7 @@ export function chartData(model: ChartModel): AeGridChartData {
     type: model.spec.type,
     categories: [...model.categories],
     categoryLabel: model.categoryLabel,
+    ...(model.times ? { times: [...model.times] } : {}),
     series: model.series.map((series) => ({
       id: series.id,
       label: series.label,
