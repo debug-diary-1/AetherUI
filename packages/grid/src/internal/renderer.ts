@@ -71,6 +71,8 @@ export class Renderer {
   private painters = new Map<number, RowPainter>();
   private activeEl: HTMLElement | null = null;
   private headerContent = -1;
+  /** Column groups slice: header rows above the column header row (shifts every `aria-rowindex`). */
+  private above = 0;
   /** Called when a header cell is created, so layers can add controls. */
   onHeaderCell: ((cell: HTMLElement, col: LaidCol) => void) | null = null;
   window: RenderWindow = { firstRow: 0, lastRow: -1, firstCol: 0, lastCol: -1 };
@@ -314,7 +316,7 @@ export class Renderer {
     const kind = state.view.kindAt(viewIndex);
     const moved = row.viewIndex !== viewIndex;
     if (moved) {
-      row.el.setAttribute('aria-rowindex', String(viewIndex + 2));
+      row.el.setAttribute('aria-rowindex', String(viewIndex + 2 + this.above));
       row.el.classList.toggle('alt', (viewIndex & 1) === 1);
     }
     if (kind !== ROW_DATA) {
@@ -424,6 +426,14 @@ export class Renderer {
     const layout = state.layout;
     this.leftWidth = layout.leftWidth;
     this.rightWidth = layout.rightWidth;
+    if (state.headerRows !== this.above) {
+      // Column groups slice: rows were added or removed above the header row.
+      this.above = state.headerRows;
+      this.header.el.setAttribute('aria-rowindex', String(this.above + 1));
+      for (const row of this.rows.values()) {
+        row.el.setAttribute('aria-rowindex', String(row.viewIndex + 2 + this.above));
+      }
+    }
     const [c0, c1] = centerRange(
       layout,
       state.scrollX,

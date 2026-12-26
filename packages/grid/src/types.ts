@@ -379,7 +379,39 @@ export interface AeGridView {
   expansion?: AeGridExpansion;
   /** Grouping slice: show the grand-total row. Present only when `true`. */
   grandTotal?: boolean;
+  /** Column groups slice: ids of collapsed column groups. Present only when there are any. */
+  collapsedColumnGroups?: string[];
 }
+
+// ---------------------------------------------------------------- column groups slice
+
+/**
+ * A group of columns shown as a spanning header cell above them. Groups nest up to 5 levels; at
+ * most 500 groups are used. A column belongs to at most one group (the first that names it).
+ */
+export interface AeGridColumnGroup {
+  /** Stable identifier, unique among the groups. */
+  id: string;
+  /** Header text. Defaults to `id`. */
+  header?: string;
+  /** Column ids and nested groups, in any mix. */
+  children: Array<string | AeGridColumnGroup>;
+  /** The user can collapse the group to a subset of its columns. Default `false`. */
+  collapsible?: boolean;
+  /** Columns that stay while the group is collapsed. Default: its first shown column. */
+  collapsedShows?: string[];
+}
+
+/** A column group was collapsed or expanded. */
+export interface AeGridColumnGroupToggleEventDetail {
+  groupId: string;
+  collapsed: boolean;
+  /** Ids of all collapsed column groups after the change. */
+  collapsedColumnGroups: string[];
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end column groups slice
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
 export interface AeGridColumnarData {
@@ -444,7 +476,15 @@ export interface AeGridColumnResizeEventDetail {
 
 export interface AeGridViewChangeEventDetail {
   view: AeGridView;
-  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view' | 'group' | 'expand';
+  reason:
+    | 'sort'
+    | 'filter'
+    | 'column-resize'
+    | 'column-state'
+    | 'view'
+    | 'group'
+    | 'expand'
+    | 'column-groups';
   source: AeGridChangeSource;
 }
 
@@ -524,6 +564,8 @@ export interface AeGridCopyOptions {
   values?: 'formatted' | 'raw';
   /** Put the column headers in the first line. Default `false`. */
   headers?: boolean;
+  /** Column groups slice: put one line per column group level above the cells (and above the headers). Default `false`. */
+  groupHeaders?: boolean;
   /** Also write a `text/html` table for spreadsheets. Default `true`; left out above 200,000 cells. */
   html?: boolean;
   /** Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. Default `false`. */
@@ -622,6 +664,11 @@ export interface AeGridExportOptions {
   columns?: string[];
   /** Write the column headers first. Default `true`. */
   headers?: boolean;
+  /**
+   * Column groups slice: write one row per column group level above the column headers, with a
+   * group's header in the first column of each run of its columns. Default `false`.
+   */
+  groupHeaders?: boolean;
   /** `"raw"` (default): values (typed cells in XLSX). `"formatted"`: the text shown in the grid. */
   values?: 'raw' | 'formatted';
   /** When set, the browser also saves the file under this name (the extension is added if missing). */

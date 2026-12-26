@@ -144,6 +144,7 @@ await grid.whenIdle();
 | `tree` | – | `{ parentField: string } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
+| `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
@@ -189,6 +190,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `undo()` / `redo()` | `boolean` | Reverts / repeats the latest write the grid made. `false` when there is nothing to undo or redo. |
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
+| `setColumnGroupCollapsed(groupId, collapsed)` | `boolean` | Collapses a collapsible column group to its `collapsedShows` columns, or expands it. `false` for an unknown or not collapsible group and when nothing changed. |
 
 ## Columns
 
@@ -373,6 +375,46 @@ Drag a header to move its column; a line shows where it will be placed and the u
 
 `grid.openColumnChooser()`, or "Choose columns…" in a column menu, opens a searchable list of all columns with a checkbox each. It is a `role="listbox"` with one tab stop: ArrowUp/ArrowDown, Home/End, PageUp/PageDown move, Space or Enter toggles, Ctrl+A toggles all; "Show all" applies to the search results. Only the options in view are rendered, so it stays usable with thousands of columns. The last visible column cannot be hidden.
 
+## Column groups
+
+`grid.columnGroups` puts spanning header cells above the columns. It is plain JSON, like the columns:
+
+```js
+grid.columnGroups = [
+  { id: 'person', header: 'Person', children: ['id', 'name'] },
+  {
+    id: 'facts',
+    header: 'Facts',
+    collapsible: true,
+    collapsedShows: ['joined'], // what stays while the group is collapsed
+    children: ['amount', { id: 'status', header: 'Status', children: ['joined', 'active'] }],
+  },
+];
+```
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | Required, unique among the groups (at most 200 characters). |
+| `header` | `string` | Text of the header cell. Defaults to `id`. |
+| `children` | `(string \| AeGridColumnGroup)[]` | Column ids and nested groups, in any mix. |
+| `collapsible` | `boolean` | Default `false`. The user can collapse the group. |
+| `collapsedShows` | `string[]` | Columns of the group that stay while it is collapsed. Default: its first shown column. |
+
+What it renders: one header row per group level above the column header row. Each group cell is a `role="columnheader"` with `aria-colindex` and `aria-colspan` over its columns, in a `role="row"` of the header row group, so a screen reader in a body cell reads the group and the column. A group with nothing deeper below it spans the remaining group rows (`aria-rowspan`). The header grows by `headerHeight` per group level; `aria-rowindex` of the column header row and of every body row, and `aria-rowcount`, count the group rows (a body row's view index is `aria-rowindex − 2 − number of group rows`).
+
+Rules:
+
+- **A group follows its columns, not the other way round.** The order of the columns is `view.columnOrder`, as without groups; `children` only says which columns belong to a group. A group gets one header cell per run of adjacent columns of the group inside one region. So a group whose columns are pinned to different edges, or between whose columns the user dragged another column, shows as two cells with the same text. Dragging, the keyboard move and `moveColumn()` are not restricted by groups.
+- **A column is in one group**: the first that names it. Columns in no group have no group cell above them. Ids that match no column are kept and take effect when such a column appears.
+- **Collapsing is not hiding.** A collapsed group leaves its other columns out of the layout; `view.hidden` and the column chooser are untouched, and expanding brings back exactly what was there. A collapsed group always keeps one column (when all of `collapsedShows` are hidden, its first shown column), so there is always a cell to expand it from.
+- **Limits**: 5 levels, 500 groups; deeper or further groups are ignored with one console warning. Wrong types, repeated ids, cyclic or enormous input are ignored the same way; nothing in the JSON is executed and header text is set as text.
+
+Keyboard: ArrowUp on a column header moves to the group cell above it, ArrowUp again to that group's parent; ArrowDown returns the same way to the same column. On a group cell, ArrowLeft/ArrowRight (mirrored right-to-left) move to the header cell covering the neighbouring column at that level (the column's own header when it has no group there), Home/End to the first/last column's, and Enter or Space collapses or expands a collapsible group, which is announced. The grid stays one tab stop: while a group cell has focus it is the tab stop. A click on the chevron of a collapsible group toggles it; a click on a group cell does not sort.
+
+The collapsed groups are view state: `view.collapsedColumnGroups` lists their ids (the key is absent when none is collapsed), `setColumnGroupCollapsed(groupId, collapsed)` changes one, and every change fires `ae-grid-column-group-toggle` and `ae-grid-view-change` with reason `'column-groups'`. `columnGroups` itself is a definition, like `columns`, and not part of the view.
+
+The column chooser lists groups as indented headings above their columns; checking a heading shows or hides all its columns. `exportCsv`, `exportXlsx` and `copy` take `groupHeaders: true` to write one line per group level above the column headers, with a group's text in the first column of each run of its columns (XLSX freezes these rows with the header row; cells are not merged). The filter row and the column menus work as without groups: they belong to the column header cells.
+
 ## Grouping and aggregation
 
 ```js
@@ -534,6 +576,7 @@ grid.getRow(1);
   // group: [{ column: 'country' }]                              only while rows are grouped
   // expansion: { default: 'collapsed', toggled: [['Norway']] }  only when some group is open
   // grandTotal: true                                            only when the total row is on
+  // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
 }
 ```
 
@@ -898,6 +941,9 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Ctrl+Home / Ctrl+End | First cell of the first row / last cell of the last row |
 | PageUp / PageDown | Move by one page of rows |
 | Enter or Space on a header | Cycle the column's sort; with Shift (or Ctrl/⌘) add it as a further sort key |
+| ArrowUp on a column header under a column group | Move to the group's header cell; ArrowUp again to its parent group. ArrowDown returns to the same column. |
+| ArrowLeft / ArrowRight, Home / End on a group header cell | Move along that header row |
+| Enter or Space on a collapsible group header cell | Collapse or expand the column group |
 | Alt+ArrowRight / Alt+ArrowLeft on a header | Resize the column by 16 px |
 | Alt+ArrowDown, Shift+F10 or ContextMenu on a header | Open the [column menu](#column-menu) |
 | F2 on a header | Move into the column's filter: the filter row control, or the filter panel |
@@ -955,7 +1001,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-column-move` | `{ columnId, fromIndex, toIndex, columnOrder, source }` | A column moved. Indices are positions in `view.columnOrder`. |
 | `ae-grid-column-visibility` | `{ columnId, visible, hidden, source }` | A column was shown or hidden; `hidden` lists all hidden ids. One event per column. |
 | `ae-grid-column-pin` | `{ columnId, pin, pinned, source }` | A column was pinned (`'left'`, `'right'`) or unpinned (`null`); `pinned` is `{ left, right }`. |
-| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'expand'` or `'view'` (assignment of `view`). |
+| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset), `'group'` (`group` or `grandTotal`), `'column-groups'` (a column group was collapsed or expanded), `'expand'` or `'view'` (assignment of `view`). |
 | `ae-grid-group` | `{ group, rowCount, source }` | The group levels changed and have been applied. `rowCount` is the number of rows on display. |
 | `ae-grid-expand` | `{ rowIndex, path, expanded, rowCount, source }` | A group was expanded or collapsed (`rowIndex`: its display position, `path`: its key path), or all groups were (`rowIndex` `-1`, `path` `null`). `rowCount` is the number of rows on display afterwards. |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
@@ -965,6 +1011,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
+| `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
 
 ## Rendered DOM
 
@@ -1004,7 +1051,7 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 
 - `aria-level` is 1 for the outermost groups; `aria-posinset`/`aria-setsize` give a group's position among its siblings and a row's position in its group.
 - An aggregate's text is preceded by a visually hidden name (`Total sum: `), so `textContent` of a `group-value` is, for example, `Total sum: $56,184.94`.
-- A row's position in the view is `aria-rowindex - 2` (the header row is 1). `data-row-id` is the row's id.
+- A row's position in the view is `aria-rowindex - 2` (the header row is 1). `data-row-id` is the row's id. With [column groups](#column-groups) there is one more header row per group level, and the position is `aria-rowindex - 2 - levels`.
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Elements are recycled and positioned with transforms, so DOM order is not visual order; use the indices.
 - With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels, while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
@@ -1025,6 +1072,8 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 
 Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `group-toggle`, `group-label`, `group-count`, `group-value`.
 
+Column groups: `header-group-row`, `header-group-cell`, `header-group-label`, `header-group-toggle`.
+
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
@@ -1044,6 +1093,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-font-family`, `--ae-grid-font-size` | Typography (default inherit, `0.875rem`) |
 | `--ae-grid-accent-color` | Focus ring, sort indicator, selection tint, checkboxes |
 | `--ae-grid-header-bg`, `--ae-grid-header-fg`, `--ae-grid-header-font-weight`, `--ae-grid-header-border-color` | Header |
+| `--ae-grid-header-group-bg`, `--ae-grid-header-group-fg`, `--ae-grid-header-group-border-color` | Column group header rows (default: the header's colors) |
 | `--ae-grid-row-bg`, `--ae-grid-row-alt-bg`, `--ae-grid-row-hover-bg`, `--ae-grid-row-selected-bg`, `--ae-grid-row-border-color` | Rows (`row-alt` is every second row) |
 | `--ae-grid-cell-padding-x` | Inline cell padding (default `0.75rem`) |
 | `--ae-grid-cell-border-color` | Border between columns (default transparent) |
@@ -1092,7 +1142,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

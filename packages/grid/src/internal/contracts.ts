@@ -4,6 +4,7 @@
  */
 import type { ColumnState } from './columns.js';
 import type { EditorSpec } from './edit-spec.js';
+import type { Msg } from './messages.js';
 import type { RowMetrics } from './viewport.js';
 import type {
   AeGridAggregate,
@@ -275,6 +276,9 @@ export interface RenderState {
   readonly cellSelected?: CellSelectedTest | undefined;
   /** Cell editing: whether a data cell carries `aria-readonly="true"`; null when no layer set it. */
   readonly cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null;
+  // ---- column groups slice
+  /** Header rows above the column header row; `aria-rowindex` of every row below is shifted by it. */
+  readonly headerRows: number;
 }
 
 /** Range selection slice: membership test for `aria-selected` on cells. */
@@ -432,6 +436,31 @@ export interface GridHost {
   applyUserEdits(
     edits: readonly UserEdit[],
   ): { applied: number; rejected: UserEditRejection[] } | null;
+
+  // ---- column groups, row features, touch, localisation and busy slice
+  /**
+   * Header rows above the column header row (column groups). A body row's `aria-rowindex` is its
+   * view index + 2 + `headerRows`; code that reads the attribute back subtracts the same.
+   */
+  readonly headerRows: number;
+  /** Height in CSS pixels of the header rows above the column header row. */
+  readonly headerOffset: number;
+  /**
+   * Reserve `rows` header rows of `height` pixels in total above the column header row. The layer
+   * that asks renders them (as `role="row"` children of the header row group); the grid shifts
+   * `aria-rowindex`, `aria-rowcount` and the body geometry.
+   */
+  setHeaderRows(rows: number, height: number): void;
+  /** Group ancestry of a column, outermost first; empty for a column outside every group. */
+  columnGroupPath(columnId: string): readonly ColumnGroupRef[];
+  /** A message of the grid's message table (`grid.messages` over the defaults), placeholders filled. */
+  readonly msg: Msg;
+}
+
+/** Column groups slice: one ancestor group of a column. */
+export interface ColumnGroupRef {
+  readonly id: string;
+  readonly header: string;
 }
 
 // ---- column menus slice

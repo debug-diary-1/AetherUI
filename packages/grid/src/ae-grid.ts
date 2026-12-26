@@ -8,6 +8,7 @@ import {
   setColumnsHidden,
 } from './internal/column-ops.js';
 import type { ColumnOpsHost } from './internal/column-ops.js';
+import type { ColumnGroupsLayer } from './internal/column-groups.js';
 import { ColumnModel } from './internal/columns.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
@@ -29,6 +30,7 @@ import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
+import { MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
 import { Renderer } from './internal/renderer.js';
@@ -53,6 +55,8 @@ import type {
   AeGridCellPosition,
   AeGridChangeSource,
   AeGridColumn,
+  AeGridColumnGroup,
+  AeGridColumnGroupToggleEventDetail,
   AeGridColumnResizeEventDetail,
   AeGridCopyOptions,
   AeGridCopyResult,
@@ -156,6 +160,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
+ * @property {AeGridColumnGroup[]} columnGroups - Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -176,6 +181,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
+ * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -226,6 +232,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
+ * @csspart header-group-row - A header row of column groups, above the column header row
+ * @csspart header-group-cell - The header cell of a column group, spanning its columns
+ * @csspart header-group-label - Text of a column group header
+ * @csspart header-group-toggle - Collapse/expand chevron of a collapsible column group
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -281,6 +291,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-editor-invalid-color - Editor outline and message color for an invalid value
  * @cssproperty --ae-grid-editor-message-bg - Background of the validation message
  * @cssproperty --ae-grid-editor-message-fg - Text color of the validation message
+ * @cssproperty --ae-grid-header-group-bg - Background of column group header rows
+ * @cssproperty --ae-grid-header-group-fg - Text color of column group header rows
+ * @cssproperty --ae-grid-header-group-border-color - Border between column group header cells
  *
  * @example
  * ```html
@@ -332,6 +345,8 @@ export class AeGrid extends LitElement {
     // --- cell editing
     editMode: { type: String, attribute: 'edit-mode', noAccessor: true },
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
+    // Column groups slice
+    columnGroups: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -430,10 +445,28 @@ export class AeGrid extends LitElement {
   private _keysSuspended = false;
   private _cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null = null;
 
+  // Column groups slice (the behavior lives in internal/column-groups.ts)
+  private _colGroups = this._layers.find(
+    (layer) => layer.name === 'column-groups',
+  ) as ColumnGroupsLayer;
+  /** Header rows above the column header row, and their height in CSS pixels. */
+  private _headerRows = 0;
+  private _headerOffset = 0;
+  // Localisation slice: the grid's messages.
+  private _messages = new MessageTable();
+
   constructor() {
     super();
     this.loading = false;
     this.filterRow = false;
+    // Column groups slice: a collapsed group leaves columns out of the layout.
+    this._columns.suppressor = (shown) => this._colGroups.suppressed(shown);
+    this._colGroups.onToggle = (detail) => {
+      this._columns.refresh();
+      this._viewFlag = { reason: 'column-groups', source: detail.source };
+      this.requestUpdate();
+      this._emit<AeGridColumnGroupToggleEventDetail>('ae-grid-column-group-toggle', detail);
+    };
   }
 
   // ---------------------------------------------------------------- properties
@@ -776,6 +809,35 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end grouping slice
+
+  // ---------------------------------------------------------------- column groups slice
+
+  /**
+   * Column groups: `[{ id, header, children: [columnId | group], collapsible?, collapsedShows? }]`.
+   * Each group is a header cell spanning its columns in a header row above the column headers;
+   * groups nest up to 5 levels. Reading returns the validated groups.
+   */
+  get columnGroups(): AeGridColumnGroup[] {
+    return this._colGroups.groups();
+  }
+
+  set columnGroups(value: AeGridColumnGroup[]) {
+    this._colGroups.setGroups(value);
+    this._columns.refresh();
+    this._viewBaseline = null;
+    this.requestUpdate();
+  }
+
+  /**
+   * Collapse a collapsible column group to the columns of its `collapsedShows` (default: its first
+   * shown column), or expand it again. Returns false for an unknown or not collapsible group and
+   * when nothing changed.
+   */
+  setColumnGroupCollapsed(groupId: string, collapsed: boolean): boolean {
+    return this._colGroups.setCollapsed(groupId, collapsed !== false, 'api');
+  }
+
+  // ---------------------------------------------------------------- end column groups slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -1236,6 +1298,8 @@ export class AeGrid extends LitElement {
     for (const layer of this._layers) {
       if (layer.applyView?.(view)) this._pipelineDirty = true;
     }
+    // Column groups slice: collapsed groups decide which columns are laid out.
+    this._columns.refresh();
     this._sortFlag = this._filterFlag = 'api';
     this._viewFlag = { reason: 'view', source: 'api' };
     this.requestUpdate();
@@ -1519,7 +1583,10 @@ export class AeGrid extends LitElement {
   }
 
   private get _bodyHeight(): number {
-    return Math.max(0, this._viewportHeight - this._headerHeight - this._headerExtra);
+    return Math.max(
+      0,
+      this._viewportHeight - this._headerHeight - this._headerExtra - this._headerOffset,
+    );
   }
 
   private get _rtl(): boolean {
@@ -1980,7 +2047,7 @@ export class AeGrid extends LitElement {
   private _syncGeometry(): void {
     const layout = this._columns.layout;
     const count = this._view.rowCount;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._headerOffset}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
@@ -1988,10 +2055,15 @@ export class AeGrid extends LitElement {
     }
     const physical = this._scale.resize(this._metrics.total, this._bodyHeight);
     this._base.style.setProperty('--_rh', `${this._rowHeight}px`);
-    this._base.style.setProperty('--_hh', `${this._headerHeight + this._headerExtra}px`);
+    this._base.style.setProperty(
+      '--_hh',
+      `${this._headerHeight + this._headerExtra + this._headerOffset}px`,
+    );
+    // Column groups slice: the part of the header above the column header row.
+    this._base.style.setProperty('--_gh', `${this._headerOffset}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
-    this.setAttribute('aria-rowcount', String(count + 1));
+    this.setAttribute('aria-rowcount', String(count + 1 + this._headerRows));
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
@@ -2124,6 +2196,24 @@ export class AeGrid extends LitElement {
         grid._contentVersion++;
         grid._paint();
       },
+      // Column groups, row features, touch, localisation and busy slice
+      get headerRows() {
+        return grid._headerRows;
+      },
+      get headerOffset() {
+        return grid._headerOffset;
+      },
+      setHeaderRows: (rows, height) => {
+        const count = Number.isFinite(rows) ? Math.min(16, Math.max(0, Math.floor(rows))) : 0;
+        const offset = Number.isFinite(height) ? Math.min(4000, Math.max(0, height)) : 0;
+        if (count === grid._headerRows && offset === grid._headerOffset) return;
+        grid._headerRows = count;
+        grid._headerOffset = offset;
+        // Called from afterPaint, inside an update; the next one starts right after it.
+        queueMicrotask(() => grid.requestUpdate());
+      },
+      columnGroupPath: (columnId) => grid._colGroups.pathOf(columnId),
+      msg: grid._messages.text,
     };
   }
 
@@ -2163,6 +2253,7 @@ export class AeGrid extends LitElement {
       headerCheck: this._selectionMode === 'multiple' ? this._computeHeaderCheck() : null,
       cellSelected: this._cellSelected ?? undefined,
       cellReadOnly: this._cellReadOnly,
+      headerRows: this._headerRows,
     };
   }
 

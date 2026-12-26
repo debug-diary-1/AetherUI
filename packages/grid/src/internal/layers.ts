@@ -1,3 +1,4 @@
+import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
@@ -37,6 +38,13 @@ import { rangesLayer } from './ranges.js';
  * sees them (F2 and typing still edit). Apart from that their order among each other documents
  * intent; all of them must precede ranges.
  *
+ * `columnGroupsLayer` sits between editing and the column menu. Its only claim through `keydown`
+ * is plain ArrowUp on a column header that has a group above it (focus then goes to the group's
+ * header cell, which is the layer's own element and handles its own keys), so it is as narrow as
+ * the column menu's and disjoint from it. It goes BEFORE the column menu because its `afterPaint`
+ * reserves the group rows' height, which the column menu's popups and the ranges overlay are
+ * placed under.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
@@ -44,6 +52,7 @@ import { rangesLayer } from './ranges.js';
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data
   editingLayer, // cell editors, edits, undo and redo
+  columnGroupsLayer, // column groups: header rows above the column headers
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
 ];

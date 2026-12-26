@@ -24,7 +24,7 @@ import type {
 } from '../types.js';
 import { announce } from './announce.js';
 import type { Block, CellSnapshot } from './cell-io.js';
-import { rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
+import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
 import { Slicer } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
@@ -139,9 +139,12 @@ function flag(raw: Record<string, unknown>, key: string, fallback: boolean, what
   return fallback;
 }
 
-function copyOptions(input: unknown, base?: AeGridCopyOptions): Required<AeGridCopyOptions> {
+/** Every option with its value; `groupHeaders` (column groups slice) is present only when on. */
+type CopyOptions = Required<Omit<AeGridCopyOptions, 'groupHeaders'>> & { groupHeaders?: true };
+
+function copyOptions(input: unknown, base?: AeGridCopyOptions): CopyOptions {
   const raw = plainObject(input, 'copy options');
-  return {
+  const options: CopyOptions = {
     values: pick(
       raw,
       'values',
@@ -154,6 +157,11 @@ function copyOptions(input: unknown, base?: AeGridCopyOptions): Required<AeGridC
     guardFormulas: flag(raw, 'guardFormulas', base?.guardFormulas ?? false, 'copy options'),
     groupRows: flag(raw, 'groupRows', base?.groupRows ?? false, 'copy options'),
   };
+  // Column groups slice. Left out while off, so the options read back as they always did.
+  if (flag(raw, 'groupHeaders', base?.groupHeaders ?? false, 'copy options')) {
+    options.groupHeaders = true;
+  }
+  return options;
 }
 
 /** A file name that is safe to hand to the browser, ending in the format's extension. */
@@ -773,11 +781,16 @@ export function rangesLayer(): GridLayer & RangesApi {
     view: RowView,
     raw: boolean,
     groupRows: boolean,
+    groupHeaders = false,
   ): CellSnapshot {
     const h = host as GridHost;
     const format = (value: unknown, col: Col): string =>
       value instanceof SummaryText ? value.text : h.format(value, col);
-    if (!groupRows) return { blocks, view, source: h.source, format };
+    // Column groups slice: lines of group headers above the column headers.
+    const groupLines = groupHeaders
+      ? (block: Block) => groupHeaderLines(block.cols, h.columnGroupPath)
+      : undefined;
+    if (!groupRows) return { blocks, view, source: h.source, format, groupLines };
     let label = '';
     let labelCol: Col | undefined;
     let aggregates: Record<string, unknown> = {};
@@ -786,6 +799,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       view,
       source: h.source,
       format,
+      groupLines,
       summary(viewIndex, block) {
         const info = grid().getRow(viewIndex);
         if (!info || (info.kind !== 'group' && info.kind !== 'total')) return false;
@@ -930,7 +944,13 @@ export function rangesLayer(): GridLayer & RangesApi {
           });
     }
     const cells = rows * columns;
-    const shot = snapshot(blocks, host.view, options.values === 'raw', options.groupRows);
+    const shot = snapshot(
+      blocks,
+      host.view,
+      options.values === 'raw',
+      options.groupRows,
+      options.groupHeaders === true,
+    );
     const withHtml = options.html && cells <= MAX_HTML_CELLS;
     const writer = new ClipboardWriter(shot, {
       raw: options.values === 'raw',
@@ -1263,7 +1283,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     else if (raw.downloadFileName !== undefined) warn(`${what}.downloadFileName must be a string`);
     const values = pick(raw, 'values', ['raw', 'formatted'] as const, 'raw', what);
     return {
-      shot: snapshot(blocks, view, values === 'raw', groupRows),
+      shot: snapshot(
+        blocks,
+        view,
+        values === 'raw',
+        groupRows,
+        flag(raw, 'groupHeaders', false, what),
+      ),
       headers: flag(raw, 'headers', true, what),
       raw: values === 'raw',
       signal:

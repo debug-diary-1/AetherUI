@@ -11,6 +11,10 @@ export interface CheckItem {
   /** Secondary text at the end of the option (for example a row count). */
   detail?: string;
   checked: boolean;
+  /** Column groups slice: nesting depth, shown as indentation. */
+  level?: number;
+  /** Column groups slice: a heading whose members are partly checked. */
+  mixed?: boolean;
 }
 
 export interface CheckList<T extends CheckItem> {
@@ -69,6 +73,11 @@ export function createCheckList<T extends CheckItem>(
     option.setAttribute('aria-setsize', String(items.length));
     option.setAttribute('data-index', String(index));
     option.classList.toggle('active', index === active);
+    // Column groups slice: the column chooser shows groups as indented headings.
+    const indent = item.level ? `calc(0.5rem + ${Math.min(8, item.level)}rem)` : '';
+    if (option.style.paddingInlineStart !== indent) option.style.paddingInlineStart = indent;
+    if (item.mixed) option.setAttribute('data-mixed', '');
+    else if (option.hasAttribute('data-mixed')) option.removeAttribute('data-mixed');
     const text = option.children[1];
     const detail = option.children[2];
     if (text.textContent !== item.label) text.textContent = item.label;

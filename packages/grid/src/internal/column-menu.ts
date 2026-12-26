@@ -96,6 +96,8 @@ interface Drag {
 
 interface ChooserItem extends CheckItem {
   id: string;
+  /** Column groups slice: for a group heading, the columns under it (in this run of the group). */
+  columns?: string[];
 }
 
 const DRAG_THRESHOLD = 6;
@@ -412,14 +414,49 @@ export function columnMenuLayer(): GridLayer {
     actions.appendChild(close);
 
     const all: ChooserItem[] = [];
+    // Column groups slice: the list shows the hierarchy. Columns are listed in column order;
+    // where a group starts (or starts again after other columns), a heading for it comes first.
+    const tree: ChooserItem[] = [];
+    const open: ChooserItem[] = [];
+    let previous: readonly { id: string }[] = [];
+    let headings = 0;
     for (const id of host.columnState().columnOrder) {
       const col = host.column(id);
-      if (col) all.push({ id, label: nameOf(col), checked: true });
+      if (!col) continue;
+      const path = host.columnGroupPath(id);
+      let same = 0;
+      while (same < path.length && same < previous.length && path[same].id === previous[same].id) {
+        same++;
+      }
+      open.length = same;
+      for (let level = same; level < path.length; level++) {
+        const heading: ChooserItem = {
+          id: `ae-grid:group:${++headings}`,
+          label: path[level].header,
+          detail: host.msg('chooserGroup'),
+          checked: true,
+          level,
+          columns: [],
+        };
+        open.push(heading);
+        tree.push(heading);
+      }
+      for (const heading of open) heading.columns?.push(id);
+      previous = path;
+      const item: ChooserItem = { id, label: nameOf(col), checked: true, level: path.length };
+      all.push(item);
+      tree.push(item);
     }
     let visible: ChooserItem[] = all;
     const syncState = () => {
       const hidden = new Set(host.columnState().hidden);
       for (const item of all) item.checked = !hidden.has(item.id);
+      for (const heading of tree) {
+        if (!heading.columns) continue;
+        const shown = heading.columns.filter((id) => !hidden.has(id)).length;
+        heading.checked = shown === heading.columns.length;
+        heading.mixed = shown > 0 && !heading.checked;
+      }
       const checked = visible.filter((item) => item.checked).length;
       showAll.checked = visible.length > 0 && checked === visible.length;
       showAll.indeterminate = checked > 0 && checked < visible.length;
@@ -427,12 +464,9 @@ export function columnMenuLayer(): GridLayer {
       note.textContent = `${all.length - hidden.size} of ${all.length} columns shown`;
     };
     const change = (items: readonly ChooserItem[], checked: boolean) => {
-      const changed = setColumnsHidden(
-        host,
-        items.map((item) => item.id),
-        !checked,
-        'user',
-      );
+      const ids = new Set<string>();
+      for (const item of items) for (const id of item.columns ?? [item.id]) ids.add(id);
+      const changed = setColumnsHidden(host, [...ids], !checked, 'user');
       syncState();
       if (changed.length === 1) {
         const item = all.find((entry) => entry.id === changed[0]);
@@ -449,7 +483,8 @@ export function columnMenuLayer(): GridLayer {
       visible = needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
       showAllLabel.textContent = needle ? 'Show all search results' : 'Show all';
       syncState();
-      list.setItems(visible);
+      // A search lists the matching columns flat; otherwise groups are headings above them.
+      list.setItems(needle || headings === 0 ? visible : tree);
       current?.popup.reposition();
     };
     search.addEventListener('input', showVisible);
@@ -473,7 +508,7 @@ export function columnMenuLayer(): GridLayer {
         ? anchorOf(fromColumnId, false)
         : () => {
             const rect = host.overlay.getBoundingClientRect();
-            const y = rect.top + grid.headerHeight + headerExtra;
+            const y = rect.top + grid.headerHeight + headerExtra + host.headerOffset;
             return new DOMRect(isRtl() ? rect.left + 8 : rect.right - 8, y, 0, 0);
           };
     // The chooser does not belong to one column: when its owning header cell goes away (that

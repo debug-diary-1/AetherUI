@@ -1022,7 +1022,7 @@ export function editingLayer(): EditingLayer {
       if (target === h.body) return;
       if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'gridcell') continue;
       const colId = target.getAttribute('data-column-id');
-      const row = Number(target.parentElement?.getAttribute('aria-rowindex')) - 2;
+      const row = Number(target.parentElement?.getAttribute('aria-rowindex')) - 2 - h.headerRows;
       if (colId !== null && h.cellElement(row, colId) === target && begin(row, colId, 'all')) {
         event.preventDefault();
       }

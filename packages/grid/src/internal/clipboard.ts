@@ -81,14 +81,18 @@ export class ClipboardWriter implements RowSink {
     const { snapshot, options } = this;
     // Refuse the row that would pass the limit, so the rows counted are the rows written.
     if (this.chars >= MAX_COPY_CHARS) return false;
-    if (options.headers && this.headed === null) {
+    if (this.headed === null && (options.headers || snapshot.groupLines)) {
       // Headers come from the first block; later blocks are stacked under it.
       this.headed = block;
-      this.cellTexts = block.cols.map((col) => col.header);
-      this.line(
-        this.cellTexts.map((header) => tsvField(options.guard ? guardFormula(header) : header)),
-        'th',
-      );
+      const lines = snapshot.groupLines ? snapshot.groupLines(block) : [];
+      if (options.headers) lines.push(block.cols.map((col) => col.header));
+      for (const texts of lines) {
+        this.cellTexts = texts;
+        this.line(
+          texts.map((header) => tsvField(options.guard ? guardFormula(header) : header)),
+          'th',
+        );
+      }
     }
     const fields: string[] = [];
     const texts: string[] = [];

@@ -28,6 +28,8 @@ src/
     viewport.ts         RowMetrics (row geometry) and ScrollScale (virtual <-> physical scroll)
     renderer.ts         Renderer: pooled rows and cells, column windowing, hit testing
     announce.ts         shared polite live region
+    column-groups.ts    layer: column groups model (validation, ancestry, collapsed set) and the group header rows
+    messages.ts         the message table: default texts, validated overrides, placeholders and plurals
     column-menu.ts      layer: header menu, filter panel and filter row, column reordering, column chooser
     column-ops.ts       the one path for moving, hiding, pinning, auto-sizing and resetting columns (+ events)
     popup.ts            top-layer popup owned by a header cell, placed from an anchor rectangle
@@ -252,12 +254,13 @@ export function notesLayer(): GridLayer {
 
 ### The layers together
 
-`layerFactories` is `[groupingLayer, editingLayer, columnMenuLayer, rangesLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
+`layerFactories` is `[groupingLayer, editingLayer, columnGroupsLayer, columnMenuLayer, rangesLayer]` (plus the layers of later slices, see `layers.ts`), and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
 | grouping | Enter, Space, ArrowLeft, ArrowRight without modifiers, on a group row or on the tree cell of a tree row; the backward arrow on the first cell of a row inside a group (to its group row); presses on non-data rows | Before editing, so Enter on a group row toggles it and never starts an edit; before ranges, so the plain arrows there are not navigation. |
 | editing | Enter, F2, Backspace, Delete and printable keys on a data cell (`begin()` refuses rows that are not `ROW_DATA`); Ctrl/⌘+Z/Y anywhere; everything while an editor is open (through `suspendKeys`, so no layer is even asked) | Before ranges, which would take Escape and Ctrl+A and clear the range on navigation. |
+| column groups | Plain ArrowUp on a column header that has a column group above it (focus moves to the group's header cell, an element of the layer that handles its own keys and stops them) | As narrow as the column menu's claims and disjoint from them. Before the column menu because its `afterPaint` reserves the height of the group rows (`setHeaderRows`), which the menu's popups and the ranges overlay are placed below. |
 | column menu | Chords on the header row only (Alt+ArrowDown, Shift+F10, ContextMenu, F2, Ctrl/⌘+Shift+ArrowLeft/Right) | Before ranges, so a keyboard column move is not read as a range extension, and so its `afterPaint` has reserved the filter row's height before ranges positions its rectangles. Popups and filter inputs stop their own key events. |
 | ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last: the only claims not tied to a kind of row. |
 
@@ -313,7 +316,23 @@ How the column menus slice works (`column-menu.ts` and the modules it uses). It 
 
 **Auto-size.** Measures the header text and `host.text()` of the rows in the last render window on a canvas with the cells' computed font, with a budget of 40,000 measurements, so it does not depend on which cells exist and causes no layout.
 
-Not done: column groups (`columnGroups`, multi-row headers).
+## Column groups
+
+`column-groups.ts` is one layer with two halves.
+
+**Model (works before the grid has rendered).** `setGroups()` validates `grid.columnGroups` into `GroupNode`s (id, header, level, parent, `collapsible`, the `collapsedShows` set, all descendant column ids) and a `paths` map from column id to its ancestors, outermost first. Recursion is bounded by the depth cap (5), so cyclic input ends there; the number of groups (500) and of entries looked at (6,000) is capped too. A column belongs to the first group that names it. The collapsed groups are a set of ids as requested (`view.collapsedColumnGroups`); ids that match no collapsible group have no effect and are not reported by `viewState()`, which returns nothing while no group is collapsed. The element reaches the model through `ColumnGroupsLayer` (`setGroups`, `groups`, `pathOf`, `suppressed`, `setCollapsed`, `collapsedIds`, `onToggle`).
+
+**Collapsing does not use `hidden`.** `ColumnModel.suppressor` is a function the layout derivation calls with the columns that are not hidden, in display order; it returns the ids to leave out. `suppressed()` makes two passes over those columns: the first records, per collapsed group, its first shown column and whether any `collapsedShows` column is shown; the second keeps a column only if every collapsed ancestor keeps it. A collapsed group whose kept column was taken away by a collapsed group inside it gets its first column back, so a group never disappears. `ColumnModel.refresh()` invalidates the layout when the answer changes (the `columnGroups` setter, `applyView`, `onToggle`). `getState()` does not see any of it, so `view.hidden`, the visibility events and the chooser are unaffected.
+
+**Rendering.** `afterPaint` calls `render()`, which returns after a few comparisons unless the layout version, the model version, the header height or the set of group cells in sight changed. `computeRuns()` (once per layout and model version) walks the three regions and produces, per level, the *runs*: maximal sequences of adjacent laid columns with the same group at that level. One run is one header cell. That single rule gives the split on pinning and on reordering, and bounds the work at columns × levels. A run with nothing deeper under any of its columns gets `rowSpan = depth - level`.
+
+The DOM is one `div[role=row][part=header-group-row]` per level, inserted into the header row group before the column header row. Pinned cells live in zero-width `position: sticky` holders (`role="presentation"`) at the two edges; unpinned cells are absolutely positioned children of the row at `leftWidth + x`, exactly like body cells, and only the runs intersecting the visible range ± 300 px exist (plus the one that has focus). Row 0 also has two sticky backdrops as wide as the pinned regions and as tall as all group rows (z-index between unpinned and pinned cells), because a pinned region can have gaps where a column has no group. A cell's element is keyed by level, group, region and the ordinal of the run within that group and region, so collapsing or resizing reuses the focused element. The label of an unpinned cell is `position: sticky` so a group wider than the viewport keeps its text in sight (the cell uses `overflow: clip`, which does not make it a scroll container).
+
+**The header-row hook.** `GridHost.setHeaderRows(rows, height)` is the counterpart of `setHeaderExtra`: rows *above* the column header row. The element adds the height to `--_hh`, exposes it as `--_gh` (the column header row is `calc(100% - var(--_gh))` tall), subtracts it from the body height, includes it in the geometry key, and passes `headerRows` to the renderer through `RenderState`, which writes `aria-rowindex = view index + 2 + headerRows` on body rows and `headerRows + 1` on the column header row; `aria-rowcount` follows. The three places that read `aria-rowindex` back (`grouping.ts` twice, `editing.ts`) subtract `host.headerRows`. `GridHost.headerOffset` is the height, used by the chooser's anchor.
+
+**Focus.** The active-cell model is not extended above row −1. A group cell is the layer's own focusable element (not a `.cell`, so `_paint` never refocuses over it and `_onFocusIn` ignores it); its row stops `keydown`, `click`, `pointerdown` and `dblclick`, so the grid never reads a key on a group cell as the active cell's (Enter would sort). The layer's `keydown` hook takes ArrowUp on a column header and focuses the run covering that column at the deepest level; from there the row's own listener moves by `navColumn` (the column vertical movement returns to) and `runAt(level, columnIndex)` (binary search). While a group cell has focus it has `tabindex="0"` and the active cell `-1` (`swapTabStop`, re-asserted after each paint because the renderer restores the active cell's tab stop when the active cell changes), and `focusout` swaps back. A focused cell that leaves the rendered range during a deliberate move is replaced by its target; one whose run disappeared gives focus to the active cell.
+
+**Other layers.** `GridHost.columnGroupPath(columnId)` is what the column chooser (headings, `CheckItem.level` and `mixed` in `check-list.ts`) and the writers use. `CellSnapshot.groupLines(block)` (set by `ranges.ts` for `groupHeaders: true`, built by `groupHeaderLines()` in `cell-io.ts`) gives `ClipboardWriter`, `CsvWriter` and `XlsxWriter` the lines to put above the column headers.
 
 ## Range selection, clipboard and export
 

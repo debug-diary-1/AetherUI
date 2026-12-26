@@ -267,6 +267,18 @@ export class ColumnModel {
     this.version++;
   }
 
+  // ---- column groups slice
+  /**
+   * Columns to leave out of the layout without hiding them in the view (the columns a collapsed
+   * column group does not show). Called with the columns that are not hidden, in display order.
+   */
+  suppressor: ((shown: readonly Col[]) => ReadonlySet<string>) | null = null;
+
+  /** What `suppressor` answers changed: derive the layout again. */
+  refresh(): void {
+    this.invalidate();
+  }
+
   private ordered(): Col[] {
     if (!this.order) return this.defs;
     const seen = new Set<string>();
@@ -312,8 +324,14 @@ export class ColumnModel {
     const left: Col[] = this.selectColumn ? [SELECT_COLUMN] : [];
     const center: Col[] = [];
     const right: Col[] = [];
-    for (const col of this.ordered()) {
-      if (this.hiddenOf(col)) continue;
+    let shown = this.ordered().filter((col) => !this.hiddenOf(col));
+    // Column groups slice: a collapsed group shows only some of its columns.
+    const suppressed = this.suppressor ? this.suppressor(shown) : null;
+    if (suppressed && suppressed.size > 0) {
+      const rest = shown.filter((col) => !suppressed.has(col.id));
+      if (rest.length > 0) shown = rest;
+    }
+    for (const col of shown) {
       const pin = this.pinOf(col);
       (pin === 'left' ? left : pin === 'right' ? right : center).push(col);
     }

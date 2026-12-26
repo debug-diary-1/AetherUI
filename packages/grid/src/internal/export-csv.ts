@@ -48,13 +48,14 @@ export class CsvWriter implements RowSink {
 
   /** Write the header record of a block. Called by `row` for the first block; call it directly when there are no rows. */
   header(block: Block): void {
-    if (this.headed || !this.options.headers) return;
+    if (this.headed) return;
     this.headed = true;
-    this.record(
-      block.cols.map((col) =>
-        this.field(this.options.guard ? guardFormula(col.header) : col.header),
-      ),
-    );
+    // Column groups slice: the group header lines come first.
+    const lines = this.snapshot.groupLines ? this.snapshot.groupLines(block) : [];
+    if (this.options.headers) lines.push(block.cols.map((col) => col.header));
+    for (const texts of lines) {
+      this.record(texts.map((text) => this.field(this.options.guard ? guardFormula(text) : text)));
+    }
   }
 
   row(sourceIndex: number, block: Block): void {
