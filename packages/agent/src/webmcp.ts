@@ -221,7 +221,7 @@ export async function registerAgentUiTools(
       for (const name of stateProperties.get(component) ?? []) {
         const raw = (element as unknown as Record<string, unknown>)[name];
         const value = BOUNDED_STATE_PROPERTIES.has(name)
-          ? boundedEventDetail(raw)
+          ? boundedEventDetail(raw).detail
           : toJsonSafe(raw);
         if (value !== undefined) state[name] = value;
       }

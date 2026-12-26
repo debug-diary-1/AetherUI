@@ -382,32 +382,64 @@ Keyboard and focus: the grid is one tab stop (roving tabindex on the active cell
 Home/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header
 row; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a
 header resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in
-the DOM while scrolled out of view, so focus is never lost to the document.
+the DOM while scrolled out of view, so focus is never lost to the document. Shift with the
+navigation keys extends a cell range from the active cell, which keeps focus; plain navigation
+clears it; Ctrl/⌘+C copies the range and Ctrl/⌘+V pastes into it (as an `ae-grid-paste` event).
+
+Column menus: Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header opens the column menu
+(sort, pin, hide, auto-size, filter, choose columns); F2 on a header moves into its filter;
+Ctrl+Shift+ArrowLeft/ArrowRight on a header moves the column. Escape closes a popup and returns
+focus to the header cell.
+
+Editing (columns with `editable: true`): Enter, F2, a printable key, Backspace or a double
+click opens one editor inside the active cell; Enter commits and moves down, Tab / Shift+Tab
+commit and edit the next / previous editable cell, Escape cancels, leaving the editor commits.
+Ctrl+Z and Ctrl+Y undo and redo writes the grid made.
 
 Package: `@aetherui-kit/grid`
 
 Properties:
 - `ariaLabel` (string): Accessible name of the grid. Required for assistive technology.
+- `cellSelection` ('range'|'none'): Cell range selection with Shift+arrows, Shift+click and dragging (default `range`)
 - `checkboxSelection` (boolean): Show a checkbox column; rows are then selected only through it
+- `clipboardOptions` (AeGridCopyOptions): How Ctrl/⌘+C and `copy()` write cells (raw values, headers, HTML, formula guard)
 - `columns` (AeGridColumn[]): Column definitions as JSON (also accepted as a JSON attribute)
 - `data` (ReadonlyArray<Record<string, unknown>> | AeGridColumnarData): Row objects, or `{ columns, rowCount }` with one array per field
+- `editMode` ('request'|'apply'): `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
+- `filterRow` (boolean, default false): Show a compact filter input under every column header
 - `filters` (Record<string, AeGridFilter>): Column filters keyed by column id
+- `grandTotal` (boolean): Show a last row with the aggregates of all rows
+- `group` (AeGridGroupItem[]): Group levels, outermost first; rows are shown under expandable group rows
 - `headerHeight` (number): Header height in CSS pixels, 16–400 (default 36)
 - `loading` (boolean, default false): Show the loading state and set `aria-busy`
 - `locale` (string): BCP 47 tag for formatting and text sorting
 - `quickFilter` (string): Words that every row must contain in some column
+- `ranges` (AeGridRange[]): Selected cell ranges as JSON: view row indices and column ids
+- `readOnlyField` (string): Field holding a boolean per row; rows where it is `true` cannot be edited
 - `rowHeight` (number): Row height in CSS pixels, 16–400 (default 32)
 - `rowId` (string): Field that identifies a row; default is the row's index in `data`
 - `selectedRowIds` (AeGridRowId[]): Ids of selected rows
 - `selectionMode` ('none'|'single'|'multiple'): Row selection (default `none`)
 - `sort` (AeGridSortItem[]): Sort keys in order of precedence
+- `tree` (AeGridTree): Tree data: `{ parentField }` names the field with each row's parent id
 - `view` (AeGridView): The complete serializable view; assign to restore
 
 Events:
 - `ae-grid-cell-click` (CustomEvent<AeGridCellClickEventDetail>): A body cell was clicked
+- `ae-grid-cell-edit` (CustomEvent<AeGridCellEditEventDetail>): A cell value is about to change (editor commit, Delete, undo, redo); cancelable
 - `ae-grid-cell-focus` (CustomEvent<AeGridCellFocusEventDetail>): The active cell changed
+- `ae-grid-column-move` (CustomEvent<AeGridColumnMoveEventDetail>): A column moved in the column order
+- `ae-grid-column-pin` (CustomEvent<AeGridColumnPinEventDetail>): A column was pinned or unpinned
 - `ae-grid-column-resize` (CustomEvent<AeGridColumnResizeEventDetail>): A column was resized
+- `ae-grid-column-visibility` (CustomEvent<AeGridColumnVisibilityEventDetail>): A column was shown or hidden
+- `ae-grid-copy` (CustomEvent<AeGridCopyEventDetail>): Cells were copied, or the browser refused the clipboard
+- `ae-grid-expand` (CustomEvent<AeGridExpandEventDetail>): A group, or all groups, were expanded or collapsed
+- `ae-grid-export` (CustomEvent<AeGridExportEventDetail>): An export finished
+- `ae-grid-export-progress` (CustomEvent<AeGridExportProgressEventDetail>): Progress of a long export or copy
 - `ae-grid-filter` (CustomEvent<AeGridFilterEventDetail>): Filters or the quick filter changed and were applied
+- `ae-grid-group` (CustomEvent<AeGridGroupEventDetail>): The group levels changed and were applied
+- `ae-grid-paste` (CustomEvent<AeGridPasteEventDetail>): Text was pasted; `detail.changes` lists the cells to change. Cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise it does not change data
+- `ae-grid-range-change` (CustomEvent<AeGridRangeChangeEventDetail>): The cell ranges, or the number of cells in them, changed
 - `ae-grid-render` (CustomEvent<AeGridRenderEventDetail>): The rendered window or its content changed
 - `ae-grid-select` (CustomEvent<AeGridSelectEventDetail>): The row selection changed
 - `ae-grid-sort` (CustomEvent<AeGridSortEventDetail>): The sort changed and was applied
@@ -422,29 +454,69 @@ CSS parts:
 - `body`: Body row group
 - `cell`: A data cell
 - `checkbox`: Row and select-all checkboxes
+- `chooser-popup`: The column chooser popup
+- `column-chooser`: Content of the column chooser popup
+- `drag-ghost`: Label that follows the pointer while a header is dragged
+- `drop-indicator`: Line that shows where a dragged column will be placed
+- `editor`: The cell editor, inside the cell being edited
+- `editor-input`: The control of the editor (`input` or `select`)
+- `editor-message`: Validation message of the editor
 - `empty`: Empty-state overlay
+- `filter-cell`: Area under a header label that holds the floating filter (`filterRow`)
+- `filter-indicator`: Mark in the header of a filtered column
+- `filter-input`: Input or select of a floating filter
+- `filter-panel`: Content of the filter popup
+- `filter-popup`: The filter panel popup
+- `filter-summary`: Button shown in place of a floating filter input for filters it cannot edit
+- `group-count`: Number of rows of a group or of the total
+- `group-label`: Column header and key of a group, or "Total"
+- `group-lead`: Toggle, label and count of a group or total row
+- `group-row`: A group row (also has `row`)
+- `group-toggle`: Expand/collapse chevron of a group row
+- `group-value`: An aggregate on a group or total row, under its column
 - `header`: Sticky header row group
 - `header-cell`: A column header
 - `header-label`: Text of a column header
+- `header-menu-button`: Button in a header that opens the column menu
 - `header-row`: The header row
+- `list`: Scrolling list of checkable options (set filter values, columns)
+- `list-option`: One option of such a list
 - `loading`: Loading overlay
+- `menu`: The column menu popup
+- `menu-item`: An item of the column menu
+- `menu-separator`: Separator between groups of menu items
+- `popup`: Any popup: column menu, filter panel, column chooser
+- `popup-button`: Buttons inside popups
+- `popup-input`: Inputs and selects inside popups
+- `popup-note`: Explanatory text inside popups
+- `popup-title`: Title of the filter panel and the column chooser
+- `range`: Rectangle drawn over a selected cell range
 - `resize-handle`: Drag handle at the inline end of a header
 - `row`: A data row
 - `sort-indicator`: Sort arrow and, for multi-sort, the key's position
+- `total-row`: The grand-total row (also has `row`)
 - `viewport`: The scroll container
 
 In agent documents (`@aetherui-kit/agent`):
 - Register the element in the host page with `import "@aetherui-kit/grid/define"`; `@aetherui-kit/agent` does not load it.
 - Always set `ariaLabel`: a grid needs an accessible name.
-- Every column needs a unique `id`. `field` (default: the id) names the key read from each row. Sort, filters and view refer to columns by id; ids that no column has are ignored.
+- Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).
 - Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.
 - Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.
 - Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.
-- At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters; there are no regular expressions.
-- Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype`.
+- At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date` and `set`; `{ kind: "invalid" }` is what the grid reports for a filter it could not read and is rejected in a document.
+- A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`"1234567890123456789"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows.
+- Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) that contain them.
 - Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`.
-- `view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden). Set either `view` or the separate `sort`, `filters` and `quickFilter` properties.
-- Event details delivered to actions are reduced to bounded JSON. `ae-grid-render` fires while scrolling and cannot be mapped to an action.
+- Grouping: `group: [{ column }]` (at most 8 levels) groups rows by the column's values; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown in its cell of every group row, and `grandTotal: true` adds a total row. `sum` and `avg` need a number or boolean column. Groups start collapsed; `view.expansion: { default: "expanded" }` opens them, and `toggled` lists at most 1,000 key paths that differ from the default.
+- Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent. It needs `rowId`; while it is set, `group`, aggregates and `grandTotal` are not applied.
+- Cell ranges: `cellSelection: "range"` lets the user select rectangles of cells and copy them. `ranges` (at most 64) preselects `{ startRow, endRow?, startColumn, endColumn? }` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: `clipboardOptions.guardFormulas` is on for agent documents and cannot be set to false.
+- Editing: `editable: true` on a column lets the user edit its cells; `editor` describes the control (`kind`: `text`, `number`, `date`, `boolean`, `select` with at most 200 `options`; `min`, `max`, `step`, `maxLength` up to 10,000, `required`, `pattern`, `patternMessage`). `readOnlyField` names a boolean field that locks a row.
+- With `editMode: "request"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: "apply"` is allowed: the grid then writes accepted edits into the document's own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.
+- `editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it does not compile or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than three open-ended repetitions (`+`, `*`, `{2,}`). Example: `[A-Z]{2}-[0-9]{4}`.
+- `view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties.
+- Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.
+- `ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions.
 
 Example agent document:
 

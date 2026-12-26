@@ -17,6 +17,7 @@ const SCHEMA_KEYWORDS = new Set([
   'maxLength',
   'minimum',
   'maximum',
+  'exclusiveMinimum',
   'items',
   'minItems',
   'maxItems',
@@ -29,6 +30,10 @@ const SCHEMA_KEYWORDS = new Set([
   'discriminator',
   'x-maxValues',
   'x-keyPath',
+  'x-numeric',
+  'x-safePattern',
+  'x-defines',
+  'x-ref',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -80,14 +85,19 @@ export function checkValueSchema(schema, where) {
     if (schema[keyword] !== undefined && !isCount(schema[keyword]))
       fail(`${keyword} must be a non-negative integer`);
   }
-  for (const keyword of ['minimum', 'maximum']) {
+  for (const keyword of ['minimum', 'maximum', 'exclusiveMinimum']) {
     if (schema[keyword] !== undefined && !Number.isFinite(schema[keyword]))
       fail(`${keyword} must be a number`);
   }
   if (schema['x-maxValues'] !== undefined && !isCount(schema['x-maxValues']))
     fail('x-maxValues must be a non-negative integer');
-  if (schema['x-keyPath'] !== undefined && schema['x-keyPath'] !== true)
-    fail('x-keyPath must be true');
+  for (const keyword of ['x-keyPath', 'x-numeric', 'x-safePattern']) {
+    if (schema[keyword] !== undefined && schema[keyword] !== true) fail(`${keyword} must be true`);
+  }
+  for (const keyword of ['x-defines', 'x-ref']) {
+    if (schema[keyword] !== undefined && !/^[a-z][a-z-]*$/.test(schema[keyword]))
+      fail(`${keyword} must name a kind of id such as "column"`);
+  }
 
   if (types.includes('string') && !hasValues && !isCount(schema.maxLength))
     fail('a string needs maxLength');
@@ -109,8 +119,8 @@ export function checkValueSchema(schema, where) {
     }
   }
   if (schema.propertyNames !== undefined) {
-    if (Object.keys(schema.propertyNames).some((key) => key !== 'maxLength'))
-      fail('propertyNames supports maxLength only');
+    if (Object.keys(schema.propertyNames).some((key) => !['maxLength', 'x-ref'].includes(key)))
+      fail('propertyNames supports maxLength and x-ref only');
   }
   if (schema.properties !== undefined) {
     if (!isObject(schema.properties)) fail('properties must be an object');
@@ -147,6 +157,10 @@ export function checkAgentContract(contract, file) {
   }
   if (contract.eventDetail !== undefined && contract.eventDetail !== 'bounded-json')
     fail('eventDetail must be "bounded-json"');
+  for (const name of Object.keys(contract.defaults ?? {})) {
+    if (!Object.hasOwn(contract.properties ?? {}, name))
+      fail(`defaults.${name} needs a schema under properties`);
+  }
   for (const key of ['notes', 'nonActionEvents']) {
     const value = contract[key] ?? [];
     if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string'))

@@ -6,8 +6,8 @@
  * validator of `@aetherui-kit/agent`, which checks every model-written grid against them before
  * anything is rendered. Run `pnpm generate:agent-artifacts` after changing it.
  *
- * Adding a column, sort, filter, format or view key to `src/types.ts`? Add it here too, with a
- * type and a size limit, or list it under `notExposed` with the reason. A key that is in neither
+ * Adding a column, editor, sort, filter, format, group or view key to `src/types.ts`? Add it here
+ * too, with a type and a size limit, or list it under `notExposed` with the reason. A key that is in neither
  * place fails `pnpm check:agent-artifacts`; a key that is missing here is rejected in agent
  * documents as an unknown property.
  *
@@ -28,6 +28,16 @@ export const limits = {
   maxColumnWidth: 4000,
   minRowHeight: 16,
   maxRowHeight: 400,
+  maxNumberTextLength: 64,
+  maxGroupLevels: 8,
+  maxToggledGroups: 1000,
+  maxGroupKeyLength: 500,
+  maxRanges: 64,
+  maxRangeRow: 1_000_000,
+  maxEditorOptions: 200,
+  maxColumnValues: 20_000,
+  maxEditorTextLength: 10_000,
+  maxPatternLength: 256,
 };
 
 const boolean = { type: 'boolean' };
@@ -47,8 +57,15 @@ const fieldName = {
   maxLength: limits.maxNameLength,
   'x-keyPath': true,
 };
-/** A reference to a column id. The grid ignores ids that no column has. */
-const columnId = { type: 'string', minLength: 1, maxLength: limits.maxNameLength };
+/** The id a column declares. Ids are unique within a grid. */
+const declaredColumnId = { ...fieldName, 'x-defines': 'column' };
+/** A reference to a column id. When the document has `columns`, it must name one of them. */
+const columnId = {
+  type: 'string',
+  minLength: 1,
+  maxLength: limits.maxNameLength,
+  'x-ref': 'column',
+};
 const columnIds = { type: 'array', maxItems: limits.maxColumns, items: columnId };
 const columnWidth = {
   type: 'number',
@@ -92,12 +109,63 @@ const format = oneOfKind(
   }),
 );
 
+/** A number, or a decimal string for an integer beyond 2^53 (`"1234567890123456789"`). */
+const numberOperand = {
+  type: ['number', 'string'],
+  minLength: 1,
+  maxLength: limits.maxNumberTextLength,
+  'x-numeric': true,
+};
+/** An ISO 8601 date or epoch milliseconds. */
+const dateValue = { type: ['string', 'number'], maxLength: 64 };
+
+/**
+ * How a cell is edited. `pattern` is a regular expression that arrives as data: the validator
+ * refuses any pattern the grid's own screen (`src/internal/edit-spec.ts`) would not keep, and a
+ * few more (lookarounds, named groups).
+ */
+const editor = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    kind: { enum: ['text', 'number', 'date', 'boolean', 'select'] },
+    options: {
+      type: 'array',
+      maxItems: limits.maxEditorOptions,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['value'],
+        properties: {
+          value: {
+            type: ['string', 'number', 'boolean', 'null'],
+            maxLength: limits.maxNameLength,
+          },
+          label: text(limits.maxNameLength),
+        },
+      },
+    },
+    min: dateValue,
+    max: dateValue,
+    step: { type: 'number', exclusiveMinimum: 0 },
+    maxLength: { type: 'integer', minimum: 1, maximum: limits.maxEditorTextLength },
+    required: boolean,
+    pattern: {
+      type: 'string',
+      minLength: 1,
+      maxLength: limits.maxPatternLength,
+      'x-safePattern': true,
+    },
+    patternMessage: text(limits.maxNameLength),
+  },
+};
+
 const column = {
   type: 'object',
   additionalProperties: false,
   required: ['id'],
   properties: {
-    id: fieldName,
+    id: declaredColumnId,
     field: fieldName,
     header: text(limits.maxNameLength),
     type: { enum: ['text', 'number', 'date', 'boolean'] },
@@ -112,6 +180,10 @@ const column = {
     hidden: boolean,
     format,
     collation: { enum: ['natural', 'locale', 'binary'] },
+    aggregate: { enum: ['sum', 'avg', 'min', 'max', 'count', 'countDistinct', 'first', 'last'] },
+    editable: boolean,
+    editor,
+    readOnlyField: fieldName,
   },
 };
 
@@ -130,7 +202,6 @@ const sort = {
   },
 };
 
-const dateValue = { type: ['string', 'number'], maxLength: 64 };
 const blankOps = ['blank', 'notBlank'];
 const filter = oneOfKind(
   variant('text', ['op'], {
@@ -150,8 +221,8 @@ const filter = oneOfKind(
   }),
   variant('number', ['op'], {
     op: { enum: ['equals', 'notEquals', 'lt', 'lte', 'gt', 'gte', 'between', ...blankOps] },
-    value: { type: 'number' },
-    valueTo: { type: 'number' },
+    value: numberOperand,
+    valueTo: numberOperand,
   }),
   variant('date', ['op'], {
     op: { enum: ['equals', 'notEquals', 'before', 'after', 'between', ...blankOps] },
@@ -178,8 +249,90 @@ const keyed = (value) => ({
   additionalProperties: value,
 });
 
-const filters = keyed(filter);
+/** An object whose keys are column ids. */
+const keyedByColumn = (value) => ({
+  ...keyed(value),
+  propertyNames: { maxLength: limits.maxNameLength, 'x-ref': 'column' },
+});
+
+const filters = keyedByColumn(filter);
 const quickFilter = text(limits.maxFilterTextLength);
+
+const direction = { enum: ['asc', 'desc'] };
+const group = {
+  type: 'array',
+  maxItems: limits.maxGroupLevels,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['column'],
+    properties: {
+      column: columnId,
+      orderBy: { enum: ['key', 'count', 'aggregate'] },
+      orderColumn: columnId,
+      direction,
+    },
+  },
+};
+
+/** The value all rows of a group share in the group's column. */
+const groupKey = {
+  type: ['string', 'number', 'boolean', 'null'],
+  maxLength: limits.maxGroupKeyLength,
+};
+const expansion = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    default: { enum: ['collapsed', 'expanded'] },
+    toggled: {
+      type: 'array',
+      maxItems: limits.maxToggledGroups,
+      items: { type: 'array', minItems: 1, maxItems: limits.maxGroupLevels, items: groupKey },
+    },
+  },
+};
+
+const rangeRow = { type: 'integer', minimum: 0, maximum: limits.maxRangeRow };
+const ranges = {
+  type: 'array',
+  maxItems: limits.maxRanges,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['startRow', 'startColumn'],
+    properties: {
+      startRow: rangeRow,
+      endRow: rangeRow,
+      startColumn: columnId,
+      endColumn: columnId,
+    },
+  },
+};
+
+/**
+ * How Ctrl/⌘+C writes cells. `guardFormulas` may only be `true`: cell text in an agent document
+ * is written by a model, and a spreadsheet would run `=…` text pasted into it as a formula. The
+ * renderer turns the guard on (see `defaults` below); only the host application can turn it off.
+ */
+const clipboardOptions = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    values: { enum: ['formatted', 'raw'] },
+    headers: boolean,
+    html: boolean,
+    guardFormulas: { const: true },
+    groupRows: boolean,
+  },
+};
+
+const tree = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['parentField'],
+  properties: { parentField: fieldName },
+};
 
 const view = {
   type: 'object',
@@ -189,7 +342,7 @@ const view = {
     filters,
     quickFilter,
     columnOrder: columnIds,
-    columnWidths: keyed(columnWidth),
+    columnWidths: keyedByColumn(columnWidth),
     pinned: {
       type: 'object',
       additionalProperties: false,
@@ -197,6 +350,10 @@ const view = {
     },
     hidden: columnIds,
     selection: rowIds,
+    ranges,
+    group,
+    expansion,
+    grandTotal: boolean,
   },
 };
 
@@ -220,6 +377,8 @@ const data = {
  */
 export const publicTypes = {
   AeGridColumn: column,
+  AeGridEditor: editor,
+  AeGridEditorOption: editor.properties.options.items,
   AeGridNumberFormat: format.oneOf[0],
   AeGridCurrencyFormat: format.oneOf[1],
   AeGridPercentFormat: format.oneOf[2],
@@ -231,6 +390,11 @@ export const publicTypes = {
   AeGridDateFilter: filter.oneOf[2],
   AeGridSetFilter: filter.oneOf[3],
   AeGridView: view,
+  AeGridGroupItem: group.items,
+  AeGridExpansion: expansion,
+  AeGridRange: ranges.items,
+  AeGridCopyOptions: clipboardOptions,
+  AeGridTree: tree,
   AeGridColumnarData: data,
 };
 
@@ -238,7 +402,29 @@ export const publicTypes = {
  * Interfaces of `src/types.ts` that a document never sets (the grid reports them). Event detail
  * types (`…EventDetail`) need no entry. A new interface belongs here or in `publicTypes`.
  */
-export const outputTypes = ['AeGridCellPosition'];
+export const outputTypes = [
+  'AeGridCellPosition',
+  // Kept by the grid for a filter it does not understand. A document cannot send it: `invalid`
+  // is not one of the filter kinds above.
+  'AeGridInvalidFilter',
+  'AeGridGroupInfo',
+  'AeGridTreeInfo',
+  'AeGridDataRowInfo',
+  'AeGridGroupRowInfo',
+  'AeGridTotalRowInfo',
+  'AeGridCopyResult',
+  'AeGridPasteChange',
+  'AeGridPasteRejection',
+  // Arguments of methods (`paste()`, `exportCsv()`, `exportXlsx()`, `applyEdits()`), which only
+  // the host application calls.
+  'AeGridPasteOptions',
+  'AeGridExportOptions',
+  'AeGridCsvExportOptions',
+  'AeGridXlsxExportOptions',
+  'AeGridEdit',
+  'AeGridRejectedEdit',
+  'AeGridApplyEditsResult',
+];
 
 const count = (value) => value.toLocaleString('en-US');
 
@@ -250,15 +436,23 @@ export default {
   notes: [
     'Register the element in the host page with `import "@aetherui-kit/grid/define"`; `@aetherui-kit/agent` does not load it.',
     'Always set `ariaLabel`: a grid needs an accessible name.',
-    'Every column needs a unique `id`. `field` (default: the id) names the key read from each row. Sort, filters and view refer to columns by id; ids that no column has are ignored.',
+    'Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).',
     `Inline at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} rows and ${count(limits.maxCells)} cell values. For more rows, the host application assigns \`data\` itself.`,
     `Cell values are strings (at most ${count(limits.maxCellTextLength)} characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.`,
     `Column widths are ${limits.minColumnWidth}–${limits.maxColumnWidth} CSS pixels; \`rowHeight\` and \`headerHeight\` are ${limits.minRowHeight}–${limits.maxRowHeight}.`,
-    `At most ${limits.maxSortKeys} sort keys, one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters; there are no regular expressions.`,
-    'Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype`.',
+    `At most ${limits.maxSortKeys} sort keys, one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\` and \`set\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
+    `A number filter's \`value\` and \`valueTo\` are numbers, or decimal strings of at most ${limits.maxNumberTextLength} characters for integers beyond 2^53 (\`"1234567890123456789"\`). Every operator except \`blank\` and \`notBlank\` needs \`value\`, and \`between\` needs \`valueTo\` too: a filter without its operand shows no rows.`,
+    'Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) that contain them.',
     'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`.',
-    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden). Set either `view` or the separate `sort`, `filters` and `quickFilter` properties.',
-    'Event details delivered to actions are reduced to bounded JSON. `ae-grid-render` fires while scrolling and cannot be mapped to an action.',
+    `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default.`,
+    "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent. It needs `rowId`; while it is set, `group`, aggregates and `grandTotal` are not applied.",
+    `Cell ranges: \`cellSelection: "range"\` lets the user select rectangles of cells and copy them. \`ranges\` (at most ${limits.maxRanges}) preselects \`{ startRow, endRow?, startColumn, endColumn? }\` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: \`clipboardOptions.guardFormulas\` is on for agent documents and cannot be set to false.`,
+    `Editing: \`editable: true\` on a column lets the user edit its cells; \`editor\` describes the control (\`kind\`: \`text\`, \`number\`, \`date\`, \`boolean\`, \`select\` with at most ${limits.maxEditorOptions} \`options\`; \`min\`, \`max\`, \`step\`, \`maxLength\` up to ${count(limits.maxEditorTextLength)}, \`required\`, \`pattern\`, \`patternMessage\`). \`readOnlyField\` names a boolean field that locks a row.`,
+    'With `editMode: "request"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: "apply"` is allowed: the grid then writes accepted edits into the document\'s own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.',
+    `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it does not compile or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than three open-ended repetitions (\`+\`, \`*\`, \`{2,}\`). Example: \`[A-Z]{2}-[0-9]{4}\`.`,
+    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties.',
+    'Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.',
+    '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions.',
   ],
 
   /** Standard element properties a document may set although the class does not declare them. */
@@ -277,24 +471,45 @@ export default {
    * no attribute; a property-only field that is not listed stays out of the agent contract.
    */
   properties: {
-    columns: { type: 'array', maxItems: limits.maxColumns, items: column },
+    cellSelection: { enum: ['range', 'none'] },
+    clipboardOptions,
+    columns: {
+      type: 'array',
+      maxItems: limits.maxColumns,
+      'x-maxValues': limits.maxColumnValues,
+      items: column,
+    },
     data,
+    editMode: { enum: ['request', 'apply'] },
     filters,
+    group,
     headerHeight: size,
     locale: text(35),
     quickFilter,
+    ranges,
+    readOnlyField: { ...fieldName, minLength: 0 },
     rowHeight: size,
     rowId: { ...fieldName, minLength: 0 },
     selectedRowIds: rowIds,
     sort,
+    tree,
     view,
   },
+
+  /**
+   * Values the renderer assigns when a document is silent (an object is merged under the
+   * document's keys). Copying guards against spreadsheet formulas in model-written cell text.
+   */
+  defaults: { clipboardOptions: { guardFormulas: true } },
 
   /** Details of this component's events are reduced to bounded JSON before they reach an action. */
   eventDetail: 'bounded-json',
 
-  /** Events that are not offered as actions. */
-  nonActionEvents: ['ae-grid-render'],
+  /**
+   * Events that are not offered as actions: they fire many times for one user gesture, and an
+   * action usually costs a model call. A host that needs them listens on the element.
+   */
+  nonActionEvents: ['ae-grid-render', 'ae-grid-export-progress', 'ae-grid-range-change'],
 
   /**
    * Keys of the public JSON types (`src/types.ts`) that are deliberately not settable from an

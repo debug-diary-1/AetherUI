@@ -44,6 +44,7 @@ export interface AgentUiValueSchema {
   readonly maxLength?: number;
   readonly minimum?: number;
   readonly maximum?: number;
+  readonly exclusiveMinimum?: number;
   readonly items?: AgentUiValueSchema;
   readonly minItems?: number;
   readonly maxItems?: number;
@@ -51,7 +52,7 @@ export interface AgentUiValueSchema {
   readonly required?: readonly string[];
   /** `false` rejects keys that `properties` does not list; a schema checks their values. */
   readonly additionalProperties?: boolean | AgentUiValueSchema;
-  readonly propertyNames?: { readonly maxLength?: number };
+  readonly propertyNames?: { readonly maxLength?: number; readonly 'x-ref'?: string };
   readonly maxProperties?: number;
   readonly oneOf?: readonly AgentUiValueSchema[];
   readonly discriminator?: { readonly propertyName: string };
@@ -59,6 +60,14 @@ export interface AgentUiValueSchema {
   readonly 'x-maxValues'?: number;
   /** The string names a field: no dot-separated part may be `__proto__`, `constructor` or `prototype`. */
   readonly 'x-keyPath'?: boolean;
+  /** The string is a decimal number such as `"12.5"`, `"1e3"` or `"1234567890123456789"`. */
+  readonly 'x-numeric'?: boolean;
+  /** The string is a regular expression that compiles and can be matched in bounded time. */
+  readonly 'x-safePattern'?: boolean;
+  /** The string declares an id of this kind (for example `"column"`); ids of a kind are unique within a component. */
+  readonly 'x-defines'?: string;
+  /** The string (or, in `propertyNames`, each key) must be an id declared with `x-defines` of this kind. */
+  readonly 'x-ref'?: string;
 }
 
 export interface AgentUiPropertyContract {
@@ -81,6 +90,13 @@ export interface AgentUiComponentContract {
   properties: readonly AgentUiPropertyContract[];
   /** Events a document may map to an action identifier. */
   events: readonly AgentUiEventContract[];
+  /**
+   * Property values the renderer assigns when a document leaves them out. For an object value,
+   * the document's keys are merged over the default's.
+   */
+  defaults?: {
+    readonly [name: string]: AgentUiJsonValue | { readonly [key: string]: AgentUiJsonValue };
+  };
 }
 
 export interface AgentUiPolicy {
@@ -106,6 +122,9 @@ export interface AgentUiValidationIssue {
     | 'invalid-action'
     | 'unsafe-url'
     | 'unsafe-key'
+    | 'unsafe-pattern'
+    | 'unknown-reference'
+    | 'duplicate-id'
     | 'limit-exceeded';
   message: string;
 }
@@ -120,6 +139,11 @@ export interface AgentUiAction {
   component: string;
   eventName: string;
   detail: unknown;
+  /**
+   * Present (`true`) when `detail` is a size-limited copy from which text was cut or entries
+   * were left out. Read the complete detail from the element's own event when it matters.
+   */
+  detailTruncated?: true;
 }
 
 export interface AgentUiRenderOptions extends AgentUiPolicy {

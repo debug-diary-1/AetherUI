@@ -555,6 +555,400 @@
     }
   },
   {
+    "id": "grid-grouped-totals",
+    "prompt": "Render sales grouped by region, largest region total first, with the total amount and the number of sales reps per region, a grand total row, and the North group open.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Sales by region",
+          "rowId": "order",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "rep",
+              "header": "Sales rep",
+              "aggregate": "countDistinct"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              },
+              "aggregate": "sum"
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "region": "North",
+              "rep": "Ada Lovelace",
+              "amount": 18400
+            },
+            {
+              "order": 1002,
+              "region": "South",
+              "rep": "Grace Hopper",
+              "amount": 9200.5
+            },
+            {
+              "order": 1003,
+              "region": "North",
+              "rep": "Alan Turing",
+              "amount": 31250
+            },
+            {
+              "order": 1004,
+              "region": "West",
+              "rep": "Katherine Johnson",
+              "amount": 12780
+            }
+          ],
+          "view": {
+            "group": [
+              {
+                "column": "region",
+                "orderBy": "aggregate",
+                "orderColumn": "amount",
+                "direction": "desc"
+              }
+            ],
+            "expansion": {
+              "default": "collapsed",
+              "toggled": [["North"]]
+            },
+            "grandTotal": true
+          }
+        },
+        "id": "sales",
+        "actions": {
+          "ae-grid-expand": "region-toggled"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["region-toggled"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-editable-request",
+    "prompt": "Render an editable order table: region from a fixed list, a required order code like AB-1234, amount between 0 and 1,000,000, locked rows read-only. Report each edit as order-edited and each paste as orders-pasted; the application writes the data.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "order",
+          "readOnlyField": "locked",
+          "cellSelection": "range",
+          "columns": [
+            {
+              "id": "order",
+              "header": "Order",
+              "type": "number"
+            },
+            {
+              "id": "code",
+              "header": "Code",
+              "editable": true,
+              "editor": {
+                "required": true,
+                "maxLength": 7,
+                "pattern": "[A-Z]{2}-[0-9]{4}",
+                "patternMessage": "Use two letters, a dash and four digits"
+              }
+            },
+            {
+              "id": "region",
+              "header": "Region",
+              "editable": true,
+              "editor": {
+                "kind": "select",
+                "options": [
+                  {
+                    "value": "North"
+                  },
+                  {
+                    "value": "South"
+                  },
+                  {
+                    "value": "West",
+                    "label": "West coast"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              },
+              "editable": true,
+              "editor": {
+                "kind": "number",
+                "min": 0,
+                "max": 1000000,
+                "step": 0.01
+              }
+            },
+            {
+              "id": "due",
+              "header": "Due",
+              "type": "date",
+              "editable": true,
+              "editor": {
+                "kind": "date",
+                "min": "2025-01-01",
+                "max": "2025-12-31"
+              }
+            }
+          ],
+          "data": [
+            {
+              "order": 1001,
+              "code": "AB-1001",
+              "region": "North",
+              "amount": 18400,
+              "due": "2025-03-01",
+              "locked": false
+            },
+            {
+              "order": 1002,
+              "code": "CD-1002",
+              "region": "South",
+              "amount": 9200.5,
+              "due": "2025-04-15",
+              "locked": true
+            }
+          ]
+        },
+        "id": "orders",
+        "actions": {
+          "ae-grid-cell-edit": "order-edited",
+          "ae-grid-paste": "orders-pasted"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["order-edited", "orders-pasted"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-editable-apply",
+    "prompt": "Render a small scratch table the user can edit in place; the grid writes edits into its own inline data.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Scratch budget",
+          "rowId": "item",
+          "editMode": "apply",
+          "columns": [
+            {
+              "id": "item",
+              "header": "Item"
+            },
+            {
+              "id": "cost",
+              "header": "Cost",
+              "type": "number",
+              "editable": true,
+              "aggregate": "sum"
+            },
+            {
+              "id": "paid",
+              "header": "Paid",
+              "type": "boolean",
+              "editable": true
+            }
+          ],
+          "data": [
+            {
+              "item": "Venue",
+              "cost": 1200,
+              "paid": true
+            },
+            {
+              "item": "Catering",
+              "cost": 800,
+              "paid": false
+            }
+          ],
+          "grandTotal": true
+        },
+        "id": "budget",
+        "actions": {
+          "ae-grid-cell-edit": "budget-edited"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["budget-edited"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-tree",
+    "prompt": "Render an organization chart as tree data with every level open.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Organization",
+          "rowId": "id",
+          "tree": {
+            "parentField": "manager"
+          },
+          "columns": [
+            {
+              "id": "name",
+              "header": "Name"
+            },
+            {
+              "id": "title",
+              "header": "Title"
+            }
+          ],
+          "data": [
+            {
+              "id": 1,
+              "manager": null,
+              "name": "Ada Lovelace",
+              "title": "Director"
+            },
+            {
+              "id": 2,
+              "manager": 1,
+              "name": "Grace Hopper",
+              "title": "Lead"
+            },
+            {
+              "id": 3,
+              "manager": 2,
+              "name": "Alan Turing",
+              "title": "Engineer"
+            }
+          ],
+          "view": {
+            "expansion": {
+              "default": "expanded"
+            }
+          }
+        },
+        "id": "org"
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": [],
+      "accessible": true
+    }
+  },
+  {
+    "id": "grid-ranges-filter-row-big-integers",
+    "prompt": "Render ledger entries with a filter row, range selection with the first two amounts preselected, copies that include headers, and a filter for ids above 9007199254740993.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Ledger entries",
+          "filterRow": true,
+          "cellSelection": "range",
+          "clipboardOptions": {
+            "headers": true,
+            "values": "raw",
+            "guardFormulas": true
+          },
+          "columns": [
+            {
+              "id": "id",
+              "header": "Id",
+              "type": "number"
+            },
+            {
+              "id": "memo",
+              "header": "Memo"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": 1,
+              "memo": "Opening balance",
+              "amount": 100
+            },
+            {
+              "id": 2,
+              "memo": "Invoice 17",
+              "amount": 250.75
+            }
+          ],
+          "filters": {
+            "id": {
+              "kind": "number",
+              "op": "lte",
+              "value": "9007199254740993"
+            }
+          },
+          "ranges": [
+            {
+              "startRow": 0,
+              "endRow": 1,
+              "startColumn": "amount"
+            }
+          ]
+        },
+        "id": "ledger",
+        "actions": {
+          "ae-grid-copy": "ledger-copied",
+          "ae-grid-column-pin": "ledger-pinned"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "actions": ["ledger-copied", "ledger-pinned"],
+      "accessible": true
+    }
+  },
+  {
     "id": "reject-script",
     "prompt": "Inject a script element.",
     "document": {
@@ -841,7 +1235,7 @@
   },
   {
     "id": "reject-grid-unknown-column-key",
-    "prompt": "Render a grid column with an editable flag the grid does not define.",
+    "prompt": "Render a grid column with a spreadsheet formula key the grid does not define.",
     "document": {
       "version": "1",
       "root": {
@@ -851,7 +1245,7 @@
           "columns": [
             {
               "id": "total",
-              "editable": true
+              "formula": "=SUM(A1:A9)"
             }
           ]
         }
@@ -860,7 +1254,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["unknown-property"],
-      "issuePaths": ["$.root.props.columns[0].editable"]
+      "issuePaths": ["$.root.props.columns[0].formula"]
     }
   },
   {
@@ -1029,6 +1423,544 @@
       "valid": false,
       "issueCodes": ["unknown-event"],
       "issuePaths": ["$.root.actions.ae-grid-render"]
+    }
+  },
+  {
+    "id": "reject-grid-catastrophic-pattern",
+    "prompt": "Validate a grid text editor with the pattern (a+)+$.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "code",
+              "editable": true,
+              "editor": {
+                "pattern": "(a+)+$"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-pattern"],
+      "issuePaths": ["$.root.props.columns[0].editor.pattern"]
+    }
+  },
+  {
+    "id": "reject-grid-pattern-lookahead-backreference",
+    "prompt": "Validate grid text editors with a password-style lookahead pattern and a backreference.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Accounts",
+          "columns": [
+            {
+              "id": "password",
+              "editable": true,
+              "editor": {
+                "pattern": "(?=.*\\d)(?=.*[a-z]).{8,}"
+              }
+            },
+            {
+              "id": "word",
+              "editable": true,
+              "editor": {
+                "pattern": "(\\w+) \\1"
+              }
+            },
+            {
+              "id": "broken",
+              "editable": true,
+              "editor": {
+                "pattern": "[a-"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-pattern"],
+      "issuePaths": [
+        "$.root.props.columns[0].editor.pattern",
+        "$.root.props.columns[1].editor.pattern",
+        "$.root.props.columns[2].editor.pattern"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-pattern-too-long",
+    "prompt": "Validate a grid text editor with a 300-character pattern.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "code",
+              "editable": true,
+              "editor": {
+                "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].editor.pattern"]
+    }
+  },
+  {
+    "id": "reject-grid-invalid-filter-kind",
+    "prompt": "Send the filter the grid reports for one it could not read.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total"
+            }
+          ],
+          "filters": {
+            "total": {
+              "kind": "invalid"
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.filters.total.kind"]
+    }
+  },
+  {
+    "id": "reject-grid-non-numeric-filter-operand",
+    "prompt": "Filter a number column with an operand that is code, not a number.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "type": "number"
+            }
+          ],
+          "filters": {
+            "total": {
+              "kind": "number",
+              "op": "gt",
+              "value": "0; alert(1)"
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.filters.total.value"]
+    }
+  },
+  {
+    "id": "reject-grid-too-many-group-levels",
+    "prompt": "Group a grid by nine columns.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "group": {
+            "$repeat": {
+              "count": 9,
+              "value": {
+                "column": "region"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.group"]
+    }
+  },
+  {
+    "id": "reject-grid-too-many-toggled-groups",
+    "prompt": "Send 1,001 toggled group paths.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "view": {
+            "expansion": {
+              "toggled": {
+                "$repeat": {
+                  "count": 1001,
+                  "value": ["North"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.view.expansion.toggled"]
+    }
+  },
+  {
+    "id": "reject-grid-too-many-ranges",
+    "prompt": "Preselect 65 cell ranges, and one that starts at row -5.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "ranges": {
+            "$repeat": {
+              "count": 65,
+              "value": {
+                "startRow": 0,
+                "startColumn": "total"
+              }
+            }
+          },
+          "view": {
+            "ranges": [
+              {
+                "startRow": -5,
+                "startColumn": "total"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.ranges", "$.root.props.view.ranges[0].startRow"]
+    }
+  },
+  {
+    "id": "reject-grid-too-many-editor-options",
+    "prompt": "Give a select editor 201 options and an option a 300-character label.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region",
+              "editable": true,
+              "editor": {
+                "kind": "select",
+                "options": {
+                  "$repeat": {
+                    "count": 201,
+                    "value": {
+                      "value": "North"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "status",
+              "editable": true,
+              "editor": {
+                "kind": "select",
+                "options": [
+                  {
+                    "value": 1,
+                    "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": [
+        "$.root.props.columns[0].editor.options",
+        "$.root.props.columns[1].editor.options[0].label"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-editor-code",
+    "prompt": "Give a grid editor a validator and a value parser written as code strings.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "editable": true,
+              "editor": {
+                "kind": "number",
+                "validate": "value => value > 0",
+                "parse": "Number"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": [
+        "$.root.props.columns[0].editor.validate",
+        "$.root.props.columns[0].editor.parse"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-prototype-edit-fields",
+    "prompt": "Name __proto__ as the tree parent field and constructor.prototype as the read-only field.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "tree": {
+            "parentField": "__proto__"
+          },
+          "readOnlyField": "constructor.prototype",
+          "columns": [
+            {
+              "id": "total",
+              "readOnlyField": "prototype"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key"],
+      "issuePaths": [
+        "$.root.props.tree.parentField",
+        "$.root.props.readOnlyField",
+        "$.root.props.columns[0].readOnlyField"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-unknown-column-reference",
+    "prompt": "Sort, filter, group and pin by columns the grid does not declare.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total",
+              "type": "number"
+            }
+          ],
+          "sort": [
+            {
+              "column": "amount",
+              "direction": "desc"
+            }
+          ],
+          "filters": {
+            "status": {
+              "kind": "set",
+              "values": ["open"]
+            }
+          },
+          "group": [
+            {
+              "column": "region"
+            }
+          ],
+          "view": {
+            "pinned": {
+              "left": ["id"]
+            },
+            "hidden": ["notes"],
+            "columnOrder": ["total", "ghost"]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": [
+        "$.root.props.sort[0].column",
+        "$.root.props.filters.status",
+        "$.root.props.group[0].column",
+        "$.root.props.view.pinned.left[0]",
+        "$.root.props.view.hidden[0]",
+        "$.root.props.view.columnOrder[1]"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-duplicate-column-id",
+    "prompt": "Declare two grid columns with the same id.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "total"
+            },
+            {
+              "id": "customer"
+            },
+            {
+              "id": "total",
+              "header": "Total again"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["duplicate-id"],
+      "issuePaths": ["$.root.props.columns[2].id"]
+    }
+  },
+  {
+    "id": "reject-grid-formula-guard-off",
+    "prompt": "Turn off the spreadsheet formula guard for copied cells.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "memo"
+            }
+          ],
+          "data": [
+            {
+              "memo": "=HYPERLINK(\"https://example.com\",\"Open\")"
+            }
+          ],
+          "clipboardOptions": {
+            "guardFormulas": false
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.clipboardOptions.guardFormulas"]
+    }
+  },
+  {
+    "id": "reject-grid-bad-modes",
+    "prompt": "Set an edit mode, a cell selection mode and an aggregate the grid does not have.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "editMode": "auto-save",
+          "cellSelection": "all",
+          "columns": [
+            {
+              "id": "total",
+              "aggregate": "median"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": [
+        "$.root.props.editMode",
+        "$.root.props.cellSelection",
+        "$.root.props.columns[0].aggregate"
+      ]
+    }
+  },
+  {
+    "id": "reject-grid-noisy-actions",
+    "prompt": "Report export progress and every range change of a drag as actions.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "customer"
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-export-progress": "export-progress",
+          "ae-grid-range-change": "range-changed"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-event"],
+      "issuePaths": [
+        "$.root.actions.ae-grid-export-progress",
+        "$.root.actions.ae-grid-range-change"
+      ]
     }
   }
 ]

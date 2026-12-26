@@ -1,3 +1,4 @@
+import { isSafePattern } from './pattern-screen.js';
 import type { AgentUiSchemaType, AgentUiValidationIssue, AgentUiValueSchema } from './types.js';
 
 /** Issues reported for one property value; checking stops there. */
@@ -6,6 +7,26 @@ const MAX_ISSUES_PER_VALUE = 20;
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SIMPLE_KEY = /^[A-Za-z_$][\w$]*$/;
 const MAX_KEY_IN_PATH = 40;
+/** A decimal number as text, in the form `<ae-grid>` reads number filter operands. */
+const NUMERIC_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const MAX_NAME_ISSUES = 20;
+
+interface NamedPlace {
+  kind: string;
+  name: string;
+  path: string;
+}
+
+/** Ids a component's properties declare (`x-defines`) and the places that refer to them (`x-ref`). */
+export interface NameRegistry {
+  defined: Map<string, Set<string>>;
+  duplicates: NamedPlace[];
+  references: NamedPlace[];
+}
+
+export function createNameRegistry(): NameRegistry {
+  return { defined: new Map(), duplicates: [], references: [] };
+}
 
 type Kind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object' | 'other';
 
@@ -22,6 +43,7 @@ interface Run {
   budgets: ValueBudget[];
   /** The budget that ran out; nothing inside it is visited any more. */
   spent: ValueBudget | undefined;
+  names: NameRegistry | undefined;
 }
 
 /** JSON kinds only: functions, symbols, class instances, DOM nodes and non-finite numbers are `other`. */
@@ -142,6 +164,25 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
       'unsafe-key',
       'A field name must not contain __proto__, constructor or prototype.',
     );
+  } else if (schema['x-numeric'] && !NUMERIC_TEXT.test(value)) {
+    report(run, path, 'invalid-property', 'Text must be a decimal number such as "12.5".');
+  } else if (schema['x-safePattern'] && !isSafePattern(value)) {
+    report(
+      run,
+      path,
+      'unsafe-pattern',
+      'Pattern must be a valid regular expression without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than three open-ended repetitions.',
+    );
+  } else if (run.names) {
+    const defines = schema['x-defines'];
+    if (defines !== undefined) {
+      const known = run.names.defined.get(defines) ?? new Set<string>();
+      run.names.defined.set(defines, known);
+      if (known.has(value)) run.names.duplicates.push({ kind: defines, name: value, path });
+      known.add(value);
+    }
+    const ref = schema['x-ref'];
+    if (ref !== undefined) run.names.references.push({ kind: ref, name: value, path });
   }
 }
 
@@ -155,6 +196,8 @@ function checkNumber(value: number, schema: AgentUiValueSchema, path: string, ru
           ? `at least ${minimum}`
           : `at most ${maximum}`;
     report(run, path, 'limit-exceeded', `Number must be ${range}.`);
+  } else if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) {
+    report(run, path, 'limit-exceeded', `Number must be greater than ${schema.exclusiveMinimum}.`);
   }
 }
 
@@ -200,6 +243,7 @@ function checkObject(
   const properties = schema.properties ?? {};
   const additional = schema.additionalProperties ?? false;
   const maxKeyLength = schema.propertyNames?.maxLength;
+  const keyRef = schema.propertyNames?.['x-ref'];
   for (const key of keys) {
     if (stopped(run)) return;
     const keyPath = childPath(path, key);
@@ -212,6 +256,8 @@ function checkObject(
     } else if (maxKeyLength !== undefined && key.length > maxKeyLength) {
       report(run, keyPath, 'limit-exceeded', `Keys must be at most ${maxKeyLength} characters.`);
     } else if (additional !== true) {
+      if (keyRef !== undefined)
+        run.names?.references.push({ kind: keyRef, name: key, path: keyPath });
       check(value[key], additional, keyPath, run);
     }
   }
@@ -281,11 +327,42 @@ export function checkValueAgainstSchema(
   schema: AgentUiValueSchema,
   path: string,
   issues: AgentUiValidationIssue[],
+  names?: NameRegistry,
 ): void {
   check(value, schema, path, {
     issues,
     issueLimit: issues.length + MAX_ISSUES_PER_VALUE,
     budgets: [],
     spent: undefined,
+    names,
   });
+}
+
+/**
+ * Reports ids declared twice and references to ids that nothing declares. A kind of id is only
+ * checked when the component's properties declared at least one, so a document that leaves the
+ * declaring property (a grid's `columns`) to the host is not second-guessed.
+ */
+export function checkNames(names: NameRegistry, issues: AgentUiValidationIssue[]): void {
+  const limit = issues.length + MAX_NAME_ISSUES;
+  const shown = (name: string) => JSON.stringify(name.slice(0, MAX_KEY_IN_PATH));
+  for (const { kind, name, path } of names.duplicates) {
+    if (issues.length >= limit) return;
+    issues.push({
+      path,
+      code: 'duplicate-id',
+      message: `The ${kind} id ${shown(name)} is used more than once.`,
+    });
+  }
+  for (const { kind, name, path } of names.references) {
+    if (issues.length >= limit) return;
+    const known = names.defined.get(kind);
+    if (known && !known.has(name)) {
+      issues.push({
+        path,
+        code: 'unknown-reference',
+        message: `No ${kind} has the id ${shown(name)}.`,
+      });
+    }
+  }
 }

@@ -1247,7 +1247,7 @@
       "package": "@aetherui-kit/grid",
       "className": "AeGrid",
       "module": "src/ae-grid.ts",
-      "description": "A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of\nmillions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard\nmodel keeps working. Columns, formats, filters, sort and the whole view are plain JSON.\n\nKeyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,\nHome/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header\nrow; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a\nheader resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in\nthe DOM while scrolled out of view, so focus is never lost to the document.",
+      "description": "A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of\nmillions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard\nmodel keeps working. Columns, formats, filters, sort and the whole view are plain JSON.\n\nKeyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,\nHome/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header\nrow; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a\nheader resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in\nthe DOM while scrolled out of view, so focus is never lost to the document. Shift with the\nnavigation keys extends a cell range from the active cell, which keeps focus; plain navigation\nclears it; Ctrl/⌘+C copies the range and Ctrl/⌘+V pastes into it (as an `ae-grid-paste` event).\n\nColumn menus: Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header opens the column menu\n(sort, pin, hide, auto-size, filter, choose columns); F2 on a header moves into its filter;\nCtrl+Shift+ArrowLeft/ArrowRight on a header moves the column. Escape closes a popup and returns\nfocus to the header cell.\n\nEditing (columns with `editable: true`): Enter, F2, a printable key, Backspace or a double\nclick opens one editor inside the active cell; Enter commits and moves down, Tab / Shift+Tab\ncommit and edit the next / previous editable cell, Escape cancels, leaving the editor commits.\nCtrl+Z and Ctrl+Y undo and redo writes the grid made.",
       "properties": [
         {
           "default": null,
@@ -1262,11 +1262,55 @@
           }
         },
         {
+          "name": "cellSelection",
+          "attribute": "cell-selection",
+          "type": "'range'|'none'",
+          "default": null,
+          "description": "Cell range selection with Shift+arrows, Shift+click and dragging (default `range`)",
+          "schema": {
+            "enum": [
+              "range",
+              "none"
+            ]
+          }
+        },
+        {
           "name": "checkboxSelection",
           "attribute": "checkbox-selection",
           "type": "boolean",
           "default": null,
           "description": "Show a checkbox column; rows are then selected only through it"
+        },
+        {
+          "name": "clipboardOptions",
+          "attribute": null,
+          "type": "AeGridCopyOptions",
+          "default": null,
+          "description": "How Ctrl/⌘+C and `copy()` write cells (raw values, headers, HTML, formula guard)",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "values": {
+                "enum": [
+                  "formatted",
+                  "raw"
+                ]
+              },
+              "headers": {
+                "type": "boolean"
+              },
+              "html": {
+                "type": "boolean"
+              },
+              "guardFormulas": {
+                "const": true
+              },
+              "groupRows": {
+                "type": "boolean"
+              }
+            }
+          }
         },
         {
           "name": "columns",
@@ -1277,6 +1321,7 @@
           "schema": {
             "type": "array",
             "maxItems": 200,
+            "x-maxValues": 20000,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -1288,7 +1333,8 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
-                  "x-keyPath": true
+                  "x-keyPath": true,
+                  "x-defines": "column"
                 },
                 "field": {
                   "type": "string",
@@ -1504,6 +1550,104 @@
                     "locale",
                     "binary"
                   ]
+                },
+                "aggregate": {
+                  "enum": [
+                    "sum",
+                    "avg",
+                    "min",
+                    "max",
+                    "count",
+                    "countDistinct",
+                    "first",
+                    "last"
+                  ]
+                },
+                "editable": {
+                  "type": "boolean"
+                },
+                "editor": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "text",
+                        "number",
+                        "date",
+                        "boolean",
+                        "select"
+                      ]
+                    },
+                    "options": {
+                      "type": "array",
+                      "maxItems": 200,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "value"
+                        ],
+                        "properties": {
+                          "value": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ],
+                            "maxLength": 200
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    "min": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 64
+                    },
+                    "max": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 64
+                    },
+                    "step": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "maxLength": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "pattern": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "x-safePattern": true
+                    },
+                    "patternMessage": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "readOnlyField": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-keyPath": true
                 }
               }
             }
@@ -1572,6 +1716,26 @@
           }
         },
         {
+          "name": "editMode",
+          "attribute": "edit-mode",
+          "type": "'request'|'apply'",
+          "default": null,
+          "description": "`request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`",
+          "schema": {
+            "enum": [
+              "request",
+              "apply"
+            ]
+          }
+        },
+        {
+          "name": "filterRow",
+          "attribute": "filter-row",
+          "type": "boolean",
+          "default": "false",
+          "description": "Show a compact filter input under every column header"
+        },
+        {
           "name": "filters",
           "attribute": null,
           "type": "Record<string, AeGridFilter>",
@@ -1581,7 +1745,8 @@
             "type": "object",
             "maxProperties": 200,
             "propertyNames": {
-              "maxLength": 200
+              "maxLength": 200,
+              "x-ref": "column"
             },
             "additionalProperties": {
               "oneOf": [
@@ -1642,10 +1807,22 @@
                       ]
                     },
                     "value": {
-                      "type": "number"
+                      "type": [
+                        "number",
+                        "string"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "x-numeric": true
                     },
                     "valueTo": {
-                      "type": "number"
+                      "type": [
+                        "number",
+                        "string"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "x-numeric": true
                     }
                   }
                 },
@@ -1721,6 +1898,58 @@
           }
         },
         {
+          "name": "grandTotal",
+          "attribute": "grand-total",
+          "type": "boolean",
+          "default": null,
+          "description": "Show a last row with the aggregates of all rows"
+        },
+        {
+          "name": "group",
+          "attribute": null,
+          "type": "AeGridGroupItem[]",
+          "default": null,
+          "description": "Group levels, outermost first; rows are shown under expandable group rows",
+          "schema": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                },
+                "orderBy": {
+                  "enum": [
+                    "key",
+                    "count",
+                    "aggregate"
+                  ]
+                },
+                "orderColumn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                },
+                "direction": {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "headerHeight",
           "attribute": "header-height",
           "type": "number",
@@ -1759,6 +1988,62 @@
           "schema": {
             "type": "string",
             "maxLength": 1000
+          }
+        },
+        {
+          "name": "ranges",
+          "attribute": null,
+          "type": "AeGridRange[]",
+          "default": null,
+          "description": "Selected cell ranges as JSON: view row indices and column ids",
+          "schema": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "startRow",
+                "startColumn"
+              ],
+              "properties": {
+                "startRow": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "endRow": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "startColumn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                },
+                "endColumn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-ref": "column"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "readOnlyField",
+          "attribute": "read-only-field",
+          "type": "string",
+          "default": null,
+          "description": "Field holding a boolean per row; rows where it is `true` cannot be edited",
+          "schema": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 200,
+            "x-keyPath": true
           }
         },
         {
@@ -1831,7 +2116,8 @@
                 "column": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-ref": "column"
                 },
                 "direction": {
                   "enum": [
@@ -1845,6 +2131,31 @@
                     "last"
                   ]
                 }
+              }
+            }
+          }
+        },
+        {
+          "name": "tree",
+          "attribute": null,
+          "type": "AeGridTree",
+          "default": null,
+          "description": "Tree data: `{ parentField }` names the field with each row's parent id",
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "parentField"
+            ],
+            "properties": {
+              "parentField": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-keyPath": true
               }
             }
           }
@@ -1873,7 +2184,8 @@
                     "column": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 200
+                      "maxLength": 200,
+                      "x-ref": "column"
                     },
                     "direction": {
                       "enum": [
@@ -1894,7 +2206,8 @@
                 "type": "object",
                 "maxProperties": 200,
                 "propertyNames": {
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-ref": "column"
                 },
                 "additionalProperties": {
                   "oneOf": [
@@ -1955,10 +2268,22 @@
                           ]
                         },
                         "value": {
-                          "type": "number"
+                          "type": [
+                            "number",
+                            "string"
+                          ],
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "x-numeric": true
                         },
                         "valueTo": {
-                          "type": "number"
+                          "type": [
+                            "number",
+                            "string"
+                          ],
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "x-numeric": true
                         }
                       }
                     },
@@ -2042,14 +2367,16 @@
                 "items": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-ref": "column"
                 }
               },
               "columnWidths": {
                 "type": "object",
                 "maxProperties": 200,
                 "propertyNames": {
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-ref": "column"
                 },
                 "additionalProperties": {
                   "type": "number",
@@ -2067,7 +2394,8 @@
                     "items": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 200
+                      "maxLength": 200,
+                      "x-ref": "column"
                     }
                   },
                   "right": {
@@ -2076,7 +2404,8 @@
                     "items": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 200
+                      "maxLength": 200,
+                      "x-ref": "column"
                     }
                   }
                 }
@@ -2087,7 +2416,8 @@
                 "items": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "x-ref": "column"
                 }
               },
               "selection": {
@@ -2100,6 +2430,113 @@
                   ],
                   "maxLength": 200
                 }
+              },
+              "ranges": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "startRow",
+                    "startColumn"
+                  ],
+                  "properties": {
+                    "startRow": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000
+                    },
+                    "endRow": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000
+                    },
+                    "startColumn": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
+                    "endColumn": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    }
+                  }
+                }
+              },
+              "group": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "column"
+                  ],
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
+                    "orderBy": {
+                      "enum": [
+                        "key",
+                        "count",
+                        "aggregate"
+                      ]
+                    },
+                    "orderColumn": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-ref": "column"
+                    },
+                    "direction": {
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ]
+                    }
+                  }
+                }
+              },
+              "expansion": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "enum": [
+                      "collapsed",
+                      "expanded"
+                    ]
+                  },
+                  "toggled": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      }
+                    }
+                  }
+                }
+              },
+              "grandTotal": {
+                "type": "boolean"
               }
             }
           }
@@ -2112,9 +2549,24 @@
           "description": "A body cell was clicked"
         },
         {
+          "name": "ae-grid-cell-edit",
+          "type": "CustomEvent<AeGridCellEditEventDetail>",
+          "description": "A cell value is about to change (editor commit, Delete, undo, redo); cancelable"
+        },
+        {
           "name": "ae-grid-cell-focus",
           "type": "CustomEvent<AeGridCellFocusEventDetail>",
           "description": "The active cell changed"
+        },
+        {
+          "name": "ae-grid-column-move",
+          "type": "CustomEvent<AeGridColumnMoveEventDetail>",
+          "description": "A column moved in the column order"
+        },
+        {
+          "name": "ae-grid-column-pin",
+          "type": "CustomEvent<AeGridColumnPinEventDetail>",
+          "description": "A column was pinned or unpinned"
         },
         {
           "name": "ae-grid-column-resize",
@@ -2122,9 +2574,51 @@
           "description": "A column was resized"
         },
         {
+          "name": "ae-grid-column-visibility",
+          "type": "CustomEvent<AeGridColumnVisibilityEventDetail>",
+          "description": "A column was shown or hidden"
+        },
+        {
+          "name": "ae-grid-copy",
+          "type": "CustomEvent<AeGridCopyEventDetail>",
+          "description": "Cells were copied, or the browser refused the clipboard"
+        },
+        {
+          "name": "ae-grid-expand",
+          "type": "CustomEvent<AeGridExpandEventDetail>",
+          "description": "A group, or all groups, were expanded or collapsed"
+        },
+        {
+          "name": "ae-grid-export",
+          "type": "CustomEvent<AeGridExportEventDetail>",
+          "description": "An export finished"
+        },
+        {
+          "name": "ae-grid-export-progress",
+          "type": "CustomEvent<AeGridExportProgressEventDetail>",
+          "description": "Progress of a long export or copy",
+          "action": false
+        },
+        {
           "name": "ae-grid-filter",
           "type": "CustomEvent<AeGridFilterEventDetail>",
           "description": "Filters or the quick filter changed and were applied"
+        },
+        {
+          "name": "ae-grid-group",
+          "type": "CustomEvent<AeGridGroupEventDetail>",
+          "description": "The group levels changed and were applied"
+        },
+        {
+          "name": "ae-grid-paste",
+          "type": "CustomEvent<AeGridPasteEventDetail>",
+          "description": "Text was pasted; `detail.changes` lists the cells to change. Cancelable. With `editMode=\"apply\"` the grid then writes them as one undo step; otherwise it does not change data"
+        },
+        {
+          "name": "ae-grid-range-change",
+          "type": "CustomEvent<AeGridRangeChangeEventDetail>",
+          "description": "The cell ranges, or the number of cells in them, changed",
+          "action": false
         },
         {
           "name": "ae-grid-render",
@@ -2176,8 +2670,84 @@
           "description": "Row and select-all checkboxes"
         },
         {
+          "name": "chooser-popup",
+          "description": "The column chooser popup"
+        },
+        {
+          "name": "column-chooser",
+          "description": "Content of the column chooser popup"
+        },
+        {
+          "name": "drag-ghost",
+          "description": "Label that follows the pointer while a header is dragged"
+        },
+        {
+          "name": "drop-indicator",
+          "description": "Line that shows where a dragged column will be placed"
+        },
+        {
+          "name": "editor",
+          "description": "The cell editor, inside the cell being edited"
+        },
+        {
+          "name": "editor-input",
+          "description": "The control of the editor (`input` or `select`)"
+        },
+        {
+          "name": "editor-message",
+          "description": "Validation message of the editor"
+        },
+        {
           "name": "empty",
           "description": "Empty-state overlay"
+        },
+        {
+          "name": "filter-cell",
+          "description": "Area under a header label that holds the floating filter (`filterRow`)"
+        },
+        {
+          "name": "filter-indicator",
+          "description": "Mark in the header of a filtered column"
+        },
+        {
+          "name": "filter-input",
+          "description": "Input or select of a floating filter"
+        },
+        {
+          "name": "filter-panel",
+          "description": "Content of the filter popup"
+        },
+        {
+          "name": "filter-popup",
+          "description": "The filter panel popup"
+        },
+        {
+          "name": "filter-summary",
+          "description": "Button shown in place of a floating filter input for filters it cannot edit"
+        },
+        {
+          "name": "group-count",
+          "description": "Number of rows of a group or of the total"
+        },
+        {
+          "name": "group-label",
+          "description": "Column header and key of a group, or \"Total\""
+        },
+        {
+          "name": "group-lead",
+          "description": "Toggle, label and count of a group or total row"
+        },
+        {
+          "name": "group-row",
+          "description": "A group row (also has `row`)"
+        },
+        {
+          "name": "group-toggle",
+          "description": "Expand/collapse chevron of a group row"
+        },
+        {
+          "name": "group-value",
+          "description": "An aggregate on a group or total row, under its column"
         },
         {
           "name": "header",
@@ -2192,12 +2762,60 @@
           "description": "Text of a column header"
         },
         {
+          "name": "header-menu-button",
+          "description": "Button in a header that opens the column menu"
+        },
+        {
           "name": "header-row",
           "description": "The header row"
         },
         {
+          "name": "list",
+          "description": "Scrolling list of checkable options (set filter values, columns)"
+        },
+        {
+          "name": "list-option",
+          "description": "One option of such a list"
+        },
+        {
           "name": "loading",
           "description": "Loading overlay"
+        },
+        {
+          "name": "menu",
+          "description": "The column menu popup"
+        },
+        {
+          "name": "menu-item",
+          "description": "An item of the column menu"
+        },
+        {
+          "name": "menu-separator",
+          "description": "Separator between groups of menu items"
+        },
+        {
+          "name": "popup",
+          "description": "Any popup: column menu, filter panel, column chooser"
+        },
+        {
+          "name": "popup-button",
+          "description": "Buttons inside popups"
+        },
+        {
+          "name": "popup-input",
+          "description": "Inputs and selects inside popups"
+        },
+        {
+          "name": "popup-note",
+          "description": "Explanatory text inside popups"
+        },
+        {
+          "name": "popup-title",
+          "description": "Title of the filter panel and the column chooser"
+        },
+        {
+          "name": "range",
+          "description": "Rectangle drawn over a selected cell range"
         },
         {
           "name": "resize-handle",
@@ -2210,6 +2828,10 @@
         {
           "name": "sort-indicator",
           "description": "Sort arrow and, for multi-sort, the key's position"
+        },
+        {
+          "name": "total-row",
+          "description": "The grand-total row (also has `row`)"
         },
         {
           "name": "viewport",
@@ -2250,8 +2872,40 @@
           "description": "Checkbox mark color"
         },
         {
+          "name": "--ae-grid-drop-indicator-color",
+          "description": "Color of the column drop indicator"
+        },
+        {
+          "name": "--ae-grid-editor-bg",
+          "description": "Editor background"
+        },
+        {
+          "name": "--ae-grid-editor-border-color",
+          "description": "Editor outline"
+        },
+        {
+          "name": "--ae-grid-editor-fg",
+          "description": "Editor text color"
+        },
+        {
+          "name": "--ae-grid-editor-invalid-color",
+          "description": "Editor outline and message color for an invalid value"
+        },
+        {
+          "name": "--ae-grid-editor-message-bg",
+          "description": "Background of the validation message"
+        },
+        {
+          "name": "--ae-grid-editor-message-fg",
+          "description": "Text color of the validation message"
+        },
+        {
           "name": "--ae-grid-fg",
           "description": "Text color"
+        },
+        {
+          "name": "--ae-grid-filter-indicator-color",
+          "description": "Color of the filter mark in a header"
         },
         {
           "name": "--ae-grid-focus-ring-color",
@@ -2264,6 +2918,26 @@
         {
           "name": "--ae-grid-font-size",
           "description": "Font size"
+        },
+        {
+          "name": "--ae-grid-group-count-fg",
+          "description": "Color of the row count on group rows"
+        },
+        {
+          "name": "--ae-grid-group-font-weight",
+          "description": "Font weight of group and total rows"
+        },
+        {
+          "name": "--ae-grid-group-indent",
+          "description": "Indentation per group level"
+        },
+        {
+          "name": "--ae-grid-group-row-bg",
+          "description": "Background of group rows"
+        },
+        {
+          "name": "--ae-grid-group-row-fg",
+          "description": "Text color of group rows"
         },
         {
           "name": "--ae-grid-header-bg",
@@ -2282,12 +2956,28 @@
           "description": "Header font weight"
         },
         {
+          "name": "--ae-grid-header-menu-button-color",
+          "description": "Color of the header menu button"
+        },
+        {
           "name": "--ae-grid-height",
           "description": "Height of the grid when the host has none (default 24rem)"
         },
         {
+          "name": "--ae-grid-input-bg",
+          "description": "Background of filter inputs"
+        },
+        {
+          "name": "--ae-grid-input-border-color",
+          "description": "Border of filter inputs"
+        },
+        {
           "name": "--ae-grid-loading-bg",
           "description": "Backdrop of the loading state"
+        },
+        {
+          "name": "--ae-grid-menu-item-active-bg",
+          "description": "Background of the focused menu item or list option"
         },
         {
           "name": "--ae-grid-overlay-fg",
@@ -2298,8 +2988,40 @@
           "description": "Border at the edge of pinned columns"
         },
         {
+          "name": "--ae-grid-popup-bg",
+          "description": "Background of menus and panels"
+        },
+        {
+          "name": "--ae-grid-popup-border-color",
+          "description": "Border of menus and panels"
+        },
+        {
+          "name": "--ae-grid-popup-fg",
+          "description": "Text color of menus and panels"
+        },
+        {
+          "name": "--ae-grid-popup-radius",
+          "description": "Corner radius of menus and panels"
+        },
+        {
+          "name": "--ae-grid-popup-shadow",
+          "description": "Shadow of menus and panels"
+        },
+        {
           "name": "--ae-grid-radius",
           "description": "Outer corner radius"
+        },
+        {
+          "name": "--ae-grid-range-bg",
+          "description": "Fill of a selected cell range"
+        },
+        {
+          "name": "--ae-grid-range-border-color",
+          "description": "Border of a selected cell range"
+        },
+        {
+          "name": "--ae-grid-range-border-width",
+          "description": "Border width of a selected cell range (default 1px)"
         },
         {
           "name": "--ae-grid-resize-handle-color",
@@ -2328,11 +3050,20 @@
         {
           "name": "--ae-grid-sort-indicator-color",
           "description": "Sort indicator color"
+        },
+        {
+          "name": "--ae-grid-total-row-bg",
+          "description": "Background of the grand-total row"
         }
       ],
       "agent": {
         "register": "import '@aetherui-kit/grid/define'",
         "eventDetail": "bounded-json",
+        "defaults": {
+          "clipboardOptions": {
+            "guardFormulas": true
+          }
+        },
         "limits": {
           "maxColumns": 200,
           "maxInlineRows": 5000,
@@ -2345,20 +3076,38 @@
           "minColumnWidth": 24,
           "maxColumnWidth": 4000,
           "minRowHeight": 16,
-          "maxRowHeight": 400
+          "maxRowHeight": 400,
+          "maxNumberTextLength": 64,
+          "maxGroupLevels": 8,
+          "maxToggledGroups": 1000,
+          "maxGroupKeyLength": 500,
+          "maxRanges": 64,
+          "maxRangeRow": 1000000,
+          "maxEditorOptions": 200,
+          "maxColumnValues": 20000,
+          "maxEditorTextLength": 10000,
+          "maxPatternLength": 256
         },
         "notes": [
           "Register the element in the host page with `import \"@aetherui-kit/grid/define\"`; `@aetherui-kit/agent` does not load it.",
           "Always set `ariaLabel`: a grid needs an accessible name.",
-          "Every column needs a unique `id`. `field` (default: the id) names the key read from each row. Sort, filters and view refer to columns by id; ids that no column has are ignored.",
+          "Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).",
           "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
           "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
           "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
-          "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters; there are no regular expressions.",
-          "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype`.",
+          "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date` and `set`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
+          "A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`\"1234567890123456789\"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows.",
+          "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) that contain them.",
           "Formatting is data: `format: { kind: \"currency\", currency: \"USD\" }`, `{ kind: \"number\" }`, `{ kind: \"percent\" }`, `{ kind: \"date\" }` or `{ kind: \"boolean\" }`.",
-          "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden). Set either `view` or the separate `sort`, `filters` and `quickFilter` properties.",
-          "Event details delivered to actions are reduced to bounded JSON. `ae-grid-render` fires while scrolling and cannot be mapped to an action."
+          "Grouping: `group: [{ column }]` (at most 8 levels) groups rows by the column's values; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown in its cell of every group row, and `grandTotal: true` adds a total row. `sum` and `avg` need a number or boolean column. Groups start collapsed; `view.expansion: { default: \"expanded\" }` opens them, and `toggled` lists at most 1,000 key paths that differ from the default.",
+          "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent. It needs `rowId`; while it is set, `group`, aggregates and `grandTotal` are not applied.",
+          "Cell ranges: `cellSelection: \"range\"` lets the user select rectangles of cells and copy them. `ranges` (at most 64) preselects `{ startRow, endRow?, startColumn, endColumn? }` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: `clipboardOptions.guardFormulas` is on for agent documents and cannot be set to false.",
+          "Editing: `editable: true` on a column lets the user edit its cells; `editor` describes the control (`kind`: `text`, `number`, `date`, `boolean`, `select` with at most 200 `options`; `min`, `max`, `step`, `maxLength` up to 10,000, `required`, `pattern`, `patternMessage`). `readOnlyField` names a boolean field that locks a row.",
+          "With `editMode: \"request\"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: \"apply\"` is allowed: the grid then writes accepted edits into the document's own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.",
+          "`editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it does not compile or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than three open-ended repetitions (`+`, `*`, `{2,}`). Example: `[A-Z]{2}-[0-9]{4}`.",
+          "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties.",
+          "Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.",
+          "`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions."
         ],
         "example": {
           "version": "1",

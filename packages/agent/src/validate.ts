@@ -7,7 +7,7 @@ import type {
   AgentUiValidationIssue,
   AgentUiValidationResult,
 } from './types.js';
-import { checkValueAgainstSchema } from './value-schema.js';
+import { checkNames, checkValueAgainstSchema, createNameRegistry } from './value-schema.js';
 
 const DEFAULT_MAX_DEPTH = 12;
 const DEFAULT_MAX_NODES = 100;
@@ -247,6 +247,8 @@ export function validateAgentUi(
         const properties = new Map(
           contract.properties.map((property) => [property.name, property] as const),
         );
+        const names = createNameRegistry();
+        const issuesBeforeProps = issues.length;
         for (const [name, value] of Object.entries(candidate.props)) {
           const propertyPath = `${path}.props.${name}`;
           const property = properties.get(name);
@@ -259,7 +261,7 @@ export function validateAgentUi(
           } else if (property.schema) {
             // The schema walk proves the value is bounded JSON, so no separate inspection.
             const before = issues.length;
-            checkValueAgainstSchema(value, property.schema, propertyPath, issues);
+            checkValueAgainstSchema(value, property.schema, propertyPath, issues, names);
             if (issues.length > before) continue;
           } else {
             const jsonInspection = inspectJsonValue(value, maxPropertyDepth);
@@ -296,6 +298,8 @@ export function validateAgentUi(
             });
           }
         }
+        // Ids are compared across properties once each property is well-formed on its own.
+        if (issues.length === issuesBeforeProps) checkNames(names, issues);
       }
     }
 

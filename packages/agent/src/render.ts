@@ -13,6 +13,17 @@ import { AgentUiValidationError } from './types.js';
 
 export const AGENT_UI_ACTION_EVENT = 'aetherui-agent-action';
 
+const contracts = new Map(
+  (componentCatalog as readonly AgentUiComponentContract[]).map((component) => [
+    component.tagName,
+    component,
+  ]),
+);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** `tag event` pairs whose detail is reduced to bounded JSON before it reaches an action. */
 const boundedDetailEvents = new Set(
   (componentCatalog as readonly AgentUiComponentContract[]).flatMap((component) =>
@@ -36,7 +47,16 @@ export function renderAgentUi(
     if (node.id) element.id = node.id;
     if (node.slot) element.slot = node.slot;
 
-    for (const [name, value] of Object.entries(node.props ?? {})) {
+    const props: Record<string, unknown> = { ...node.props };
+    // Contract defaults apply where the document is silent; its keys win inside an object.
+    for (const [name, fallback] of Object.entries(contracts.get(node.component)?.defaults ?? {})) {
+      const given = props[name];
+      if (given === undefined) props[name] = fallback;
+      else if (isPlainObject(fallback) && isPlainObject(given)) {
+        props[name] = { ...fallback, ...given };
+      }
+    }
+    for (const [name, value] of Object.entries(props)) {
       (element as unknown as Record<string, unknown>)[name] = value;
     }
 
@@ -44,13 +64,15 @@ export function renderAgentUi(
       const bounded = boundedDetailEvents.has(`${node.component} ${eventName}`);
       const listener = (event: Event): void => {
         if (event.composedPath()[0] !== element) return;
-        const detail = event instanceof CustomEvent ? event.detail : undefined;
+        const raw = event instanceof CustomEvent ? event.detail : undefined;
+        const copy = bounded ? boundedEventDetail(raw) : undefined;
         const action: AgentUiAction = {
           actionId,
           componentId: node.id,
           component: node.component,
           eventName,
-          detail: bounded ? boundedEventDetail(detail) : detail,
+          detail: copy ? copy.detail : raw,
+          ...(copy?.truncated ? { detailTruncated: true as const } : {}),
         };
         options.onAction?.(action);
         container.dispatchEvent(

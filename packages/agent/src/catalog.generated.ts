@@ -503,9 +503,49 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "cellSelection",
+        "attribute": "cell-selection",
+        "type": "'range'|'none'",
+        "schema": {
+          "enum": [
+            "range",
+            "none"
+          ]
+        }
+      },
+      {
         "name": "checkboxSelection",
         "attribute": "checkbox-selection",
         "type": "boolean"
+      },
+      {
+        "name": "clipboardOptions",
+        "attribute": null,
+        "type": "AeGridCopyOptions",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "values": {
+              "enum": [
+                "formatted",
+                "raw"
+              ]
+            },
+            "headers": {
+              "type": "boolean"
+            },
+            "html": {
+              "type": "boolean"
+            },
+            "guardFormulas": {
+              "const": true
+            },
+            "groupRows": {
+              "type": "boolean"
+            }
+          }
+        }
       },
       {
         "name": "columns",
@@ -514,6 +554,7 @@ export const componentCatalog = [
         "schema": {
           "type": "array",
           "maxItems": 200,
+          "x-maxValues": 20000,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -525,7 +566,8 @@ export const componentCatalog = [
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-keyPath": true
+                "x-keyPath": true,
+                "x-defines": "column"
               },
               "field": {
                 "type": "string",
@@ -741,6 +783,104 @@ export const componentCatalog = [
                   "locale",
                   "binary"
                 ]
+              },
+              "aggregate": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count",
+                  "countDistinct",
+                  "first",
+                  "last"
+                ]
+              },
+              "editable": {
+                "type": "boolean"
+              },
+              "editor": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "text",
+                      "number",
+                      "date",
+                      "boolean",
+                      "select"
+                    ]
+                  },
+                  "options": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ],
+                          "maxLength": 200
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      }
+                    }
+                  },
+                  "min": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 64
+                  },
+                  "max": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 64
+                  },
+                  "step": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxLength": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-safePattern": true
+                  },
+                  "patternMessage": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "readOnlyField": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-keyPath": true
               }
             }
           }
@@ -807,6 +947,22 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "editMode",
+        "attribute": "edit-mode",
+        "type": "'request'|'apply'",
+        "schema": {
+          "enum": [
+            "request",
+            "apply"
+          ]
+        }
+      },
+      {
+        "name": "filterRow",
+        "attribute": "filter-row",
+        "type": "boolean"
+      },
+      {
         "name": "filters",
         "attribute": null,
         "type": "Record<string, AeGridFilter>",
@@ -814,7 +970,8 @@ export const componentCatalog = [
           "type": "object",
           "maxProperties": 200,
           "propertyNames": {
-            "maxLength": 200
+            "maxLength": 200,
+            "x-ref": "column"
           },
           "additionalProperties": {
             "oneOf": [
@@ -875,10 +1032,22 @@ export const componentCatalog = [
                     ]
                   },
                   "value": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-numeric": true
                   },
                   "valueTo": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-numeric": true
                   }
                 }
               },
@@ -954,6 +1123,54 @@ export const componentCatalog = [
         }
       },
       {
+        "name": "grandTotal",
+        "attribute": "grand-total",
+        "type": "boolean"
+      },
+      {
+        "name": "group",
+        "attribute": null,
+        "type": "AeGridGroupItem[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "column"
+            ],
+            "properties": {
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "orderBy": {
+                "enum": [
+                  "key",
+                  "count",
+                  "aggregate"
+                ]
+              },
+              "orderColumn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "direction": {
+                "enum": [
+                  "asc",
+                  "desc"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
         "name": "headerHeight",
         "attribute": "header-height",
         "type": "number",
@@ -984,6 +1201,58 @@ export const componentCatalog = [
         "schema": {
           "type": "string",
           "maxLength": 1000
+        }
+      },
+      {
+        "name": "ranges",
+        "attribute": null,
+        "type": "AeGridRange[]",
+        "schema": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "startRow",
+              "startColumn"
+            ],
+            "properties": {
+              "startRow": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "endRow": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "startColumn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "endColumn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "readOnlyField",
+        "attribute": "read-only-field",
+        "type": "string",
+        "schema": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "x-keyPath": true
         }
       },
       {
@@ -1046,7 +1315,8 @@ export const componentCatalog = [
               "column": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               },
               "direction": {
                 "enum": [
@@ -1060,6 +1330,29 @@ export const componentCatalog = [
                   "last"
                 ]
               }
+            }
+          }
+        }
+      },
+      {
+        "name": "tree",
+        "attribute": null,
+        "type": "AeGridTree",
+        "schema": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "parentField"
+          ],
+          "properties": {
+            "parentField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-keyPath": true
             }
           }
         }
@@ -1086,7 +1379,8 @@ export const componentCatalog = [
                   "column": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "x-ref": "column"
                   },
                   "direction": {
                     "enum": [
@@ -1107,7 +1401,8 @@ export const componentCatalog = [
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               },
               "additionalProperties": {
                 "oneOf": [
@@ -1168,10 +1463,22 @@ export const componentCatalog = [
                         ]
                       },
                       "value": {
-                        "type": "number"
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-numeric": true
                       },
                       "valueTo": {
-                        "type": "number"
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-numeric": true
                       }
                     }
                   },
@@ -1255,14 +1562,16 @@ export const componentCatalog = [
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               }
             },
             "columnWidths": {
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               },
               "additionalProperties": {
                 "type": "number",
@@ -1280,7 +1589,8 @@ export const componentCatalog = [
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "x-ref": "column"
                   }
                 },
                 "right": {
@@ -1289,7 +1599,8 @@ export const componentCatalog = [
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "x-ref": "column"
                   }
                 }
               }
@@ -1300,7 +1611,8 @@ export const componentCatalog = [
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               }
             },
             "selection": {
@@ -1313,6 +1625,113 @@ export const componentCatalog = [
                 ],
                 "maxLength": 200
               }
+            },
+            "ranges": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "startRow",
+                  "startColumn"
+                ],
+                "properties": {
+                  "startRow": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "endRow": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "startColumn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "endColumn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  }
+                }
+              }
+            },
+            "group": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "orderBy": {
+                    "enum": [
+                      "key",
+                      "count",
+                      "aggregate"
+                    ]
+                  },
+                  "orderColumn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "direction": {
+                    "enum": [
+                      "asc",
+                      "desc"
+                    ]
+                  }
+                }
+              }
+            },
+            "expansion": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "default": {
+                  "enum": [
+                    "collapsed",
+                    "expanded"
+                  ]
+                },
+                "toggled": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "maxLength": 500
+                    }
+                  }
+                }
+              }
+            },
+            "grandTotal": {
+              "type": "boolean"
             }
           }
         }
@@ -1325,8 +1744,23 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-cell-edit",
+        "type": "CustomEvent<AeGridCellEditEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-cell-focus",
         "type": "CustomEvent<AeGridCellFocusEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-column-move",
+        "type": "CustomEvent<AeGridColumnMoveEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-column-pin",
+        "type": "CustomEvent<AeGridColumnPinEventDetail>",
         "detail": "bounded-json"
       },
       {
@@ -1335,8 +1769,38 @@ export const componentCatalog = [
         "detail": "bounded-json"
       },
       {
+        "name": "ae-grid-column-visibility",
+        "type": "CustomEvent<AeGridColumnVisibilityEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-copy",
+        "type": "CustomEvent<AeGridCopyEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-expand",
+        "type": "CustomEvent<AeGridExpandEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-export",
+        "type": "CustomEvent<AeGridExportEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
         "name": "ae-grid-filter",
         "type": "CustomEvent<AeGridFilterEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-group",
+        "type": "CustomEvent<AeGridGroupEventDetail>",
+        "detail": "bounded-json"
+      },
+      {
+        "name": "ae-grid-paste",
+        "type": "CustomEvent<AeGridPasteEventDetail>",
         "detail": "bounded-json"
       },
       {
@@ -1354,7 +1818,12 @@ export const componentCatalog = [
         "type": "CustomEvent<AeGridViewChangeEventDetail>",
         "detail": "bounded-json"
       }
-    ]
+    ],
+    "defaults": {
+      "clipboardOptions": {
+        "guardFormulas": true
+      }
+    }
   },
   {
     "tagName": "ae-input",

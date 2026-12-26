@@ -299,7 +299,7 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       element.dispatchEvent(
         new CustomEvent('ae-grid-cell-click', {
           detail: {
-            columnId: 'x'.repeat(5000),
+            columnId: 'x'.repeat(20_000),
             node: document.body,
             run: () => 1,
             when: new Date(0),
@@ -310,17 +310,108 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       );
 
       const detail = actions[0].detail as Record<string, unknown>;
-      expect(detail.columnId).to.equal('x'.repeat(2000));
+      expect(detail.columnId).to.equal('x'.repeat(10_000));
+      expect(actions[0].detailTruncated).to.equal(true);
       expect(detail).to.not.have.any.keys('node', 'run', 'when');
       expect((detail.list as number[]).length).to.be.lessThan(5000);
       expect(JSON.stringify(detail)).to.not.contain('"i"');
       expect(JSON.stringify(detail).length).to.be.lessThan(50_000);
     });
 
-    it('does not offer the scroll-time render event as an action', () => {
-      expect(rejection(grid({}, { actions: { 'ae-grid-render': 'rendered' } }))).to.equal(
-        'unknown-event $.root.actions.ae-grid-render',
+    it('does not offer events that fire many times per gesture as actions', () => {
+      for (const name of ['ae-grid-render', 'ae-grid-export-progress', 'ae-grid-range-change']) {
+        expect(rejection(grid({}, { actions: { [name]: 'noisy' } }))).to.equal(
+          `unknown-event $.root.actions.${name}`,
+        );
+      }
+    });
+
+    it('offers every other grid event as an action', () => {
+      const names = [
+        'ae-grid-sort',
+        'ae-grid-filter',
+        'ae-grid-select',
+        'ae-grid-cell-focus',
+        'ae-grid-cell-click',
+        'ae-grid-column-resize',
+        'ae-grid-column-move',
+        'ae-grid-column-visibility',
+        'ae-grid-column-pin',
+        'ae-grid-view-change',
+        'ae-grid-group',
+        'ae-grid-expand',
+        'ae-grid-copy',
+        'ae-grid-paste',
+        'ae-grid-export',
+        'ae-grid-cell-edit',
+      ];
+      const actions = Object.fromEntries(names.map((name) => [name, `on-${name}`]));
+      expect(issuesOf(grid({ ariaLabel: 'Sales' }, { actions }))).to.deep.equal([]);
+    });
+
+    it('keeps the facts of a paste when its change list is cut', async () => {
+      const actions: AgentUiAction[] = [];
+      const { element } = await render(
+        grid({ ariaLabel: 'Sales', columns, data }, { actions: { 'ae-grid-paste': 'pasted' } }),
+        actions,
       );
+      const change = (index: number) => ({
+        rowId: index,
+        rowIndex: index,
+        columnId: 'region',
+        value: `v${index}`,
+        text: `v${index}`,
+      });
+      const range = { startRow: 0, endRow: 2999, startColumn: 'region', endColumn: 'region' };
+      // The grid's own key order: the long lists come first.
+      element.dispatchEvent(
+        new CustomEvent('ae-grid-paste', {
+          detail: {
+            changes: Array.from({ length: 3000 }, (_, index) => change(index)),
+            rejected: [{ rowIndex: 3, columnId: 'amount', text: 'n/a' }],
+            range,
+            truncated: false,
+            source: 'user',
+          },
+        }),
+      );
+
+      const [action] = actions;
+      const detail = action.detail as {
+        changes: unknown[];
+        rejected: unknown[];
+        range: unknown;
+        truncated: boolean;
+        source: string;
+      };
+      expect(action.detailTruncated).to.equal(true);
+      expect(detail.source).to.equal('user');
+      expect(detail.truncated).to.equal(false);
+      expect(detail.range).to.deep.equal(range);
+      // 5,000 values less the seven above: whole entries of five values each.
+      expect(detail.changes).to.have.length(998);
+      expect(detail.changes[997]).to.deep.equal(change(997));
+      expect(detail.rejected).to.deep.equal([]);
+    });
+
+    it('does not mark a small detail as truncated', async () => {
+      const actions: AgentUiAction[] = [];
+      const { element } = await render(
+        grid({ ariaLabel: 'Sales', columns, data }, { actions: { 'ae-grid-paste': 'pasted' } }),
+        actions,
+      );
+      const detail = {
+        changes: [{ rowId: 1001, rowIndex: 0, columnId: 'region', value: 'East', text: 'East' }],
+        rejected: [],
+        range: { startRow: 0, endRow: 0, startColumn: 'region', endColumn: 'region' },
+        truncated: false,
+        source: 'user',
+      };
+      element.dispatchEvent(new CustomEvent('ae-grid-paste', { detail }));
+
+      expect(actions[0]).to.not.have.property('detailTruncated');
+      expect(actions[0].detail).to.deep.equal(detail);
+      expect(actions[0].detail).to.not.equal(detail);
     });
 
     it('removes its listeners on dispose', async () => {
@@ -331,6 +422,410 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       element.dispatchEvent(new CustomEvent('ae-grid-cell-click', { detail: {} }));
       expect(actions).to.have.length(0);
       expect(surface.children).to.have.length(0);
+    });
+  });
+
+  describe('grouping, ranges and tree data', () => {
+    const groupedColumns = [
+      { id: 'order', header: 'Order', type: 'number' },
+      { id: 'region', header: 'Region' },
+      { id: 'rep', header: 'Sales rep', aggregate: 'countDistinct' },
+      {
+        id: 'amount',
+        header: 'Amount',
+        type: 'number',
+        aggregate: 'sum',
+        format: { kind: 'currency', currency: 'USD' },
+      },
+    ];
+    const groupRows = (element: HTMLElement) =>
+      bodyRows(element).filter((row) => row.part.contains('group-row'));
+    const label = (row: HTMLElement) =>
+      row.querySelector('[part="group-label"]')?.textContent?.trim();
+    const aggregate = (row: HTMLElement, columnId: string) =>
+      row.querySelector(`[part="group-value"][data-column-id="${columnId}"]`)?.textContent;
+
+    it('renders group rows with aggregates and a grand total', async () => {
+      const input = grid({
+        ariaLabel: 'Sales by region',
+        rowId: 'order',
+        columns: groupedColumns,
+        data,
+        group: [
+          { column: 'region', orderBy: 'aggregate', orderColumn: 'amount', direction: 'desc' },
+        ],
+        grandTotal: true,
+      });
+      expect(issuesOf(input)).to.deep.equal([]);
+      const { element } = await render(input);
+
+      expect(element.getAttribute('role')).to.equal('treegrid');
+      const groups = groupRows(element);
+      expect(groups.map(label)).to.deep.equal(['Region: North', 'Region: West', 'Region: South']);
+      expect(groups.map((row) => row.getAttribute('aria-expanded'))).to.deep.equal([
+        'false',
+        'false',
+        'false',
+      ]);
+      expect(aggregate(groups[0], 'amount')).to.contain('$53,950.00');
+      expect(aggregate(groups[0], 'rep')).to.contain('3');
+      const total = bodyRows(element).find((row) => row.part.contains('total-row')) as HTMLElement;
+      expect(aggregate(total, 'amount')).to.contain('$75,930.50');
+      // Three groups and the total; collapsed groups show no data rows.
+      expect(element.rowCount).to.equal(4);
+      await expect(element).to.be.accessible();
+    });
+
+    it('applies a view with groups, expansion and a preselected range', async () => {
+      const actions: AgentUiAction[] = [];
+      const input = grid(
+        {
+          ariaLabel: 'Sales by region',
+          rowId: 'order',
+          cellSelection: 'range',
+          columns: groupedColumns,
+          data,
+          view: {
+            group: [{ column: 'region' }],
+            expansion: { default: 'expanded', toggled: [['South']] },
+            grandTotal: true,
+            ranges: [{ startRow: 1, endRow: 2, startColumn: 'rep', endColumn: 'amount' }],
+          },
+        },
+        { actions: { 'ae-grid-expand': 'group-toggled', 'ae-grid-group': 'grouped' } },
+      );
+      expect(issuesOf(input)).to.deep.equal([]);
+      const { element } = await render(input, actions);
+
+      const groups = groupRows(element);
+      expect(groups.map(label)).to.deep.equal(['Region: North', 'Region: South', 'Region: West']);
+      expect(groups.map((row) => row.getAttribute('aria-expanded'))).to.deep.equal([
+        'true',
+        'false',
+        'true',
+      ]);
+      expect(element.view.grandTotal).to.equal(true);
+      expect(element.ranges).to.deep.equal([
+        { startRow: 1, endRow: 2, startColumn: 'rep', endColumn: 'amount' },
+      ]);
+
+      actions.length = 0;
+      shadow(element)
+        .querySelector('[part="group-toggle"]')
+        ?.dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }),
+        );
+      await element.whenIdle();
+      const [expand] = actions.filter((action) => action.actionId === 'group-toggled');
+      const detail = expand.detail as { path: unknown };
+      expect(detail).to.include({ expanded: false, source: 'user' });
+      expect(detail.path).to.deep.equal(['North']);
+    });
+
+    it('renders tree data from a parent field', async () => {
+      const input = grid({
+        ariaLabel: 'Teams',
+        rowId: 'id',
+        tree: { parentField: 'parent' },
+        columns: [{ id: 'name', header: 'Name' }],
+        data: [
+          { id: 1, parent: null, name: 'Sales' },
+          { id: 2, parent: 1, name: 'North' },
+          { id: 3, parent: 1, name: 'South' },
+        ],
+        view: { expansion: { default: 'expanded' } },
+      });
+      expect(issuesOf(input)).to.deep.equal([]);
+      const { element } = await render(input);
+
+      expect(element.getAttribute('role')).to.equal('treegrid');
+      expect(bodyRows(element).map((row) => row.getAttribute('aria-level'))).to.deep.equal([
+        '1',
+        '2',
+        '2',
+      ]);
+    });
+
+    it('guards copied text against spreadsheet formulas unless the host says otherwise', async () => {
+      const { element } = await render(grid({ ariaLabel: 'Sales', columns, data }));
+      expect(element.clipboardOptions).to.include({ guardFormulas: true, headers: false });
+
+      const second = await render(
+        grid({ ariaLabel: 'Sales', columns, data, clipboardOptions: { headers: true } }),
+      );
+      expect(second.element.clipboardOptions).to.include({ guardFormulas: true, headers: true });
+
+      expect(rejection(grid({ clipboardOptions: { guardFormulas: false } }))).to.equal(
+        'invalid-property $.root.props.clipboardOptions.guardFormulas',
+      );
+    });
+  });
+
+  describe('editing', () => {
+    const editableColumns = [
+      { id: 'order', header: 'Order', type: 'number' },
+      {
+        id: 'region',
+        header: 'Region',
+        editable: true,
+        editor: {
+          kind: 'select',
+          options: [{ value: 'North' }, { value: 'South' }, { value: 'West', label: 'West coast' }],
+        },
+      },
+      {
+        id: 'rep',
+        header: 'Sales rep',
+        editable: true,
+        editor: {
+          required: true,
+          maxLength: 40,
+          pattern: "[A-Za-z .'-]+",
+          patternMessage: 'Letters only',
+        },
+      },
+      {
+        id: 'amount',
+        header: 'Amount',
+        type: 'number',
+        editable: true,
+        editor: { kind: 'number', min: 0, max: 1_000_000, step: 0.5 },
+      },
+    ];
+    const rows = () => data.map((row) => ({ ...row, locked: row.order === 1005 }));
+    const editable = (props: Record<string, unknown> = {}) =>
+      grid(
+        {
+          ariaLabel: 'Sales',
+          rowId: 'order',
+          readOnlyField: 'locked',
+          columns: editableColumns,
+          data: rows(),
+          ...props,
+        },
+        { actions: { 'ae-grid-cell-edit': 'cell-edited', 'ae-grid-paste': 'cells-pasted' } },
+      );
+
+    async function commit(element: AeGrid, rowIndex: number, columnId: string, text: string) {
+      expect(element.startEditing(rowIndex, columnId)).to.equal(true);
+      await element.whenIdle();
+      const input = shadow(element).querySelector<HTMLInputElement | HTMLSelectElement>(
+        '[part="editor-input"]',
+      ) as HTMLInputElement;
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      const committed = element.stopEditing();
+      await element.whenIdle();
+      return committed;
+    }
+
+    it('reports a committed edit as an action and writes nothing by default', async () => {
+      const input = editable();
+      expect(issuesOf(input)).to.deep.equal([]);
+      const actions: AgentUiAction[] = [];
+      const { element } = await render(input, actions);
+      const before = JSON.stringify(input.root.props.data);
+
+      expect(await commit(element, 0, 'rep', 'Mary Jackson')).to.equal(true);
+
+      const edits = actions.filter((action) => action.actionId === 'cell-edited');
+      expect(edits).to.have.length(1);
+      expect(edits[0].detail).to.deep.equal({
+        rowId: 1001,
+        rowIndex: 0,
+        columnId: 'rep',
+        oldValue: 'Ada Lovelace',
+        newValue: 'Mary Jackson',
+        source: 'user',
+      });
+      expect(edits[0]).to.not.have.property('detailTruncated');
+      expect(() => structuredClone(edits[0])).to.not.throw();
+      expect(JSON.stringify(input.root.props.data)).to.equal(before);
+      expect(cellTexts(bodyRows(element)[0])[2]).to.equal('Ada Lovelace');
+    });
+
+    it('enforces the editor rules of the document before an edit is reported', async () => {
+      const actions: AgentUiAction[] = [];
+      const { element } = await render(editable(), actions);
+
+      expect(await commit(element, 0, 'rep', 'R2-D2')).to.equal(false);
+      expect(shadow(element).querySelector('[part="editor-message"]')?.textContent).to.contain(
+        'Letters only',
+      );
+      element.stopEditing(true);
+      // The row whose read-only field is true cannot be edited.
+      expect(element.startEditing(4, 'rep')).to.equal(false);
+      expect(actions.filter((action) => action.actionId === 'cell-edited')).to.have.length(0);
+    });
+
+    it('writes into the document data with editMode "apply"', async () => {
+      const input = editable({ editMode: 'apply' });
+      expect(issuesOf(input)).to.deep.equal([]);
+      const actions: AgentUiAction[] = [];
+      const { element } = await render(input, actions);
+
+      expect(await commit(element, 0, 'amount', '250.5')).to.equal(true);
+
+      const [edit] = actions.filter((action) => action.actionId === 'cell-edited');
+      expect(edit.detail).to.include({ rowId: 1001, columnId: 'amount', newValue: 250.5 });
+      expect((input.root.props.data as Array<{ amount: number }>)[0].amount).to.equal(250.5);
+      expect(Object.keys(Object.prototype)).to.deep.equal([]);
+    });
+
+    it('reports a paste as a bounded change list', async () => {
+      const actions: AgentUiAction[] = [];
+      const { element } = await render(editable({ cellSelection: 'range' }), actions);
+      element.ranges = [{ startRow: 0, startColumn: 'rep' }];
+      await element.whenIdle();
+
+      element.paste('Mary Jackson\t100\nDorothy Vaughan\tnot a number');
+      await element.whenIdle();
+
+      const [paste] = actions.filter((action) => action.actionId === 'cells-pasted');
+      const detail = paste.detail as {
+        changes: Array<Record<string, unknown>>;
+        rejected: Array<Record<string, unknown>>;
+        source: string;
+      };
+      expect(
+        detail.changes.map(({ rowId, columnId, value }) => [rowId, columnId, value]),
+      ).to.deep.equal([
+        [1001, 'rep', 'Mary Jackson'],
+        [1001, 'amount', 100],
+        [1002, 'rep', 'Dorothy Vaughan'],
+      ]);
+      expect(detail.rejected).to.have.length(1);
+      expect(detail.rejected[0]).to.include({ columnId: 'amount', text: 'not a number' });
+      expect(paste).to.not.have.property('detailTruncated');
+      // Nothing was written: the default edit mode only asks.
+      expect(cellTexts(bodyRows(element)[0])[2]).to.equal('Ada Lovelace');
+    });
+  });
+
+  describe('editor patterns', () => {
+    const withPattern = (pattern: string) =>
+      grid({ columns: [{ id: 'a', editable: true, editor: { pattern } }] });
+    const accepted = [
+      '[A-Z]{2}-[0-9]{4}',
+      '\\d{3}-\\d{4}',
+      '[A-Za-z]+',
+      '(?:ab|cd)e?',
+      '\\w+@\\w+\\.\\w+',
+      '\\p{L}{1,20}',
+      'a{2,5}?',
+      '[^\\]]*',
+      '(?:[a-z]\\d){3}',
+      'colou?r',
+      '\\u{1F600}',
+    ];
+    const refused = [
+      '(a+)+',
+      '(a+)+$',
+      '(a|ab)*',
+      '(a?){20}',
+      '(?:a*)*b',
+      '([a-z]+)*',
+      '(.*a){12}',
+      'a*a*a*a*',
+      '\\w+\\w+\\w+\\w+',
+      '(a)\\1',
+      '(?<n>a)\\k<n>',
+      '(?<year>\\d{4})',
+      '(?=a)a',
+      '(?!a)b',
+      '(?<=a)b',
+      '(?<!a)b',
+      '[a-',
+      '(a',
+      'a)',
+      '*a',
+      'a**',
+      '\\',
+      'a?'.repeat(21),
+      'a'.repeat(257),
+      '('.repeat(17) + 'a' + ')'.repeat(17),
+    ];
+
+    it('accepts ordinary patterns', () => {
+      for (const pattern of accepted) {
+        expect(rejection(withPattern(pattern)), pattern).to.equal('');
+      }
+    });
+
+    it('rejects patterns that do not compile or could take long to match', () => {
+      for (const pattern of refused) {
+        expect(rejection(withPattern(pattern)), pattern.slice(0, 40)).to.equal(
+          pattern.length > 256
+            ? 'limit-exceeded $.root.props.columns[0].editor.pattern'
+            : 'unsafe-pattern $.root.props.columns[0].editor.pattern',
+        );
+      }
+      expect(rejection(withPattern(''))).to.equal(
+        'invalid-property $.root.props.columns[0].editor.pattern',
+      );
+    });
+
+    it('accepts no pattern that the grid itself would ignore', async () => {
+      // The validator's screen is a copy of the grid's with more refusals. Every pattern here
+      // that the validator accepts must be one the grid keeps: it must not warn about it.
+      const corpus = [...accepted, ...refused.filter((pattern) => pattern.length <= 256)];
+      const parts = [
+        'a',
+        'a+',
+        'a*',
+        'a?',
+        '\\d{1,3}',
+        '(?:a|b)',
+        '(?:a+)',
+        '(a)',
+        '[ab]',
+        'b{2,}',
+        '.',
+      ];
+      const suffixes = ['', '+', '*', '?', '{2}', '{1,70}'];
+      for (const first of parts) {
+        for (const second of parts) {
+          for (const suffix of suffixes) corpus.push(`(?:${first}${second})${suffix}`);
+          corpus.push(`${first}${second}${first}${second}`);
+        }
+      }
+      const kept = corpus.filter((pattern) => issuesOf(withPattern(pattern)).length === 0);
+      expect(kept.length).to.be.greaterThan(100);
+      expect(kept.length).to.be.lessThan(corpus.length);
+
+      const warnings: string[] = [];
+      const original = console.warn;
+      console.warn = (...args: unknown[]) => warnings.push(args.join(' '));
+      try {
+        const element = document.createElement('ae-grid') as AeGrid;
+        surface.append(element);
+        for (let start = 0; start < kept.length; start += 150) {
+          element.columns = kept.slice(start, start + 150).map((pattern, index) => ({
+            id: `c${start + index}`,
+            editable: true,
+            editor: { pattern },
+          }));
+          element.data = [{}];
+          await element.whenIdle();
+        }
+        // The grid does warn about a pattern it refuses.
+        element.columns = [{ id: 'bad', editable: true, editor: { pattern: '(a+)+' } }];
+        await element.whenIdle();
+      } finally {
+        console.warn = original;
+      }
+      const ignored = warnings.filter((text) => text.includes('pattern'));
+      expect(ignored).to.have.length(1);
+      expect(ignored[0]).to.contain('(a+)+');
+    });
+
+    it('rejects a catastrophic pattern quickly and renders nothing', () => {
+      const input = withPattern('(a+)+$');
+      const started = performance.now();
+      expect(() => renderAgentUi(surface, input)).to.throw(AgentUiValidationError);
+      expect(performance.now() - started).to.be.lessThan(100);
+      expect(surface.querySelector('ae-grid')).to.equal(null);
     });
   });
 
@@ -540,6 +1035,226 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         grid({ innerHTML: '<img src=x onerror=alert(1)>' }),
         'unknown-property $.root.props.innerHTML',
       ],
+      [
+        'the filter the grid keeps for one it could not read',
+        grid({ filters: { a: { kind: 'invalid' } } }),
+        'invalid-property $.root.props.filters.a.kind',
+      ],
+      [
+        'a number filter operand that is not a number',
+        grid({ filters: { a: { kind: 'number', op: 'gt', value: '12abc' } } }),
+        'invalid-property $.root.props.filters.a.value',
+      ],
+      [
+        'a number filter operand longer than 64 characters',
+        grid({ filters: { a: { kind: 'number', op: 'gt', value: '9'.repeat(65) } } }),
+        'limit-exceeded $.root.props.filters.a.value',
+      ],
+      [
+        'more than 8 group levels',
+        grid({ group: Array.from({ length: 9 }, (_, index) => ({ column: `c${index}` })) }),
+        'limit-exceeded $.root.props.group',
+      ],
+      [
+        'an unknown group order',
+        grid({ group: [{ column: 'a', orderBy: 'random' }] }),
+        'invalid-property $.root.props.group[0].orderBy',
+      ],
+      [
+        'a group level without a column',
+        grid({ group: [{ direction: 'asc' }] }),
+        'invalid-property $.root.props.group[0].column',
+      ],
+      [
+        'a bare column id as a group level',
+        grid({ group: ['a'] }),
+        'invalid-property $.root.props.group[0]',
+      ],
+      [
+        'more than 1,000 toggled groups',
+        grid({ view: { expansion: { toggled: Array.from({ length: 1001 }, (_, i) => [i]) } } }),
+        'limit-exceeded $.root.props.view.expansion.toggled',
+      ],
+      [
+        'a group key path deeper than the group levels',
+        grid({ view: { expansion: { toggled: [[1, 2, 3, 4, 5, 6, 7, 8, 9]] } } }),
+        'limit-exceeded $.root.props.view.expansion.toggled[0]',
+      ],
+      [
+        'an object as a group key',
+        grid({ view: { expansion: { toggled: [[{ key: 'North' }]] } } }),
+        'invalid-property $.root.props.view.expansion.toggled[0][0]',
+      ],
+      [
+        'an unknown expansion default',
+        grid({ view: { expansion: { default: 'open' } } }),
+        'invalid-property $.root.props.view.expansion.default',
+      ],
+      [
+        'more than 64 ranges',
+        grid({ ranges: Array.from({ length: 65 }, () => ({ startRow: 0, startColumn: 'a' })) }),
+        'limit-exceeded $.root.props.ranges',
+      ],
+      [
+        'a negative range row',
+        grid({ ranges: [{ startRow: -1, startColumn: 'a' }] }),
+        'limit-exceeded $.root.props.ranges[0].startRow',
+      ],
+      [
+        'a fractional range row',
+        grid({ view: { ranges: [{ startRow: 1.5, startColumn: 'a' }] } }),
+        'invalid-property $.root.props.view.ranges[0].startRow',
+      ],
+      [
+        'an unknown cell selection mode',
+        grid({ cellSelection: 'all' }),
+        'invalid-property $.root.props.cellSelection',
+      ],
+      [
+        'an unknown edit mode',
+        grid({ editMode: 'write' }),
+        'invalid-property $.root.props.editMode',
+      ],
+      [
+        'an unknown clipboard option',
+        grid({ clipboardOptions: { transform: 'x => x' } }),
+        'unknown-property $.root.props.clipboardOptions.transform',
+      ],
+      [
+        'a tree parent field through the prototype',
+        grid({ tree: { parentField: '__proto__' } }),
+        'unsafe-key $.root.props.tree.parentField',
+      ],
+      [
+        'a tree without a parent field',
+        grid({ tree: {} }),
+        'invalid-property $.root.props.tree.parentField',
+      ],
+      [
+        'a read-only field through the prototype',
+        grid({ readOnlyField: 'constructor.prototype' }),
+        'unsafe-key $.root.props.readOnlyField',
+      ],
+      [
+        'a column read-only field through the prototype',
+        grid({ columns: [{ id: 'a', readOnlyField: 'a.__proto__.b' }] }),
+        'unsafe-key $.root.props.columns[0].readOnlyField',
+      ],
+      [
+        'an unknown aggregate',
+        grid({ columns: [{ id: 'a', aggregate: 'median' }] }),
+        'invalid-property $.root.props.columns[0].aggregate',
+      ],
+      [
+        'an unknown editor kind',
+        grid({ columns: [{ id: 'a', editor: { kind: 'richtext' } }] }),
+        'invalid-property $.root.props.columns[0].editor.kind',
+      ],
+      [
+        'an unknown editor key',
+        grid({ columns: [{ id: 'a', editor: { validate: 'value => true' } }] }),
+        'unknown-property $.root.props.columns[0].editor.validate',
+      ],
+      [
+        'more than 200 editor options',
+        grid({
+          columns: [
+            {
+              id: 'a',
+              editor: {
+                kind: 'select',
+                options: Array.from({ length: 201 }, (_, value) => ({ value })),
+              },
+            },
+          ],
+        }),
+        'limit-exceeded $.root.props.columns[0].editor.options',
+      ],
+      [
+        'an editor option label longer than 200 characters',
+        grid({
+          columns: [{ id: 'a', editor: { options: [{ value: 1, label: 'x'.repeat(201) }] } }],
+        }),
+        'limit-exceeded $.root.props.columns[0].editor.options[0].label',
+      ],
+      [
+        'a bare value as an editor option',
+        grid({ columns: [{ id: 'a', editor: { options: ['North'] } }] }),
+        'invalid-property $.root.props.columns[0].editor.options[0]',
+      ],
+      [
+        'an editor text limit above 10,000',
+        grid({ columns: [{ id: 'a', editor: { maxLength: 10_001 } }] }),
+        'limit-exceeded $.root.props.columns[0].editor.maxLength',
+      ],
+      [
+        'an editor step of zero',
+        grid({ columns: [{ id: 'a', editor: { step: 0 } }] }),
+        'limit-exceeded $.root.props.columns[0].editor.step',
+      ],
+      [
+        'more than 20,000 values in columns',
+        grid({
+          columns: Array.from({ length: 200 }, (_, column) => ({
+            id: `c${column}`,
+            editor: {
+              kind: 'select',
+              options: Array.from({ length: 200 }, (_, value) => ({ value })),
+            },
+          })),
+        }),
+        'limit-exceeded $.root.props.columns',
+      ],
+      [
+        'two columns with the same id',
+        grid({ columns: [{ id: 'a' }, { id: 'b' }, { id: 'a' }] }),
+        'duplicate-id $.root.props.columns[2].id',
+      ],
+      [
+        'a sort on a column that is not declared',
+        grid({ columns: [{ id: 'a' }], sort: [{ column: 'b', direction: 'asc' }] }),
+        'unknown-reference $.root.props.sort[0].column',
+      ],
+      [
+        'a filter on a column that is not declared',
+        grid({ columns: [{ id: 'a' }], filters: { b: { kind: 'set', values: [1] } } }),
+        'unknown-reference $.root.props.filters.b',
+      ],
+      [
+        'a group on a column that is not declared',
+        grid({ columns: [{ id: 'a' }], group: [{ column: 'a', orderColumn: 'b' }] }),
+        'unknown-reference $.root.props.group[0].orderColumn',
+      ],
+      [
+        'a range over a column that is not declared',
+        grid({
+          columns: [{ id: 'a' }],
+          ranges: [{ startRow: 0, startColumn: 'a', endColumn: 'z' }],
+        }),
+        'unknown-reference $.root.props.ranges[0].endColumn',
+      ],
+      [
+        'view state for columns that are not declared',
+        grid({
+          columns: [{ id: 'a' }],
+          view: {
+            columnOrder: ['a', 'b'],
+            columnWidths: { c: 100 },
+            pinned: { left: ['d'] },
+            hidden: ['e'],
+            group: [{ column: 'f' }],
+            sort: [{ column: 'g', direction: 'asc' }],
+          },
+        }),
+        [
+          'unknown-reference $.root.props.view.columnOrder[1]',
+          'unknown-reference $.root.props.view.columnWidths.c',
+          'unknown-reference $.root.props.view.pinned.left[0]',
+          'unknown-reference $.root.props.view.hidden[0]',
+          'unknown-reference $.root.props.view.group[0].column',
+          'unknown-reference $.root.props.view.sort[0].column',
+        ].join('; '),
+      ],
     ];
 
     for (const [name, input, expected] of cases) {
@@ -552,6 +1267,41 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         expect(surface.querySelector('ae-grid')).to.equal(null);
       });
     }
+
+    it('checks column references only when the document declares the columns', () => {
+      // The host may assign `columns` itself; the grid ignores ids that no column has.
+      expect(
+        issuesOf(
+          grid({
+            ariaLabel: 'Sales',
+            sort: [{ column: 'amount', direction: 'desc' }],
+            view: { hidden: ['rep'] },
+          }),
+        ),
+      ).to.deep.equal([]);
+    });
+
+    it('reports shape problems before references', () => {
+      expect(
+        rejection(
+          grid({
+            columns: [{ id: 'a', width: 1 }],
+            sort: [{ column: 'missing', direction: 'asc' }],
+          }),
+        ),
+      ).to.equal('limit-exceeded $.root.props.columns[0].width');
+    });
+
+    it('accepts number filter operands as numbers or decimal strings', () => {
+      for (const value of [12.5, '12.5', '1e3', '-0.5', '1234567890123456789']) {
+        expect(
+          rejection(
+            grid({ filters: { a: { kind: 'number', op: 'between', value, valueTo: 99 } } }),
+          ),
+          String(value),
+        ).to.equal('');
+      }
+    });
 
     it('does not pollute Object.prototype while rejecting prototype keys', () => {
       validateAgentUi(

@@ -152,7 +152,7 @@ export const agentUiSchema = {
       ]
     },
     "ae-grid.props": {
-      "description": "Structured properties of <ae-grid>. \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype.",
+      "description": "Structured properties of <ae-grid>. Keywords beyond standard JSON Schema: \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; \"x-numeric\" marks text that must be a decimal number; \"x-safePattern\" marks a regular expression that must compile and be free of backreferences, lookarounds and nested repetition; \"x-defines\" declares an id and \"x-ref\" must name a declared id of the same kind.",
       "type": "object",
       "properties": {
         "ariaLabel": {
@@ -160,9 +160,40 @@ export const agentUiSchema = {
           "minLength": 1,
           "maxLength": 200
         },
+        "cellSelection": {
+          "enum": [
+            "range",
+            "none"
+          ]
+        },
+        "clipboardOptions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "values": {
+              "enum": [
+                "formatted",
+                "raw"
+              ]
+            },
+            "headers": {
+              "type": "boolean"
+            },
+            "html": {
+              "type": "boolean"
+            },
+            "guardFormulas": {
+              "const": true
+            },
+            "groupRows": {
+              "type": "boolean"
+            }
+          }
+        },
         "columns": {
           "type": "array",
           "maxItems": 200,
+          "x-maxValues": 20000,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -174,7 +205,8 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-keyPath": true
+                "x-keyPath": true,
+                "x-defines": "column"
               },
               "field": {
                 "type": "string",
@@ -390,6 +422,104 @@ export const agentUiSchema = {
                   "locale",
                   "binary"
                 ]
+              },
+              "aggregate": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count",
+                  "countDistinct",
+                  "first",
+                  "last"
+                ]
+              },
+              "editable": {
+                "type": "boolean"
+              },
+              "editor": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "text",
+                      "number",
+                      "date",
+                      "boolean",
+                      "select"
+                    ]
+                  },
+                  "options": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ],
+                          "maxLength": 200
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      }
+                    }
+                  },
+                  "min": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 64
+                  },
+                  "max": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "maxLength": 64
+                  },
+                  "step": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxLength": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-safePattern": true
+                  },
+                  "patternMessage": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "readOnlyField": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-keyPath": true
               }
             }
           }
@@ -449,11 +579,18 @@ export const agentUiSchema = {
             }
           }
         },
+        "editMode": {
+          "enum": [
+            "request",
+            "apply"
+          ]
+        },
         "filters": {
           "type": "object",
           "maxProperties": 200,
           "propertyNames": {
-            "maxLength": 200
+            "maxLength": 200,
+            "x-ref": "column"
           },
           "additionalProperties": {
             "oneOf": [
@@ -514,10 +651,22 @@ export const agentUiSchema = {
                     ]
                   },
                   "value": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-numeric": true
                   },
                   "valueTo": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "x-numeric": true
                   }
                 }
               },
@@ -591,6 +740,44 @@ export const agentUiSchema = {
             }
           }
         },
+        "group": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "column"
+            ],
+            "properties": {
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "orderBy": {
+                "enum": [
+                  "key",
+                  "count",
+                  "aggregate"
+                ]
+              },
+              "orderColumn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "direction": {
+                "enum": [
+                  "asc",
+                  "desc"
+                ]
+              }
+            }
+          }
+        },
         "headerHeight": {
           "type": "number",
           "minimum": 16,
@@ -603,6 +790,48 @@ export const agentUiSchema = {
         "quickFilter": {
           "type": "string",
           "maxLength": 1000
+        },
+        "ranges": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "startRow",
+              "startColumn"
+            ],
+            "properties": {
+              "startRow": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "endRow": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "startColumn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              },
+              "endColumn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-ref": "column"
+              }
+            }
+          }
+        },
+        "readOnlyField": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "x-keyPath": true
         },
         "rowHeight": {
           "type": "number",
@@ -640,7 +869,8 @@ export const agentUiSchema = {
               "column": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               },
               "direction": {
                 "enum": [
@@ -654,6 +884,24 @@ export const agentUiSchema = {
                   "last"
                 ]
               }
+            }
+          }
+        },
+        "tree": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "parentField"
+          ],
+          "properties": {
+            "parentField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-keyPath": true
             }
           }
         },
@@ -675,7 +923,8 @@ export const agentUiSchema = {
                   "column": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "x-ref": "column"
                   },
                   "direction": {
                     "enum": [
@@ -696,7 +945,8 @@ export const agentUiSchema = {
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               },
               "additionalProperties": {
                 "oneOf": [
@@ -757,10 +1007,22 @@ export const agentUiSchema = {
                         ]
                       },
                       "value": {
-                        "type": "number"
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-numeric": true
                       },
                       "valueTo": {
-                        "type": "number"
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-numeric": true
                       }
                     }
                   },
@@ -844,14 +1106,16 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               }
             },
             "columnWidths": {
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               },
               "additionalProperties": {
                 "type": "number",
@@ -869,7 +1133,8 @@ export const agentUiSchema = {
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "x-ref": "column"
                   }
                 },
                 "right": {
@@ -878,7 +1143,8 @@ export const agentUiSchema = {
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "x-ref": "column"
                   }
                 }
               }
@@ -889,7 +1155,8 @@ export const agentUiSchema = {
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 200
+                "maxLength": 200,
+                "x-ref": "column"
               }
             },
             "selection": {
@@ -902,6 +1169,113 @@ export const agentUiSchema = {
                 ],
                 "maxLength": 200
               }
+            },
+            "ranges": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "startRow",
+                  "startColumn"
+                ],
+                "properties": {
+                  "startRow": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "endRow": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "startColumn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "endColumn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  }
+                }
+              }
+            },
+            "group": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "column"
+                ],
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "orderBy": {
+                    "enum": [
+                      "key",
+                      "count",
+                      "aggregate"
+                    ]
+                  },
+                  "orderColumn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-ref": "column"
+                  },
+                  "direction": {
+                    "enum": [
+                      "asc",
+                      "desc"
+                    ]
+                  }
+                }
+              }
+            },
+            "expansion": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "default": {
+                  "enum": [
+                    "collapsed",
+                    "expanded"
+                  ]
+                },
+                "toggled": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "maxLength": 500
+                    }
+                  }
+                }
+              }
+            },
+            "grandTotal": {
+              "type": "boolean"
             }
           }
         }
@@ -1082,7 +1456,7 @@ export const componentGuide = [
   },
   {
     "tagName": "ae-grid",
-    "description": "A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of\nmillions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard\nmodel keeps working. Columns, formats, filters, sort and the whole view are plain JSON.\n\nKeyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,\nHome/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header\nrow; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a\nheader resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in\nthe DOM while scrolled out of view, so focus is never lost to the document.",
+    "description": "A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of\nmillions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard\nmodel keeps working. Columns, formats, filters, sort and the whole view are plain JSON.\n\nKeyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,\nHome/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header\nrow; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a\nheader resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in\nthe DOM while scrolled out of view, so focus is never lost to the document. Shift with the\nnavigation keys extends a cell range from the active cell, which keeps focus; plain navigation\nclears it; Ctrl/⌘+C copies the range and Ctrl/⌘+V pastes into it (as an `ae-grid-paste` event).\n\nColumn menus: Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header opens the column menu\n(sort, pin, hide, auto-size, filter, choose columns); F2 on a header moves into its filter;\nCtrl+Shift+ArrowLeft/ArrowRight on a header moves the column. Escape closes a popup and returns\nfocus to the header cell.\n\nEditing (columns with `editable: true`): Enter, F2, a printable key, Backspace or a double\nclick opens one editor inside the active cell; Enter commits and moves down, Tab / Shift+Tab\ncommit and edit the next / previous editable cell, Escape cancels, leaving the editor commits.\nCtrl+Z and Ctrl+Y undo and redo writes the grid made.",
     "slots": [
       {
         "name": "empty",
@@ -1096,15 +1470,23 @@ export const componentGuide = [
     "notes": [
       "Register the element in the host page with `import \"@aetherui-kit/grid/define\"`; `@aetherui-kit/agent` does not load it.",
       "Always set `ariaLabel`: a grid needs an accessible name.",
-      "Every column needs a unique `id`. `field` (default: the id) names the key read from each row. Sort, filters and view refer to columns by id; ids that no column has are ignored.",
+      "Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).",
       "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
       "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
       "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
-      "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters; there are no regular expressions.",
-      "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype`.",
+      "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters. Filter kinds are `text`, `number`, `date` and `set`; `{ kind: \"invalid\" }` is what the grid reports for a filter it could not read and is rejected in a document.",
+      "A number filter's `value` and `valueTo` are numbers, or decimal strings of at most 64 characters for integers beyond 2^53 (`\"1234567890123456789\"`). Every operator except `blank` and `notBlank` needs `value`, and `between` needs `valueTo` too: a filter without its operand shows no rows.",
+      "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) that contain them.",
       "Formatting is data: `format: { kind: \"currency\", currency: \"USD\" }`, `{ kind: \"number\" }`, `{ kind: \"percent\" }`, `{ kind: \"date\" }` or `{ kind: \"boolean\" }`.",
-      "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden). Set either `view` or the separate `sort`, `filters` and `quickFilter` properties.",
-      "Event details delivered to actions are reduced to bounded JSON. `ae-grid-render` fires while scrolling and cannot be mapped to an action."
+      "Grouping: `group: [{ column }]` (at most 8 levels) groups rows by the column's values; a column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) is shown in its cell of every group row, and `grandTotal: true` adds a total row. `sum` and `avg` need a number or boolean column. Groups start collapsed; `view.expansion: { default: \"expanded\" }` opens them, and `toggled` lists at most 1,000 key paths that differ from the default.",
+      "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent. It needs `rowId`; while it is set, `group`, aggregates and `grandTotal` are not applied.",
+      "Cell ranges: `cellSelection: \"range\"` lets the user select rectangles of cells and copy them. `ranges` (at most 64) preselects `{ startRow, endRow?, startColumn, endColumn? }` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: `clipboardOptions.guardFormulas` is on for agent documents and cannot be set to false.",
+      "Editing: `editable: true` on a column lets the user edit its cells; `editor` describes the control (`kind`: `text`, `number`, `date`, `boolean`, `select` with at most 200 `options`; `min`, `max`, `step`, `maxLength` up to 10,000, `required`, `pattern`, `patternMessage`). `readOnlyField` names a boolean field that locks a row.",
+      "With `editMode: \"request\"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: \"apply\"` is allowed: the grid then writes accepted edits into the document's own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.",
+      "`editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it does not compile or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than three open-ended repetitions (`+`, `*`, `{2,}`). Example: `[A-Z]{2}-[0-9]{4}`.",
+      "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties.",
+      "Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.",
+      "`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions."
     ]
   },
   {

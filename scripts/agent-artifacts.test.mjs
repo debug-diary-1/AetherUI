@@ -243,6 +243,79 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   assert.equal(limits.maxColumns, 200);
   assert.equal(limits.maxInlineRows, 5000);
   assert.equal(limits.maxCells, 100_000);
+
+  const grouping = await source('internal/grouping.ts');
+  const ranges = await source('internal/ranges.ts');
+  const editSpec = await source('internal/edit-spec.ts');
+  assert.ok(limits.maxNumberTextLength <= constant(viewState, 'MAX_NUMBER_TEXT'));
+  assert.ok(limits.maxGroupLevels <= constant(grouping, 'MAX_GROUP_LEVELS'));
+  assert.ok(limits.maxToggledGroups <= constant(grouping, 'MAX_TOGGLED'));
+  assert.ok(limits.maxGroupKeyLength <= constant(grouping, 'MAX_KEY_TEXT'));
+  assert.ok(limits.maxRanges <= constant(ranges, 'MAX_RANGES'));
+  assert.ok(limits.maxEditorOptions <= constant(editSpec, 'MAX_EDITOR_OPTIONS'));
+  assert.ok(limits.maxNameLength <= constant(editSpec, 'MAX_LABEL'));
+  assert.ok(limits.maxPatternLength <= constant(editSpec, 'MAX_PATTERN'));
+  // An edited value always fits the size-limited detail of an action (10,000 characters).
+  assert.ok(limits.maxEditorTextLength <= constant(editSpec, 'DEFAULT_MAX_LENGTH'));
+  assert.ok(limits.maxEditorTextLength <= constant(editSpec, 'MAX_MAX_LENGTH'));
+});
+
+test('the validator screens regular expressions at least as strictly as the grid', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const grid = await read('../packages/grid/src/internal/edit-spec.ts');
+  const agent = await read('../packages/agent/src/pattern-screen.ts');
+  // The screen in the agent package is a copy (it cannot import the optional grid). Its budget
+  // constants must not be looser than the grid's; packages/agent/test/grid.test.ts compares the
+  // behaviour of both on a corpus of patterns.
+  const number = (text, name) => {
+    const match = text.match(new RegExp(`const ${name} = ([\\d_]+)(?: \\*\\* (\\d+))?;`));
+    assert.ok(match, `${name} is no longer a plain constant; update this test`);
+    const base = Number(match[1].replaceAll('_', ''));
+    return match[2] === undefined ? base : base ** Number(match[2]);
+  };
+  assert.ok(number(agent, 'MAX_PATTERN') <= number(grid, 'MAX_PATTERN'));
+  assert.ok(number(agent, 'MAX_PATTERN_WAYS') <= number(grid, 'MAX_PATTERN_WAYS'));
+  assert.ok(number(agent, 'WIDE_REPETITION') >= number(grid, 'WIDE_REPETITION'));
+  assert.equal(number(grid, 'MAX_PATTERN_WAYS'), 2 ** 20);
+
+  const pattern = gridContract.properties.columns.items.properties.editor.properties.pattern;
+  assert.equal(pattern['x-safePattern'], true);
+  assert.ok(pattern.maxLength <= number(grid, 'MAX_PATTERN'));
+});
+
+test('the grid contract screens every new kind of input and keeps noisy events out of actions', async () => {
+  const grid = (await readJson('../packages/agent/component-catalog.json')).components.find(
+    (component) => component.tagName === 'ae-grid',
+  );
+  const property = (name) => grid.properties.find((entry) => entry.name === name);
+
+  for (const name of ['readOnlyField', 'rowId']) {
+    assert.equal(property(name).schema['x-keyPath'], true, name);
+  }
+  assert.equal(property('tree').schema.properties.parentField['x-keyPath'], true);
+  const column = property('columns').schema.items.properties;
+  assert.equal(column.id['x-defines'], 'column');
+  assert.equal(column.readOnlyField['x-keyPath'], true);
+  assert.equal(property('sort').schema.items.properties.column['x-ref'], 'column');
+  assert.equal(property('filters').schema.propertyNames['x-ref'], 'column');
+  assert.deepEqual(property('editMode').schema.enum, ['request', 'apply']);
+  assert.deepEqual(property('clipboardOptions').schema.properties.guardFormulas, { const: true });
+  assert.deepEqual(grid.agent.defaults, { clipboardOptions: { guardFormulas: true } });
+
+  const kinds = property('filters').schema.additionalProperties.oneOf.map(
+    (variant) => variant.properties.kind.const,
+  );
+  assert.deepEqual(kinds, ['text', 'number', 'date', 'set']);
+
+  const offered = grid.events.filter((event) => event.action !== false).map((event) => event.name);
+  for (const name of ['ae-grid-render', 'ae-grid-export-progress', 'ae-grid-range-change']) {
+    assert.ok(!offered.includes(name), name);
+  }
+  for (const name of ['ae-grid-cell-edit', 'ae-grid-paste', 'ae-grid-group', 'ae-grid-expand']) {
+    assert.ok(offered.includes(name), name);
+  }
+  // An event added to the grid is a decision: an action, or listed under nonActionEvents.
+  assert.equal(grid.events.length, 19, 'decide whether the new grid event may be an action');
 });
 
 test('every key of the grid public JSON types is in the agent contract or deliberately left out', async () => {
@@ -311,6 +384,17 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
       /propertyNames/,
     ],
     [{ type: 'string', maxLength: 5, pattern: '^a' }, /unsupported schema keyword "pattern"/],
+    [{ type: 'string', maxLength: 5, 'x-safePattern': 'yes' }, /x-safePattern must be true/],
+    [{ type: 'string', maxLength: 5, 'x-ref': 'Column Id' }, /x-ref must name a kind of id/],
+    [
+      {
+        type: 'object',
+        maxProperties: 3,
+        propertyNames: { maxLength: 5, pattern: '^a' },
+        additionalProperties: { type: 'number' },
+      },
+      /propertyNames supports maxLength and x-ref only/,
+    ],
     [{ $ref: '#/$defs/x' }, /unsupported schema keyword/],
     [{}, /declare type/],
     [{ type: 'function' }, /unknown type/],
@@ -336,12 +420,18 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
     /x\.mjs <ae-x> a: a string needs maxLength/,
   );
   assert.throws(() => checkAgentContract({ tagName: 'grid' }, 'x.mjs'), /tagName/);
+  assert.throws(
+    () => checkAgentContract({ tagName: 'ae-x', defaults: { open: true } }, 'x.mjs'),
+    /defaults\.open needs a schema/,
+  );
 });
 
 test('the published document schema is valid JSON Schema and agrees with the contract', async () => {
   const { default: Ajv2020 } = await import('ajv/dist/2020.js');
   const schema = await readJson('../packages/agent/agent-ui.schema.json');
-  // Non-strict: x-maxValues and x-keyPath are annotations to a standard validator.
+  // Non-strict: the x- keywords (value budgets, key paths, numeric text, pattern screening and
+  // id references) are annotations to a standard validator; only the runtime validator and the
+  // MCP server enforce them.
   const validate = new Ajv2020({ strict: false }).compile(schema);
   const gridDocument = (props) => ({ version: '1', root: { component: 'ae-grid', props } });
 
@@ -360,8 +450,28 @@ test('the published document schema is valid JSON Schema and agrees with the con
     { filters: { a: { kind: 'text', op: 'matchesRegex' } } },
     { view: { sort: [{ column: 'a', direction: 'up' }] } },
     { rowHeight: 9000 },
+    { filters: { a: { kind: 'invalid' } } },
+    { group: Array.from({ length: 9 }, () => ({ column: 'a' })) },
+    { columns: [{ id: 'a', editor: { kind: 'richtext' } }] },
+    { columns: [{ id: 'a', editor: { step: 0 } }] },
+    { columns: [{ id: 'a', editor: { pattern: 'a'.repeat(257) } }] },
+    { columns: [{ id: 'a', aggregate: 'median' }] },
+    { clipboardOptions: { guardFormulas: false } },
+    { ranges: [{ startRow: -1, startColumn: 'a' }] },
+    { view: { expansion: { toggled: [[]] } } },
+    { tree: {} },
+    { editMode: 'write' },
   ]) {
     assert.equal(validate(gridDocument(props)), false, JSON.stringify(props).slice(0, 80));
+  }
+
+  const cases = await readJson('../docs/agents/evals/cases.json');
+  const validGrids = cases.filter(
+    (entry) => entry.expected.valid && entry.document.root.component === 'ae-grid',
+  );
+  assert.ok(validGrids.length >= 8);
+  for (const entry of validGrids) {
+    assert.equal(validate(entry.document), true, `${entry.id}: ${JSON.stringify(validate.errors)}`);
   }
 });
 
@@ -378,6 +488,9 @@ test('llms resources tell a model where the grid comes from and what it may inli
   assert.match(section, /Package: `@aetherui-kit\/grid`/);
   assert.match(section, /In agent documents/);
   assert.match(section, /Always set `ariaLabel`/);
+  assert.match(section, /`editMode: "request"` \(the default\) the grid writes nothing/);
+  assert.match(section, /rejected \(`unsafe-pattern`\)/);
+  assert.match(section, /at most 8 levels/);
   const example = section.match(/```json\n([\s\S]*?)```/)?.[1];
   assert.deepEqual(JSON.parse(example), gridContract.example);
 });
