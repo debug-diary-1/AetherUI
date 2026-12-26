@@ -34,6 +34,8 @@ const SCHEMA_KEYWORDS = new Set([
   'x-safePattern',
   'x-defines',
   'x-ref',
+  'x-reservedPrefixes',
+  'x-intl',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -94,6 +96,19 @@ export function checkValueSchema(schema, where) {
   for (const keyword of ['x-keyPath', 'x-numeric', 'x-safePattern']) {
     if (schema[keyword] !== undefined && schema[keyword] !== true) fail(`${keyword} must be true`);
   }
+  if (schema['x-reservedPrefixes'] !== undefined) {
+    const prefixes = schema['x-reservedPrefixes'];
+    if (
+      !Array.isArray(prefixes) ||
+      prefixes.some((prefix) => typeof prefix !== 'string' || !prefix)
+    )
+      fail('x-reservedPrefixes must be a list of non-empty strings');
+  }
+  if (
+    schema['x-intl'] !== undefined &&
+    !['locale', 'currency', 'timeZone'].includes(schema['x-intl'])
+  )
+    fail('x-intl must be "locale", "currency" or "timeZone"');
   for (const keyword of ['x-defines', 'x-ref']) {
     if (schema[keyword] !== undefined && !/^[a-z][a-z-]*$/.test(schema[keyword]))
       fail(`${keyword} must name a kind of id such as "column"`);
@@ -160,6 +175,26 @@ export function checkAgentContract(contract, file) {
   for (const name of Object.keys(contract.defaults ?? {})) {
     if (!Object.hasOwn(contract.properties ?? {}, name))
       fail(`defaults.${name} needs a schema under properties`);
+  }
+  if (contract.conflicts !== undefined) {
+    const known = (name) =>
+      typeof name === 'string' && Object.hasOwn(contract.properties ?? {}, name);
+    const valid =
+      Array.isArray(contract.conflicts) &&
+      contract.conflicts.every(
+        (entry) =>
+          known(entry?.property) &&
+          (entry.key === undefined || typeof entry.key === 'string') &&
+          Array.isArray(entry.with) &&
+          entry.with.length > 0 &&
+          entry.with.every(
+            (name) => typeof name === 'string' && name !== entry.property && known(name),
+          ),
+      );
+    if (!valid)
+      fail(
+        'conflicts must be a list of { property, key?, with } naming properties of the contract',
+      );
   }
   for (const key of ['notes', 'nonActionEvents']) {
     const value = contract[key] ?? [];

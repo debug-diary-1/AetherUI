@@ -242,7 +242,8 @@ export const componentCatalog = [
       {
         "name": "ariaLabelledBy",
         "attribute": "aria-labelledby",
-        "type": "string | null"
+        "type": "string | null",
+        "idRole": "idrefs"
       },
       {
         "name": "disabled",
@@ -567,7 +568,11 @@ export const componentCatalog = [
                 "minLength": 1,
                 "maxLength": 200,
                 "x-keyPath": true,
-                "x-defines": "column"
+                "x-defines": "column",
+                "x-reservedPrefixes": [
+                  "ae-grid:",
+                  "pivot:"
+                ]
               },
               "field": {
                 "type": "string",
@@ -676,7 +681,8 @@ export const componentCatalog = [
                       "currency": {
                         "type": "string",
                         "minLength": 3,
-                        "maxLength": 3
+                        "maxLength": 3,
+                        "x-intl": "currency"
                       },
                       "currencyDisplay": {
                         "enum": [
@@ -748,7 +754,9 @@ export const componentCatalog = [
                       },
                       "timeZone": {
                         "type": "string",
-                        "maxLength": 64
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-intl": "timeZone"
                       }
                     }
                   },
@@ -1125,7 +1133,10 @@ export const componentCatalog = [
       {
         "name": "grandTotal",
         "attribute": "grand-total",
-        "type": "boolean"
+        "type": "boolean",
+        "schema": {
+          "type": "boolean"
+        }
       },
       {
         "name": "group",
@@ -1191,7 +1202,8 @@ export const componentCatalog = [
         "type": "string",
         "schema": {
           "type": "string",
-          "maxLength": 35
+          "maxLength": 35,
+          "x-intl": "locale"
         }
       },
       {
@@ -1823,7 +1835,33 @@ export const componentCatalog = [
       "clipboardOptions": {
         "guardFormulas": true
       }
-    }
+    },
+    "conflicts": [
+      {
+        "property": "view",
+        "with": [
+          "sort",
+          "filters",
+          "quickFilter",
+          "group",
+          "grandTotal"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "selection",
+        "with": [
+          "selectedRowIds"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "ranges",
+        "with": [
+          "ranges"
+        ]
+      }
+    ]
   },
   {
     "tagName": "ae-input",
@@ -2402,7 +2440,8 @@ export const componentCatalog = [
       {
         "name": "ariaControls",
         "attribute": "aria-controls",
-        "type": "string"
+        "type": "string",
+        "idRole": "idrefs"
       },
       {
         "name": "ariaSelected",
@@ -2412,7 +2451,8 @@ export const componentCatalog = [
       {
         "name": "id",
         "attribute": "id",
-        "type": "string"
+        "type": "string",
+        "idRole": "id"
       }
     ],
     "events": []
@@ -2423,7 +2463,8 @@ export const componentCatalog = [
       {
         "name": "ariaLabelledby",
         "attribute": "aria-labelledby",
-        "type": "string"
+        "type": "string",
+        "idRole": "idrefs"
       },
       {
         "name": "hidden",
@@ -2433,7 +2474,8 @@ export const componentCatalog = [
       {
         "name": "id",
         "attribute": "id",
-        "type": "string"
+        "type": "string",
+        "idRole": "id"
       }
     ],
     "events": []
@@ -2459,7 +2501,8 @@ export const componentCatalog = [
       {
         "name": "value",
         "attribute": "value",
-        "type": "string"
+        "type": "string",
+        "idRole": "idrefs"
       }
     ],
     "events": [

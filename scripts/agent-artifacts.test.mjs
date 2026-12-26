@@ -175,20 +175,30 @@ test('core property-only fields stay out of the agent contract', () => {
 test('the document schema and the validator catalog carry the grid property schemas', async () => {
   const schema = await readJson('../packages/agent/agent-ui.schema.json');
   assert.ok(schema.$defs.node.properties.component.enum.includes('ae-grid'));
-  assert.deepEqual(schema.$defs.node.allOf, [
+  assert.deepEqual(
+    schema.$defs.node.allOf.find((rule) => rule.if.properties.component.const === 'ae-grid'),
     {
       if: { required: ['component'], properties: { component: { const: 'ae-grid' } } },
-      then: { properties: { props: { $ref: '#/$defs/ae-grid.props' } } },
+      then: {
+        properties: {
+          props: { $ref: '#/$defs/ae-grid.props' },
+          actions: { $ref: '#/$defs/ae-grid.actions' },
+        },
+      },
     },
-  ]);
-  assert.deepEqual(
-    schema.$defs['ae-grid.props'].properties.columns,
-    gridProperty('columns').schema,
   );
-  assert.deepEqual(Object.keys(schema.$defs['ae-grid.props'].properties).sort(), [
-    'ariaLabel',
-    ...Object.keys(gridContract.properties),
-  ]);
+  assert.deepEqual(schema.$defs['ae-grid.props'].properties.data, gridProperty('data').schema);
+  // Reserved id prefixes are published a second time as a standard keyword.
+  const { not, ...columnId } = schema.$defs['ae-grid.props'].properties.columns.items.properties.id;
+  assert.deepEqual(columnId, gridProperty('columns').schema.items.properties.id);
+  assert.deepEqual(not, { pattern: '^(?:ae-grid:|pivot:)' });
+  assert.deepEqual(
+    Object.keys(schema.$defs['ae-grid.props'].properties).sort(),
+    agentCatalog.components
+      .find((component) => component.tagName === 'ae-grid')
+      .properties.map((property) => property.name)
+      .sort(),
+  );
   for (const copy of [
     '../packages/mcp/agent-ui.schema.json',
     '../packages/docs/public/agent-ui.schema.json',
@@ -386,6 +396,12 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
     [{ type: 'string', maxLength: 5, pattern: '^a' }, /unsupported schema keyword "pattern"/],
     [{ type: 'string', maxLength: 5, 'x-safePattern': 'yes' }, /x-safePattern must be true/],
     [{ type: 'string', maxLength: 5, 'x-ref': 'Column Id' }, /x-ref must name a kind of id/],
+    [{ type: 'string', maxLength: 5, 'x-intl': 'calendar' }, /x-intl must be/],
+    [
+      { type: 'string', maxLength: 5, 'x-reservedPrefixes': 'ae-grid:' },
+      /x-reservedPrefixes must be/,
+    ],
+    [{ type: 'string', maxLength: 5, 'x-reservedPrefixes': [''] }, /x-reservedPrefixes must be/],
     [
       {
         type: 'object',
@@ -423,6 +439,34 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
   assert.throws(
     () => checkAgentContract({ tagName: 'ae-x', defaults: { open: true } }, 'x.mjs'),
     /defaults\.open needs a schema/,
+  );
+  const flag = { type: 'boolean' };
+  for (const conflicts of [
+    [{ property: 'view', with: ['sort'] }],
+    [{ property: 'a', with: [] }],
+    [{ property: 'a', with: ['a'] }],
+    [{ property: 'a', key: 1, with: ['b'] }],
+    { property: 'a', with: ['b'] },
+  ]) {
+    assert.throws(
+      () =>
+        checkAgentContract(
+          { tagName: 'ae-x', properties: { a: flag, b: flag }, conflicts },
+          'x.mjs',
+        ),
+      /conflicts must be a list/,
+      JSON.stringify(conflicts),
+    );
+  }
+  assert.doesNotThrow(() =>
+    checkAgentContract(
+      {
+        tagName: 'ae-x',
+        properties: { a: flag, b: flag },
+        conflicts: [{ property: 'a', key: 'k', with: ['b'] }],
+      },
+      'x.mjs',
+    ),
   );
 });
 
@@ -473,6 +517,166 @@ test('the published document schema is valid JSON Schema and agrees with the con
   for (const entry of validGrids) {
     assert.equal(validate(entry.document), true, `${entry.id}: ${JSON.stringify(validate.errors)}`);
   }
+});
+
+test('the document schema closes the properties and events of every component', async () => {
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  assert.equal(schema.$defs.node.allOf.length, agentCatalog.components.length);
+  for (const component of agentCatalog.components) {
+    const props = schema.$defs[`${component.tagName}.props`];
+    const actions = schema.$defs[`${component.tagName}.actions`];
+    assert.equal(props.additionalProperties, false, component.tagName);
+    assert.equal(actions.additionalProperties, false, component.tagName);
+    assert.deepEqual(
+      Object.keys(props.properties).sort(),
+      component.properties.map((property) => property.name).sort(),
+      component.tagName,
+    );
+    assert.deepEqual(
+      Object.keys(actions.properties).sort(),
+      component.events
+        .filter((event) => event.action !== false)
+        .map((event) => event.name)
+        .sort(),
+      component.tagName,
+    );
+    for (const action of Object.values(actions.properties)) {
+      assert.deepEqual(action, { type: 'string', minLength: 1, maxLength: 200 });
+    }
+  }
+  const gridActions = Object.keys(schema.$defs['ae-grid.actions'].properties);
+  assert.ok(gridActions.includes('ae-grid-select'));
+  for (const event of gridContract.nonActionEvents) assert.ok(!gridActions.includes(event), event);
+
+  const { default: Ajv2020 } = await import('ajv/dist/2020.js');
+  const validate = new Ajv2020({ strict: false }).compile(schema);
+  const accepts = (root) => validate({ version: '1', root });
+  const grid = (props, extra = {}) => ({ component: 'ae-grid', props, ...extra });
+  assert.equal(
+    accepts(grid({ columns: [{ id: 'a' }], loading: true, selectionMode: 'multiple' })),
+    true,
+  );
+  for (const [label, root] of [
+    ['unknown grid property', grid({ onCellClick: 'alert(1)' })],
+    ['unknown grid event', grid({}, { actions: { 'ae-grid-nope': 'x' } })],
+    ['grid event that is not an action', grid({}, { actions: { 'ae-grid-render': 'x' } })],
+    ['unknown button property', { component: 'ae-button', props: { onclick: 'x' } }],
+    ['unknown button event', { component: 'ae-button', actions: { click: 'x' } }],
+    ['wrong type for an attribute property', grid({ loading: 'yes' })],
+    ['unknown literal', { component: 'ae-button', props: { variant: 'evil' } }],
+    ['reserved column id', grid({ columns: [{ id: 'ae-grid:select' }] })],
+    ['reserved pivot column id', grid({ columns: [{ id: 'pivot:1' }] })],
+    ['view next to sort', grid({ sort: [], view: {} })],
+    ['view next to grandTotal', grid({ view: {}, grandTotal: true })],
+    [
+      'view selection next to selectedRowIds',
+      grid({ selectedRowIds: [], view: { selection: [] } }),
+    ],
+    ['long id', { component: 'ae-button', id: 'a'.repeat(201) }],
+    ['id with a space', { component: 'ae-button', id: 'my id' }],
+    ['long slot', { component: 'ae-button', slot: 'a'.repeat(201) }],
+    ['long action id', { component: 'ae-button', actions: { 'ae-button-click': 'a'.repeat(201) } }],
+    ['long text child', { component: 'ae-button', children: ['a'.repeat(20_001)] }],
+    ['long text property', { component: 'ae-button', props: { ariaLabel: 'a'.repeat(20_001) } }],
+  ]) {
+    assert.equal(accepts(root), false, label);
+  }
+  assert.equal(accepts(grid({ selectedRowIds: [], view: { sort: [] } })), true);
+});
+
+test('the limits the generator publishes are the ones the validator enforces', async () => {
+  const source = await readFile(
+    new URL('../packages/agent/src/limits.ts', import.meta.url),
+    'utf8',
+  );
+  const limit = (name) =>
+    Number(source.match(new RegExp(`${name}: ([\\d_]+)`))[1].replaceAll('_', ''));
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  const { node, jsonValue } = schema.$defs;
+  assert.equal(node.properties.id.maxLength, limit('maxNameLength'));
+  assert.equal(node.properties.slot.maxLength, limit('maxNameLength'));
+  assert.equal(node.properties.children.items.anyOf[0].maxLength, limit('maxTextLength'));
+  assert.equal(jsonValue.anyOf[0].maxLength, limit('maxTextLength'));
+  assert.equal(jsonValue.anyOf[4].maxItems, limit('maxListItems'));
+  assert.equal(jsonValue.anyOf[5].maxProperties, limit('maxObjectKeys'));
+  assert.match(schema.description, new RegExp(limit('maxTotalTextLength').toLocaleString('en-US')));
+
+  const validator = await readFile(
+    new URL('../packages/agent/src/validate.ts', import.meta.url),
+    'utf8',
+  );
+  assert.ok(validator.includes(`/${node.properties.id.pattern}/`), 'the id pattern is the same');
+
+  const llms = await readFile(new URL('../packages/docs/public/llms.txt', import.meta.url), 'utf8');
+  for (const text of ['200 characters', '20,000 characters', '200,000 characters', '1,000 keys']) {
+    assert.ok(llms.includes(text), text);
+  }
+});
+
+test('every id the grid reserves for its own columns starts with a reserved prefix', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const directory = new URL('../packages/grid/src/', import.meta.url);
+  const files = (await readdir(directory, { recursive: true })).filter(
+    (file) => file.endsWith('.ts') && !file.includes('__tests__') && !file.endsWith('.test.ts'),
+  );
+  const { reservedColumnIdPrefixes } = gridContractModule;
+  assert.deepEqual(reservedColumnIdPrefixes, ['ae-grid:', 'pivot:']);
+  const reserved = [];
+  for (const file of files) {
+    const source = await readFile(new URL(file, directory), 'utf8');
+    for (const [, name, id] of source.matchAll(/const (\w*COLUMN_ID\w*)\s*=\s*'([^']+)'/g)) {
+      reserved.push(`${name} = ${id}`);
+      assert.ok(
+        reservedColumnIdPrefixes.some((prefix) => id.startsWith(prefix)),
+        `${file}: ${name} = '${id}' is not covered by a reserved prefix`,
+      );
+    }
+  }
+  assert.ok(reserved.includes('SELECT_COLUMN_ID = ae-grid:select'), reserved.join(', '));
+});
+
+test('the catalog marks id properties and conflicting properties for the validator', async () => {
+  const generated = await readFile(
+    new URL('../packages/agent/src/catalog.generated.ts', import.meta.url),
+    'utf8',
+  );
+  const contracts = JSON.parse(
+    generated.slice(
+      generated.indexOf('componentCatalog = ') + 'componentCatalog = '.length,
+      generated.lastIndexOf(' as const satisfies'),
+    ),
+  );
+  const roles = contracts.flatMap((component) =>
+    component.properties
+      .filter((property) => property.idRole)
+      .map((property) => `${component.tagName}.${property.name}: ${property.idRole}`),
+  );
+  for (const role of [
+    'ae-tab.id: id',
+    'ae-tab-panel.id: id',
+    'ae-tab.ariaControls: idrefs',
+    'ae-tab-panel.ariaLabelledby: idrefs',
+    'ae-tabs.value: idrefs',
+    'ae-button.ariaLabelledBy: idrefs',
+  ]) {
+    assert.ok(roles.includes(role), `${role} missing from ${roles.join(', ')}`);
+  }
+  // No other property is called id or holds ids without being marked.
+  for (const component of contracts) {
+    for (const property of component.properties) {
+      if (/^id$|^aria(Controls|Labelled[Bb]y|Described[Bb]y|Owns)$/.test(property.name)) {
+        assert.ok(property.idRole, `${component.tagName}.${property.name}`);
+      }
+    }
+  }
+  const grid = contracts.find((component) => component.tagName === 'ae-grid');
+  assert.deepEqual(grid.conflicts, gridContract.conflicts);
+  assert.deepEqual(
+    gridContract.conflicts.filter((conflict) => !conflict.key).flatMap((conflict) => conflict.with),
+    ['sort', 'filters', 'quickFilter', 'group', 'grandTotal'],
+  );
+  assert.match(gridContract.notes.join(' '), /conflicting-properties/);
+  assert.match(gridContract.notes.join(' '), /reserved-id/);
 });
 
 test('llms resources tell a model where the grid comes from and what it may inline', async () => {
