@@ -57,6 +57,43 @@ export type AeGridFormat =
   | AeGridDateFormat
   | AeGridBooleanFormat;
 
+/** Which control edits a cell. */
+export type AeGridEditorKind = 'text' | 'number' | 'date' | 'boolean' | 'select';
+
+/** One choice of a `select` editor. */
+export interface AeGridEditorOption {
+  /** The value written to the cell. */
+  value: string | number | boolean | null;
+  /** Text shown for the choice. Defaults to the value as text. */
+  label?: string;
+}
+
+/** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
+export interface AeGridEditor {
+  /** Default: the column's `type`. */
+  kind?: AeGridEditorKind;
+  /** Choices of a `select` editor (at most 1,000). */
+  options?: AeGridEditorOption[];
+  /** Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. */
+  min?: number | string;
+  /** Largest accepted value, as `min`. */
+  max?: number | string;
+  /** Numbers must be `min` (or 0) plus a whole multiple of `step`. */
+  step?: number;
+  /** Longest accepted text. Default 10,000; 256 when `pattern` is set. */
+  maxLength?: number;
+  /** An empty value is rejected. Default `false`. */
+  required?: boolean;
+  /**
+   * Regular expression source the whole text must match (`text` editors). Patterns that could
+   * take too long to match (nested repetitions, backreferences, too many optional or repeated
+   * parts) are ignored with a warning.
+   */
+  pattern?: string;
+  /** Message shown and announced when `pattern` does not match. */
+  patternMessage?: string;
+}
+
 /** One column. Every member is JSON; unknown members are ignored. */
 export interface AeGridColumn {
   /** Stable identifier. Defaults to `field`. */
@@ -93,6 +130,18 @@ export interface AeGridColumn {
    * as characters. `"binary"`: UTF-16 code unit order, the fastest.
    */
   collation?: 'natural' | 'locale' | 'binary';
+  /**
+   * Grouping slice: the value shown for this column on group rows and on the grand-total row.
+   * Empty cells are skipped by every function. `sum` and `avg` need a number or boolean column.
+   */
+  aggregate?: AeGridAggregate;
+  // --- cell editing
+  /** Default `false`. `true` lets the user edit the column's cells. */
+  editable?: boolean;
+  /** The editor and its validation rules. Default: an editor for the column's `type`. */
+  editor?: AeGridEditor;
+  /** Field holding a boolean per row; where it is `true` this column's cell is read-only. */
+  readOnlyField?: string;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -124,8 +173,14 @@ export interface AeGridTextFilter {
 export interface AeGridNumberFilter {
   kind: 'number';
   op: 'equals' | 'notEquals' | 'lt' | 'lte' | 'gt' | 'gte' | 'between' | 'blank' | 'notBlank';
-  value?: number;
-  valueTo?: number;
+  /**
+   * The operand: a number, a numeric string (`"12.5"`, `"1234567890123456789"`) or a BigInt.
+   * Read back from the grid it is a number, or a decimal string for an integer beyond 2^53,
+   * so the filter model stays plain JSON.
+   */
+  value?: number | string | bigint;
+  /** Upper bound of `between`, in the same forms as `value`. */
+  valueTo?: number | string | bigint;
 }
 
 /** Date filter. Values are ISO 8601 strings or epoch milliseconds. `between` is inclusive. */
@@ -143,17 +198,161 @@ export interface AeGridSetFilter {
 }
 
 /** A column filter. */
+/**
+ * What the grid keeps in place of a filter it was given for a column but could not understand
+ * (unknown kind or operator, an operand that is not a number or date). It matches no rows, so
+ * a mistake shows as an empty grid instead of as unfiltered data.
+ */
+export interface AeGridInvalidFilter {
+  kind: 'invalid';
+}
+
 export type AeGridFilter =
   | AeGridTextFilter
   | AeGridNumberFilter
   | AeGridDateFilter
-  | AeGridSetFilter;
+  | AeGridSetFilter
+  | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */
 export type AeGridFilters = Record<string, AeGridFilter>;
 
 /** Identity of a row: the value of the `rowId` field, or the row's index in `data`. */
 export type AeGridRowId = string | number;
+
+// ---------------------------------------------------------------- grouping slice
+
+/** Aggregate functions. Empty cells (`null`, `undefined`, `''`, `NaN`) are skipped by all of them. */
+export type AeGridAggregate =
+  | 'sum'
+  | 'avg'
+  | 'min'
+  | 'max'
+  | 'count'
+  | 'countDistinct'
+  | 'first'
+  | 'last';
+
+/** One level of row grouping. Earlier entries are outer levels. */
+export interface AeGridGroupItem {
+  /** Column id whose values form the groups. */
+  column: string;
+  /**
+   * What orders the groups of this level: their `key` (default), their row `count`, or the
+   * `aggregate` of the column named by `orderColumn`.
+   */
+  orderBy?: 'key' | 'count' | 'aggregate';
+  /** Column id whose aggregate orders the groups when `orderBy` is `"aggregate"`. */
+  orderColumn?: string;
+  /** Default: the direction `sort` gives the grouped column, else `"asc"`. */
+  direction?: 'asc' | 'desc';
+}
+
+/**
+ * The value that identifies a group at its level, as JSON: the text of a text column, the number
+ * of a number column (integers beyond 2^53 as a string of digits), epoch milliseconds of a date
+ * column, `true`/`false` of a boolean column, and `null` for the group of empty cells.
+ */
+export type AeGridGroupKey = string | number | boolean | null;
+
+/** Which groups (or tree rows) are open: a default plus the ones that differ from it. */
+export interface AeGridExpansion {
+  /** State of every group that is not listed in `toggled`. Default `"collapsed"`. */
+  default?: 'collapsed' | 'expanded';
+  /** Key paths (outermost key first) of groups in the opposite state. At most 2,000 are kept. */
+  toggled?: AeGridGroupKey[][];
+}
+
+/** An aggregate result. `sum` of a column holding integers beyond 2^53 is a `bigint`. */
+export type AeGridAggregateValue = unknown;
+
+/** A group, as reported by `getRow()` for a group row. */
+export interface AeGridGroupInfo {
+  /** Column id the rows are grouped by at this level. */
+  column: string;
+  key: AeGridGroupKey;
+  /** Keys from the outermost level down to this group. */
+  path: AeGridGroupKey[];
+  /** The key as displayed (formatted like a cell of the column). */
+  text: string;
+  /** Zero-based depth: 0 for the outermost groups. */
+  level: number;
+  /** Data rows in the group after filtering, including those of nested groups. */
+  count: number;
+  /** Direct children: nested groups, or rows for the innermost level. */
+  childCount: number;
+  expanded: boolean;
+  /** Aggregate value by column id, for every column with `aggregate`. `null` when there is none. */
+  aggregates: Record<string, AeGridAggregateValue>;
+}
+
+/** Tree data: each row names its parent row. */
+export interface AeGridTree {
+  /** Field holding the id (`rowId` value, or the index without `rowId`) of the row's parent. */
+  parentField: string;
+}
+
+/** Where a data row is in the tree, as reported by `getRow()` while `tree` is set. */
+export interface AeGridTreeInfo {
+  /** Zero-based depth: 0 for rows without a parent. */
+  level: number;
+  /** Direct children after filtering. */
+  childCount: number;
+  /** All rows below this one after filtering. */
+  descendantCount: number;
+  expanded: boolean;
+  /** Id of the parent row, or `null` for a root. */
+  parentId: AeGridRowId | null;
+}
+
+/** What `getRow()` returns for a data row. */
+export interface AeGridDataRowInfo {
+  kind?: undefined;
+  rowId: AeGridRowId;
+  data: Record<string, unknown> | null;
+  /** Present while `tree` is set. */
+  tree?: AeGridTreeInfo;
+}
+
+/** What `getRow()` returns for a group row. */
+export interface AeGridGroupRowInfo {
+  kind: 'group';
+  rowId: null;
+  data: null;
+  group: AeGridGroupInfo;
+}
+
+/** What `getRow()` returns for the grand-total row. */
+export interface AeGridTotalRowInfo {
+  kind: 'total';
+  rowId: null;
+  data: null;
+  /** Data rows after filtering. */
+  count: number;
+  aggregates: Record<string, AeGridAggregateValue>;
+}
+
+export type AeGridRowInfo = AeGridDataRowInfo | AeGridGroupRowInfo | AeGridTotalRowInfo;
+
+export interface AeGridGroupEventDetail {
+  group: AeGridGroupItem[];
+  /** Rows displayed, including group rows. */
+  rowCount: number;
+  source: AeGridChangeSource;
+}
+
+export interface AeGridExpandEventDetail {
+  /** Display index of the group row, or -1 for expand all / collapse all. */
+  rowIndex: number;
+  /** Key path of the group, or `null` for expand all / collapse all. */
+  path: AeGridGroupKey[] | null;
+  expanded: boolean;
+  /** Rows displayed after the change. */
+  rowCount: number;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end grouping slice
 
 /**
  * The complete, serializable view of a grid. Reading `grid.view` and assigning it back, to the same
@@ -172,6 +371,14 @@ export interface AeGridView {
   hidden?: string[];
   /** Selected row ids. Only present when requested with `getView({ selection: true })`. */
   selection?: AeGridRowId[];
+  /** Cell ranges. Only present when requested with `getView({ ranges: true })`. */
+  ranges?: AeGridRange[];
+  /** Grouping slice: group levels, outermost first. Present only while rows are grouped. */
+  group?: AeGridGroupItem[];
+  /** Grouping slice: open and closed groups. Present only when it differs from all collapsed. */
+  expansion?: AeGridExpansion;
+  /** Grouping slice: show the grand-total row. Present only when `true`. */
+  grandTotal?: boolean;
 }
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
@@ -181,7 +388,10 @@ export interface AeGridColumnarData {
   rowCount?: number;
 }
 
-/** Row objects, or columnar data. The grid never copies or mutates either. */
+/**
+ * Row objects, or columnar data. The grid never copies either, and writes to them only when asked:
+ * through `applyEdits()`, undo and redo of such writes, or user edits with `editMode: 'apply'`.
+ */
 export type AeGridData = ReadonlyArray<Record<string, unknown>> | AeGridColumnarData;
 
 /** Position of a cell. `rowIndex` is the index in the sorted and filtered view; `-1` is the header row. */
@@ -234,7 +444,40 @@ export interface AeGridColumnResizeEventDetail {
 
 export interface AeGridViewChangeEventDetail {
   view: AeGridView;
-  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view';
+  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view' | 'group' | 'expand';
+  source: AeGridChangeSource;
+}
+
+// ---- column menus slice
+
+/** A column moved to another place in `view.columnOrder`. */
+export interface AeGridColumnMoveEventDetail {
+  columnId: string;
+  /** Previous zero-based index in `view.columnOrder`. */
+  fromIndex: number;
+  /** New zero-based index in `view.columnOrder`. */
+  toIndex: number;
+  /** Ids of all columns in the new order. */
+  columnOrder: string[];
+  source: AeGridChangeSource;
+}
+
+/** A column was shown or hidden. */
+export interface AeGridColumnVisibilityEventDetail {
+  columnId: string;
+  visible: boolean;
+  /** Ids of all hidden columns after the change. */
+  hidden: string[];
+  source: AeGridChangeSource;
+}
+
+/** A column was pinned to an edge or unpinned. */
+export interface AeGridColumnPinEventDetail {
+  columnId: string;
+  /** `null` when the column is no longer pinned. */
+  pin: 'left' | 'right' | null;
+  /** All pinned column ids after the change. */
+  pinned: { left: string[]; right: string[] };
   source: AeGridChangeSource;
 }
 
@@ -247,4 +490,218 @@ export interface AeGridRenderEventDetail {
 
 export interface AeGridCellClickEventDetail extends AeGridCellPosition {
   value: unknown;
+}
+
+// ---------------------------------------------------------------- range selection, clipboard, export
+
+/**
+ * A rectangle of cells: rows by their index in the current view, columns by id. Both ends are
+ * inclusive. As reported by the grid, `startRow <= endRow` and `startColumn` is displayed before
+ * (or is) `endColumn`.
+ */
+export interface AeGridRange {
+  startRow: number;
+  /** Defaults to `startRow`. */
+  endRow?: number;
+  startColumn: string;
+  /** Defaults to `startColumn`. */
+  endColumn?: string;
+}
+
+/** A range as the grid reports it: every member present and in order. */
+export type AeGridResolvedRange = Required<AeGridRange>;
+
+export interface AeGridRangeChangeEventDetail {
+  ranges: AeGridResolvedRange[];
+  /** Cells in all ranges (cells covered twice count twice). */
+  cellCount: number;
+  source: AeGridChangeSource;
+}
+
+/** How `copy()` and Ctrl/⌘+C write cells. Plain data. */
+export interface AeGridCopyOptions {
+  /** `"formatted"` (default): the text shown in the cells. `"raw"`: unformatted values (numbers as digits, dates as ISO 8601). */
+  values?: 'formatted' | 'raw';
+  /** Put the column headers in the first line. Default `false`. */
+  headers?: boolean;
+  /** Also write a `text/html` table for spreadsheets. Default `true`; left out above 200,000 cells. */
+  html?: boolean;
+  /** Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. Default `false`. */
+  guardFormulas?: boolean;
+  /**
+   * Also write the group rows and the total row inside the selection: the group's key and row
+   * count in the first column without an aggregate, the aggregates in their columns.
+   * Default `false`: only data rows are copied.
+   */
+  groupRows?: boolean;
+}
+
+export interface AeGridCopyResult {
+  /** The tab-separated text. */
+  text: string;
+  rowCount: number;
+  columnCount: number;
+  cellCount: number;
+  /** Whether the text reached the clipboard. `false` when the browser refused; `text` is still complete. */
+  written: boolean;
+  /** Whether rows were left out because the copy was larger than the limit. */
+  truncated: boolean;
+}
+
+export interface AeGridCopyEventDetail {
+  rowCount: number;
+  columnCount: number;
+  cellCount: number;
+  written: boolean;
+  truncated: boolean;
+  source: AeGridChangeSource;
+}
+
+/** One cell a paste wants to change. Same member names as an edit: `rowId`, `columnId`, `value`. */
+export interface AeGridPasteChange {
+  rowId: AeGridRowId;
+  /** Index of the row in the current view. */
+  rowIndex: number;
+  columnId: string;
+  /** The pasted text parsed for the column's type with the grid's locale; `null` clears the cell. */
+  value: unknown;
+  /** The pasted text. */
+  text: string;
+}
+
+/** A pasted cell whose text is not a value of the column's type. */
+export interface AeGridPasteRejection {
+  rowId: AeGridRowId;
+  rowIndex: number;
+  columnId: string;
+  text: string;
+  /**
+   * The text is not a value of the column's type (`not-a-…`), or, where the grid applies the
+   * paste itself (`editMode="apply"`), the cell may not be edited (`read-only`) or its editor's
+   * rules refuse the value (`invalid`).
+   */
+  reason: 'not-a-number' | 'not-a-date' | 'not-a-boolean' | 'read-only' | 'invalid';
+  /** Why the value was refused, for `read-only` and `invalid`. */
+  message?: string;
+}
+
+export interface AeGridPasteEventDetail {
+  changes: AeGridPasteChange[];
+  rejected: AeGridPasteRejection[];
+  /** The rectangle the paste covers. */
+  range: AeGridResolvedRange;
+  /** Whether cells were left out because the paste was larger than the limit. */
+  truncated: boolean;
+  source: AeGridChangeSource;
+  /**
+   * Cells the grid wrote. Set after the event, and only with `editMode="apply"` when no listener
+   * called `preventDefault()`; `paste()` returns the detail with it.
+   */
+  applied?: number;
+}
+
+export interface AeGridPasteOptions {
+  /** Field separator. `"auto"` (default): tab, or comma when the text has no tab and uses quoted fields. */
+  delimiter?: 'auto' | '\t' | ',' | ';';
+}
+
+/** What `exportCsv()` and `exportXlsx()` write. Plain data apart from `signal`. */
+export interface AeGridExportOptions {
+  /**
+   * `"view"` (default): every data row that passes the filters, in the grid's order, including the
+   * rows of collapsed groups. `"range"`: the selected cell ranges.
+   */
+  scope?: 'view' | 'range';
+  /**
+   * Also write the group rows and the total row: the group's key and row count in the first column
+   * without an aggregate, the aggregates in their columns. The file then holds the rows as
+   * displayed, so the rows of collapsed groups are not in it. Default `false`.
+   */
+  groupRows?: boolean;
+  /** Ids of the columns to write, in this order. Default: the visible columns in display order. */
+  columns?: string[];
+  /** Write the column headers first. Default `true`. */
+  headers?: boolean;
+  /** `"raw"` (default): values (typed cells in XLSX). `"formatted"`: the text shown in the grid. */
+  values?: 'raw' | 'formatted';
+  /** When set, the browser also saves the file under this name (the extension is added if missing). */
+  downloadFileName?: string;
+  /** Aborts the export; the returned promise rejects with an `AbortError`. */
+  signal?: AbortSignal;
+}
+
+export interface AeGridCsvExportOptions extends AeGridExportOptions {
+  /** Default `","`. */
+  delimiter?: ',' | ';' | '\t';
+  /** Start the file with a UTF-8 byte order mark (Excel needs it to read non-ASCII text). Default `false`. */
+  bom?: boolean;
+  /** Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. Default `true`. */
+  guardFormulas?: boolean;
+}
+
+export interface AeGridXlsxExportOptions extends AeGridExportOptions {
+  /** Default `"Sheet1"`. Characters a sheet name cannot contain are removed; at most 31 are used. */
+  sheetName?: string;
+  /** Deflate the file when the browser has `CompressionStream`. Default `true`. */
+  compress?: boolean;
+}
+
+export interface AeGridExportEventDetail {
+  format: 'csv' | 'xlsx';
+  /** Data rows written (the header row is not counted). */
+  rowCount: number;
+  columnCount: number;
+  /** Size of the file in bytes. */
+  size: number;
+  /** Whether rows were left out because a limit of the format or of the grid was reached. */
+  truncated: boolean;
+}
+
+export interface AeGridExportProgressEventDetail {
+  operation: 'copy' | 'csv' | 'xlsx';
+  rowsDone: number;
+  rowCount: number;
+}
+
+// --- cell editing
+
+/** One requested change of a cell value. */
+export interface AeGridCellEditEventDetail {
+  rowId: AeGridRowId;
+  /** Position of the row in the current view, or -1 when it is filtered out. */
+  rowIndex: number;
+  columnId: string;
+  /** The value the cell holds now. */
+  oldValue: unknown;
+  /** The validated value in the form it would be written. */
+  newValue: unknown;
+  /** `user`: an editor was committed. `undo` / `redo`: an earlier write is being reverted or repeated. */
+  source: 'user' | 'undo' | 'redo';
+}
+
+/** A change for `applyEdits()`. */
+export interface AeGridEdit {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** Written as given; `undefined` is written as `null`. */
+  value: unknown;
+}
+
+/** An edit `applyEdits()` did not write, and why. */
+export interface AeGridRejectedEdit {
+  rowId: unknown;
+  columnId: unknown;
+  /**
+   * `unknown-row` / `unknown-column`: no such row id or column id. `not-writable`: the place cannot
+   * be written (the `rowId` field, a frozen row, a missing column array). `invalid-value`: the value
+   * cannot be stored there (for example text in a typed array).
+   */
+  reason: 'unknown-row' | 'unknown-column' | 'not-writable' | 'invalid-value';
+}
+
+export interface AeGridApplyEditsResult {
+  /** Cells whose value changed. Edits equal to the current value are skipped and not counted. */
+  applied: number;
+  /** Edits that were not written (at most the first 1,000 are listed). */
+  rejected: AeGridRejectedEdit[];
 }

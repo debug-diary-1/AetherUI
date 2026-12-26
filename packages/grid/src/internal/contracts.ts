@@ -3,10 +3,14 @@
  * See INTERNALS.md for how the pieces fit and how to extend them.
  */
 import type { ColumnState } from './columns.js';
+import type { EditorSpec } from './edit-spec.js';
 import type { RowMetrics } from './viewport.js';
 import type {
+  AeGridAggregate,
   AeGridChangeSource,
   AeGridFilters,
+  AeGridGroupItem,
+  AeGridViewChangeEventDetail,
   AeGridSortItem,
   AeGridColumnType,
   AeGridFilter,
@@ -35,6 +39,15 @@ export interface Col {
   readonly collation: 'natural' | 'locale' | 'binary';
   /** Set for columns the grid adds itself (for example the selection checkbox column). */
   readonly special: 'select' | null;
+  /** Grouping slice: aggregate shown on group and total rows, or null. */
+  readonly aggregate: AeGridAggregate | null;
+  // --- cell editing
+  /** The user may edit the column's cells. */
+  readonly editable: boolean;
+  /** The validated editor description; the default for the column's type when none was given. */
+  readonly editor: EditorSpec;
+  /** Field whose truthy value makes this column's cell read-only in that row. */
+  readonly readOnlyField: string | null;
 }
 
 export const REGION_LEFT = 0;
@@ -84,10 +97,21 @@ export interface RowSource {
   row(sourceIndex: number): Record<string, unknown> | null;
   /** Whole column as stored by the caller, when the source is columnar. */
   column?(field: string): ArrayLike<unknown> | undefined;
+  /** Grouping slice (tree data): the field holding row ids, `''` when a row's id is its index. */
+  readonly idField?: string;
+  /**
+   * Cell editing: store a cell value in the caller's data, in place. False when the place cannot
+   * be written (no such row, the row id field, a frozen row, an unsafe path). The only caller is
+   * the editing layer, and only for writes the application asked for.
+   */
+  set?(sourceIndex: number, col: Col, value: unknown): boolean;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
 export const ROW_DATA = 0;
+/** Grouping slice: a group row and the grand-total row. */
+export const ROW_GROUP = 1;
+export const ROW_TOTAL = 2;
 
 /**
  * The flattened list of rows the grid shows, after filter, sort and (later) grouping.
@@ -103,6 +127,8 @@ export interface RowView {
   viewIndexOf(sourceIndex: number): number;
   /** Extra data of non-data rows (for example a group descriptor). */
   payloadAt?(viewIndex: number): unknown;
+  /** Grouping slice: the group structure the pipeline computed for this view, if it grouped. */
+  readonly groups?: GroupData;
 }
 
 /** One applied column filter, resolved against the column model. */
@@ -124,7 +150,90 @@ export interface PipelineQuery {
   quickFilter: string;
   quickFilterCols: readonly Col[];
   locale: string | undefined;
+  /** Grouping slice: set by the grouping layer in `extendQuery`. */
+  group?: GroupQuery;
+  /** Grouping slice: tree data, the field holding each row's parent id. Takes precedence over `group`. */
+  tree?: { parentField: string };
 }
+
+// ---------------------------------------------------------------- grouping slice
+
+/** One group level, resolved against the columns and the sort. */
+export interface GroupLevelSpec {
+  col: Col;
+  direction: 'asc' | 'desc';
+  nulls: 'first' | 'last';
+  order: 'key' | 'count' | 'aggregate';
+  /** Index into `GroupQuery.aggregates` when `order` is `aggregate`. */
+  orderAggregate: number;
+}
+
+export interface AggregateSpec {
+  col: Col;
+  fn: AeGridAggregate;
+}
+
+/** What the pipeline's group stage is asked to do. */
+export interface GroupQuery {
+  levels: readonly GroupLevelSpec[];
+  aggregates: readonly AggregateSpec[];
+  /** The validated public group items the levels came from. */
+  items: readonly AeGridGroupItem[];
+}
+
+/** Values of one aggregate for every group node; the entry at `nodeCount` is the grand total. */
+export interface AggregateValues {
+  /**
+   * `num`: numbers, NaN for none. `row`: source index of the row holding the value, -1 for none.
+   * `big`: exact sums of a big-integer column (bigint, number, or null).
+   */
+  kind: 'num' | 'row' | 'big';
+  values: ArrayLike<unknown>;
+}
+
+/**
+ * Result of the group stage. Group nodes are in display pre-order (a group, then its subgroups);
+ * the rows of a group are the contiguous range `start .. start + count` of `index`.
+ */
+export interface GroupData {
+  /**
+   * Tree data: the nodes are the rows themselves. Node g is row `index[g]`, shown when all its
+   * ancestors are open; `start` and `count` are empty and there are no levels or aggregates.
+   */
+  readonly tree?: boolean;
+  readonly query: GroupQuery;
+  readonly source: RowSource;
+  /** Source indices of all filtered rows in grouped display order; null = every row in source order. */
+  readonly index: Uint32Array | null;
+  /** Number of data rows (filtered). */
+  readonly rowCount: number;
+  /** Number of group levels. */
+  readonly depth: number;
+  readonly nodeCount: number;
+  /** Number of outermost groups. */
+  readonly topCount: number;
+  readonly level: Uint8Array;
+  readonly start: Uint32Array;
+  readonly count: Uint32Array;
+  /** Parent node, -1 for the outermost groups. */
+  readonly parent: Int32Array;
+  /** Nodes in the subtree, including the node itself: the next sibling is `node + size[node]`. */
+  readonly size: Uint32Array;
+  /** Direct subgroups (0 for the innermost level). */
+  readonly childCount: Uint32Array;
+  /** One-based position among siblings. */
+  readonly pos: Uint32Array;
+  /** One entry per `query.aggregates`. */
+  readonly aggs: readonly AggregateValues[];
+}
+
+/** Read access to all column definitions (visible or not), for layers that validate against them. */
+export interface ColumnLookup {
+  get(id: string): Col | undefined;
+  readonly all: readonly Col[];
+}
+
+// ---------------------------------------------------------------- end grouping slice
 
 /** Cell under a pointer or the active cell. `row` is a view index, or -1 for the header row. */
 export interface CellRef {
@@ -157,7 +266,19 @@ export interface RenderState {
   sortStateOf(colId: string): { direction: 'asc' | 'desc'; order: number; count: number } | null;
   /** State of the select-all checkbox, or null when there is none (single selection). */
   readonly headerCheck: 'true' | 'false' | 'mixed' | null;
+  // ---- range selection slice
+  /**
+   * Whether a cell (view row, zero-based layout column index) is inside a cell range. Present only
+   * while a layer has registered a test with `GridHost.setCellSelected`; the renderer then writes
+   * `aria-selected` on every rendered data cell, and removes it again when the test is gone.
+   */
+  readonly cellSelected?: CellSelectedTest | undefined;
+  /** Cell editing: whether a data cell carries `aria-readonly="true"`; null when no layer set it. */
+  readonly cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null;
 }
+
+/** Range selection slice: membership test for `aria-selected` on cells. */
+export type CellSelectedTest = (viewIndex: number, columnIndex: number) => boolean;
 
 /** Rendered range, reported after each paint. */
 export interface RenderWindow {
@@ -191,6 +312,11 @@ export interface GridHost {
   readonly body: HTMLElement;
   readonly layout: ColumnLayout;
   readonly view: RowView;
+  /**
+   * Every filtered data row in the grid's order, whether or not it is displayed (rows of collapsed
+   * groups are not). The same object as `view` while no layer shapes the rows.
+   */
+  readonly dataView: RowView;
   readonly source: RowSource;
   readonly metrics: RowMetrics;
   /** Subtract from a row's virtual top (`metrics.top`) to get its offset inside `body`. */
@@ -203,24 +329,127 @@ export interface GridHost {
   value(sourceIndex: number, col: Col): unknown;
   /** Rendered element of a cell (row -1 is the header), or null outside the rendered window. */
   cellElement(row: number, colId: string): HTMLElement | null;
-  /** Move the active cell, scroll it into view, render, and optionally focus it. */
-  setActive(row: number, colId: string, focus: boolean): void;
+  /**
+   * Move the active cell, scroll it into view, render, and optionally focus it. Pass `reveal`
+   * false to leave the scroll position alone (range selection slice).
+   */
+  setActive(row: number, colId: string, focus: boolean, reveal?: boolean): void;
   /** Render now. Pass true when cell text may have changed. */
   repaint(contentChanged?: boolean): void;
   /** Run the layers' `transformView` again over the pipeline's last result (expand/collapse). */
   refreshView(): void;
-  /** Dispatch a bubbling, composed event from the element. */
-  emit(name: string, detail: unknown): void;
+  /**
+   * Dispatch a bubbling, composed event from the element. With `cancelable`, the result is false
+   * when a listener called `preventDefault()`.
+   */
+  emit(name: string, detail: unknown, cancelable?: boolean): boolean;
   /** Register the painter for a non-data row kind. */
   setRowPainter(kind: number, painter: RowPainter): void;
   /** Change the sort through the same path as the header, so events and view state follow. */
   setSort(sort: AeGridSortItem[], source: AeGridChangeSource): void;
   /** Change the column filters; events and view state follow. */
   setFilters(filters: AeGridFilters, source: AeGridChangeSource): void;
+  /** Change the group levels (`group` of the element); events and view state follow. */
+  setGroup(group: AeGridGroupItem[], source: AeGridChangeSource): void;
   /** Column order, widths, pins and hidden columns. */
   columnState(): ColumnState;
   /** Replace column order, widths, pins and hidden columns; a view-change event follows. */
   setColumnState(state: Partial<ColumnState>, source: AeGridChangeSource): void;
+
+  // ---- column menus slice
+  /** A column by id, whether it is visible or hidden. */
+  column(id: string): Col | undefined;
+  /**
+   * The non-scrolling root wrapper. Parent for role-less overlays that must not scroll (drag
+   * ghost, drop indicator). Anything with a role or focus belongs inside a cell instead: the host
+   * is `role="grid"` and may only own rows.
+   */
+  readonly overlay: HTMLElement;
+  /**
+   * Reserve extra height at the bottom of every header cell (floating filters). The header and
+   * the body geometry follow; header cells stay one ARIA row.
+   */
+  setHeaderExtra(height: number): void;
+  /**
+   * Distinct values of a column over all source rows, with row counts. Runs where the pipeline
+   * runs (a Worker for large data). Resolves to null when the data was replaced meanwhile.
+   */
+  distinct(col: Col, limit: number): Promise<DistinctValues | null>;
+
+  // ---- range selection, clipboard and export slice
+  /** Top of the body viewport in virtual (unscaled) pixels; `virtualTop - scrollOffset` is its offset inside `body`. */
+  readonly virtualTop: number;
+  /** Inline scroll distance from the start edge, always >= 0. */
+  readonly scrollX: number;
+  /** Width of the scroll container without its scrollbar. */
+  readonly viewportWidth: number;
+  /** Visible height of the body (the viewport without the header). */
+  readonly bodyHeight: number;
+  /**
+   * Scroll by exact amounts: `dy` in virtual (unscaled) pixels, `dx` in CSS pixels towards the
+   * inline end, and render. Under scroll scaling an assigned `scrollTop` is a proportional
+   * position, so a layer that scrolls by a distance (drag auto-scroll) uses this instead.
+   * Returns whether anything moved.
+   */
+  scrollBy(dx: number, dy: number): boolean;
+  /** Text of an arbitrary value as the column would show it (the grid's formatter and locale). */
+  format(value: unknown, col: Col): string;
+  /** BCP 47 tag the grid formats with, or undefined for the runtime default. */
+  readonly locale: string | undefined;
+  /**
+   * Mark cells as selected for assistive technology. While a test is set, every rendered data cell
+   * carries `aria-selected` and the host `aria-multiselectable`; pass null to remove both. Call
+   * `repaint()` afterwards (and whenever the answer of the test changes).
+   */
+  setCellSelected(test: CellSelectedTest | null): void;
+
+  // ---- grouping slice
+  /** A layer's part of the view changed; `ae-grid-view-change` follows. */
+  viewChanged(reason: AeGridViewChangeEventDetail['reason'], source: AeGridChangeSource): void;
+
+  // --- cell editing
+  /**
+   * While suspended, the grid and every layer ignore key presses without preventing their
+   * default: a control inside the grid (an open cell editor) has the keyboard.
+   */
+  suspendKeys(suspended: boolean): void;
+  /**
+   * Say which data cells are read-only; the renderer sets `aria-readonly="true"` on them. Pass
+   * null to stop. Call `repaint(true)` when what the function returns may have changed.
+   */
+  setCellReadOnly(readOnly: ((sourceIndex: number, col: Col) => boolean) | null): void;
+  /**
+   * Cells of `col` were written into the data at these source indices. Brings sort and filter
+   * keys up to date, re-runs the pipeline when the current view depends on the column, and
+   * repaints.
+   */
+  cellsChanged(col: Col, sourceIndices: readonly number[]): void;
+  /**
+   * Write values the user gave cells without an editor (a paste) under the rules of each cell's
+   * editor, as one undo step. Null, and nothing is written, unless the grid is the one that
+   * applies edits (`editMode="apply"`).
+   */
+  applyUserEdits(
+    edits: readonly UserEdit[],
+  ): { applied: number; rejected: UserEditRejection[] } | null;
+}
+
+// ---- column menus slice
+/** Distinct values of one column (set filter). Values are filter keys, not display text. */
+export interface DistinctValues {
+  /**
+   * At most `limit` values, the most frequent first, ties in ascending value order. Strings for
+   * text columns; numbers otherwise (epoch milliseconds for dates, 0 and 1 for booleans).
+   */
+  values: Array<string | number>;
+  /** Number of rows holding each value. */
+  counts: number[];
+  /** Source index of the first row holding each value, for formatting a label. */
+  first: number[];
+  /** Number of rows whose value is empty. */
+  blanks: number;
+  /** Number of distinct non-empty values in the column (may exceed `values.length`). */
+  distinct: number;
 }
 
 /**
@@ -239,6 +468,11 @@ export interface GridLayer {
   transformView?(view: RowView): RowView;
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
+  /**
+   * A layer asked before this one answered a plain navigation key (an arrow, Home, End or a page
+   * key without modifiers) by moving the active cell. This layer was not offered the key.
+   */
+  navigated?(): void;
   /** Return true when the pointer event was handled. */
   pointerdown?(event: PointerEvent, hit: CellRef | null): boolean;
   /** Called after every paint with the rendered range. */
@@ -246,4 +480,33 @@ export interface GridLayer {
   /** Called when a header cell is created, to add controls such as a menu button. */
   headerCell?(cell: HTMLElement, col: LaidCol): void;
   disconnect?(): void;
+  // Grouping slice: hooks for layers whose state is part of the pipeline query and of the view.
+  /** Add to the query before the pipeline runs (possibly before `connect`). */
+  extendQuery?(query: PipelineQuery, columns: ColumnLookup): void;
+  /** True when the layer changes which rows are shown, so there is nothing valid to show before the pipeline ran. */
+  shapesRows?(columns: ColumnLookup): boolean;
+  /** The layer's keys of `AeGridView`; return only keys that differ from the default view. */
+  viewState?(columns: ColumnLookup): Record<string, unknown>;
+  /** A view was assigned: take the layer's keys (absent keys mean the default). Return true when the pipeline must run again. */
+  applyView?(view: Record<string, unknown>): boolean;
+}
+
+// ---- cell editing
+
+/** A value the user gave a cell without an editor: a pasted cell. */
+export interface UserEdit {
+  /** Source index of the row. */
+  source: number;
+  col: Col;
+  /** The value, already of the column's type (`null` for empty). */
+  value: unknown;
+  /** The text it was read from. */
+  text: string;
+}
+
+export interface UserEditRejection {
+  edit: UserEdit;
+  /** `read-only`: the user may not edit the cell. `invalid`: the editor's rules refuse the value. */
+  reason: 'read-only' | 'invalid';
+  message: string;
 }

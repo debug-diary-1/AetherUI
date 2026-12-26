@@ -259,7 +259,7 @@ describe('ae-grid hostile input', () => {
     expect(texts(rows(grid)[0])[0]).to.equal('p0');
   });
 
-  it('drops unknown ids, bad operators and absurd sizes from a view', async () => {
+  it('drops unknown ids and absurd sizes from a view and lets no row pass a filter it cannot read', async () => {
     let grid!: AeGrid;
     const warnings = await quiet(async () => {
       grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
@@ -293,13 +293,35 @@ describe('ae-grid hostile input', () => {
     expect(warnings.length).to.be.greaterThan(5);
     expect(grid.view).to.deep.equal({
       sort: [{ column: 'amount', direction: 'desc' }],
-      filters: { active: { kind: 'set', values: [true] } },
+      // A filter for a real column that cannot be understood is kept as "invalid": it matches
+      // no rows instead of silently leaving them unfiltered. Unknown columns are dropped.
+      filters: {
+        name: { kind: 'invalid' },
+        amount: { kind: 'invalid' },
+        joined: { kind: 'invalid' },
+        city: { kind: 'invalid' },
+        active: { kind: 'set', values: [true] },
+      },
       quickFilter: '',
       columnOrder: ['city', 'id', 'name', 'amount', 'joined', 'active'],
       columnWidths: { city: 110, id: 2000, name: 48, amount: 110, joined: 130, active: 90 },
       pinned: { left: [], right: ['city'] },
       hidden: ['name'],
     });
+    expect(grid.rowCount).to.equal(0);
+    expect(grid.shadowRoot?.querySelector('[part="empty"]')).to.not.equal(null);
+
+    // The view reads back as plain JSON and restores the same state; removing the unreadable
+    // filters brings the rows back.
+    const saved = JSON.parse(JSON.stringify(grid.view));
+    await quiet(async () => {
+      grid.view = saved;
+      await grid.whenIdle();
+    });
+    expect(grid.view).to.deep.equal(saved);
+    expect(grid.rowCount).to.equal(0);
+    grid.filters = { active: { kind: 'set', values: [true] } };
+    await grid.whenIdle();
     expect(grid.rowCount).to.equal(data.filter((p) => p.active === true).length);
   });
 

@@ -31,6 +31,33 @@ const NUMBER_OPS = [
 ];
 const DATE_OPS = ['equals', 'notEquals', 'before', 'after', 'between', 'blank', 'notBlank'];
 
+const NUMERIC_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const INTEGER_TEXT = /^[+-]?\d+$/;
+const MAX_NUMBER_TEXT = 400;
+
+/**
+ * A number filter operand in its stored, JSON-safe form: a number, or a decimal string for an
+ * integer that a double cannot hold. Accepts numbers, numeric strings and BigInts; null if the
+ * value is none of these.
+ */
+function numberOperand(raw: unknown): number | string | null {
+  if (typeof raw === 'number') return raw === raw ? raw : null;
+  let big: bigint | null = null;
+  if (typeof raw === 'bigint') {
+    big = raw;
+  } else if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (text.length === 0 || text.length > MAX_NUMBER_TEXT || !NUMERIC_TEXT.test(text)) return null;
+    if (!INTEGER_TEXT.test(text)) return Number(text);
+    big = BigInt(text);
+  }
+  if (big === null) return null;
+  const safe = BigInt(Number.MAX_SAFE_INTEGER);
+  if (big >= -safe && big <= safe) return Number(big);
+  const digits = big.toString();
+  return digits.length > MAX_NUMBER_TEXT ? null : digits;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -78,7 +105,8 @@ export function normalizeSort(input: unknown, columns: ColumnModel): AeGridSortI
   return out;
 }
 
-function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilter | null {
+/** A clean copy of one filter. A filter that cannot be understood becomes `{ kind: 'invalid' }`. */
+function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilter {
   const op = raw.op;
   switch (raw.kind) {
     case 'text': {
@@ -95,11 +123,13 @@ function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilt
       if (typeof op !== 'string' || !NUMBER_OPS.includes(op)) break;
       const filter: AeGridFilter = { kind: 'number', op: op as 'equals' };
       if (op !== 'blank' && op !== 'notBlank') {
-        if (typeof raw.value !== 'number' || raw.value !== raw.value) break;
-        filter.value = raw.value;
+        const value = numberOperand(raw.value);
+        if (value === null) break;
+        filter.value = value;
         if (op === 'between') {
-          if (typeof raw.valueTo !== 'number' || raw.valueTo !== raw.valueTo) break;
-          filter.valueTo = raw.valueTo;
+          const valueTo = numberOperand(raw.valueTo);
+          if (valueTo === null) break;
+          filter.valueTo = valueTo;
         }
       }
       return filter;
@@ -135,11 +165,18 @@ function normalizeFilter(raw: Record<string, unknown>, what: string): AeGridFilt
       return { kind: 'set', values };
     }
   }
-  warn(`${what} is not a valid filter and was ignored: ${describe(raw)}`);
-  return null;
+  // Leaving the rows unfiltered would present wrong data as the answer, so nothing matches.
+  if (raw.kind !== 'invalid') {
+    warn(`${what} is not a valid filter, so no rows match it: ${describe(raw)}`);
+  }
+  return { kind: 'invalid' };
 }
 
-/** A clean copy of a filter model: known filterable columns and well-formed filters only. */
+/**
+ * A clean copy of a filter model. Entries for unknown or non-filterable columns are dropped;
+ * an entry for a filterable column that is not a well-formed filter is kept as
+ * `{ kind: 'invalid' }`, which matches no rows.
+ */
 export function normalizeFilters(input: unknown, columns: ColumnModel): AeGridFilters {
   const out: AeGridFilters = {};
   if (input === undefined || input === null) return out;
@@ -160,11 +197,11 @@ export function normalizeFilters(input: unknown, columns: ColumnModel): AeGridFi
     const raw = input[id];
     if (raw === null || raw === undefined) continue;
     if (!isObject(raw)) {
-      warn(`filters["${id}"] must be an object and was ignored`);
+      warn(`filters["${id}"] must be an object, so no rows match it`);
+      out[id] = { kind: 'invalid' };
       continue;
     }
-    const filter = normalizeFilter(raw, `filters["${id}"]`);
-    if (filter) out[id] = filter;
+    out[id] = normalizeFilter(raw, `filters["${id}"]`);
   }
   return out;
 }

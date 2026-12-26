@@ -1,4 +1,4 @@
-import type { RowView } from './contracts.js';
+import type { GroupData, RowView } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 
 /**
@@ -7,6 +7,8 @@ import { ROW_DATA } from './contracts.js';
  */
 export class IndexView implements RowView {
   readonly rowCount: number;
+  /** Grouping slice: set by the pipeline when its group stage ran. */
+  groups?: GroupData;
 
   constructor(
     readonly index: Uint32Array | null,

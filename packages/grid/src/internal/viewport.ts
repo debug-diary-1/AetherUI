@@ -50,9 +50,14 @@ const EDGE_ROOM = 200_000;
 /**
  * Maps between the scroll container's physical `scrollTop` and the exact virtual offset.
  *
- * Below MAX_BODY_HEIGHT the two are equal. Above it, small scroll movements (wheel, keyboard,
- * touch) move the content by the same number of pixels, and large jumps (dragging the scrollbar
- * thumb) map proportionally, so both precise scrolling and "drag to the end" work.
+ * Below MAX_BODY_HEIGHT the two are equal. Above it there are two ways a position comes about:
+ *
+ * - Someone else put the scroll container there (a `scrollTop` assignment, a scrollbar drag,
+ *   `scrollTo`): the physical position is the truth and the virtual one is a pure proportional
+ *   function of it. The grid never answers such a position by moving the container.
+ * - A wheel or touch gesture moved it a little (`precise`): the content moves by the same number
+ *   of pixels, the virtual position drifts away from the proportional one, and the container is
+ *   re-anchored when the gesture reaches a physical end early or has stopped.
  */
 export class ScrollScale {
   /** Height of all rows. */
@@ -66,6 +71,10 @@ export class ScrollScale {
   /** `virtualTop - scrollTop`: subtract from a row's virtual top to get its physical top. */
   offset = 0;
   private lastPhysical = 0;
+  /** The position was put there from outside; it is kept as it is when sizes change. */
+  private external = false;
+  /** A gesture moved the content 1:1, so `scrollTop` no longer is the proportional position. */
+  private drifted = false;
 
   get scaled(): boolean {
     return this.virtualHeight > this.bodyHeight;
@@ -79,11 +88,22 @@ export class ScrollScale {
     return Math.max(0, this.bodyHeight - this.viewportHeight);
   }
 
-  /** Update sizes. Returns the physical scrollTop that keeps the current virtual position. */
+  /** The physical scrollTop this scale last saw or asked for. */
+  get physicalTop(): number {
+    return this.lastPhysical;
+  }
+
+  /** Update sizes. Returns the physical scrollTop that keeps the current position. */
   resize(virtualHeight: number, viewportHeight: number): number {
     this.virtualHeight = virtualHeight;
     this.bodyHeight = Math.min(virtualHeight, MAX_BODY_HEIGHT);
     this.viewportHeight = viewportHeight;
+    if (this.external) {
+      // Keep the container where it was put (the browser clamps it to the new range).
+      const physical = Math.min(this.lastPhysical, this.maxPhysicalTop);
+      this.place(physical, false);
+      return physical;
+    }
     return this.moveTo(this.virtualTop);
   }
 
@@ -94,7 +114,28 @@ export class ScrollScale {
     const physical = this.project(top);
     this.offset = top - physical;
     this.lastPhysical = physical;
+    this.external = false;
+    this.drifted = false;
     return physical;
+  }
+
+  /** Take a physical position as the truth: the virtual position is its proportional image. */
+  private place(physical: number, atEnd: boolean): void {
+    const maxPhysical = this.maxPhysicalTop;
+    const maxVirtual = this.maxVirtualTop;
+    if (!this.scaled) {
+      this.virtualTop = Math.min(Math.max(0, physical), maxVirtual);
+    } else if (atEnd || physical >= maxPhysical - 1) {
+      this.virtualTop = maxVirtual;
+    } else if (physical <= 0) {
+      this.virtualTop = 0;
+    } else {
+      this.virtualTop = Math.min((physical / maxPhysical) * maxVirtual, maxVirtual);
+    }
+    this.offset = this.virtualTop - physical;
+    this.lastPhysical = physical;
+    this.external = true;
+    this.drifted = false;
   }
 
   /** Physical position that represents a virtual offset proportionally. */
@@ -121,45 +162,38 @@ export class ScrollScale {
   }
 
   /**
-   * The user scrolled the container to `physical`. Updates `virtualTop`.
-   * Returns a physical position to re-apply when the projection needs re-anchoring, else null.
+   * The container is at `physical` and the grid did not put it there. `precise` says a wheel or
+   * touch gesture is under way; `atEnd` that the container cannot scroll further down.
+   * Returns a physical position to apply when a gesture needs re-anchoring, else null. It is
+   * always null for a position that did not come from a gesture.
    */
-  scrolled(physical: number): number | null {
+  scrolled(physical: number, precise = false, atEnd = false): number | null {
     if (physical === this.lastPhysical) return null;
-    if (!this.scaled) {
-      this.virtualTop = physical;
-      this.offset = 0;
-      this.lastPhysical = physical;
-      return null;
-    }
     const delta = physical - this.lastPhysical;
-    this.lastPhysical = physical;
-    const maxPhysical = this.maxPhysicalTop;
-    if (Math.abs(delta) > Math.max(this.viewportHeight, 1)) {
-      // A jump (scrollbar drag, scrollTop assignment): map the whole range proportionally.
-      const maxVirtual = this.maxVirtualTop;
-      this.virtualTop =
-        physical >= maxPhysical
-          ? maxVirtual
-          : physical <= 0
-            ? 0
-            : (physical / maxPhysical) * maxVirtual;
-      this.offset = this.virtualTop - physical;
+    if (!this.scaled || !precise || Math.abs(delta) > Math.max(this.viewportHeight, 1)) {
+      this.place(physical, atEnd);
       return null;
     }
-    // A small movement: content moves by exactly the scrolled distance.
+    // A small movement by a gesture: content moves by exactly the scrolled distance.
+    this.lastPhysical = physical;
     this.virtualTop = Math.min(Math.max(0, this.virtualTop + delta), this.maxVirtualTop);
     this.offset = this.virtualTop - physical;
+    this.external = false;
+    this.drifted = true;
     // Running into a physical edge before the virtual one: re-anchor so scrolling can continue.
-    const atEdge = physical <= 0 || physical >= maxPhysical;
+    const atEdge = physical <= 0 || atEnd || physical >= this.maxPhysicalTop;
     const atVirtualEdge = this.virtualTop <= 0 || this.virtualTop >= this.maxVirtualTop;
     if (atEdge && !atVirtualEdge) return this.moveTo(this.virtualTop);
     return null;
   }
 
-  /** Physical position to apply when scrolling has stopped, so the scrollbar thumb is truthful; null if already there. */
+  /**
+   * Physical position to apply when a gesture has stopped, so the scrollbar thumb is truthful;
+   * null when no gesture moved the content or it is already there.
+   */
   reanchor(): number | null {
-    if (!this.scaled) return null;
+    if (!this.scaled || !this.drifted) return null;
+    this.drifted = false;
     const projected = this.project(this.virtualTop);
     if (projected === this.lastPhysical) return null;
     return this.moveTo(this.virtualTop);

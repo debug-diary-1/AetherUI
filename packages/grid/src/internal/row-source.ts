@@ -13,13 +13,18 @@ function readPath(row: unknown, path: readonly string[]): unknown {
   return value;
 }
 
+/** Keys that reach an object's prototype; a column field is never allowed to write through them. */
+function unsafeKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
 function isIdValue(value: unknown): value is AeGridRowId {
   return typeof value === 'string' || (typeof value === 'number' && value === value);
 }
 
 abstract class MemorySource implements RowSource {
   abstract readonly rowCount: number;
-  protected idField: string;
+  readonly idField: string;
   private idIndex: Map<AeGridRowId, number> | null = null;
 
   constructor(idField: string) {
@@ -90,6 +95,35 @@ class ArraySource extends MemorySource {
     const row = this.rows[sourceIndex];
     return row !== null && typeof row === 'object' ? (row as Record<string, unknown>) : null;
   }
+
+  /**
+   * Cell editing: `row[field] = value` on the caller's row object. For a dotted field the value is
+   * written at the end of the path; objects missing on the way are created as plain objects.
+   */
+  set(sourceIndex: number, col: Col, value: unknown): boolean {
+    const row = this.rows[sourceIndex];
+    if (row === null || typeof row !== 'object' || col.field === this.idField) return false;
+    const path = col.path ?? [col.field];
+    if (path.length > MAX_PATH_DEPTH || path.some(unsafeKey)) return false;
+    try {
+      let target = row as Record<string, unknown>;
+      for (let i = 0; i < path.length - 1; i++) {
+        let next = target[path[i]];
+        if (next === null || next === undefined) {
+          next = {};
+          target[path[i]] = next;
+        } else if (typeof next !== 'object') {
+          return false;
+        }
+        target = next as Record<string, unknown>;
+      }
+      target[path[path.length - 1]] = value;
+      return true;
+    } catch {
+      // A frozen or sealed row, or a setter that throws.
+      return false;
+    }
+  }
 }
 
 /** Rows as one array (or typed array) per field. */
@@ -142,6 +176,22 @@ class ColumnarSource extends MemorySource {
   protected rawId(sourceIndex: number): unknown {
     const column = this.columns[this.idField];
     return column ? column[sourceIndex] : undefined;
+  }
+
+  /** Cell editing: `columns[field][sourceIndex] = value` on the caller's array or typed array. */
+  set(sourceIndex: number, col: Col, value: unknown): boolean {
+    const column = this.columns[col.field];
+    if (!column || col.field === this.idField) return false;
+    if (!Number.isInteger(sourceIndex) || sourceIndex < 0 || sourceIndex >= this.rowCount) {
+      return false;
+    }
+    try {
+      (column as unknown[])[sourceIndex] = value;
+      return true;
+    } catch {
+      // A frozen array, or a value the typed array cannot convert (a number in a BigInt array).
+      return false;
+    }
   }
 
   row(sourceIndex: number): Record<string, unknown> | null {

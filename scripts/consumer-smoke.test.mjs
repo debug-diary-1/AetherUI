@@ -839,13 +839,20 @@ test('grid sorts and filters 60,000 rows in its worker from a minified bundle', 
     grid.filters = { value: { kind: 'number', op: 'lt', value: 30000 } };
     window.result = grid.updateComplete.then(() => {
       const busy = grid.getAttribute('aria-busy');
-      return grid.whenIdle().then(() => ({
-        busy,
-        rows: grid.rowCount,
-        first: grid.getRowIds(0, 5),
-        last: grid.getRowIds(grid.rowCount - 2),
-        warnings: window.warnings,
-      }));
+      return grid.whenIdle().then(() => {
+        const sorted = {
+          busy,
+          rows: grid.rowCount,
+          first: grid.getRowIds(0, 5),
+          last: grid.getRowIds(grid.rowCount - 2),
+        };
+        grid.quickFilter = 'N42 7';
+        return grid.whenIdle().then(() => ({
+          ...sorted,
+          quick: grid.getRowIds(),
+          warnings: window.warnings,
+        }));
+      });
     });
   `,
   );
@@ -859,6 +866,8 @@ test('grid sorts and filters 60,000 rows in its worker from a minified bundle', 
     rows: expected.length,
     first: expected.slice(0, 5),
     last: expected.slice(-2),
+    // The quick filter narrows the same sorted rows: every word in some column.
+    quick: expected.filter((i) => i % 100 === 42 && String((i * 7919) % n).includes('7')),
     // A worker that failed to start or run would have warned and fallen back.
     warnings: [],
   });

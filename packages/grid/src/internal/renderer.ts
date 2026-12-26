@@ -22,6 +22,10 @@ interface CellRec {
   check: HTMLElement | null;
   /** Sort indicator of a header cell. */
   indicator: HTMLElement | null;
+  /** Range selection slice: the `aria-selected` value written on the cell, null for none. */
+  sel: boolean | null;
+  /** Cell editing: whether the element carries `aria-readonly="true"`. */
+  readOnly: boolean;
 }
 
 interface RowRec {
@@ -127,7 +131,17 @@ export class Renderer {
       el.setAttribute('part', header ? 'header-cell' : 'cell');
       el.tabIndex = -1;
       const text = document.createTextNode('');
-      rec = { el, text, shown: '', laid, owner, check: null, indicator: null };
+      rec = {
+        el,
+        text,
+        shown: '',
+        laid,
+        owner,
+        check: null,
+        indicator: null,
+        sel: null,
+        readOnly: false,
+      };
       if (special === 'select') {
         const check = document.createElement('span');
         check.className = 'check';
@@ -273,6 +287,14 @@ export class Renderer {
       if (text !== rec.shown) {
         rec.text.data = text;
         rec.shown = text;
+      }
+      // Cell editing: non-editable cells of an editable grid say so.
+      const readOnly =
+        state.cellReadOnly !== null && source >= 0 && state.cellReadOnly(source, rec.laid.col);
+      if (readOnly !== rec.readOnly) {
+        rec.readOnly = readOnly;
+        if (readOnly) rec.el.setAttribute('aria-readonly', 'true');
+        else rec.el.removeAttribute('aria-readonly');
       }
     }
   }
@@ -442,6 +464,7 @@ export class Renderer {
     if (this.freeRows.length > MAX_FREE_ROWS) this.freeRows.length = MAX_FREE_ROWS;
 
     this.syncActive(state);
+    this.syncCellSelected(state);
     this.window = {
       firstRow: last < first ? -1 : first,
       lastRow: last < first ? -1 : last,
@@ -469,6 +492,36 @@ export class Renderer {
 
   get activeElement(): HTMLElement | null {
     return this.activeEl;
+  }
+
+  // ---- range selection slice
+  private cellSelectedOn = false;
+
+  /**
+   * Mirror `state.cellSelected` on the rendered data cells as `aria-selected`. Runs after every
+   * paint, so recycled cells never keep a stale value; it writes only what changed, and does
+   * nothing at all while no test is registered.
+   */
+  private syncCellSelected(state: RenderState): void {
+    const test = state.cellSelected;
+    if (!test && !this.cellSelectedOn) return;
+    this.cellSelectedOn = !!test;
+    const apply = (rec: CellRec, next: boolean | null) => {
+      if (next === rec.sel) return;
+      rec.sel = next;
+      if (next === null) rec.el.removeAttribute('aria-selected');
+      else rec.el.setAttribute('aria-selected', next ? 'true' : 'false');
+    };
+    for (const row of this.rows.values()) {
+      const data = row.kind === ROW_DATA;
+      for (const rec of row.cells.values()) {
+        apply(rec, test && data && !rec.check ? test(row.viewIndex, rec.laid.index) : null);
+      }
+    }
+    if (test) return;
+    // The test is gone: pooled elements must not bring an old value back when they are reused.
+    for (const row of this.freeRows) for (const rec of row.cells.values()) apply(rec, null);
+    for (const rec of this.freeCells) apply(rec, null);
   }
 
   /** Element of a rendered cell; `row` is a view index or -1 for the header. */
