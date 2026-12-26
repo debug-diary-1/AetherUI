@@ -429,6 +429,142 @@ describe('ae-grid filtering', () => {
     expect(await filtered({}, 'p59')).to.deep.equal(ids((row) => row.id.startsWith('p59')));
   });
 
+  it('accepts numbers, numeric strings and BigInts as number filter operands', async () => {
+    const same = async (operand: unknown, value: number) => {
+      const filters = { amount: { kind: 'number', op: 'gte', value: operand } } as AeGridFilters;
+      const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filters });
+      expect(grid.getRowIds(), String(operand)).to.deep.equal(
+        ids((row) => row.amount !== null && row.amount >= value),
+      );
+      return grid.filters.amount;
+    };
+    expect(await same(12, 12)).to.deep.equal({ kind: 'number', op: 'gte', value: 12 });
+    expect(await same('12', 12)).to.deep.equal({ kind: 'number', op: 'gte', value: 12 });
+    expect(await same(' 12.50 ', 12.5)).to.deep.equal({ kind: 'number', op: 'gte', value: 12.5 });
+    expect(await same('1.2e1', 12)).to.deep.equal({ kind: 'number', op: 'gte', value: 12 });
+    expect(await same(BigInt(12), 12)).to.deep.equal({ kind: 'number', op: 'gte', value: 12 });
+    expect(
+      await filtered({
+        amount: { kind: 'number', op: 'between', value: '-3', valueTo: BigInt(4) },
+      }),
+    ).to.deep.equal(ids((row) => row.amount !== null && row.amount >= -3 && row.amount <= 4));
+  });
+
+  for (const n of [500, 60_000]) {
+    it(`compares integers beyond 2^53 exactly in number filters (${n} rows)`, async () => {
+      // Neighbouring 64-bit integers that all collapse to a handful of doubles.
+      const base = BigInt('1234567890123456000');
+      const big = new BigInt64Array(n);
+      const text: Array<string | null> = [];
+      for (let i = 0; i < n; i++) {
+        big[i] = base + BigInt((Math.imul(i + 1, 2654435761) >>> 0) % 2000);
+        text.push(i % 50 === 0 ? null : big[i].toString());
+      }
+      const grid = await mount({
+        columns: [
+          { id: 'big', type: 'number' },
+          { id: 'text', type: 'number' },
+        ],
+        data: { columns: { big, text }, rowCount: n },
+      });
+      const run = async (column: 'big' | 'text', filter: Record<string, unknown>) => {
+        grid.filters = { [column]: { kind: 'number', ...filter } } as AeGridFilters;
+        await grid.whenIdle();
+        return grid.getRowIds() as number[];
+      };
+      const where = (column: 'big' | 'text', keep: (value: bigint) => boolean, empty = false) => {
+        const out: number[] = [];
+        for (let i = 0; i < n; i++) {
+          if (column === 'text' && text[i] === null ? empty : keep(big[i])) out.push(i);
+        }
+        return out;
+      };
+      const a = big[7];
+      const b = a + BigInt(300);
+      for (const column of ['big', 'text'] as const) {
+        for (const operand of [a.toString(), a]) {
+          expect(await run(column, { op: 'equals', value: operand })).to.deep.equal(
+            where(column, (v) => v === a),
+          );
+          expect(await run(column, { op: 'notEquals', value: operand })).to.deep.equal(
+            where(column, (v) => v !== a, true),
+          );
+          expect(await run(column, { op: 'lt', value: operand })).to.deep.equal(
+            where(column, (v) => v < a),
+          );
+          expect(await run(column, { op: 'lte', value: operand })).to.deep.equal(
+            where(column, (v) => v <= a),
+          );
+          expect(await run(column, { op: 'gt', value: operand })).to.deep.equal(
+            where(column, (v) => v > a),
+          );
+          expect(await run(column, { op: 'gte', value: operand })).to.deep.equal(
+            where(column, (v) => v >= a),
+          );
+          expect(await run(column, { op: 'between', value: operand, valueTo: b })).to.deep.equal(
+            where(column, (v) => v >= a && v <= b),
+          );
+        }
+        // A plain number operand still works against the big column.
+        expect(await run(column, { op: 'lt', value: 5 })).to.deep.equal([]);
+        expect((await run(column, { op: 'gt', value: 5 })).length).to.equal(
+          where(column, () => true).length,
+        );
+      }
+      expect(where('big', (v) => v === a).length).to.be.greaterThan(0);
+
+      // The filter model stays plain JSON and restores the same rows.
+      grid.filters = { big: { kind: 'number', op: 'between', value: a, valueTo: b } };
+      await grid.whenIdle();
+      const view = JSON.parse(JSON.stringify(grid.view));
+      expect(view.filters.big).to.deep.equal({
+        kind: 'number',
+        op: 'between',
+        value: a.toString(),
+        valueTo: b.toString(),
+      });
+      const rowsBefore = grid.getRowIds();
+      grid.filters = {};
+      await grid.whenIdle();
+      grid.view = view;
+      await grid.whenIdle();
+      expect(grid.view).to.deep.equal(view);
+      expect(grid.getRowIds()).to.deep.equal(rowsBefore);
+    });
+  }
+
+  it('lets no row pass a filter it cannot understand, and says so', async () => {
+    const original = console.warn;
+    const warnings: string[] = [];
+    console.warn = (message: string) => warnings.push(String(message));
+    try {
+      const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+      const bad: unknown[] = [
+        { kind: 'number', op: 'gt', value: 'ten' },
+        { kind: 'number', op: 'between', value: 1 },
+        { kind: 'number', op: 'near', value: 1 },
+        { kind: 'number', op: 'equals', value: '0x10' },
+        { kind: 'number', op: 'equals', value: '9'.repeat(1000) },
+        { kind: 'range', min: 1 },
+        'amount > 3',
+        7,
+      ];
+      for (const filter of bad) {
+        grid.filters = { amount: filter } as AeGridFilters;
+        await grid.whenIdle();
+        expect(grid.rowCount, JSON.stringify(filter)).to.equal(0);
+        expect(grid.filters).to.deep.equal({ amount: { kind: 'invalid' } });
+      }
+      expect(warnings.some((message) => message.includes('no rows match'))).to.equal(true);
+      grid.filters = { amount: null } as unknown as AeGridFilters;
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(600);
+      expect(grid.filters).to.deep.equal({});
+    } finally {
+      console.warn = original;
+    }
+  });
+
   for (const n of [700, 60_000]) {
     it(`matches the same rows as a plain reference for the quick filter (${n} rows)`, async () => {
       const words = ['Alpha', 'bravo', 'False alarm', 'truck', 'zulu', 'Tz', '2021', 'e'];
