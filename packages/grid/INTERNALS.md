@@ -627,7 +627,7 @@ The element has two getters for this: `_columns` (the pivot's `ColumnModel` or `
 
 ## Status bar (`status-bar.ts`)
 
-A layer with no claims. `afterPaint` (and `ae-grid-range-change`, which can happen without a paint) calls `sync()`: it creates or removes the bar (appended to `.base`, which becomes a flex column so the viewport gives up the height and the element's `ResizeObserver` does the rest), rewrites the counts when they changed, and starts `compute()` when the key of ranges, `contentVersion`, layout version and row count changed. `compute()` walks the range rectangles row by row, yields with `setTimeout(0)` every `SLICE_CELLS` cells, stops when a newer run started, and stops reading at `MAX_STATUS_CELLS`. The result is shown, reported once (`ae-grid-status-change`, deduplicated by JSON) and announced after a delay.
+A layer with no claims. `afterPaint` (and `ae-grid-range-change`, which can happen without a paint) calls `sync()`: it creates or removes the bar (appended to `.base`, which becomes a flex column so the viewport gives up the height and the element's `ResizeObserver` does the rest), rewrites the counts when they changed, and starts `compute()` when the key of ranges, `contentVersion`, layout version and row count changed. `compute()` walks the range rectangles row by row, yields with `setTimeout(0)` every `SLICE_CELLS` cells, stops when a newer run started, and stops reading at `MAX_STATUS_CELLS`. The result is shown, reported once (`ae-grid-status-change`, deduplicated by JSON) and announced after a delay. The bar wraps its items in a narrow grid, so its height is not a constant: a `ResizeObserver` on the bar (created and released with it) writes `--_sbh` on `.base` for the overlay that ends above it.
 
 ## Known gaps
 

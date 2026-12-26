@@ -62,6 +62,8 @@ export function statusBarLayer(): GridLayer {
   let stats: AeGridRangeStats | null = null;
   let reported = '';
   let announceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Watches the height of the bar while there is one. */
+  let sizes: ResizeObserver | null = null;
   let numberFormat: Intl.NumberFormat | null = null;
   let numberLocale: string | undefined;
 
@@ -98,8 +100,11 @@ export function statusBarLayer(): GridLayer {
   function remove(): void {
     run++;
     clearTimeout(announceTimer);
+    sizes?.disconnect();
+    sizes = null;
     if (bar) {
       bar.parentElement?.classList.remove('has-status-bar');
+      bar.parentElement?.style.removeProperty('--_sbh');
       bar.remove();
     }
     bar = countsEl = rangeEl = null;
@@ -282,6 +287,12 @@ export function statusBarLayer(): GridLayer {
       bar.append(countsEl, rangeEl);
       base.appendChild(bar);
       base.classList.add('has-status-bar');
+      // The bar wraps in a narrow grid: what is laid out above it follows its real height.
+      const shown = bar;
+      sizes = new ResizeObserver(() => {
+        (base as HTMLElement).style.setProperty('--_sbh', `${shown.offsetHeight}px`);
+      });
+      sizes.observe(shown);
     }
     // Row counts.
     const total = el.totalRowCount;

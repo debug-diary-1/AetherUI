@@ -518,20 +518,27 @@ export const gridStyles = css`
     min-height: 0;
   }
 
+  /* The bar's height, measured: it has more than one line in a narrow grid. */
   .base.has-status-bar > .overlay {
-    bottom: var(--ae-grid-status-bar-height, 2rem);
+    bottom: var(--_sbh, var(--ae-grid-status-bar-height, 2rem));
   }
 
+  /* One line when there is room. In a narrow grid the items wrap onto more lines, whole, and
+     the bar grows (up to half of the grid); the viewport gives up that height too. */
   .status-bar {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    align-content: center;
     justify-content: space-between;
-    gap: 1.5rem;
+    gap: 0 1.5rem;
     box-sizing: border-box;
-    height: var(--ae-grid-status-bar-height, 2rem);
+    min-height: var(--ae-grid-status-bar-height, 2rem);
+    max-height: 50%;
     padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
     overflow: hidden;
+    line-height: 1.375rem;
     border-top: 1px solid var(--ae-grid-status-bar-border-color, var(--_border));
     background: var(--ae-grid-status-bar-bg, var(--_bg));
     color: var(--ae-grid-status-bar-fg, var(--_fg));
@@ -543,8 +550,18 @@ export const gridStyles = css`
   .status-counts,
   .status-range {
     display: flex;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0 1rem;
     min-width: 0;
+    max-width: 100%;
+  }
+
+  /* An item is never drawn over another one; one that is wider than the bar is cut. */
+  .status-item {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .status-label {

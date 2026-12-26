@@ -816,6 +816,7 @@ grid.pivot = null;   // back to the rows
 - With [server-side rows](#server-side-rows) the grid only has the rows that are loaded: `Rows` is the number of rows of the server's result (as far as known), the bar adds `Loaded` (`loadedRowCount` in the event), and the numbers of a selection that spans rows that are not loaded are those of its loaded rows: the bar says "Of the loaded rows" and the result has `partial: true`. The bar never asks the server for rows.
 - The grid is `role="grid"` and may only own rows, so the bar is `aria-hidden`; the numbers of a selection are announced politely through the live region once they stand still for half a second.
 - Parts `status-bar`, `status-counts`, `status-range`, `status-item` (`data-item` is `rows`, `loaded`, `filtered`, `selected`, `count`, `sum`, `avg`, `min`, `max`, `truncated` or `partial`); height `--ae-grid-status-bar-height` (default `2rem`).
+- In a narrow grid the items wrap onto more lines, each drawn whole, and the bar grows to hold them (up to half of the grid's height; `--ae-grid-status-bar-height` is its least height). The rows get what is left.
 
 ## Server-side rows
 
@@ -1886,7 +1887,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-editor-message-bg`, `--ae-grid-editor-message-fg` | Validation message |
 | `--ae-grid-header-group-border-color` | Border between the header cells above the column headers in pivot mode (default: the header border) |
 | `--ae-grid-rollup-font-weight` | Weight of a tree row's roll-up aggregate (default `600`) |
-| `--ae-grid-status-bar-height`, `--ae-grid-status-bar-bg`, `--ae-grid-status-bar-fg`, `--ae-grid-status-bar-border-color`, `--ae-grid-status-bar-font-size` | Status bar (defaults `2rem`, the grid's background and text color, the grid border, `0.8125rem`) |
+| `--ae-grid-status-bar-height`, `--ae-grid-status-bar-bg`, `--ae-grid-status-bar-fg`, `--ae-grid-status-bar-border-color`, `--ae-grid-status-bar-font-size` | Status bar (defaults `2rem` as the least height, the grid's background and text color, the grid border, `0.8125rem`) |
 | `--ae-grid-row-number-fg`, `--ae-grid-row-drag-handle-color` | Row number text and row drag handle |
 | `--ae-grid-tone-positive-color`, `--ae-grid-tone-negative-color`, `--ae-grid-tone-warning-color`, `--ae-grid-tone-info-color` | Tint of [conditionally formatted](#conditional-formatting) cells (defaults `--ae-color-success`, `--ae-color-error`, `--ae-color-warning`, `--ae-color-info`) |
 | `--ae-grid-tone-strength` | How much of the tone color is mixed over the row background (default `14%`) |

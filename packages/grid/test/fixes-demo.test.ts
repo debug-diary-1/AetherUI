@@ -4,7 +4,7 @@
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridColumn } from '../src/index';
-import { mount, press, root, row } from './helpers';
+import { columnar, mount, press, root, row, viewport } from './helpers';
 import { media } from './input';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -249,5 +249,92 @@ describe('ae-grid fixes: rows that are not loaded yet', () => {
     const button = loading.querySelector<HTMLElement>('[part="detail-toggle"]');
     expect(button === null || button.hidden).to.equal(true);
     await expect(grid).to.be.accessible();
+  });
+});
+
+describe('ae-grid fixes: the status bar in a narrow grid', () => {
+  const overlap = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right - 0.5 &&
+    b.left < a.right - 0.5 &&
+    a.top < b.bottom - 0.5 &&
+    b.top < a.bottom - 0.5;
+
+  it('wraps its items instead of drawing them over each other', async function () {
+    this.timeout(60_000);
+    const n = 1_000_000;
+    const big = columnar(n, 4);
+    const grid = await mount(
+      {
+        ...big,
+        statusBar: true,
+        selectionMode: 'multiple',
+        selectedRowIds: [1, 2, 3],
+        filters: { c1: { kind: 'number', op: 'gte', value: 0 } },
+      },
+      { width: 360, height: 400 },
+    );
+    await grid.whenIdle();
+    // More cells than the bar reads: every item it can show is there.
+    grid.ranges = [{ startRow: 0, endRow: grid.rowCount - 1, startColumn: 'c1', endColumn: 'c3' }];
+    const bar = root(grid).querySelector('[part="status-bar"]') as HTMLElement;
+    const items = () => [...bar.querySelectorAll<HTMLElement>('[part="status-item"]')];
+    const start = Date.now();
+    while (!items().some((el) => el.dataset.item === 'truncated')) {
+      if (Date.now() - start > 30_000) throw new Error('the status bar did not show the selection');
+      await wait(50);
+    }
+    await wait(50);
+    const names = items().map((el) => el.dataset.item);
+    expect(names).to.include.members(['rows', 'selected', 'count', 'sum', 'avg', 'min', 'max']);
+    const boxes = items().map((el) => el.getBoundingClientRect());
+    const barBox = bar.getBoundingClientRect();
+    const gridBox = grid.getBoundingClientRect();
+    for (let i = 0; i < boxes.length; i++) {
+      // Every item is drawn whole, inside the bar.
+      expect(boxes[i].width, `${names[i]} has a width`).to.be.greaterThan(10);
+      expect(items()[i].scrollWidth, `${names[i]} is not cut`).to.be.at.most(
+        items()[i].clientWidth || items()[i].scrollWidth,
+      );
+      expect(boxes[i].left, `${names[i]} starts inside the bar`).to.be.at.least(barBox.left - 0.5);
+      expect(boxes[i].right, `${names[i]} ends inside the bar`).to.be.at.most(barBox.right + 0.5);
+      expect(boxes[i].top, `${names[i]} is inside the bar`).to.be.at.least(barBox.top - 0.5);
+      expect(boxes[i].bottom, `${names[i]} is inside the bar`).to.be.at.most(barBox.bottom + 0.5);
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(overlap(boxes[i], boxes[j]), `${names[i]} is drawn over ${names[j]}`).to.equal(
+          false,
+        );
+      }
+    }
+    // The bar took more than one line; the grid kept its size and the rows what is left.
+    expect(barBox.height).to.be.greaterThan(40);
+    expect(barBox.left).to.be.at.least(gridBox.left);
+    expect(barBox.right).to.be.at.most(gridBox.right);
+    expect(barBox.bottom).to.be.at.most(gridBox.bottom + 0.5);
+    expect(grid.offsetWidth).to.equal(360);
+    expect(grid.offsetHeight).to.equal(400);
+    expect(grid.scrollWidth).to.be.at.most(grid.clientWidth);
+    const view = viewport(grid).getBoundingClientRect();
+    expect(view.bottom).to.be.at.most(barBox.top + 0.5);
+    expect(view.height).to.be.greaterThan(150);
+    // The loading overlay ends where the bar begins.
+    grid.loading = true;
+    await grid.updateComplete;
+    await wait(30);
+    const overlay = root(grid).querySelector('.overlay') as HTMLElement;
+    expect(overlay.getBoundingClientRect().bottom).to.be.at.most(
+      bar.getBoundingClientRect().top + 0.5,
+    );
+    grid.loading = false;
+    await grid.whenIdle();
+
+    // Wide again: one line.
+    grid.style.width = '1100px';
+    await wait(100);
+    await grid.whenIdle();
+    const wide = bar.getBoundingClientRect();
+    expect(wide.height).to.be.at.most(34);
+    expect(new Set(items().map((el) => Math.round(el.getBoundingClientRect().top))).size).to.equal(
+      1,
+    );
   });
 });
