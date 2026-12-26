@@ -48,6 +48,82 @@ Constrain model output with <a href={`${import.meta.env.BASE_URL}agent-ui.schema
 
 An action maps a documented custom event to an application-owned identifier. The model cannot provide callback code. Applications retain authority over what each identifier does.
 
+## Data grids
+
+A document can describe a complete data grid: columns, rows, sort, filters and pinned columns. `<ae-grid>` comes from `@aetherui-kit/grid`, which the host installs and registers; `@aetherui-kit/agent` does not load it.
+
+```bash
+pnpm add @aetherui-kit/grid
+```
+
+```ts
+import '@aetherui-kit/grid/define';
+
+renderAgentUi(document.querySelector('#agent-surface')!, modelOutput, {
+  allowedComponents: ['ae-grid'],
+  onAction(action) {
+    if (action.actionId === 'sale-selected') showSale((action.detail as { rowId: number }).rowId);
+  },
+});
+```
+
+```json
+{
+  "version": "1",
+  "root": {
+    "component": "ae-grid",
+    "id": "sales",
+    "props": {
+      "ariaLabel": "Sales by region",
+      "rowId": "order",
+      "selectionMode": "single",
+      "columns": [
+        { "id": "order", "header": "Order", "type": "number", "width": 90 },
+        { "id": "region", "header": "Region" },
+        { "id": "amount", "header": "Amount", "type": "number", "format": { "kind": "currency", "currency": "USD" } },
+        { "id": "won", "header": "Won", "type": "boolean" }
+      ],
+      "data": [
+        { "order": 1001, "region": "North", "amount": 18400, "won": true },
+        { "order": 1002, "region": "South", "amount": 9200.5, "won": false },
+        { "order": 1003, "region": "North", "amount": 31250, "won": true }
+      ],
+      "view": {
+        "sort": [{ "column": "amount", "direction": "desc" }],
+        "filters": { "won": { "kind": "set", "values": [true] } },
+        "pinned": { "left": ["order"], "right": ["amount"] }
+      }
+    },
+    "actions": { "ae-grid-select": "sale-selected" }
+  }
+}
+```
+
+The grid's structured properties are assigned as properties and checked in depth first. A model may inline:
+
+| Limit | Value |
+| --- | --- |
+| Columns | 200 |
+| Rows | 5,000 |
+| Cell values | 100,000 |
+| Cell value | string of at most 2,000 characters, number, boolean or `null` |
+| Column widths | 24–4000 CSS pixels |
+| `rowHeight`, `headerHeight` | 16–400 CSS pixels |
+| Sort keys | 16 |
+| Filter text | 1,000 characters |
+| Values in a set filter | 1,000 |
+
+The validator rejects, with a code and a path such as `$.root.props.columns[2].width`:
+
+- unknown keys in a column, format, sort entry, filter or view (`unknown-property`), so no renderer or formatter code can ride along;
+- wrong types, unknown column types and filter operators, a column without an `id`, and values that are not JSON data (`invalid-property`);
+- sizes and numbers outside the limits above (`limit-exceeded`);
+- the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`).
+
+Give every grid an `ariaLabel`. For more rows than a model may inline, let the model describe the columns and view, and have the application assign `data` on the rendered element.
+
+Grid events map to actions like any other event: `ae-grid-select`, `ae-grid-cell-click`, `ae-grid-sort`, `ae-grid-filter`, `ae-grid-cell-focus`, `ae-grid-column-resize` and `ae-grid-view-change`. The detail an action receives is a size-limited JSON copy. `ae-grid-render` fires while scrolling and cannot be mapped.
+
 ## Validation policy
 
 `validateAgentUi` and `renderAgentUi` reject:
@@ -58,7 +134,8 @@ An action maps a documented custom event to an application-owned identifier. The
 - executable URL protocols;
 - empty action identifiers;
 - documents over the configured depth or node limits;
-- cyclic or non-JSON property values.
+- cyclic or non-JSON property values;
+- structured properties that do not match their schema or exceed its limits, such as the columns and rows of a [data grid](#data-grids).
 
 The renderer builds DOM nodes with `document.createElement`, assigns validated properties, and never uses `innerHTML`.
 
@@ -66,14 +143,14 @@ The renderer builds DOM nodes with `document.createElement`, assigns validated p
 
 ## Machine-readable references
 
-- <a href={`${import.meta.env.BASE_URL}component-catalog.json`}><code>component-catalog.json</code></a> contains properties, events, slots, CSS parts, and CSS properties.
+- <a href={`${import.meta.env.BASE_URL}component-catalog.json`}><code>component-catalog.json</code></a> contains properties, events, slots, CSS parts, and CSS properties, the package each element comes from, and, for structured properties, their JSON schema, limits and an example document.
 - <a href={`${import.meta.env.BASE_URL}agent-ui.schema.json`}><code>agent-ui.schema.json</code></a> constrains structured model output.
 - <a href={`${import.meta.env.BASE_URL}llms.txt`}><code>llms.txt</code></a> provides a compact model-oriented index.
 - <a href={`${import.meta.env.BASE_URL}llms-full.txt`}><code>llms-full.txt</code></a> contains the complete generated interface reference.
 
 ## MCP discovery
 
-`@aetherui-kit/mcp` exposes the same catalog and schema to MCP hosts, plus read-only tools for focused component lookup and agent document validation:
+`@aetherui-kit/mcp` exposes the same catalog and schema to MCP hosts, plus read-only tools for focused component lookup and agent document validation. `get_component` with `ae-grid` returns the grid's schemas, limits and example; `validate_agent_ui` applies them:
 
 ```json
 {

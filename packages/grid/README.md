@@ -398,6 +398,10 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string.
 - Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting.
 
+## AI-generated UI
+
+A model can write a whole grid as data. `@aetherui-kit/agent` validates and renders `ae-grid` in its JSON UI documents, and `@aetherui-kit/mcp` returns the grid's contract to MCP hosts. Columns, data, sort, filters and view are checked against schemas before anything is rendered: unknown keys, functions, nested cell values, prototype keys and oversized input are rejected. A model-written grid may inline at most 200 columns, 5,000 rows and 100,000 cell values; the application can assign more rows itself. The contract is `agent-contract.mjs` in this package's repository folder; see the "Data grids" section of the `@aetherui-kit/agent` README.
+
 ## TypeScript
 
 The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, and one `…EventDetail` type per event.
@@ -409,6 +413,7 @@ Cell editing, cell range selection and clipboard, row grouping, aggregation, tre
 ## For maintainers
 
 - `packages/grid/INTERNALS.md` describes the modules, the pipeline, the render loop and how to add features.
+- `packages/grid/agent-contract.mjs` is what AI-generated documents may set on the grid. A column, sort, filter, format or view key added to `src/types.ts` needs an entry there (`pnpm check:agent-artifacts` fails without one), followed by `pnpm generate:agent-artifacts`.
 - The package is not yet in `.github/workflows/publish.yml`. Before the first release, the owner has to create the package on npm and configure trusted publishing for it; then add it to the publish workflow.
 - Tests run in Chromium with `pnpm --filter @aetherui-kit/grid test`.
 

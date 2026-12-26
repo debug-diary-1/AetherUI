@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `@aetherui-kit/grid` 0.1.0, a new package with one element, `<ae-grid>`: a data grid that renders only the visible rows and columns, so a million rows and hundreds of columns scroll smoothly. It has pinned columns, column resizing, multi-column sorting, text, number, date and set filters with a quick filter, row selection, and the ARIA grid keyboard model. Columns and the whole view (sort, filters, column order, widths, pins, visibility) are plain JSON that can be saved and restored. The package is not published yet.
 
+- `@aetherui-kit/agent` validates and renders `<ae-grid>` in agent documents: columns, data (row objects or columnar), sort, filters, view and selection are assigned as properties after a check of every key and value. A model may inline at most 200 columns, 5,000 rows and 100,000 cell values; cell values are strings of at most 2,000 characters, numbers, booleans or `null`. `@aetherui-kit/grid` is an optional peer that the host registers.
+- `@aetherui-kit/agent` reports the new issue code `unsafe-key` for `__proto__`, `constructor` and `prototype` keys in structured properties, and exports the `AgentUiValueSchema` type. Catalog properties can carry a `schema`.
+- `@aetherui-kit/agent/webmcp` shares a rendered grid's `selectedRowIds` and `view` through `aetherui_get_ui_state`.
+- `@aetherui-kit/mcp` lists `ae-grid`: `get_component` returns its property schemas, limits and an example document, and `validate_agent_ui` applies them.
+- `component-catalog.json` (schema version 1.1.0) names the package of every element. The copy inside `@aetherui-kit/core` still lists core elements only.
+- `@aetherui-kit/grid` ships its `custom-elements.json`.
+
 ### Changed
 - `ae-datatable` keeps its current page when `data` or `columns` is re-assigned and moves to the last remaining page when that page no longer exists, including after filtering. It used to return to the first page.
 - `@aetherui-kit/datatable` no longer lists the `virtualization` keyword, and its README no longer describes server-side data processing or `striped` and `bordered` attributes, none of which exist. `ColumnDef.frozen` is marked deprecated because it was never implemented.

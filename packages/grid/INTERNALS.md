@@ -166,6 +166,8 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [editingLayer];
 
 New public surface (properties, events, column or view JSON keys) still has to be added to `ae-grid.ts`, `types.ts`, the README and the tests; keep that part of a slice small and separate from its layer.
 
+Agent contract: `agent-contract.mjs` (next to `package.json`) lists what an AI-generated document may set on the grid, with a type and a size limit for every key, and `@aetherui-kit/agent` rejects everything else. When a slice adds a key to `AeGridColumn`, `AeGridView`, a format, a sort entry or a filter, add it to the matching schema there, or under `notExposed` if models should not set it, and run `pnpm generate:agent-artifacts`. `pnpm check:agent-artifacts` fails while a key of `types.ts` is in neither place. A new JSON property of the element needs an entry under `properties` to become settable from a document; a new event is offered as an action automatically.
+
 ### How to add…
 
 **Cell editing.** A layer. `keydown`: start on Enter, F2 or a printable key for the `active` cell; `pointerdown`: on a double press. Put the editor element in `host.body`, positioned from `host.cellElement(row, colId)`'s rectangle, and reposition or commit it in `afterPaint`. The grid's own focus restoration only acts when a `.cell` had focus, so an editor keeps focus across paints; return focus with `host.setActive(row, colId, true)`. Commit with `host.emit('ae-grid-cell-edit', …)` and leave the data change to the application (the grid never mutates data); after the application assigns new data, or for optimistic display, call `host.repaint(true)`. Column JSON gains `editable` and an editor description as data.

@@ -13,6 +13,16 @@ Each AetherUI custom element is a deep module. Its interface includes more than 
 
 Describe those facts in source JSDoc using Custom Elements Manifest annotations. The generated manifest is the source for package metadata, LLM documentation, runtime validation, and framework types.
 
+## Structured properties in agent documents
+
+A property that takes structured JSON (a list of columns, a view object) is only as safe as its validation. The catalog's type text checks the kind of value, not its contents. When a model may set such a property, the package declares an agent contract module (`packages/grid/agent-contract.mjs` is the example) with:
+
+- a schema for each structured property, in the JSON Schema subset listed in `packages/agent/README.md`, with a size limit on every string, list and object;
+- limits at or below what the element itself accepts, so a validated document renders as written;
+- notes for models, and an example document that the evals validate.
+
+Register the module in `sources` in `scripts/generate-agent-artifacts.mjs`. The generator refuses unbounded or unsupported schemas, and a property without an attribute joins the agent contract only when it has a schema. Functions and renderers are never part of a contract.
+
 ## Implementation
 
 Keep rendering and lifecycle orchestration in the element. Move substantial pure state transitions or algorithms into an internal controller only when that produces locality. Controllers are implementation details rather than a second public interface.
