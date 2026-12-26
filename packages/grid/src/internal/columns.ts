@@ -3,6 +3,7 @@ import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
 import { normalizeCell } from './cell-spec.js';
 import { normalizeConditional } from './conditional.js';
+import { normalizeColSpan, normalizeRowSpan } from './span-model.js';
 import { defaultEditor } from './edit-spec.js';
 import { richEditor } from './editors-spec.js';
 import { normalizeFormat } from './format.js';
@@ -193,6 +194,9 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
     // --- cell renderers slice
     cell: normalizeCell(raw.cell, id),
+    // --- cell spanning slice
+    rowSpan: normalizeRowSpan(raw.rowSpan, id),
+    colSpan: normalizeColSpan(raw.colSpan, id, type),
   };
 }
 

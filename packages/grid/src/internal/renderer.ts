@@ -1,7 +1,7 @@
 import { defaultMsg, type Msg } from './messages.js';
 import { centerRange, SELECT_COLUMN_ID } from './columns.js';
 import type { ColumnLayout, LaidCol, RenderState, RenderWindow, RowPainter } from './contracts.js';
-import { REGION_CENTER, REGION_LEFT, ROW_DATA } from './contracts.js';
+import { REGION_CENTER, REGION_LEFT, ROW_DATA, SPAN_ROW_REACH } from './contracts.js';
 
 /** Rows rendered above and below the visible range. */
 const ROW_OVERSCAN = 4;
@@ -11,6 +11,7 @@ const MAX_FREE_ROWS = 64;
 const MAX_FREE_CELLS = 512;
 /** `order` of the spacer that reserves the width of the unpinned region; right-pinned cells follow it. */
 const SPACER_ORDER = 100000;
+const NO_ROWS: readonly number[] = [];
 
 interface CellRec {
   el: HTMLElement;
@@ -46,6 +47,8 @@ interface RowRec {
   c0: number;
   c1: number;
   keepId: string | null;
+  /** Cell spanning slice: the column before the window whose cell reaches into it, kept like `keepId`. */
+  alsoId: string | null;
   selected: boolean | null;
   cells: Map<string, CellRec>;
   /** The single cell of a non-data row. */
@@ -137,6 +140,7 @@ export class Renderer {
       c0: 0,
       c1: -1,
       keepId: null,
+      alsoId: null,
       selected: null,
       cells: new Map(),
       full: null,
@@ -293,9 +297,19 @@ export class Renderer {
     c0: number,
     c1: number,
     keepId: string | null,
+    // Cell spanning slice: a second column that stays, whatever the window.
+    alsoId: string | null = null,
   ): boolean {
     const relayout = row.layoutVersion !== layout.version;
-    if (!relayout && row.c0 === c0 && row.c1 === c1 && row.keepId === keepId) return false;
+    if (
+      !relayout &&
+      row.c0 === c0 &&
+      row.c1 === c1 &&
+      row.keepId === keepId &&
+      row.alsoId === alsoId
+    ) {
+      return false;
+    }
     const header = row === this.header;
     const leftCount = layout.left.length;
     for (const [id, rec] of row.cells) {
@@ -303,7 +317,7 @@ export class Renderer {
       let keep = !!laid;
       if (laid && laid.region === REGION_CENTER) {
         const ci = laid.index - leftCount;
-        keep = (ci >= c0 && ci <= c1) || id === keepId;
+        keep = (ci >= c0 && ci <= c1) || id === keepId || id === alsoId;
       }
       // A cell whose inner structure depends on the column (header resize handle) is rebuilt.
       if (keep && relayout && laid && header && laid.col !== rec.laid.col) keep = false;
@@ -332,9 +346,14 @@ export class Renderer {
       const laid = layout.byId.get(keepId);
       if (laid) ensure(laid);
     }
+    if (alsoId) {
+      const laid = layout.byId.get(alsoId);
+      if (laid) ensure(laid);
+    }
     row.c0 = c0;
     row.c1 = c1;
     row.keepId = keepId;
+    row.alsoId = alsoId;
     return added;
   }
 
@@ -401,7 +420,14 @@ export class Renderer {
     }
   }
 
-  private bindRow(viewIndex: number, state: RenderState, c0: number, c1: number): void {
+  private bindRow(
+    viewIndex: number,
+    state: RenderState,
+    c0: number,
+    c1: number,
+    // Cell spanning slice: the row is rendered for a cell of it that reaches into the window.
+    reaching = false,
+  ): void {
     let row = this.rows.get(viewIndex);
     if (!row) {
       row = this.freeRows.pop() ?? this.createRow();
@@ -421,7 +447,9 @@ export class Renderer {
         row.y = NaN;
       }
     } else {
-      const y = state.metrics.top(viewIndex) - state.scrollOffset;
+      let y = state.metrics.top(viewIndex) - state.scrollOffset;
+      // Cell spanning slice: such a row stays near the viewport (see `SPAN_ROW_REACH`).
+      if (reaching) y = Math.max(y, state.virtualTop - state.scrollOffset - SPAN_ROW_REACH);
       if (row.y !== y) {
         row.el.style.transform = `translateY(${y}px)`;
         row.y = y;
@@ -485,7 +513,9 @@ export class Renderer {
     const dirty = moved || row.contentVersion !== state.contentVersion;
     const source = dirty ? state.view.sourceAt(viewIndex) : row.source;
     const keepId = viewIndex === state.activeRow ? state.activeColId : null;
-    const added = this.syncCells(row, state.layout, c0, c1, keepId);
+    // Cell spanning slice: the first column of a wide cell that starts before the window.
+    const alsoId = state.spanKeep ? state.spanKeep.column(viewIndex, c0) : null;
+    const added = this.syncCells(row, state.layout, c0, c1, keepId, alsoId);
     if (dirty) {
       row.viewIndex = viewIndex;
       row.source = source;
@@ -580,9 +610,18 @@ export class Renderer {
     const active = state.activeRow;
     // A row shown in a band (the total) is rendered wherever the window is.
     const pinned = state.bandRow ?? -1;
+    // Cell spanning slice: rows above the window whose merged cells reach into it.
+    const reaching =
+      state.spanKeep && last >= first ? state.spanKeep.rows(first, last, c0, c1) : NO_ROWS;
     for (const [viewIndex, row] of this.rows) {
       const inWindow = viewIndex >= first && viewIndex <= last;
-      if (viewIndex >= count || (!inWindow && viewIndex !== active && viewIndex !== pinned)) {
+      if (
+        viewIndex >= count ||
+        (!inWindow &&
+          viewIndex !== active &&
+          viewIndex !== pinned &&
+          !reaching.includes(viewIndex))
+      ) {
         this.rows.delete(viewIndex);
         row.viewIndex = -2;
         this.freeRows.push(row);
@@ -593,7 +632,12 @@ export class Renderer {
     }
     // The active row stays rendered outside the window so DOM focus survives scrolling.
     if (active >= 0 && active < count && (active < first || active > last)) {
-      this.bindRow(active, state, c0, c1);
+      this.bindRow(active, state, c0, c1, reaching.includes(active));
+    }
+    for (const viewIndex of reaching) {
+      if (viewIndex >= 0 && viewIndex < first && viewIndex !== active && viewIndex !== pinned) {
+        this.bindRow(viewIndex, state, c0, c1, true);
+      }
     }
     if (pinned >= 0 && pinned < count && pinned !== active && (pinned < first || pinned > last)) {
       this.bindRow(pinned, state, c0, c1);

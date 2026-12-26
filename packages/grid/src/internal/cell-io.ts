@@ -2,7 +2,7 @@
  * Reading cells out of the grid for the clipboard and for export: which rows and columns (blocks),
  * how a value becomes text, and a walker that feeds rows to a sink in time slices. No DOM.
  */
-import type { Col, RowSource, RowView } from './contracts.js';
+import type { CellNote, Col, RowSource, RowView, SpanLookup } from './contracts.js';
 import type { Slicer } from './chunked.js';
 import { toEpoch } from './format.js';
 
@@ -47,6 +47,18 @@ export interface CellSnapshot {
    * Absent: the rows are flat.
    */
   outline?(viewIndex: number, sourceIndex: number): number;
+  // ---- cell spanning and notes-in-exports slices (see export-extras.ts)
+  /** The cells of `view` that span, when the output is to show them. Absent: none do. */
+  spans?: SpanLookup;
+  /** Layout index of a column, to ask `spans`; -1 for a column that is not in the layout. */
+  layoutIndex?(col: Col): number;
+  /** The note on a cell of a data row. Absent: notes are not written as comments. */
+  note?(sourceIndex: number, col: Col): CellNote | null;
+  /**
+   * Value of a column the output adds (the notes of a row's cells as text), or `undefined` for
+   * every column of the data. Absent: there is no such column.
+   */
+  extra?(sourceIndex: number, col: Col): string | undefined;
 }
 
 /**
@@ -80,7 +92,14 @@ export const SUMMARY_ROW = -1;
 export function cellValue(snapshot: CellSnapshot, sourceIndex: number, col: Col): unknown {
   // Row features slice: the row number column has no field; its value is the row's position.
   if (col.special === 'rownum') return sourceIndex === SUMMARY_ROW ? undefined : snapshot.rowNumber;
-  if (sourceIndex !== SUMMARY_ROW) return snapshot.source.value(sourceIndex, col);
+  if (sourceIndex !== SUMMARY_ROW) {
+    // Notes-in-exports slice: a column that is not in the data.
+    if (snapshot.extra) {
+      const added = snapshot.extra(sourceIndex, col);
+      if (added !== undefined) return added;
+    }
+    return snapshot.source.value(sourceIndex, col);
+  }
   return snapshot.summaryValue ? snapshot.summaryValue(col) : undefined;
 }
 

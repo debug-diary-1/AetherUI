@@ -7,7 +7,9 @@ import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import { cellValue, formattedText, isNumericText, walkChunked } from './cell-io.js';
 import type { Slicer } from './chunked.js';
 import type { Col } from './contracts.js';
+import { BlockSpans } from './export-extras.js';
 import { toEpoch } from './format.js';
+import { warn } from './warn.js';
 
 // ---------------------------------------------------------------- ZIP
 
@@ -234,6 +236,11 @@ const MS_PER_DAY = 86400000;
 const EPOCH_SERIAL = 25569;
 const PIECE = 131072;
 
+/** Cell spanning slice: merged regions written at most; spreadsheets get slow far below this. */
+export const XLSX_MAX_MERGES = 100_000;
+/** Notes-in-exports slice: comments written at most (as many as the grid holds notes). */
+export const XLSX_MAX_COMMENTS = 100_000;
+
 /** Deepest outline level a worksheet row can have. */
 export const XLSX_MAX_OUTLINE = 7;
 
@@ -401,12 +408,30 @@ export class XlsxWriter implements RowSink {
   private readonly outline: number;
   /** Whether a row was refused because the sheet or the archive is full. */
   full = false;
+  // ---- cell spanning slice
+  private readonly spans: BlockSpans | null;
+  /** Merged regions as four numbers each: first column, first row, last column, last row. */
+  private merges: number[] = [];
+  private mergesFull = false;
+  // ---- notes-in-exports slice
+  /** Whether the workbook has a comments part (decided before the first row: the content types name it). */
+  private readonly commented: boolean;
+  private comments: Array<{ column: number; row: number; text: string; author: string }> = [];
+  private commentsFull = false;
+  /** Merged regions and comments written. */
+  mergeCount = 0;
+  commentCount = 0;
 
   constructor(
     private readonly snapshot: CellSnapshot,
     private readonly options: XlsxWriterOptions,
   ) {
     this.outline = Math.max(0, Math.min(XLSX_MAX_OUTLINE, Math.floor(options.outline ?? 0)));
+    this.spans = BlockSpans.of(snapshot);
+    this.commented = !!snapshot.note;
+    const commentTypes = this.commented
+      ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/><Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>'
+      : '';
     // Styles: 0 default, 1 header, then one per distinct number format.
     const codes: string[] = [];
     let widest = 0;
@@ -437,7 +462,7 @@ export class XlsxWriter implements RowSink {
     const zip = this.zip;
     zip.add(
       '[Content_Types].xml',
-      `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+      `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${commentTypes}</Types>`,
     );
     zip.add(
       '_rels/.rels',
@@ -481,7 +506,7 @@ export class XlsxWriter implements RowSink {
     const frozen =
       (options.headers ? 1 : 0) +
       (first && snapshot.groupLines ? snapshot.groupLines(first).length : 0);
-    this.xml = `${XML}<worksheet xmlns="${NS}">${
+    this.xml = `${XML}<worksheet xmlns="${NS}"${this.commented ? ` xmlns:r="${REL}"` : ''}>${
       // Group rows stand above the rows they summarize.
       this.outline > 0 ? '<sheetPr><outlinePr summaryBelow="0"/></sheetPr>' : ''
     }${
@@ -580,8 +605,35 @@ export class XlsxWriter implements RowSink {
     }
     let xml = level > 0 ? `<row r="${r}" outlineLevel="${level}">` : `<row r="${r}">`;
     const cols = block.cols;
+    // Cell spanning slice: the spanning cells that start in this row become merged regions. Every
+    // cell keeps its own value; a spreadsheet shows the first one of a region.
+    const spans = this.spans;
+    if (spans && sourceIndex >= 0 && viewIndex >= 0 && spans.row(viewIndex, block)) {
+      for (let c = 0; c < cols.length; c++) {
+        if (spans.rows[c] <= 1 && spans.cols[c] <= 1) continue;
+        if (this.merges.length >= XLSX_MAX_MERGES * 4) {
+          if (!this.mergesFull) {
+            this.mergesFull = true;
+            warn(`export to XLSX: only the first ${XLSX_MAX_MERGES} merged cells are written`);
+          }
+          break;
+        }
+        this.merges.push(c, r, c + spans.cols[c] - 1, r + spans.rows[c] - 1);
+      }
+    }
+    const note = sourceIndex >= 0 ? snapshot.note : undefined;
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c];
+      // Notes-in-exports slice: the note of the cell becomes a comment on it.
+      const noted = note ? note(sourceIndex, col) : null;
+      if (noted) {
+        if (this.comments.length < XLSX_MAX_COMMENTS) {
+          this.comments.push({ column: c, row: r, text: noted.text, author: noted.author });
+        } else if (!this.commentsFull) {
+          this.commentsFull = true;
+          warn(`export to XLSX: only the first ${XLSX_MAX_COMMENTS} notes are written`);
+        }
+      }
       const value = cellValue(snapshot, sourceIndex, col);
       if (value === null || value === undefined || value === '') continue;
       const ref = names[c] + r;
@@ -640,10 +692,88 @@ export class XlsxWriter implements RowSink {
 
   /** Close the sheet and the archive. Returns the parts of the file in order. */
   async finish(): Promise<Uint8Array[]> {
-    this.xml += '</sheetData></worksheet>';
+    this.xml += '</sheetData>';
+    // Cell spanning slice: the merged regions, cut to the rows that were written.
+    const merges = this.merges;
+    let refs = '';
+    let opened = false;
+    for (let i = 0; i < merges.length; i += 4) {
+      const last = Math.min(merges[i + 3], this.rowNumber);
+      if (last === merges[i + 1] && merges[i + 2] === merges[i]) continue;
+      refs += `<mergeCell ref="${columnName(merges[i])}${merges[i + 1]}:${columnName(merges[i + 2])}${last}"/>`;
+      this.mergeCount++;
+      if (refs.length < PIECE) continue;
+      this.xml += (opened ? '' : '<mergeCells>') + refs;
+      opened = true;
+      refs = '';
+      this.flush(true);
+    }
+    if (opened || refs) this.xml += `${opened ? '' : '<mergeCells>'}${refs}</mergeCells>`;
+    this.xml += `${this.commented ? '<legacyDrawing r:id="rId1"/>' : ''}</worksheet>`;
     this.flush(true);
     await this.drain();
     await this.sheet.close();
+    if (this.commented) await this.writeComments();
     return this.zip.finish();
+  }
+
+  /**
+   * Notes-in-exports slice: the comments part, the drawing that gives every comment its box
+   * (spreadsheets show a comment only when it has one), and the sheet's relationships to both.
+   */
+  private async writeComments(): Promise<void> {
+    const comments = this.comments;
+    const compress = this.options.compress;
+    this.commentCount = comments.length;
+    const authors: string[] = [];
+    const ids = new Map<string, number>();
+    for (const comment of comments) {
+      if (!ids.has(comment.author)) ids.set(comment.author, authors.push(comment.author) - 1);
+    }
+    if (authors.length === 0) authors.push('');
+    // Both parts are written in pieces: a hundred thousand comments are tens of megabytes of XML.
+    const pieces = async (
+      name: string,
+      head: string,
+      tail: string,
+      one: (comment: (typeof comments)[number], index: number) => string,
+    ): Promise<void> => {
+      const file = this.zip.begin(name, compress);
+      let xml = head;
+      for (let i = 0; i < comments.length; i++) {
+        xml += one(comments[i], i);
+        if (xml.length < PIECE) continue;
+        await file.write(encoder.encode(xml));
+        xml = '';
+      }
+      await file.write(encoder.encode(xml + tail));
+      await file.close();
+    };
+    await pieces(
+      'xl/comments1.xml',
+      `${XML}<comments xmlns="${NS}"><authors>${authors.map((name) => `<author>${xmlText(name)}</author>`).join('')}</authors><commentList>`,
+      '</commentList></comments>',
+      (comment) =>
+        `<comment ref="${columnName(comment.column)}${comment.row}" authorId="${ids.get(comment.author)}"><text><r><t xml:space="preserve">${xmlText(comment.text)}</t></r></text></comment>`,
+    );
+    // Shape ids are handed out in blocks of 1,024; the map names the blocks in use.
+    const blocks: number[] = [];
+    for (let block = 1; block <= Math.floor((1025 + comments.length) / 1024); block++) {
+      blocks.push(block);
+    }
+    await pieces(
+      'xl/drawings/vmlDrawing1.vml',
+      `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${blocks.join(',')}"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>`,
+      '</xml>',
+      (comment, index) => {
+        // The box stands to the right of its cell, four rows tall; it is hidden until pointed at.
+        const top = Math.max(0, comment.row - 2);
+        return `<v:shape id="_x0000_s${1025 + index}" type="#_x0000_t202" style="position:absolute;margin-left:60pt;margin-top:2pt;width:160pt;height:64pt;z-index:${index + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"/></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${comment.column + 1}, 15, ${top}, 2, ${comment.column + 3}, 31, ${top + 4}, 1</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${comment.row - 1}</x:Row><x:Column>${comment.column}</x:Column></x:ClientData></v:shape>`;
+      },
+    );
+    this.zip.add(
+      'xl/worksheets/_rels/sheet1.xml.rels',
+      `${XML}<Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${REL}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/><Relationship Id="rId2" Type="${REL}/comments" Target="../comments1.xml"/></Relationships>`,
+    );
   }
 }

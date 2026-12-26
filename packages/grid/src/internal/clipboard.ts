@@ -6,6 +6,7 @@ import type { AeGridPasteRejection } from '../types.js';
 import type { Block, CellSnapshot, RowSink } from './cell-io.js';
 import { cellValue, formattedText, guardFormula, rawText } from './cell-io.js';
 import type { Col } from './contracts.js';
+import { BlockSpans } from './export-extras.js';
 
 /** Characters after which the text for the clipboard is cut (V8 strings end near 2^29). */
 export const MAX_COPY_CHARS = 2 ** 28;
@@ -66,7 +67,19 @@ export class ClipboardWriter implements RowSink {
     }
     if (this.options.html) {
       let row = '<tr>';
-      for (const field of this.cellTexts) row += `<${tag}>${htmlText(field)}</${tag}>`;
+      const texts = this.cellTexts;
+      const spans = this.spanned ? this.spans : null;
+      for (let k = 0; k < texts.length; k++) {
+        if (!spans) {
+          row += `<${tag}>${htmlText(texts[k])}</${tag}>`;
+          continue;
+        }
+        // Cell spanning slice: a spanning cell says how far it reaches; what it covers is left out.
+        const down = spans.rows[k];
+        const across = spans.cols[k];
+        if (down === 0) continue;
+        row += `<${tag}${down > 1 ? ` rowspan="${down}"` : ''}${across > 1 ? ` colspan="${across}"` : ''}>${htmlText(texts[k])}</${tag}>`;
+      }
       this.html += `${row}</tr>`;
       if (this.html.length > 65536) {
         this.htmlParts.push(this.html);
@@ -76,8 +89,12 @@ export class ClipboardWriter implements RowSink {
   }
 
   private cellTexts: string[] = [];
+  /** Cell spanning slice: the spanning cells of the rows, when the table is written. */
+  private spans: BlockSpans | null | undefined;
+  /** Whether a cell of the row being written spans. */
+  private spanned = false;
 
-  row(sourceIndex: number, block: Block): boolean {
+  row(sourceIndex: number, block: Block, viewIndex = -1): boolean {
     const { snapshot, options } = this;
     // Refuse the row that would pass the limit, so the rows counted are the rows written.
     if (this.chars >= MAX_COPY_CHARS) return false;
@@ -105,7 +122,12 @@ export class ClipboardWriter implements RowSink {
       fields.push(tsvField(text));
     }
     this.cellTexts = texts;
+    if (options.html && sourceIndex >= 0 && viewIndex >= 0) {
+      if (this.spans === undefined) this.spans = BlockSpans.of(snapshot);
+      this.spanned = this.spans !== null && this.spans.row(viewIndex, block);
+    }
     this.line(fields, 'td');
+    this.spanned = false;
     this.cells += fields.length;
     return true;
   }

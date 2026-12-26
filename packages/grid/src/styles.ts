@@ -3363,4 +3363,56 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+
+  /* ---- cell spanning slice: merged cells (rows) and wide cells (columns) ---- */
+
+  /* A position a spanning cell covers keeps its element (it is recycled like any other) but
+     is not shown and not in the accessibility tree. */
+  .cell[data-span='covered'] {
+    display: none;
+  }
+
+  /* A merged cell reaches over the rows below its own. Rows are stacking contexts, so the rows a
+     merged cell touches are stacked by position (an inline z-index below zero, upper rows above
+     lower ones), inside the body; the cell is opaque, or the borders and stripes of the rows
+     under it would show. */
+  .body {
+    isolation: isolate;
+  }
+
+  .row[data-span-row]:has(.editor) {
+    z-index: 2 !important;
+  }
+
+  .cell[data-span='rows'] {
+    background: var(--ae-grid-merged-cell-bg, inherit);
+    border-bottom: 0;
+  }
+
+  /* The editor of a merged cell is one row tall, where the cell's text is. */
+  .cell[data-span='rows'] > .editor {
+    top: var(--_span-pad, 0px);
+    bottom: auto;
+    height: calc(var(--_rh) - 1px);
+  }
+
+  /* An unpinned merged cell is cut where the pinned columns are (it would paint over the pinned
+     cells of the rows it reaches across). */
+  .cell[data-span-clip] {
+    clip-path: inset(0 var(--_span-ce, 0px) 0 var(--_span-cs, 0px));
+  }
+
+  .cell[data-span-clip]:dir(rtl) {
+    clip-path: inset(0 var(--_span-cs, 0px) 0 var(--_span-ce, 0px));
+  }
+
+  .cell[data-span='columns'] {
+    z-index: 0;
+  }
+
+  .cell.pinned[data-span='columns'] {
+    z-index: 1;
+  }
+
+  /* ---- end cell spanning slice ---- */
 `;

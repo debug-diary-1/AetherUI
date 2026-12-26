@@ -262,6 +262,10 @@ export const DEFAULT_MESSAGES = {
   exported: 'Exported {count} rows to {format}',
   'exported#one': 'Exported {count} row to {format}',
   exportTruncated: 'Exported the first {count} rows to {format}; the rest did not fit',
+  // ---- notes in copies and exports
+  notesColumn: 'Notes',
+  noteLine: '{column}: {text}',
+  noteLineBy: '{column}: {text} ({author})',
   // ---- editing
   editDateIncomplete: 'Enter a complete date',
   editRequired: 'A value is required',

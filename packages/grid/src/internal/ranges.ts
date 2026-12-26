@@ -32,6 +32,7 @@ import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from '
 import { Slicer } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
+  CellNote,
   CellRef,
   Col,
   ColumnLayout,
@@ -43,6 +44,7 @@ import type {
 } from './contracts.js';
 import { MAX_CLEAR_CELLS } from './contracts.js';
 import { CsvWriter } from './export-csv.js';
+import { withNotesColumn } from './export-extras.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
@@ -146,7 +148,13 @@ function flag(raw: Record<string, unknown>, key: string, fallback: boolean, what
 }
 
 /** Every option with its value; `groupHeaders` (column groups slice) is present only when on. */
-type CopyOptions = Required<Omit<AeGridCopyOptions, 'groupHeaders'>> & { groupHeaders?: true };
+type CopyOptions = Required<Omit<AeGridCopyOptions, 'groupHeaders' | 'notes' | 'spans'>> & {
+  groupHeaders?: true;
+  /** Notes-in-exports slice: present only when on. */
+  notes?: true;
+  /** Cell spanning slice: present only when off. */
+  spans?: false;
+};
 
 function copyOptions(input: unknown, base?: AeGridCopyOptions): CopyOptions {
   const raw = plainObject(input, 'copy options');
@@ -167,6 +175,9 @@ function copyOptions(input: unknown, base?: AeGridCopyOptions): CopyOptions {
   if (flag(raw, 'groupHeaders', base?.groupHeaders ?? false, 'copy options')) {
     options.groupHeaders = true;
   }
+  // Notes-in-exports and cell spanning slices: left out while they have their defaults.
+  if (flag(raw, 'notes', base?.notes ?? false, 'copy options')) options.notes = true;
+  if (!flag(raw, 'spans', base?.spans ?? true, 'copy options')) options.spans = false;
   return options;
 }
 
@@ -254,7 +265,9 @@ export function rangesLayer(): GridLayer & RangesApi {
     // The view on display is the previous one while a new one is computed: nothing is cut or
     // dropped against it, only what fits is drawn.
     const pending = host.pending;
-    const key = `${layout.version}|${rows}|${version}|${pending}`;
+    // Cell spanning slice: a range holds whole cells, so it grows over the cells it touches.
+    const spans = host.spans && host.spans.active ? host.spans : null;
+    const key = `${layout.version}|${rows}|${version}|${pending}|${spans ? spans.stamp : ''}`;
     if (key === resolvedKey) return resolved;
     resolvedKey = key;
     resolved = [];
@@ -273,12 +286,13 @@ export function rangesLayer(): GridLayer & RangesApi {
         range.focusRow = Math.min(range.focusRow, rows - 1);
       }
       kept.push(range);
-      resolved.push({
+      const bounds = {
         top,
         bottom: Math.min(rows - 1, Math.max(range.anchorRow, range.focusRow)),
         left: Math.min(a.index, f.index),
         right: Math.max(a.index, f.index),
-      });
+      };
+      resolved.push(spans ? spans.expand(bounds) : bounds);
     }
     if (kept.length !== stored.length) stored = kept;
     return resolved;
@@ -614,6 +628,75 @@ export function rangesLayer(): GridLayer & RangesApi {
     return true;
   }
 
+  /**
+   * Cell spanning slice: where the far corner of a range goes for one Shift+arrow step while
+   * cells span. The edge moves by whole cells: it grows past the cells the range touches, and
+   * shrinks to the nearest place where no merged cell is cut. Null while no cell spans.
+   */
+  function spanStep(
+    range: StoredRange,
+    dRow: number,
+    dCol: number,
+    first: number,
+    last: number,
+  ): { row: number; col: number } | null {
+    const h = host as GridHost;
+    const spans = h.spans;
+    if (!spans || !spans.active) return null;
+    const layout = h.layout;
+    const rows = h.view.rowCount;
+    const a = layout.byId.get(range.anchorCol);
+    const f = layout.byId.get(range.focusCol);
+    if (!a || !f) return null;
+    const anchorRow = Math.min(range.anchorRow, rows - 1);
+    const focusRow = Math.min(range.focusRow, rows - 1);
+    const b = spans.expand({
+      top: Math.min(anchorRow, focusRow),
+      bottom: Math.max(anchorRow, focusRow),
+      left: Math.min(a.index, f.index),
+      right: Math.max(a.index, f.index),
+    });
+    const own = spans.cellAt(anchorRow, a.index);
+    let row = focusRow;
+    let col = f.index;
+    /** The nearest column towards the anchor at which the range gets narrower. */
+    const narrower = (step: number): number => {
+      let c = f.index;
+      for (let n = 0; n < 64; n++) {
+        c += step;
+        if (step > 0 ? c >= own.left : c <= own.right) return a.index;
+        const next = spans.expand({
+          top: b.top,
+          bottom: b.bottom,
+          left: Math.min(a.index, c),
+          right: Math.max(a.index, c),
+        });
+        if (next.left !== b.left || next.right !== b.right) return c;
+      }
+      return c;
+    };
+    if (dRow > 0) {
+      if (focusRow < own.top) {
+        row = spans.cutBelow(b.top + 1, b.left, b.right);
+        if (row > own.top) row = anchorRow;
+      } else {
+        row = Math.min(rows - 1, b.bottom + 1);
+      }
+    } else if (dRow < 0) {
+      if (focusRow > own.bottom) {
+        row = spans.cutAbove(b.bottom - 1, b.left, b.right);
+        if (row < own.bottom) row = anchorRow;
+      } else {
+        row = Math.max(0, b.top - 1);
+      }
+    } else if (dCol > 0) {
+      col = f.index < own.left ? narrower(1) : Math.min(last, b.right + 1);
+    } else {
+      col = f.index > own.right ? narrower(-1) : Math.max(first, b.left - 1);
+    }
+    return { row, col };
+  }
+
   function keydown(event: KeyboardEvent, active: CellRef | null): boolean {
     if (mode !== 'range' || !host || event.altKey || isEditable(event.composedPath()[0])) {
       return false;
@@ -647,6 +730,21 @@ export function rangesLayer(): GridLayer & RangesApi {
     let row = Math.min(range.focusRow, rows - 1);
     let col = (layout.byId.get(range.focusCol) ?? active.col).index;
     const forward = rtl() ? -1 : 1;
+    // Cell spanning slice: a plain step moves the edge by whole cells.
+    const step =
+      ctrl || !key.startsWith('Arrow')
+        ? null
+        : spanStep(
+            range,
+            key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0,
+            key === 'ArrowRight' ? forward : key === 'ArrowLeft' ? -forward : 0,
+            first,
+            last,
+          );
+    if (step) {
+      moveFocus(range, step.row, layout.cols[step.col]);
+      return true;
+    }
     switch (key) {
       case 'ArrowDown':
         row = ctrl ? rows - 1 : Math.min(rows - 1, row + 1);
@@ -886,6 +984,44 @@ export function rangesLayer(): GridLayer & RangesApi {
     raw: boolean,
     groupRows: boolean,
     groupHeaders = false,
+    extras: { spans?: boolean; notes?: 'column' | 'comments' } = {},
+  ): CellSnapshot {
+    const shot = plainSnapshot(blocks, view, raw, groupRows, groupHeaders);
+    const h = host as GridHost;
+    // Cell spanning slice: the cells of these rows that span, for the outputs that can show it.
+    if (extras.spans && h.spans && h.spans.active) {
+      shot.spans = h.spans.over(view, h.shownSource);
+      shot.layoutIndex = (col) => h.layout.byId.get(col.id)?.index ?? -1;
+    }
+    // Notes-in-exports slice: as comments on the cells, or as the text of one more column.
+    // The notes of the row last asked about: a writer asks cell by cell.
+    let notedRow = -2;
+    let rowNotes: ReadonlyMap<string, CellNote> | null = null;
+    const noteOf = (sourceIndex: number, columnId: string): CellNote | null => {
+      if (sourceIndex !== notedRow) {
+        notedRow = sourceIndex;
+        rowNotes = h.rowNotes(sourceIndex);
+      }
+      return rowNotes ? (rowNotes.get(columnId) ?? null) : null;
+    };
+    if (extras.notes === 'comments') {
+      shot.note = (sourceIndex, col) => (col.special ? null : noteOf(sourceIndex, col.id));
+    } else if (extras.notes === 'column') {
+      withNotesColumn(shot, h.msg('notesColumn'), noteOf, (col, note) =>
+        note.author
+          ? h.msg('noteLineBy', { column: col.header, text: note.text, author: note.author })
+          : h.msg('noteLine', { column: col.header, text: note.text }),
+      );
+    }
+    return shot;
+  }
+
+  function plainSnapshot(
+    blocks: Block[],
+    view: RowView,
+    raw: boolean,
+    groupRows: boolean,
+    groupHeaders: boolean,
   ): CellSnapshot {
     const h = host as GridHost;
     const format = (value: unknown, col: Col): string =>
@@ -1060,8 +1196,7 @@ export function rangesLayer(): GridLayer & RangesApi {
     const options = copyOptions(input, copyOptions(clipboardDefaults));
     const blocks = selectionBlocks();
     const rows = rowTotal(blocks);
-    const columns = widest(blocks);
-    if (rows === 0 || columns === 0) {
+    if (rows === 0 || widest(blocks) === 0) {
       return event
         ? null
         : Promise.resolve({
@@ -1073,14 +1208,18 @@ export function rangesLayer(): GridLayer & RangesApi {
             truncated: false,
           });
     }
-    const cells = rows * columns;
     const shot = snapshot(
       blocks,
       host.view,
       options.values === 'raw',
       options.groupRows,
       options.groupHeaders === true,
+      // Notes-in-exports and cell spanning slices.
+      { spans: options.html && options.spans !== false, notes: options.notes ? 'column' : undefined },
     );
+    // With notes the blocks have one more column.
+    const columns = widest(shot.blocks);
+    const cells = rows * columns;
     const withHtml = options.html && cells <= MAX_HTML_CELLS;
     const writer = new ClipboardWriter(shot, {
       raw: options.values === 'raw',
@@ -1477,7 +1616,11 @@ export function rangesLayer(): GridLayer & RangesApi {
     return deepest;
   }
 
-  function planExport(input: unknown, what: string): ExportPlan {
+  function planExport(
+    input: unknown,
+    what: string,
+    format: 'csv' | 'xlsx' | 'pdf' = 'csv',
+  ): ExportPlan {
     const h = host as GridHost;
     const raw = plainObject(input, what);
     const scope = pick(raw, 'scope', ['view', 'range'] as const, 'view', what);
@@ -1517,15 +1660,24 @@ export function rangesLayer(): GridLayer & RangesApi {
     let name: string | null = null;
     if (typeof raw.downloadFileName === 'string') name = raw.downloadFileName;
     else if (raw.downloadFileName !== undefined) warn(`${what}.downloadFileName must be a string`);
-    const values = pick(raw, 'values', ['raw', 'formatted'] as const, 'raw', what);
+    // A PDF is for reading: it holds what the grid shows unless raw values are asked for.
+    const values = pick(
+      raw,
+      'values',
+      ['raw', 'formatted'] as const,
+      format === 'pdf' ? 'formatted' : 'raw',
+      what,
+    );
+    // Notes-in-exports and cell spanning slices: a workbook has comments and merged cells, a PDF
+    // merged boxes; CSV (and a PDF) can only add the notes as one more column.
+    const notes = flag(raw, 'notes', false, what);
+    const shot = snapshot(blocks, view, values === 'raw', groupRows, flag(raw, 'groupHeaders', false, what), {
+      spans: format !== 'csv' && flag(raw, 'spans', true, what),
+      notes: !notes ? undefined : format === 'xlsx' ? 'comments' : 'column',
+    });
+    blocks = shot.blocks as Block[];
     return {
-      shot: snapshot(
-        blocks,
-        view,
-        values === 'raw',
-        groupRows,
-        flag(raw, 'groupHeaders', false, what),
-      ),
+      shot,
       outline: groupRows ? outlineDepth(view) : 0,
       headers: flag(raw, 'headers', true, what),
       raw: values === 'raw',
@@ -1595,7 +1747,7 @@ export function rangesLayer(): GridLayer & RangesApi {
   async function exportXlsx(input?: AeGridXlsxExportOptions): Promise<Blob> {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
     const what = 'exportXlsx options';
-    const plan = planExport(input, what);
+    const plan = planExport(input, what, 'xlsx');
     const writer = new XlsxWriter(plan.shot, {
       sheetName: sheetName(plan.options.sheetName),
       headers: plan.headers,

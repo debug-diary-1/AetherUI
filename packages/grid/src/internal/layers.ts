@@ -16,6 +16,7 @@ import { remoteLayer } from './remote.js';
 import { rowFeaturesLayer } from './row-features.js';
 import { sheetLayer } from './sheet.js';
 import { sideBarLayer } from './side-bar.js';
+import { spansLayer } from './spans.js';
 import { touchLayer } from './touch.js';
 
 /**
@@ -126,6 +127,7 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   pivotLayer, // pivot mode: generated columns and rows, and the header groups above them
   groupingLayer, // row groups, aggregates, grand total, tree data
   remoteLayer, // server-side rows: block requests, placeholders, error rows with retry
+  spansLayer, // cell spanning: merged and wide cells; no keys, its paint hook settles the cells first
   contextFindNotesLayer, // cell context menu, find in grid, cell notes: before F2 is anyone's
   detailLayer, // master/detail: toggle column, taller rows, nested grid or field list
   editingLayer, // cell editors, edits, undo and redo
