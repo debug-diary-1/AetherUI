@@ -35,7 +35,8 @@ src/
     row-features.ts     layer: row drag handles and row moves, conditional formatting, cell tooltips
     touch.ts            layer: long-press cell ranges and range handles for touch input
     busy.ts             layer: the visible busy indicator while the pipeline works
-    conditional.ts      column.conditional -> rules with a compiled test (filter semantics, one value at a time)
+    conditional.ts      column.conditional -> rules with a compiled test (filter semantics, one value at a time;
+                        a rule with `of` gets the value of another column of the row as a second argument)
     column-menu.ts      layer: header menu, filter panel and filter row, column reordering, column chooser
     column-ops.ts       the one path for moving, hiding, pinning, auto-sizing and resetting columns (+ events)
     popup.ts            top-layer popup owned by a header cell, placed from an anchor rectangle

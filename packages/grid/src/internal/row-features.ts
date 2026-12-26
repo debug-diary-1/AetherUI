@@ -15,6 +15,7 @@ import type {
 } from '../types.js';
 import { announce } from './announce.js';
 import { matchConditional } from './conditional.js';
+import { describe, warn } from './warn.js';
 import type { CellRef, Col, GridHost, GridLayer } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 
@@ -128,7 +129,13 @@ export function rowFeaturesLayer(): GridLayer {
     if (col.conditional.length === 0 && !before) return;
     const rule =
       col.conditional.length > 0 && sourceIndex >= 0
-        ? matchConditional(col.conditional, h.value(sourceIndex, col))
+        ? matchConditional(col.conditional, h.value(sourceIndex, col), (id) => {
+            // Another column of the same row, shown or hidden.
+            const other = h.column(id);
+            if (other) return h.value(sourceIndex, other);
+            warn(`column "${col.id}".conditional.of refers to unknown column ${describe(id)}`);
+            return undefined;
+          })
         : null;
     const tone = rule ? rule.tone : null;
     const bold = rule ? rule.bold : false;

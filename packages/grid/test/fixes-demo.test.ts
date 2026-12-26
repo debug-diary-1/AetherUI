@@ -902,3 +902,104 @@ describe('ae-grid fixes: one sort list for the table and the pivot', () => {
     expect(grid.sort).to.deep.equal([{ column: 'zone', direction: 'asc' }]);
   });
 });
+
+describe('ae-grid: a conditional rule that compares with another column of the row', () => {
+  const fareColumns = (rules: unknown): AeGridColumn[] => [
+    { id: 'trip', header: 'Trip' },
+    { id: 'fare', header: 'Fare', type: 'number', editable: true },
+    { id: 'tip', header: 'Tip', type: 'number', conditional: rules as never },
+  ];
+  const fares = [
+    { trip: 'a', fare: 10, tip: 2 }, // exactly 20 %
+    { trip: 'b', fare: 10, tip: 1.9 },
+    { trip: 'c', fare: 50, tip: 30 },
+    { trip: 'd', fare: null, tip: 5 }, // nothing to compare with
+    { trip: 'e', fare: 0, tip: 0 },
+    { trip: 'f', fare: 40, tip: null },
+    { trip: 'g', fare: 20, tip: 1 }, // 5 %
+  ];
+  const tones = (grid: AeGrid, id = 'tip') =>
+    fares.map((_, i) => (grid.getCellElement(i, id) as HTMLElement).getAttribute('data-tone'));
+
+  it('tones a tip of at least a fifth of the fare, and follows edits of the fare', async () => {
+    const grid = await mount({
+      columns: fareColumns([
+        { when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' },
+        {
+          when: { op: 'between', value: 0, valueTo: 0.06 },
+          of: 'fare',
+          tone: 'negative',
+          bold: true,
+        },
+      ]),
+      data: fares.map((entry) => ({ ...entry })),
+      rowId: 'trip',
+      editMode: 'apply',
+    });
+    await grid.whenIdle();
+    // 0 is at least 0.2 x 0; a row without a fare, or without a tip, matches nothing.
+    expect(tones(grid)).to.deep.equal([
+      'positive',
+      null,
+      'positive',
+      null,
+      'positive',
+      null,
+      'negative',
+    ]);
+    expect((grid.getCellElement(6, 'tip') as HTMLElement).hasAttribute('data-bold')).to.equal(true);
+    // The fare of the second row drops: 1.9 is now more than a fifth of it.
+    grid.applyEdits([{ rowId: 'b', columnId: 'fare', value: 9 }]);
+    await grid.whenIdle();
+    expect(tones(grid)[1]).to.equal('positive');
+    grid.applyEdits([{ rowId: 'a', columnId: 'fare', value: 1000 }]);
+    await grid.whenIdle();
+    expect(tones(grid)[0]).to.equal('negative');
+    // A hidden column is still a column of the row.
+    grid.setColumnVisible('fare', false);
+    await grid.whenIdle();
+    expect(tones(grid)[2]).to.equal('positive');
+    await expect(grid).to.be.accessible();
+  });
+
+  it('refuses a rule it cannot compare, with a warning, and keeps the others', async () => {
+    const seen: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => {
+      seen.push(args.map(String).join(' '));
+    };
+    try {
+      const grid = await mount({
+        columns: fareColumns([
+          // Each of these would match every row if its "of" were only ignored.
+          { when: { op: 'gte', value: 0 }, of: 7, tone: 'info' },
+          { when: { op: 'gte', value: 0 }, of: 'x'.repeat(201), tone: 'info' },
+          { when: { op: 'notBlank' }, of: 'fare', tone: 'info' },
+          { when: { kind: 'set', values: [2, 1.9, 30, 5, 0, 1] }, of: 'fare', tone: 'info' },
+          { when: { op: 'gt', value: 0.5 }, of: 'noSuchFareColumn', tone: 'warning' },
+          { when: { op: 'gt', value: 0.5 }, of: 'fare', tone: 'warning' },
+        ]),
+        data: fares.map((entry) => ({ ...entry })),
+        rowId: 'trip',
+      });
+      await grid.whenIdle();
+      // The rule on a column that does not exist matches nothing; the next one decides.
+      expect(tones(grid)).to.deep.equal([null, null, 'warning', null, null, null, null]);
+      expect(seen.filter((text) => text.includes('.of')).length).to.equal(5);
+      expect(seen.some((text) => text.includes('noSuchFareColumn'))).to.equal(true);
+    } finally {
+      console.warn = original;
+    }
+  });
+
+  it('matches nothing in rows of a server-side result that are not loaded', async () => {
+    const grid = await mount({
+      columns: fareColumns([{ when: { op: 'lte', value: 1 }, of: 'fare', tone: 'muted' }]),
+      rowId: 'trip',
+      remote: { rowCount: 50 },
+    });
+    await grid.whenIdle();
+    await wait(30);
+    expect((grid.getCellElement(2, 'tip') as HTMLElement).getAttribute('data-tone')).to.equal(null);
+  });
+});

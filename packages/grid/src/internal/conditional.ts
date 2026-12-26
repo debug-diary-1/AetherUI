@@ -13,6 +13,10 @@ import { describe, warn } from './warn.js';
 
 /** Most rules kept per column. */
 export const MAX_CONDITIONAL_RULES = 20;
+/** Longest column id accepted in a rule's `of`. */
+const MAX_OF_LENGTH = 200;
+/** The conditions that can be measured against another column. */
+const RELATIVE_OPS = ['equals', 'notEquals', 'lt', 'lte', 'gt', 'gte', 'between', 'notBetween'];
 
 const TONES: readonly AeGridConditionalTone[] = [
   'positive',
@@ -29,8 +33,10 @@ export interface ConditionalRule {
   readonly when: AeGridFilter;
   readonly tone: AeGridConditionalTone | null;
   readonly bold: boolean;
-  /** Decides a raw cell value. */
-  readonly test: (value: unknown) => boolean;
+  /** Id of the column of the same row that the numbers of `when` are multiples of, or null. */
+  readonly of: string | null;
+  /** Decides a raw cell value; for a rule with `of`, together with that column's raw value. */
+  readonly test: (value: unknown, other?: unknown) => boolean;
 }
 
 function numberKey(value: unknown): number {
@@ -108,6 +114,45 @@ function numberTest(
         return v >= a && v <= b;
       case 'notBetween':
         return empty || v < a || v > b;
+      default:
+        return false;
+    }
+  };
+}
+
+/**
+ * The predicate of a number condition whose operands are multiples of another value of the row:
+ * `value op a * other`. Products, not a quotient: nothing is divided by zero. A row where
+ * either value is not a finite number matches nothing, whatever the condition.
+ */
+function relativeTest(
+  op: string,
+  a: number,
+  b: number,
+): (value: unknown, other?: unknown) => boolean {
+  return (value, other) => {
+    const v = numberKey(value);
+    const o = numberKey(other);
+    if (v !== v || !Number.isFinite(o)) return false;
+    const x = a * o;
+    const y = b * o;
+    switch (op) {
+      case 'equals':
+        return v === x;
+      case 'notEquals':
+        return v !== x;
+      case 'lt':
+        return v < x;
+      case 'lte':
+        return v <= x;
+      case 'gt':
+        return v > x;
+      case 'gte':
+        return v >= x;
+      case 'between':
+        return v >= Math.min(x, y) && v <= Math.max(x, y);
+      case 'notBetween':
+        return v < Math.min(x, y) || v > Math.max(x, y);
       default:
         return false;
     }
@@ -266,18 +311,45 @@ export function normalizeConditional(
           },
       `${what}[${i}].when`,
     );
-    const test = filter.kind === 'invalid' ? null : compile(filter, type);
+    if (filter.kind === 'invalid') continue;
+    if (raw.of !== undefined && raw.of !== null) {
+      // Measured against another column of the row: one number condition, nothing else.
+      const of = raw.of;
+      if (typeof of !== 'string' || of === '' || of.length > MAX_OF_LENGTH) {
+        warn(
+          `${what}[${i}].of must be a column id of at most ${MAX_OF_LENGTH} characters; the rule was ignored`,
+        );
+        continue;
+      }
+      if (filter.kind !== 'number' || !RELATIVE_OPS.includes(filter.op)) {
+        warn(
+          `${what}[${i}].of needs a number condition (${RELATIVE_OPS.join(', ')}) in "when"; the rule was ignored`,
+        );
+        continue;
+      }
+      const test = relativeTest(filter.op, Number(filter.value), Number(filter.valueTo));
+      rules.push({ when: filter, tone, bold, of, test });
+      continue;
+    }
+    const test = compile(filter, type);
     if (!test) continue;
-    rules.push({ when: filter, tone, bold, test });
+    rules.push({ when: filter, tone, bold, of: null, test });
   }
   return rules;
 }
 
-/** The first rule a value satisfies, or null. */
+/**
+ * The first rule a value satisfies, or null. `other` reads another column of the same row, for
+ * the rules that compare with one.
+ */
 export function matchConditional(
   rules: readonly ConditionalRule[],
   value: unknown,
+  other: (columnId: string) => unknown,
 ): ConditionalRule | null {
-  for (let i = 0; i < rules.length; i++) if (rules[i].test(value)) return rules[i];
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i];
+    if (rule.of === null ? rule.test(value) : rule.test(value, other(rule.of))) return rule;
+  }
   return null;
 }

@@ -566,6 +566,19 @@ A row has a position of its own only in the order of `data`. While the grid is s
 
 `when` is a [column filter](#filtering) (`kind` defaults to the column's type; conditions, `{ kind: 'set', values }` and two conditions joined with `{ kind: 'compound', join, conditions }` all work) and is evaluated with the same rules as filtering: text is compared without case, a date-only bound covers its whole day, blank cells match only `blank`. The first rule a value satisfies applies; a rule has a `tone` (`'positive'`, `'negative'`, `'warning'`, `'info'`, `'muted'`), `bold: true`, or both. At most 20 rules per column are used; rules that are not understood are ignored with a warning. Boolean columns compare `true` and `false` with `equals`.
 
+**Comparing with another column.** A rule reads its own column, unless it has `of`: the id of another column of the same row (shown or hidden). The numbers of `when` then count in units of that column's value:
+
+```js
+{ id: 'tip', type: 'number', conditional: [
+  // the tip is at least a fifth of the fare
+  { when: { op: 'gte', value: 0.2 }, of: 'fare', tone: 'positive' },
+  // the tip is more than the fare
+  { when: { op: 'gt', value: 1 }, of: 'fare', tone: 'warning' },
+] }
+```
+
+The cell matches when `value op (number × other)`, computed as a product, so a fare of 0 divides nothing. With `of`, `when` is one number condition (`equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `notBetween`); a rule with anything else, or with an `of` that is not a string of at most 200 characters, is ignored with a warning. A row where either value is not a number (blank, not loaded) matches nothing, and so does a rule whose `of` names no column (one warning). Editing the other column repaints the tone.
+
 A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data-bold`. **Tone is never color alone:** a mark stands in front of the value (▲ positive, ▼ negative, `!` warning, `i` info; muted text is italic), and the cell is described to assistive technology by the tone's name (`aria-describedby`; the names are the messages `tonePositive` … `toneMuted`). The text keeps the grid's own color, so its contrast stays the grid's: the tone is a 14% tint of `--ae-grid-tone-<tone>-color` over the row background (4.5:1 or better with the default tokens in light and dark). Raise `--ae-grid-tone-strength` only as far as your colors keep that contrast. Formatting is display only: it is not exported or copied.
 
 ## Cell tooltips
