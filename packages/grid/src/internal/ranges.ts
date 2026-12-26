@@ -414,9 +414,15 @@ export function rangesLayer(): GridLayer & RangesApi {
   function layoutOverlays(): void {
     const h = host as GridHost;
     const bounds = resolved;
-    while (overlays.length > bounds.length) (overlays.pop() as { el: HTMLElement }).el.remove();
     while (tails.length > bounds.length) tails.pop()?.el.remove();
-    if (bounds.length === 0) return;
+    if (bounds.length === 0) {
+      while (overlays.length > 0) (overlays.pop() as { el: HTMLElement }).el.remove();
+      return;
+    }
+    // The rectangles drawn so far in this pass: one per range, more where open details
+    // interrupt a range.
+    let used = 0;
+    const cellHeight = h.rowHeight;
     const tailRow = h.bandRow;
     const tailHost = tailRow >= 0 ? h.bandRowHost : null;
     const layout = h.layout;
@@ -430,16 +436,21 @@ export function rangesLayer(): GridLayer & RangesApi {
     const bandEnd = scrollX + h.viewportWidth - layout.rightWidth;
     const viewTop = h.virtualTop - OVERLAY_MARGIN;
     const viewBottom = h.virtualTop + h.bodyHeight + OVERLAY_MARGIN;
-    for (let i = 0; i < bounds.length; i++) {
-      let overlay = overlays[i];
+    const draw = (style: string, cls: string): void => {
+      let overlay = overlays[used];
       if (!overlay) {
         const el = document.createElement('div');
         el.setAttribute('part', 'range');
         el.setAttribute('role', 'presentation');
         el.setAttribute('aria-hidden', 'true');
         h.body.appendChild(el);
-        overlay = overlays[i] = { el, style: '', cls: '' };
+        overlay = overlays[used] = { el, style: '', cls: '' };
       }
+      used++;
+      if (style !== overlay.style) overlay.el.style.cssText = overlay.style = style;
+      if (cls !== overlay.cls) overlay.el.className = overlay.cls = cls;
+    };
+    for (let i = 0; i < bounds.length; i++) {
       const b = bounds[i];
       // Rows: only the part near the viewport is drawn. A range of a million rows is far taller
       // than any element can be.
@@ -447,9 +458,29 @@ export function rangesLayer(): GridLayer & RangesApi {
       const split = tailHost !== null && b.bottom === tailRow;
       const last = split ? b.bottom - 1 : b.bottom;
       const top = metrics.top(b.top);
-      const bottom = last < b.top ? top : metrics.top(last) + metrics.height(last);
-      const y0 = Math.max(top, viewTop);
-      const y1 = Math.min(bottom, viewBottom);
+      // A range covers cells. A row with an open detail is taller than its cells, and the
+      // detail is not part of the range: the rectangle ends with the cells of such a row and
+      // goes on with the next row. Only the rows near the viewport are looked at.
+      const spans: number[] = [];
+      if (last >= b.top) {
+        if (metrics.variable) {
+          const first = Math.max(b.top, metrics.indexAt(viewTop));
+          const end = Math.min(last, Math.max(first, metrics.indexAt(viewBottom)));
+          let start = first === b.top ? top : metrics.top(first);
+          for (let r = first; r <= end; r++) {
+            const rowTop = metrics.top(r);
+            // The last row looked at ends the rectangle: the range ends there, or goes on
+            // out of sight.
+            if (r === end) spans.push(start, rowTop + cellHeight);
+            else if (metrics.height(r) > cellHeight) {
+              spans.push(start, rowTop + cellHeight);
+              start = rowTop + metrics.height(r);
+            }
+          }
+        } else {
+          spans.push(top, metrics.top(last) + cellHeight);
+        }
+      }
       // Columns: pinned parts follow the scroll position, the unpinned part is cut at the pinned edges.
       let x0 = Infinity;
       let x1 = -Infinity;
@@ -482,16 +513,25 @@ export function rangesLayer(): GridLayer & RangesApi {
           x1 = Math.max(x1, e);
         }
       }
-      let style = 'display:none';
-      let cls = 'range';
-      if (y1 > y0 && x1 > x0) {
-        style = `top:${y0 - h.scrollOffset}px;inset-inline-start:${x0}px;width:${x1 - x0}px;height:${y1 - y0}px`;
+      let drawn = 0;
+      for (let k = 0; k < spans.length && x1 > x0; k += 2) {
+        const y0 = Math.max(spans[k], viewTop);
+        const y1 = Math.min(spans[k + 1], viewBottom);
+        if (!(y1 > y0)) continue;
+        let cls = 'range';
         if (cutStart) cls += ' cut-start';
         if (cutEnd) cls += ' cut-end';
-        if (split) cls += ' cut-bottom';
+        // Where a detail interrupts the range, its border is open: it goes on below.
+        if (k > 0) cls += ' cut-top';
+        if (k + 2 < spans.length || split) cls += ' cut-bottom';
+        draw(
+          `top:${y0 - h.scrollOffset}px;inset-inline-start:${x0}px;width:${x1 - x0}px;height:${y1 - y0}px`,
+          cls,
+        );
+        drawn++;
       }
-      if (style !== overlay.style) overlay.el.style.cssText = overlay.style = style;
-      if (cls !== overlay.cls) overlay.el.className = overlay.cls = cls;
+      // A range that is out of view keeps one (hidden) element.
+      if (drawn === 0) draw('display:none', 'range');
       let tail = tails[i];
       if (!split || !(x1 > x0)) {
         if (tail) {
@@ -516,6 +556,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       if (tailStyle !== tail.style) tail.el.style.cssText = tail.style = tailStyle;
       if (tailCls !== tail.cls) tail.el.className = tail.cls = tailCls;
     }
+    while (overlays.length > used) (overlays.pop() as { el: HTMLElement }).el.remove();
   }
 
   // ---------------------------------------------------------------- extending

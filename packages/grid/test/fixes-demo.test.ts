@@ -338,3 +338,115 @@ describe('ae-grid fixes: the status bar in a narrow grid', () => {
     );
   });
 });
+
+describe('ae-grid fixes: a cell range across open details', () => {
+  const rangeBoxes = (grid: AeGrid) =>
+    [...root(grid).querySelectorAll<HTMLElement>('[part="range"]')]
+      .filter((el) => el.style.display !== 'none')
+      .map((el) => el.getBoundingClientRect());
+  const inside = (box: DOMRect, x: number, y: number) =>
+    x > box.left && x < box.right && y > box.top && y < box.bottom;
+
+  it('tints and frames the cells, not the detail panels', async () => {
+    const grid = await mount(
+      {
+        columns: orderColumns,
+        data: orders(12),
+        rowId: 'id',
+        editMode: 'apply',
+        detail: { ...fieldsDetail, height: 90 },
+      },
+      { width: 700, height: 600 },
+    );
+    grid.setDetailExpanded('o2', true);
+    grid.setDetailExpanded('o4', true);
+    grid.setDetailExpanded('o5', true);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 1, endRow: 5, startColumn: 'name', endColumn: 'total' }];
+    await grid.whenIdle();
+
+    const boxes = rangeBoxes(grid);
+    // Every selected cell is under the range.
+    for (let r = 1; r <= 5; r++) {
+      for (const id of ['name', 'city', 'total']) {
+        const cell = (grid.getCellElement(r, id) as HTMLElement).getBoundingClientRect();
+        const [x, y] = [cell.left + cell.width / 2, cell.top + cell.height / 2];
+        expect(
+          boxes.some((box) => inside(box, x, y)),
+          `cell ${r}/${id} is under the range`,
+        ).to.equal(true);
+      }
+    }
+    // No part of a detail panel is.
+    for (const r of [2, 4, 5]) {
+      const detail = (panel(grid, r) as HTMLElement).getBoundingClientRect();
+      expect(detail.height).to.be.greaterThan(80);
+      for (const box of boxes) {
+        const shared = Math.min(box.bottom, detail.bottom) - Math.max(box.top, detail.top);
+        expect(shared, `the range covers the detail of row ${r}`).to.be.at.most(1);
+      }
+    }
+    // The pieces are the runs of rows between the details: 1-2, 3-4, 5.
+    expect(boxes.length).to.equal(3);
+    const cellsOf = (r: number) =>
+      (grid.getCellElement(r, 'name') as HTMLElement).getBoundingClientRect();
+    expect(Math.abs(boxes[0].top - cellsOf(1).top)).to.be.below(1.5);
+    expect(Math.abs(boxes[0].bottom - cellsOf(2).bottom)).to.be.below(1.5);
+    expect(Math.abs(boxes[1].top - cellsOf(3).top)).to.be.below(1.5);
+    expect(Math.abs(boxes[1].bottom - cellsOf(4).bottom)).to.be.below(1.5);
+    expect(Math.abs(boxes[2].top - cellsOf(5).top)).to.be.below(1.5);
+    expect(Math.abs(boxes[2].bottom - cellsOf(5).bottom)).to.be.below(1.5);
+
+    // Closing a detail joins the pieces again; with none open there is one rectangle.
+    grid.setDetailExpanded('o2', false);
+    await grid.whenIdle();
+    expect(rangeBoxes(grid).length).to.equal(2);
+    grid.setDetailExpanded('o4', false);
+    grid.setDetailExpanded('o5', false);
+    await grid.whenIdle();
+    expect(rangeBoxes(grid).length).to.equal(1);
+    expect(Math.abs(rangeBoxes(grid)[0].bottom - cellsOf(5).bottom)).to.be.below(1.5);
+  });
+
+  it('copies, cuts and exports the cells of such a range without the content of the details', async () => {
+    const grid = await mount(
+      {
+        columns: orderColumns,
+        data: orders(12),
+        rowId: 'id',
+        detail: { ...fieldsDetail, height: 90 },
+      },
+      { width: 700, height: 600 },
+    );
+    grid.setDetailExpanded('o2', true);
+    grid.setDetailExpanded('o3', true);
+    await grid.whenIdle();
+    expect((panel(grid, 2) as HTMLElement).textContent).to.contain('Note of order 2');
+    grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'name', endColumn: 'total' }];
+    await grid.whenIdle();
+    const expected = [1, 2, 3, 4]
+      .map((i) => [`Name ${i}`, ['Oslo', 'Lima', 'Pune'][i % 3], String(10 + i)].join('\t'))
+      .join('\n');
+    for (const type of ['copy', 'cut'] as const) {
+      const data = new DataTransfer();
+      const event = new ClipboardEvent(type, {
+        clipboardData: data,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      grid.focusCell(1, 'name');
+      grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'name', endColumn: 'total' }];
+      await grid.whenIdle();
+      (root(grid).activeElement as HTMLElement).dispatchEvent(event);
+      await grid.whenIdle();
+      expect(data.getData('text/plain'), type).to.equal(expected);
+      expect(data.getData('text/html'), type).to.not.contain('Note of order');
+      expect(data.getData('text/html'), type).to.contain('Name 2');
+    }
+    const csv = await (await grid.exportCsv({ scope: 'range' })).text();
+    expect(csv).to.not.contain('Note of order');
+    expect(csv).to.contain('Name 3');
+    expect(csv.trim().split(/\r?\n/).length).to.equal(5);
+  });
+});

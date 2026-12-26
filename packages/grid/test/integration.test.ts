@@ -4298,14 +4298,17 @@ describe('ae-grid integration: master/detail, row heights and the bands', () => 
     const region = grid.getDetailElement(second)?.closest('[part="detail"]');
     expect(Math.abs(box(region).bottom - box(rowOf(grid, 2)).bottom)).to.be.below(1.5);
     expect(Math.abs(box(region).height - 120)).to.be.below(1.5);
-    // A range across the open detail is one rectangle over the rows as they are now.
+    // A range across the open detail covers the cells of the rows as they are now, in two
+    // pieces: the detail of row 2 is not part of it.
     grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'amount', endColumn: 'qty' }];
     await grid.whenIdle();
-    const range = box(shownRanges(grid)[0]);
-    expect(shownRanges(grid).length).to.equal(1);
-    expect(Math.abs(range.top - box(rowOf(grid, 1)).top)).to.be.below(1.5);
-    expect(Math.abs(range.bottom - box(rowOf(grid, 4)).bottom)).to.be.below(1.5);
-    expect(range.height).to.be.above(4 * plain + 110);
+    const pieces = shownRanges(grid).map(box);
+    expect(pieces.length).to.equal(2);
+    expect(Math.abs(pieces[0].top - box(rowOf(grid, 1)).top)).to.be.below(1.5);
+    expect(Math.abs(pieces[0].bottom - box(grid.getCellElement(2, 'qty')).bottom)).to.be.below(1.5);
+    expect(Math.abs(pieces[1].top - box(rowOf(grid, 3)).top)).to.be.below(1.5);
+    expect(Math.abs(pieces[1].bottom - box(rowOf(grid, 4)).bottom)).to.be.below(1.5);
+    expect(pieces[1].top - pieces[0].bottom).to.be.above(110);
     const picked = [1, 2, 3, 4].map((i) => (grid.getRow(i) as { data: Sale }).data);
     await until(() => status.length > 0 && status[status.length - 1].range?.cellCount === 8);
     expect(status[status.length - 1].range).to.deep.include(numbersOf(picked));
@@ -4431,9 +4434,15 @@ describe('ae-grid integration: master/detail, row heights and the bands', () => 
       { startRow: total - 11, endRow: total - 8, startColumn: 'amount', endColumn: 'qty' },
     ];
     await grid.whenIdle();
-    const range = box(shownRanges(grid)[0]);
-    expect(Math.abs(range.top - box(rowOf(grid, total - 11)).top)).to.be.below(1.5);
-    expect(Math.abs(range.bottom - box(rowOf(grid, total - 8)).bottom)).to.be.below(1.5);
+    // The detail of row total - 10 is open inside it: two pieces, around the detail.
+    const pieces = shownRanges(grid).map(box);
+    expect(pieces.length).to.equal(2);
+    expect(Math.abs(pieces[0].top - box(rowOf(grid, total - 11)).top)).to.be.below(1.5);
+    expect(
+      Math.abs(pieces[0].bottom - box(grid.getCellElement(total - 10, 'qty')).bottom),
+    ).to.be.below(1.5);
+    expect(Math.abs(pieces[1].top - box(rowOf(grid, total - 9)).top)).to.be.below(1.5);
+    expect(Math.abs(pieces[1].bottom - box(rowOf(grid, total - 8)).bottom)).to.be.below(1.5);
     await until(() => status.length > 0 && status[status.length - 1].range?.cellCount === 8);
     expect(status[status.length - 1].range).to.deep.include(
       numbersOf([11, 10, 9, 8].map((back) => saleAt(total - back))),
@@ -5896,6 +5905,14 @@ describe('ae-grid integration: column groups, row features and touch with bands,
     const cellBox = box(grid.getCellElement(3, 'product'));
     near(handles()[0], cellBox.left, cellBox.top, 'start handle');
     near(handles()[1], cellBox.right, cellBox.bottom, 'end handle');
+    // A range that ends on the row with the open detail: the handle is on the corner of its
+    // cells, not under the detail.
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'region', endColumn: 'product' }];
+    await grid.whenIdle();
+    const openCell = box(grid.getCellElement(1, 'product'));
+    const corner = box(handles()[1]);
+    expect(Math.abs(corner.left + corner.width / 2 - openCell.right)).to.be.at.most(2);
+    expect(Math.abs(corner.top + corner.height / 2 - openCell.bottom)).to.be.at.most(2);
     // A range that ends on the total row, which is shown in the band below the rows.
     const last = grid.rowCount - 1;
     grid.ranges = [{ startRow: 5, endRow: last, startColumn: 'region', endColumn: 'product' }];

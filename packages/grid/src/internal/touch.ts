@@ -327,7 +327,8 @@ export function touchLayer(): GridLayer {
     const y1 =
       last.endRow === hosted
         ? edge
-        : metrics.top(last.endRow) + metrics.height(last.endRow) - h.scrollOffset;
+        : // The lower edge of the row's cells: an open detail below them is not in the range.
+          metrics.top(last.endRow) + h.rowHeight - h.scrollOffset;
     const visible = (y: number) =>
       y + h.scrollOffset >= h.virtualTop - 1 &&
       y + h.scrollOffset <= h.virtualTop + h.bodyHeight + 1;
