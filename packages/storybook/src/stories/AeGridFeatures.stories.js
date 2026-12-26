@@ -79,6 +79,11 @@ const headerCell = (grid, columnId) =>
   [...grid.shadowRoot.querySelectorAll('[part~="header-cell"]')].find(
     (cell) => cell.dataset.columnId === columnId,
   );
+/** Brings a column into the viewport: columns outside it are not in the DOM. */
+const showColumn = async (grid, columnId) => {
+  grid.scrollToColumn(columnId);
+  await grid.whenIdle();
+};
 const groupHeaderCell = (grid, groupId) =>
   [...grid.shadowRoot.querySelectorAll('[part~="header-group-cell"]')].find(
     (cell) => cell.dataset.groupId === groupId,
@@ -197,6 +202,7 @@ export const Pivot = {
       2,
     );
     // The total row is shown under the scrolling rows, outside the body.
+    await showColumn(grid, ROW_TOTAL);
     await expect(part(grid, 'total-row')).toHaveTextContent(currency.format(of(() => true)));
     await expect(part(grid, 'total-row').closest('[part~="body"]')).toBeNull();
 
@@ -613,7 +619,7 @@ export const ServerSideRows = {
 
     // Sorting is the server's: the header click travels in the next request.
     grid.scrollToRow(0);
-    await grid.whenIdle();
+    await showColumn(grid, 'total');
     await userEvent.click(headerCell(grid, 'total'));
     const sort = [{ column: 'total', direction: 'asc' }];
     await expect(grid.sort).toEqual(sort);
@@ -815,8 +821,9 @@ export const PinnedRows = {
 
     // The row pinned by id shows its own cells; the row objects show theirs, formatted.
     await expect(top(0, 'customer')).toHaveTextContent(pinnedOrder.customer);
-    await expect(top(0, 'total')).toHaveTextContent(currency.format(pinnedOrder.total));
     await expect(top(1, 'customer')).toHaveTextContent('Target per order');
+    await showColumn(grid, 'total');
+    await expect(top(0, 'total')).toHaveTextContent(currency.format(pinnedOrder.total));
     await expect(grid.getPinnedCellElement('bottom', 0, 'total')).toHaveTextContent(
       currency.format(sumOf(pinnedData, 'total')),
     );
@@ -829,6 +836,7 @@ export const PinnedRows = {
     await userEvent.click(headerCell(grid, 'total'));
     await grid.whenIdle();
     await expect(grid.getRow(0).data.total).toBe(Math.min(...pinnedData.map((row) => row.total)));
+    await showColumn(grid, 'customer');
     await expect(top(0, 'customer')).toHaveTextContent(pinnedOrder.customer);
     await expect(top(1, 'customer')).toHaveTextContent('Target per order');
 
@@ -1397,6 +1405,7 @@ export const CompoundAndTopFilters = {
     await expect(shown.every((row) => row.total > 500 && row.total <= 1500)).toBe(true);
     await expect(grid.view.filters).toEqual(totalBand);
     // The filter row names it, and its button opens the panel with both conditions.
+    await showColumn(grid, 'total');
     await expect(summary('total')).toHaveTextContent('> 500 and ≤ 1500');
     await expect(summary('total')).toHaveAttribute('aria-label', 'Filter Total: > 500 and ≤ 1500');
     await userEvent.click(summary('total'));
@@ -1420,6 +1429,7 @@ export const CompoundAndTopFilters = {
     const cut = filterRows.map((row) => row.total).toSorted((a, b) => b - a)[4];
     await expect(shown).toHaveLength(filterRows.filter((row) => row.total >= cut).length);
     await expect(shown.every((row) => row.total >= cut)).toBe(true);
+    await showColumn(grid, 'total');
     await expect(summary('total')).toHaveTextContent('top 5');
 
     // Top 3 among the rows the other filter leaves, with ties kept.
