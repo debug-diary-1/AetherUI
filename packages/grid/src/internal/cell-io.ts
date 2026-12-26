@@ -195,8 +195,13 @@ export async function walkChunked(
   return { rows, stopped: false };
 }
 
-/** Cells that would be read as a formula by a spreadsheet (OWASP CSV injection guidance). */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/**
+ * Cells that would be read as a formula by a spreadsheet (OWASP CSV injection guidance): text
+ * that starts with a tab or a carriage return, or whose first character after any white space
+ * is `=`, `+`, `-` or `@`. A spreadsheet trims a cell before it decides, so `"  =1+1"` and a
+ * formula on the second line of a cell count as well.
+ */
+const FORMULA_START = /^(?:[\t\r]|\s*[=+\-@])/;
 
 /** Neutralize a text cell that a spreadsheet would run as a formula. */
 export function guardFormula(text: string): string {

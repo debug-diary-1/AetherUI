@@ -202,6 +202,70 @@ describe('ae-grid clipboard: copy', () => {
     );
   });
 
+  it('guards text whose first character after spaces or line breaks starts a formula', async () => {
+    // A spreadsheet trims a cell before it decides whether the cell is a formula.
+    const risky = ['  =1+1', '\n=1+1', ' \t+1', '\u00a0-1', '\r\n@x', '\ufeff=1', ' \u2003=1'];
+    const plain = ['  a=1', ' 1+1', 'x -1', ' ', '', ' . =1'];
+    const texts = [...risky, ...plain];
+    const grid = await mount({
+      columns: [
+        { id: 'text', header: ' =HEAD()' },
+        { id: 'n', header: 'N', type: 'number' },
+        { id: 'd', header: 'D', type: 'date', format: { kind: 'date', dateStyle: 'short' } },
+      ],
+      data: texts.map((text) => ({ text, n: -5, d: Date.UTC(2024, 0, 2) })),
+      locale: 'en-US',
+      timeZone: 'UTC',
+    });
+    grid.ranges = [{ startRow: 0, endRow: texts.length - 1, startColumn: 'text', endColumn: 'd' }];
+    const expected = [...risky.map((text) => `'${text}`), ...plain];
+    const clipboard = fakeClipboard('ok');
+    try {
+      await grid.copy({ headers: true, guardFormulas: true });
+      const table = new DOMParser()
+        .parseFromString(clipboard.written.html as string, 'text/html')
+        .querySelector('table') as HTMLTableElement;
+      const column = (index: number) =>
+        [...table.querySelectorAll(`td:nth-child(${index})`)].map((el) => el.textContent);
+      // The HTML flavour: a line break inside a cell is a <br>, so compare without it.
+      const flat = (text: string | null) => (text ?? '').replace(/[\r\n]/g, '');
+      expect(table.querySelector('th')?.textContent).to.equal("' =HEAD()");
+      expect(column(1).map(flat)).to.deep.equal(expected.map(flat));
+      // Numbers and dates are not text a model or a user could have shaped: never prefixed.
+      expect(new Set(column(2))).to.deep.equal(new Set(['-5']));
+      expect(new Set(column(3))).to.deep.equal(new Set(['1/2/24']));
+
+      // The plain-text flavour: the same cells, quoted where they hold a tab or a line break.
+      expect((clipboard.written.text as string).split('\n')[0]).to.equal("' =HEAD()\tN\tD");
+      const rows = await grid.copy({ guardFormulas: true });
+      const quoted = (text: string, special: RegExp) =>
+        special.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      expect(rows.text).to.equal(
+        expected.map((text) => `${quoted(text, /[\t\n\r"]/)}\t-5\t1/2/24`).join('\n'),
+      );
+
+      // Without the guard the text is copied as it is.
+      const open = await grid.copy({ guardFormulas: false });
+      expect(open.text.startsWith('  =1+1\t-5')).to.equal(true);
+    } finally {
+      clipboard.restore();
+    }
+
+    // CSV, formatted and raw: the same cells are prefixed, numbers and dates are not.
+    // A CSV field is quoted when it holds a separator or a line break, or begins or ends with a space.
+    const quoted = (text: string) =>
+      /[",\n\r]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    for (const values of ['formatted', 'raw'] as const) {
+      const csv = await (await grid.exportCsv({ values })).text();
+      const dates = values === 'raw' ? '2024-01-02' : '1/2/24';
+      expect(csv.replace(/^\ufeff/, '')).to.equal(
+        ["' =HEAD(),N,D", ...expected.map((text) => `${quoted(text)},-5,${dates}`), ''].join(
+          '\r\n',
+        ),
+      );
+    }
+  });
+
   it('guards boolean labels and headers in both clipboard flavours and in CSV', async () => {
     const grid = await mount({
       columns: [
