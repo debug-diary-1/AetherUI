@@ -8,11 +8,17 @@
  * the answers. A formula is data in a small fixed language: it is never
  * run as code, here or in the grid.
  *
+ * Reading a formula also gives its shape: what `formula-cost.ts`, the grid's own estimate of
+ * what a formula costs, needs to know of it. The shape is built the way the grid's
+ * `formulaShape` builds it from its tree.
+ *
  *   or := and { OR and }        and := not { AND not }       not := NOT not | cmp
  *   cmp := add [ (= <> != < <= > >=) add ]                   add := mul { (+ -) mul }
  *   mul := pow { (* / %) pow }  pow := unary { ^ unary }     unary := (- +) unary | primary
  *   primary := number | "text" | [column] | TRUE | FALSE | NAME ( args ) | ( or )
  */
+
+import type { FormulaShape } from './formula-cost.js';
 
 export const MAX_FORMULA_LENGTH = 1000;
 /** Values, operators and calls of one formula. */
@@ -90,12 +96,14 @@ function lex(input: string): Token[] | number {
       continue;
     }
     if (ch === '"' || ch === "'") {
+      let text = '';
       i++;
       let closed = false;
       while (i < n) {
         if (input[i] === ch) {
           // A doubled quote stands for the quote itself.
           if (input[i + 1] === ch) {
+            text += ch;
             i += 2;
             continue;
           }
@@ -103,10 +111,10 @@ function lex(input: string): Token[] | number {
           i++;
           break;
         }
-        i++;
+        text += input[i++];
       }
       if (!closed) return pos;
-      out.push({ type: 'str', text: '', pos });
+      out.push({ type: 'str', text, pos });
       continue;
     }
     if (ch === '[') {
@@ -151,62 +159,11 @@ export type FormulaProblem =
   | 'too-long'
   | 'too-complex';
 
-/**
- * What a formula can cost to compute, without its values: which parts make text and how long
- * that text can get. `fixed` is a value written in the formula, `ref` a column, `concat` text
- * joined end to end, `same` text no longer than its first argument, `pick` one of its
- * arguments, `scalar` a number or yes/no, `date` a function that reads its arguments as dates.
- */
-export interface FormulaShape {
-  readonly kind: 'fixed' | 'ref' | 'concat' | 'same' | 'pick' | 'scalar' | 'date';
-  readonly length?: number;
-  readonly ref?: string;
-  readonly args: readonly FormulaShape[];
-}
-
-/** The longest text the grid keeps for a calculated cell. */
-const MAX_RESULT_LENGTH = 32_767;
-/** What a number, a date or a yes/no counts as when it is read. */
-const SCALAR_LENGTH = 8;
-const SAME_LENGTH = new Set(['UPPER', 'LOWER', 'TRIM', 'LEFT', 'RIGHT', 'MID']);
+/** How the grid's estimate counts a function: by what it makes of the text it reads. */
+const SAME_LENGTH = new Set(['TRIM', 'LEFT', 'RIGHT', 'MID']);
+const CASES = new Set(['UPPER', 'LOWER']);
 const PICKS = new Set(['IF', 'COALESCE', 'MIN', 'MAX']);
 const DATES = new Set(['YEAR', 'MONTH', 'DAY', 'DATEDIFF']);
-/** Reading a date and counting in calendar months costs about this many plain steps. */
-const DATE_STEPS = 100;
-
-/**
- * An upper bound of the work one row of a formula takes: every value, operator and call counts
- * one step plus the length of what it reads, since reading text (as a number, to compare it, to
- * change its case) takes time in proportion to its length. `lengthOf` is the longest value of
- * a column. Returns the steps and the longest result.
- */
-export function formulaWork(
-  shape: FormulaShape,
-  lengthOf: (ref: string) => number,
-): { steps: number; length: number } {
-  if (shape.kind === 'fixed') return { steps: 1, length: shape.length ?? SCALAR_LENGTH };
-  if (shape.kind === 'ref') return { steps: 1, length: lengthOf(shape.ref ?? '') };
-  let steps = shape.kind === 'date' ? DATE_STEPS : 1;
-  let sum = 0;
-  let longest = 0;
-  let first = 0;
-  shape.args.forEach((arg, index) => {
-    const part = formulaWork(arg, lengthOf);
-    steps += part.steps + part.length;
-    sum += part.length;
-    longest = Math.max(longest, part.length);
-    if (index === 0) first = part.length;
-  });
-  const length =
-    shape.kind === 'concat'
-      ? Math.min(sum, MAX_RESULT_LENGTH)
-      : shape.kind === 'same'
-        ? first
-        : shape.kind === 'pick'
-          ? longest
-          : SCALAR_LENGTH;
-  return { steps, length };
-}
 
 export type FormulaCheck =
   | { ok: true; refs: string[]; shape: FormulaShape }
@@ -248,11 +205,11 @@ export function checkFormula(text: string): FormulaCheck {
     const token = peek();
     if (token.type === 'num' || token.type === 'str') {
       at++;
-      shapes.push({
-        kind: 'fixed',
-        length: token.type === 'str' ? token.text.length : SCALAR_LENGTH,
-        args: [],
-      });
+      shapes.push(
+        token.type === 'str'
+          ? { kind: 'fixed', length: token.text.length, args: [] }
+          : { kind: 'fixed', args: [] },
+      );
       return part();
     }
     if (token.type === 'ref') {
@@ -267,7 +224,7 @@ export function checkFormula(text: string): FormulaCheck {
       at++;
       if (!isOp('(')) {
         if (name === 'TRUE' || name === 'FALSE') {
-          shapes.push({ kind: 'fixed', length: SCALAR_LENGTH, args: [] });
+          shapes.push({ kind: 'fixed', args: [] });
           return part();
         }
         // A bare word is neither a column (those are in brackets) nor a function call.
@@ -294,11 +251,13 @@ export function checkFormula(text: string): FormulaCheck {
           ? 'concat'
           : SAME_LENGTH.has(name)
             ? 'same'
-            : PICKS.has(name)
-              ? 'pick'
-              : DATES.has(name)
-                ? 'date'
-                : 'scalar',
+            : CASES.has(name)
+              ? 'case'
+              : PICKS.has(name)
+                ? 'pick'
+                : DATES.has(name)
+                  ? 'date'
+                  : 'scalar',
         count,
       );
       return part();

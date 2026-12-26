@@ -23,6 +23,34 @@ function finished(grid: AeGrid): Promise<AeGridFindEventDetail> {
   });
 }
 
+/**
+ * Run `act` while the count for `query` is still running: when the grid turns `aria-busy` for
+ * it, which a mutation observer hears before the next slice of the count can run. Waiting a
+ * turn of the event loop instead is a race the count can win on a machine whose timers are late.
+ */
+function whileCounting(grid: AeGrid, query: string, act: () => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const ended = (event: Event) => {
+      const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
+      if (detail.query !== query || detail.searching) return;
+      stop();
+      reject(new Error(`the count for "${query}" ended before the grid was busy with it`));
+    };
+    const observer = new MutationObserver(() => {
+      if (grid.getAttribute('aria-busy') !== 'true') return;
+      stop();
+      act();
+      resolve();
+    });
+    const stop = () => {
+      observer.disconnect();
+      grid.removeEventListener('ae-grid-find', ended);
+    };
+    grid.addEventListener('ae-grid-find', ended);
+    observer.observe(grid, { attributes: true, attributeFilter: ['aria-busy'] });
+  });
+}
+
 function collect(grid: AeGrid): AeGridFindEventDetail[] {
   const details: AeGridFindEventDetail[] = [];
   grid.addEventListener('ae-grid-find', (event) =>
@@ -141,10 +169,14 @@ describe('fixes: find over many rows', () => {
       const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
       try {
         // A new query while the first is counted: the first never reports an end.
+        let done!: Promise<AeGridFindEventDetail>;
+        let acted = whileCounting(grid, 'ada', () => {
+          done = finished(grid);
+          grid.find = { query: 'Lima' };
+        });
+        expect(grid.hasAttribute('aria-busy')).to.equal(false);
         grid.find = { query: 'ada' };
-        await turn();
-        const done = finished(grid);
-        grid.find = { query: 'Lima' };
+        await acted;
         const detail = await done;
         expect(detail.query).to.equal('Lima');
         expect(detail.matchCount).to.equal(people.length / 4);
@@ -153,9 +185,12 @@ describe('fixes: find over many rows', () => {
         );
         // No query while one is counted.
         events.length = 0;
+        acted = whileCounting(grid, 'Bo', () => {
+          grid.find = null;
+        });
+        expect(grid.hasAttribute('aria-busy')).to.equal(false);
         grid.find = { query: 'Bo' };
-        await turn();
-        grid.find = null;
+        await acted;
         for (let i = 0; i < 20; i++) await turn();
         expect(events.at(-1)).to.deep.include({ query: '', matchCount: 0, searching: false });
         expect(events.filter((event) => event.query === 'Bo' && !event.searching)).to.deep.equal(
@@ -164,13 +199,16 @@ describe('fixes: find over many rows', () => {
         expect(countEl(grid).textContent).to.equal('');
         // Escape in the bar while one is counted.
         events.length = 0;
+        acted = whileCounting(grid, 'Person', () => {
+          const field = root(grid).querySelector('[part~="find-input"]') as HTMLInputElement;
+          field.focus();
+          field.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+          );
+        });
+        expect(grid.hasAttribute('aria-busy')).to.equal(false);
         grid.find = { query: 'Person' };
-        await turn();
-        const field = root(grid).querySelector('[part~="find-input"]') as HTMLInputElement;
-        field.focus();
-        field.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
-        );
+        await acted;
         for (let i = 0; i < 20; i++) await turn();
         expect(grid.find).to.equal(null);
         expect(root(grid).querySelector('[part~="find-bar"]')).to.equal(null);
