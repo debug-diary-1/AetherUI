@@ -1,0 +1,1052 @@
+/**
+ * Context menu, find and notes slice: find in grid.
+ *
+ * The find is data (`grid.find`): a query and three switches. Matching is over the DISPLAYED text
+ * of the visible columns of the rows of the current view, on the main thread in slices of a few
+ * milliseconds: the count is found by one walk over the view that stops at a cap, and "next" and
+ * "previous" look for the nearest matching cell from where the user is, so they answer long before
+ * the count is known. Matching text is marked inside the cells through the cell decorator.
+ * See INTERNALS.md, "Context menu, find and notes".
+ */
+import type { AeGridFind, AeGridFindEventDetail, AeGridResolvedRange } from '../types.js';
+import { announce } from './announce.js';
+import { Slicer } from './chunked.js';
+import type { CellRef, Col, GridHost, RowSource, RowView } from './contracts.js';
+import { h as make, openPopup } from './popup.js';
+import type { Popup } from './popup.js';
+import { warn } from './warn.js';
+
+/** Matching cells that are counted and remembered; beyond it the count reads "10,000+". */
+export const MAX_FIND_MATCHES = 10000;
+export const MAX_FIND_QUERY = 1000;
+const MAX_FIND_COLUMNS = 1000;
+/** Length of one slice of a search (ms). */
+const SLICE_MS = 8;
+/** Cells tested between two looks at the clock. */
+const CLOCK_EVERY = 256;
+/** Pieces of matching text marked in one cell. */
+const MAX_MARKS = 50;
+/** Up to this many cells a query typed into the bar is searched at once, without a pause. */
+const INSTANT_CELLS = 50000;
+const TYPING_DELAY = 150;
+
+interface Spec {
+  query: string;
+  matchCase: boolean;
+  wholeCell: boolean;
+  columns: string[] | null;
+  expandGroups: boolean;
+}
+
+interface Matcher {
+  test(text: string): boolean;
+  /** Start and end offsets of the matching pieces of a text that passes `test`. */
+  pieces(text: string): number[];
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** `grid.find` as given -> a complete description, or null. Never throws. */
+export function normalizeFind(input: unknown): Spec | null {
+  if (input === null || input === undefined) return null;
+  if (!isObject(input) || typeof input.query !== 'string') {
+    warn('find must be null or { query: "text", … } and was ignored');
+    return null;
+  }
+  if (input.query.length > MAX_FIND_QUERY) {
+    warn(`find.query is longer than ${MAX_FIND_QUERY} characters and was cut`);
+  }
+  let columns: string[] | null = null;
+  if (Array.isArray(input.columns)) {
+    columns = [];
+    const count = Math.min(input.columns.length, MAX_FIND_COLUMNS);
+    for (let i = 0; i < count; i++) {
+      const id: unknown = input.columns[i];
+      if (typeof id === 'string' && id.length <= 200) columns.push(id);
+    }
+  } else if (input.columns !== undefined && input.columns !== null) {
+    warn('find.columns must be an array of column ids and was ignored');
+  }
+  return {
+    query: input.query.slice(0, MAX_FIND_QUERY),
+    matchCase: input.matchCase === true,
+    wholeCell: input.wholeCell === true,
+    columns,
+    expandGroups: input.expandGroups === true,
+  };
+}
+
+function toJson(spec: Spec): AeGridFind {
+  const find: AeGridFind = {
+    query: spec.query,
+    matchCase: spec.matchCase,
+    wholeCell: spec.wholeCell,
+  };
+  if (spec.columns) find.columns = [...spec.columns];
+  if (spec.expandGroups) find.expandGroups = true;
+  return find;
+}
+
+/**
+ * The query is literal text. Case is ignored with a regular expression made from the escaped
+ * query, so the offsets it reports are offsets into the cell's own text (lower-casing a string can
+ * change its length). An escaped literal cannot backtrack.
+ */
+function makeMatcher(spec: Spec): Matcher | null {
+  const query = spec.query;
+  if (query === '') return null;
+  if (spec.matchCase) {
+    if (spec.wholeCell) {
+      return { test: (text) => text === query, pieces: (text) => [0, text.length] };
+    }
+    return {
+      test: (text) => text.includes(query),
+      pieces(text) {
+        const out: number[] = [];
+        let at = text.indexOf(query);
+        while (at >= 0 && out.length < 2 * MAX_MARKS) {
+          out.push(at, at + query.length);
+          at = text.indexOf(query, at + query.length);
+        }
+        return out;
+      },
+    };
+  }
+  const escaped = query.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  let test: RegExp;
+  let all: RegExp;
+  try {
+    test = new RegExp(spec.wholeCell ? `^(?:${escaped})$` : escaped, 'iu');
+    all = new RegExp(escaped, 'giu');
+  } catch {
+    // A lone surrogate cannot be part of a Unicode pattern: compare lower-cased text instead.
+    const lower = query.toLowerCase();
+    return {
+      test: (text) =>
+        spec.wholeCell ? text.toLowerCase() === lower : text.toLowerCase().includes(lower),
+      pieces: () => [],
+    };
+  }
+  return {
+    test: (text) => test.test(text),
+    pieces(text) {
+      if (spec.wholeCell) return [0, text.length];
+      const out: number[] = [];
+      all.lastIndex = 0;
+      let found = all.exec(text);
+      while (found && out.length < 2 * MAX_MARKS) {
+        if (found[0].length === 0) break;
+        out.push(found.index, found.index + found[0].length);
+        found = all.exec(text);
+      }
+      return out;
+    },
+  };
+}
+
+interface GridElement extends HTMLElement {
+  ranges: AeGridResolvedRange[];
+  expandAll(): void;
+  readonly scrollElement: HTMLElement | null;
+}
+
+/** One walk over the view that counts the matching cells. */
+interface Scan {
+  view: RowView;
+  source: RowSource;
+  cols: Col[];
+  layoutVersion: number;
+  contentVersion: number;
+  /** View rows and column ordinals (into `cols`) of the matches found, in view order. */
+  rows: number[];
+  ords: number[];
+  capped: boolean;
+  done: boolean;
+  abort: AbortController;
+}
+
+/** What a cell shows of the find, to write the DOM only when it changes. */
+interface Marked {
+  wrap: HTMLElement;
+  key: string;
+}
+
+export interface FindPart {
+  /** The `find` property. */
+  find: AeGridFind | null;
+  step(direction: 1 | -1): void;
+  open(): void;
+  close(): void;
+  connect(host: GridHost): void;
+  disconnect(): void;
+  keydown(event: KeyboardEvent, active: CellRef | null): boolean;
+  /** Escape for the find bar, asked after every layer declined the key. */
+  fallbackKey(event: KeyboardEvent): boolean;
+  afterPaint(): void;
+  decorate(cell: HTMLElement, viewIndex: number, sourceIndex: number, col: Col, text: string): void;
+}
+
+export function findPart(): FindPart {
+  let host: GridHost | null = null;
+  let spec: Spec | null = null;
+  let matcher: Matcher | null = null;
+  /** Bumps with every new matcher, for the cells' cache keys. */
+  let matcherId = 0;
+  let scan: Scan | null = null;
+  /** The match the user is on: a source row of `currentData` and a column. */
+  let current: { source: number; colId: string } | null = null;
+  let currentData: RowSource | null = null;
+  /** A "next"/"previous" that is still looking. */
+  let seeking: AbortController | null = null;
+  let startTimer = 0;
+  /** A query typed into the bar whose search has not started yet goes to its first match. */
+  let pendingJump = false;
+  /** The grid is leaving the document: the bar closes, the find stays. */
+  let detaching = false;
+  let working = false;
+  /** The count as it was last announced. */
+  let lastSaid = '';
+  const marked = new WeakMap<HTMLElement, Marked>();
+  /** Cells whose value a widget shows and that carry `data-find` instead of marks in their text. */
+  const flagged = new WeakMap<HTMLElement, string>();
+  /** Ids of the columns being searched, for the decorator. */
+  let searched: ReadonlySet<string> = new Set();
+  let searchedLayout = -1;
+
+  // The bar.
+  let bar: {
+    popup: Popup;
+    input: HTMLInputElement;
+    matchCase: HTMLInputElement;
+    wholeCell: HTMLInputElement;
+    count: HTMLElement;
+  } | null = null;
+
+  const grid = () => (host as GridHost).element as GridElement;
+  const isRtl = () => getComputedStyle((host as GridHost).element).direction === 'rtl';
+
+  // ---------------------------------------------------------------- what is searched
+
+  /** The view whose rows are searched: displayed rows, or every filtered row. */
+  const searchView = (h: GridHost): RowView => (spec && spec.expandGroups ? h.dataView : h.view);
+
+  function searchColumns(h: GridHost): Col[] {
+    const only = spec && spec.columns ? new Set(spec.columns) : null;
+    const cols: Col[] = [];
+    for (const laid of h.layout.cols) {
+      if (laid.col.special) continue;
+      if (only && !only.has(laid.col.id)) continue;
+      cols.push(laid.col);
+    }
+    return cols;
+  }
+
+  function searchedIds(h: GridHost): ReadonlySet<string> {
+    if (searchedLayout !== h.layout.version) {
+      searchedLayout = h.layout.version;
+      searched = new Set(searchColumns(h).map((col) => col.id));
+    }
+    return searched;
+  }
+
+  /** Whether the scan still answers for what the grid shows. */
+  function fresh(h: GridHost, s: Scan): boolean {
+    return (
+      s.view === searchView(h) &&
+      s.source === h.source &&
+      s.layoutVersion === h.layout.version &&
+      s.contentVersion === h.contentVersion
+    );
+  }
+
+  // ---------------------------------------------------------------- reporting
+
+  function setWorking(on: boolean): void {
+    if (on === working) return;
+    working = on;
+    host?.setWorking(on);
+  }
+
+  function syncWorking(): void {
+    setWorking((scan !== null && !scan.done) || seeking !== null);
+  }
+
+  /** Position of the current match in the scan's list: its index, or -1 when it is not known. */
+  function ordinal(h: GridHost, s: Scan): number {
+    if (!current || currentData !== h.source) return -1;
+    const row = s.view.viewIndexOf(current.source);
+    const ord = s.cols.findIndex((col) => col.id === current?.colId);
+    if (row < 0 || ord < 0) return -1;
+    const at = lowerBound(s, row, ord);
+    return at < s.rows.length && s.rows[at] === row && s.ords[at] === ord ? at : -1;
+  }
+
+  /** Index of the first remembered match at or after a position. */
+  function lowerBound(s: Scan, row: number, ord: number): number {
+    let low = 0;
+    let high = s.rows.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (s.rows[mid] < row || (s.rows[mid] === row && s.ords[mid] < ord)) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
+  function statusText(): string {
+    const h = host;
+    if (!h || !spec || !matcher) return '';
+    const s = scan;
+    if (!s) return h.msg('findSearching');
+    const count = Math.min(s.rows.length, MAX_FIND_MATCHES);
+    if (!s.done && count === 0) return h.msg('findSearching');
+    if (count === 0) return h.msg('findNone');
+    const shown = count.toLocaleString(h.locale);
+    const at = ordinal(h, s);
+    if (at >= 0 && at < MAX_FIND_MATCHES) {
+      return h.msg(s.capped ? 'findPositionCapped' : 'findPosition', {
+        current: (at + 1).toLocaleString(h.locale),
+        count: shown,
+      });
+    }
+    return h.msg(s.capped ? 'findCountCapped' : 'findCount', { count: shown }, count);
+  }
+
+  /** Bring the bar's count up to date; with `say`, also the live region and the event. */
+  /**
+   * Bring the bar's count up to date and, with `say`, tell the application and the user. A count
+   * made again because something was painted or edited (`recount`) is spoken only when it reads
+   * differently: it must not talk over what the edit, or anything else, just announced.
+   */
+  function report(say: boolean, recount = false): void {
+    const h = host;
+    if (!h) return;
+    const text = statusText();
+    if (bar && bar.count.textContent !== text) bar.count.textContent = text;
+    if (!say) return;
+    const s = scan;
+    let position: AeGridFindEventDetail['current'] = null;
+    if (current && currentData === h.source) {
+      const rowIndex = h.view.viewIndexOf(current.source);
+      if (rowIndex >= 0) position = { rowIndex, columnId: current.colId };
+    }
+    const detail: AeGridFindEventDetail = {
+      query: spec ? spec.query : '',
+      matchCount: s ? Math.min(s.rows.length, MAX_FIND_MATCHES) : 0,
+      capped: s ? s.capped : false,
+      searching: !!matcher && (!s || !s.done),
+      current: position,
+    };
+    if (text && !(recount && text === lastSaid)) announce(text);
+    lastSaid = text;
+    h.emit('ae-grid-find', detail);
+  }
+
+  // ---------------------------------------------------------------- marks in cells
+
+  /** Fill the rendered cells again, so every one of them is decorated with the current state. */
+  function remark(): void {
+    const h = host;
+    if (!h) return;
+    // This bump of the content version is ours, not a change of the data: a scan that was up to
+    // date stays so.
+    if (scan && scan.contentVersion === h.contentVersion) scan.contentVersion++;
+    h.repaint(true);
+  }
+
+  /** The text node the renderer writes the cell's text into: its first child that is text. */
+  function textNodeOf(cell: HTMLElement): Text | null {
+    for (let node = cell.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 3) return node as Text;
+    }
+    return null;
+  }
+
+  function unmark(cell: HTMLElement, state: Marked, text: string): void {
+    state.wrap.remove();
+    marked.delete(cell);
+    const node = textNodeOf(cell);
+    if (node && node.data !== text) node.data = text;
+  }
+
+  function unflag(cell: HTMLElement): void {
+    cell.removeAttribute('data-find');
+    flagged.delete(cell);
+  }
+
+  function decorate(
+    cell: HTMLElement,
+    _viewIndex: number,
+    sourceIndex: number,
+    col: Col,
+    text: string,
+  ): void {
+    const state = marked.get(cell);
+    const flag = flagged.get(cell);
+    const h = host;
+    // Most of the time nothing is being found and the cell carries nothing: a few checks.
+    if (!matcher || !h) {
+      if (state) unmark(cell, state, text);
+      if (flag !== undefined) unflag(cell);
+      return;
+    }
+    // A cell whose value a widget shows (`column.cell`) is searched by what the widget displays.
+    // The widget is not rebuilt as text and marks: the cell itself is flagged, and its own text
+    // node stays empty as the renderer left it.
+    const widget = !!col.cell && cell.querySelector(':scope > .cell-widget') !== null;
+    if (widget) {
+      text = sourceIndex >= 0 ? h.displayText(sourceIndex, col) : '';
+      if (state) unmark(cell, state, '');
+    } else if (flag !== undefined) {
+      unflag(cell);
+    }
+    const hit =
+      sourceIndex >= 0 &&
+      text !== '' &&
+      !col.special &&
+      searchedIds(h).has(col.id) &&
+      matcher.test(text);
+    if (!hit) {
+      if (state && !widget) unmark(cell, state, text);
+      if (widget && flag !== undefined) unflag(cell);
+      return;
+    }
+    const isCurrent =
+      current !== null &&
+      currentData === h.source &&
+      current.source === sourceIndex &&
+      current.colId === col.id;
+    if (widget) {
+      const value = isCurrent ? 'current' : 'match';
+      if (flag !== value) {
+        cell.setAttribute('data-find', value);
+        flagged.set(cell, value);
+      }
+      return;
+    }
+    const key = `${matcherId}|${isCurrent ? 1 : 0}|${text}`;
+    const node = textNodeOf(cell);
+    if (!node) return;
+    if (state && state.key === key && state.wrap.parentNode === cell) {
+      // The renderer writes its node only when the text changes, and then the key changes too.
+      if (node.data !== '') node.data = '';
+      return;
+    }
+    const pieces = matcher.pieces(text);
+    if (pieces.length === 0) {
+      if (state) unmark(cell, state, text);
+      return;
+    }
+    // The same text, as text nodes and <mark> elements: nothing is ever parsed as markup.
+    const wrap = state ? state.wrap : make('span', 'find-text');
+    wrap.textContent = '';
+    let at = 0;
+    for (let i = 0; i < pieces.length; i += 2) {
+      if (pieces[i] > at) wrap.appendChild(document.createTextNode(text.slice(at, pieces[i])));
+      const mark = document.createElement('mark');
+      mark.className = isCurrent ? 'find-match find-current' : 'find-match';
+      mark.setAttribute('part', isCurrent ? 'find-match find-current' : 'find-match');
+      mark.textContent = text.slice(pieces[i], pieces[i + 1]);
+      wrap.appendChild(mark);
+      at = pieces[i + 1];
+    }
+    if (at < text.length) wrap.appendChild(document.createTextNode(text.slice(at)));
+    node.data = '';
+    if (wrap.parentNode !== cell) node.after(wrap);
+    marked.set(cell, { wrap, key });
+  }
+
+  // ---------------------------------------------------------------- the count
+
+  function stopScan(): void {
+    clearTimeout(startTimer);
+    startTimer = 0;
+    if (scan) scan.abort.abort();
+    scan = null;
+    if (seeking) seeking.abort();
+    seeking = null;
+  }
+
+  /** Start counting over what the grid shows now. The first slice runs at once. */
+  function startScan(): void {
+    const h = host;
+    stopScan();
+    if (!h || !matcher) {
+      syncWorking();
+      report(true);
+      return;
+    }
+    const s: Scan = {
+      view: searchView(h),
+      source: h.source,
+      cols: searchColumns(h),
+      layoutVersion: h.layout.version,
+      contentVersion: h.contentVersion,
+      rows: [],
+      ords: [],
+      capped: false,
+      done: false,
+      abort: new AbortController(),
+    };
+    scan = s;
+    // The current match is kept while its cell still matches.
+    if (current) {
+      const col = s.cols.find((entry) => entry.id === current?.colId);
+      const keep =
+        currentData === h.source &&
+        col !== undefined &&
+        current.source < h.source.rowCount &&
+        s.view.viewIndexOf(current.source) >= 0 &&
+        matcher.test(h.displayText(current.source, col));
+      if (!keep) current = null;
+    }
+    const test = matcher;
+    const count = s.view.rowCount;
+    const width = s.cols.length;
+    let row = 0;
+    let cells = 0;
+    const slicer = new Slicer(s.abort.signal, SLICE_MS);
+    const finish = () => {
+      s.done = true;
+      syncWorking();
+      report(true, true);
+    };
+    const work = (): void => {
+      if (scan !== s || host !== h) return;
+      if (!fresh(h, s)) {
+        // The rows changed under the walk: `afterPaint` starts another.
+        return;
+      }
+      for (; row < count; row++) {
+        const source = s.view.sourceAt(row);
+        if (source >= 0) {
+          for (let ord = 0; ord < width; ord++) {
+            const text = h.displayText(source, s.cols[ord]);
+            if (text !== '' && test.test(text)) {
+              if (s.rows.length >= MAX_FIND_MATCHES) {
+                s.capped = true;
+                finish();
+                return;
+              }
+              s.rows.push(row);
+              s.ords.push(ord);
+            }
+          }
+          cells += width;
+        }
+        if (cells >= CLOCK_EVERY) {
+          cells = 0;
+          if (slicer.due) {
+            row++;
+            report(false);
+            slicer.pause().then(work, () => {});
+            return;
+          }
+        }
+      }
+      finish();
+    };
+    work();
+    syncWorking();
+  }
+
+  /** Start the count after the current task (or a short wait, while the user types). */
+  function scheduleScan(delay = 0): void {
+    clearTimeout(startTimer);
+    if (scan) scan.abort.abort();
+    scan = null;
+    if (seeking) seeking.abort();
+    seeking = null;
+    startTimer = window.setTimeout(() => {
+      startTimer = 0;
+      startScan();
+      if (pendingJump) {
+        pendingJump = false;
+        seek(1, true);
+      }
+    }, delay);
+    report(false);
+  }
+
+  /** Make sure a scan for the present state exists (it may still be running). */
+  function ensureScan(): Scan | null {
+    const h = host;
+    if (!h || !matcher) return null;
+    if (!scan || !fresh(h, scan)) startScan();
+    return scan;
+  }
+
+  // ---------------------------------------------------------------- next and previous
+
+  /** Go to a match: make its cell the active cell, scroll to it and mark it as the current one. */
+  function goTo(s: Scan, row: number, ord: number): void {
+    const h = host;
+    if (!h) return;
+    const source = s.view.sourceAt(row);
+    const col = s.cols[ord];
+    if (source < 0 || !col) return;
+    let displayRow = h.view.viewIndexOf(source);
+    if (displayRow < 0 && spec && spec.expandGroups) {
+      // Inside a collapsed group: open the groups, so the row is displayed.
+      grid().expandAll();
+      displayRow = h.view.viewIndexOf(source);
+    }
+    if (displayRow < 0 || !h.layout.byId.has(col.id)) return;
+    current = { source, colId: col.id };
+    currentData = h.source;
+    // Focus follows only when it is on a cell (F3 in the grid); typing in the bar keeps it there.
+    const root = h.overlay.getRootNode() as ShadowRoot;
+    const onCell = !!root.activeElement && root.activeElement.classList.contains('cell');
+    h.setActive(displayRow, col.id, onCell);
+    remark();
+    report(true);
+  }
+
+  function nothingFound(): void {
+    const h = host;
+    if (!h) return;
+    if (current) {
+      current = null;
+      remark();
+    }
+    report(true);
+    announce(h.msg('findNone'));
+  }
+
+  /**
+   * Go to the nearest match in a direction from a position, going around the ends. With
+   * `inclusive`, a match at the position itself counts.
+   */
+  function seek(direction: 1 | -1, inclusive: boolean): void {
+    const h = host;
+    const s = ensureScan();
+    if (!h || !s || !matcher) return;
+    if (seeking) seeking.abort();
+    seeking = null;
+    const count = s.view.rowCount;
+    const width = s.cols.length;
+    if (count === 0 || width === 0) {
+      nothingFound();
+      return;
+    }
+    // From the current match; else from the active cell, which may itself be the first match.
+    let fromRow = -1;
+    let fromOrd = 0;
+    if (current && currentData === h.source) {
+      fromRow = s.view.viewIndexOf(current.source);
+      fromOrd = s.cols.findIndex((col) => col.id === current?.colId);
+    } else {
+      inclusive = true;
+    }
+    if (fromRow < 0 || fromOrd < 0) {
+      inclusive = true;
+      const active = h.active;
+      const source = active && active.row >= 0 ? h.view.sourceAt(active.row) : -1;
+      fromRow = source >= 0 ? s.view.viewIndexOf(source) : -1;
+      // The active cell's column counts only on a row that is searched (not on the header).
+      fromOrd =
+        active && fromRow >= 0 ? s.cols.findIndex((col) => col.id === active.col.col.id) : -1;
+      if (fromRow < 0) fromRow = direction > 0 ? 0 : count - 1;
+      if (fromOrd < 0) fromOrd = direction > 0 ? 0 : width - 1;
+    }
+
+    if (s.done && !s.capped) {
+      // Every match is known: a binary search.
+      const total = s.rows.length;
+      if (total === 0) {
+        nothingFound();
+        return;
+      }
+      let at = lowerBound(s, fromRow, fromOrd);
+      const exact = at < total && s.rows[at] === fromRow && s.ords[at] === fromOrd;
+      if (direction > 0) {
+        if (exact && !inclusive) at++;
+      } else if (!(exact && inclusive)) {
+        at--;
+      }
+      at = ((at % total) + total) % total;
+      goTo(s, s.rows[at], s.ords[at]);
+      return;
+    }
+
+    // The count is not known (yet), or was cut off: look at the cells themselves, in slices.
+    const test = matcher;
+    const abort = new AbortController();
+    seeking = abort;
+    const slicer = new Slicer(abort.signal, SLICE_MS);
+    let visited = 0;
+    let row = fromRow;
+    let cells = 0;
+    const end = (found: boolean, atRow = 0, atOrd = 0) => {
+      if (seeking === abort) seeking = null;
+      syncWorking();
+      if (found) goTo(s, atRow, atOrd);
+      else nothingFound();
+    };
+    const work = (): void => {
+      if (seeking !== abort || host !== h) return;
+      if (!fresh(h, s)) {
+        seeking = null;
+        syncWorking();
+        return;
+      }
+      // The start row is visited twice: first the cells after the start, last the ones before.
+      for (; visited <= count; visited++) {
+        const source = s.view.sourceAt(row);
+        if (source >= 0) {
+          let low = 0;
+          let high = width - 1;
+          if (visited === 0) {
+            if (direction > 0) low = fromOrd + (inclusive ? 0 : 1);
+            else high = fromOrd - (inclusive ? 0 : 1);
+          } else if (visited === count) {
+            if (direction > 0) high = fromOrd;
+            else low = fromOrd;
+          }
+          for (
+            let ord = direction > 0 ? low : high;
+            direction > 0 ? ord <= high : ord >= low;
+            ord += direction
+          ) {
+            const text = h.displayText(source, s.cols[ord]);
+            if (text !== '' && test.test(text)) {
+              end(true, row, ord);
+              return;
+            }
+          }
+          cells += width;
+        }
+        row = (row + direction + count) % count;
+        if (cells >= CLOCK_EVERY) {
+          cells = 0;
+          if (slicer.due) {
+            visited++;
+            slicer.pause().then(work, () => {});
+            return;
+          }
+        }
+      }
+      end(false);
+    };
+    work();
+    syncWorking();
+  }
+
+  // ---------------------------------------------------------------- the property
+
+  function setSpec(next: Spec | null, fromBar: boolean): void {
+    const h = host;
+    spec = next;
+    matcher = next ? makeMatcher(next) : null;
+    matcherId++;
+    lastSaid = '';
+    searchedLayout = -1;
+    if (!matcher) current = null;
+    if (!fromBar) syncBar();
+    if (!h) return;
+    if (!matcher) {
+      stopScan();
+      syncWorking();
+      remark();
+      report(true);
+      return;
+    }
+    const cells = searchView(h).rowCount * Math.max(1, searchColumns(h).length);
+    if (fromBar && cells > INSTANT_CELLS) scheduleScan(TYPING_DELAY);
+    else startScan();
+    remark();
+    // Typing looks for the first match from where the user is, as a browser's find does.
+    if (fromBar && cells <= INSTANT_CELLS) seek(1, true);
+    else if (fromBar) pendingJump = true;
+  }
+
+  // ---------------------------------------------------------------- the bar
+
+  function syncBar(): void {
+    if (!bar) return;
+    const query = spec ? spec.query : '';
+    if (bar.input.value !== query) bar.input.value = query;
+    bar.matchCase.checked = !!spec && spec.matchCase;
+    bar.wholeCell.checked = !!spec && spec.wholeCell;
+    report(false);
+  }
+
+  function fromBar(): void {
+    if (!bar) return;
+    setSpec(
+      {
+        query: bar.input.value.slice(0, MAX_FIND_QUERY),
+        matchCase: bar.matchCase.checked,
+        wholeCell: bar.wholeCell.checked,
+        columns: spec ? spec.columns : null,
+        expandGroups: spec ? spec.expandGroups : false,
+      },
+      true,
+    );
+  }
+
+  /** A header cell to own the bar: a pinned one when there is one (it is never taken away). */
+  function ownerCell(h: GridHost): HTMLElement | null {
+    const layout = h.layout;
+    const candidates = [...layout.left, ...layout.right, ...layout.center];
+    for (const laid of candidates) {
+      const cell = h.cellElement(-1, laid.col.id);
+      if (cell) return cell;
+    }
+    return null;
+  }
+
+  /**
+   * What the bar must not cover: the control that has focus (the cell or its editor, a control of
+   * the side bar), or, while focus is in the bar itself, the active cell, which is where a match
+   * the user steps to is shown.
+   */
+  function keepInSight(h: GridHost): DOMRect | null {
+    const root = h.overlay.getRootNode() as ShadowRoot;
+    let focused: Element | null = root.activeElement;
+    if (focused && bar && bar.popup.el.contains(focused)) focused = null;
+    if (focused) {
+      // A composite widget (the tree of the Columns panel) has its focus on one of its items.
+      const item = focused.getAttribute('aria-activedescendant');
+      if (item) focused = root.getElementById(item) ?? focused;
+    } else {
+      const active = h.active;
+      focused = active && active.row >= 0 ? h.cellElement(active.row, active.col.col.id) : null;
+    }
+    return focused ? focused.getBoundingClientRect() : null;
+  }
+
+  /**
+   * The top inline-end corner of the body, where the bar sits. It covers the first rows there,
+   * so when the focused control (or the current match) would be under it, it sits in the bottom
+   * corner instead, unless it would cover the control there as well.
+   */
+  function anchor(): DOMRect | null {
+    const h = host;
+    const viewport = h ? grid().scrollElement : null;
+    if (!h || !viewport) return null;
+    const rect = viewport.getBoundingClientRect();
+    const left = rect.left + viewport.clientLeft;
+    const bottom = rect.top + viewport.clientTop + viewport.clientHeight;
+    const top = bottom - h.bodyHeight;
+    const width = Math.max(0, viewport.clientWidth - 16);
+    const atTop = new DOMRect(left + 8, top + 2, width, 0);
+    if (!bar) return atTop;
+    const keep = keepInSight(h);
+    if (!keep) return atTop;
+    const box = bar.popup.el.getBoundingClientRect();
+    // Where the popup would be for an anchor line at `y` (it is placed 2px below its anchor).
+    const covers = (y: number) =>
+      keep.bottom > y &&
+      keep.top < y + 2 + box.height &&
+      keep.right > box.left &&
+      keep.left < box.right;
+    if (!covers(atTop.y)) return atTop;
+    const low = bottom - 4 - box.height;
+    return low > atTop.y && !covers(low) ? new DOMRect(left + 8, low, width, 0) : atTop;
+  }
+
+  function openBar(): void {
+    const h = host;
+    if (!h) return;
+    if (bar) {
+      bar.input.focus();
+      bar.input.select();
+      return;
+    }
+    const cell = ownerCell(h);
+    if (!cell) return;
+    const msg = h.msg;
+    const content = make('div', 'find-bar-content');
+    const input = make('input', 'popup-input find-input', {
+      part: 'popup-input find-input',
+      type: 'text',
+      'aria-label': msg('findInput'),
+      placeholder: msg('findInput'),
+      autocomplete: 'off',
+      spellcheck: 'false',
+      maxlength: String(MAX_FIND_QUERY),
+    });
+    const count = make('span', 'find-count', { part: 'find-count' });
+    const option = (label: string): [HTMLLabelElement, HTMLInputElement] => {
+      const field = make('label', 'popup-check find-option', { part: 'find-option' });
+      const box = make('input', '', { type: 'checkbox' });
+      field.append(box, make('span', '', undefined, label));
+      return [field, box];
+    };
+    const [caseField, matchCase] = option(msg('findMatchCase'));
+    const [wholeField, wholeCell] = option(msg('findWholeCell'));
+    const button = (className: string, label: string, act: () => void) => {
+      const control = make('button', `popup-button find-button ${className}`, {
+        part: 'popup-button find-button',
+        type: 'button',
+        'aria-label': label,
+        title: label,
+      });
+      control.addEventListener('click', act);
+      return control;
+    };
+    const previous = button('find-previous', msg('findPrevious'), () => step(-1));
+    const next = button('find-next', msg('findNext'), () => step(1));
+    const closer = button('find-close', msg('findClose'), () => close());
+    content.append(input, count, caseField, wholeField, previous, next, closer);
+
+    input.addEventListener('input', fromBar);
+    matchCase.addEventListener('change', fromBar);
+    wholeCell.addEventListener('change', fromBar);
+    content.addEventListener('keydown', (event) => {
+      const command = event.ctrlKey || event.metaKey;
+      if (event.key === 'F3' || (event.key === 'Enter' && event.target === input)) {
+        event.preventDefault();
+        step(event.shiftKey ? -1 : 1);
+      } else if (command && !event.altKey && event.key.toLowerCase() === 'f') {
+        // Already here: the browser's own find is not what was asked for.
+        event.preventDefault();
+        input.focus();
+        input.select();
+      }
+    });
+
+    // Focus that moves without a paint (into the side bar, say) may land under the bar.
+    const root = h.overlay.getRootNode() as ShadowRoot;
+    const follow = () => bar?.popup.reposition();
+    root.addEventListener('focusin', follow);
+    const popup = openPopup({
+      hostCell: cell,
+      anchor,
+      role: 'search',
+      label: msg('findLabel'),
+      part: 'find-bar',
+      content,
+      rtl: isRtl(),
+      persistent: true,
+      alignEnd: true,
+      // Never wider than the grid: its controls wrap instead.
+      maxWidth: () => grid().getBoundingClientRect().width,
+      onClose: (restoreFocus) => {
+        bar = null;
+        root.removeEventListener('focusin', follow);
+        if (detaching) return;
+        // Closing the bar ends the find.
+        setSpec(null, true);
+        if (!restoreFocus || host !== h) return;
+        const active = h.active;
+        if (active) h.setActive(active.row, active.col.col.id, true, false);
+      },
+    });
+    bar = { popup, input, matchCase, wholeCell, count };
+    if (!spec) spec = normalizeFind({ query: '' });
+    syncBar();
+    popup.reposition();
+    input.focus();
+    input.select();
+  }
+
+  function close(): void {
+    const h = host;
+    if (bar && h) {
+      const root = h.overlay.getRootNode() as ShadowRoot;
+      bar.popup.close(bar.popup.el.contains(root.activeElement));
+    } else if (spec) {
+      setSpec(null, false);
+    }
+  }
+
+  function step(direction: 1 | -1): void {
+    if (!host || !matcher) return;
+    pendingJump = false;
+    seek(direction, false);
+  }
+
+  return {
+    get find() {
+      return spec ? toJson(spec) : null;
+    },
+    set find(value: AeGridFind | null) {
+      pendingJump = false;
+      setSpec(normalizeFind(value), false);
+    },
+
+    step,
+    open: openBar,
+    close,
+
+    connect(next) {
+      host = next;
+      if (matcher) startScan();
+    },
+
+    disconnect() {
+      // What must not outlive the document: timers, walks that are under way, and the bar. The
+      // find itself stays; a finished count stays with it, an unfinished one starts again with
+      // the next paint or the next step.
+      clearTimeout(startTimer);
+      startTimer = 0;
+      if (seeking) seeking.abort();
+      seeking = null;
+      if (scan && !scan.done) {
+        scan.abort.abort();
+        scan = null;
+      }
+      syncWorking();
+      // Closing the bar ends the find; removing the grid from the document does not.
+      detaching = true;
+      bar?.popup.close(false);
+      detaching = false;
+    },
+
+    keydown(event, _active) {
+      const h = host;
+      if (!h) return false;
+      const command = event.ctrlKey || event.metaKey;
+      if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        openBar();
+        return bar !== null;
+      }
+      if (event.key === 'F3' && !command && !event.altKey && matcher) {
+        step(event.shiftKey ? -1 : 1);
+        return true;
+      }
+      return false;
+    },
+
+    fallbackKey(event) {
+      // Escape from a cell closes the bar, but only once nothing else wanted the key: a note or
+      // a tooltip that shows is dismissed first, and a cell range is cleared first.
+      if (
+        event.key === 'Escape' &&
+        bar &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        bar.popup.close(true);
+        return true;
+      }
+      return false;
+    },
+
+    afterPaint() {
+      const h = host;
+      if (!h) return;
+      if (bar) {
+        if (bar.popup.el.isConnected) {
+          bar.popup.reposition();
+        } else {
+          // The header cell that owned the bar was taken out of the DOM (scrolled away, rebuilt).
+          const cell = ownerCell(h);
+          if (cell) bar.popup.rehome(cell);
+          else bar.popup.close(false);
+        }
+      }
+      if (!matcher) return;
+      // New rows, columns or cell text: count again. Started after this paint, not inside it.
+      if (startTimer === 0 && (!scan || !fresh(h, scan))) scheduleScan(0);
+    },
+
+    decorate,
+  };
+}

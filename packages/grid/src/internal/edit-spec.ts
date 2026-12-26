@@ -7,6 +7,7 @@ import { defaultMsg, type Msg } from './messages.js';
 import type { AeGridColumnType, AeGridEditorKind } from '../types.js';
 import { toEpoch } from './format.js';
 import { describe, warn } from './warn.js';
+import type { EditorExtra } from './editors-spec.js';
 
 export const MAX_EDITOR_OPTIONS = 1000;
 const MAX_LABEL = 200;
@@ -59,6 +60,8 @@ export interface EditorSpec {
   readonly required: boolean;
   readonly pattern: RegExp | null;
   readonly patternMessage: string;
+  /** Richer editors slice: what `editors-spec.ts` adds to the kind; absent for a base editor. */
+  readonly extra?: EditorExtra;
 }
 
 const defaults = new Map<AeGridColumnType, EditorSpec>();

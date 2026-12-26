@@ -1,18 +1,26 @@
 import type { AeGridCompoundFilter, AeGridFilter, AeGridNumberFilter } from '../types.js';
 import type {
+  AdvancedNode,
   Col,
   DistinctOptions,
   DistinctValues,
   GroupQuery,
   PipelineQuery,
   PivotQuery,
+  RowFilterSpec,
   RowSource,
   RowView,
 } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
+import { ISSUE_MARKERS } from './formula.js';
+import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
 import type {
   CoreDistinctOptions,
+  CoreAdvNode,
+  CoreCalc,
+  CoreCalcNode,
+  CoreCalcResult,
   CoreFilter,
   CoreGroupRequest,
   CoreGroups,
@@ -79,6 +87,28 @@ function bigKeyId(col: Col): string {
 }
 
 const NO_GROUPS: GroupQuery = { levels: [], aggregates: [], items: [] };
+
+// ---- advanced filter slice
+/** Prefix of the mask columns of exact number conditions inside the advanced filter. */
+const ADV_MASK = 'mask|adv|';
+/** Prefix of the stored column holding the ids of `grid.rowFilter`. */
+const ROW_FILTER = 'rowfilter|';
+
+/**
+ * A column that exists only to be reduced to keys (the row id field). Only `field`, `path` and
+ * `type` are read from it; the cast keeps this literal independent of what else a `Col` carries.
+ */
+function keyOnlyCol(field: string, type: 'text' | 'number'): Col {
+  return {
+    id: `ae-grid:key:${field}`,
+    field,
+    path: field.includes('.') ? field.split('.') : null,
+    header: '',
+    type,
+    collation: 'binary',
+    special: null,
+  } as unknown as Col;
+}
 
 function isBigArray(value: unknown): boolean {
   return value instanceof BigInt64Array || value instanceof BigUint64Array;
@@ -363,6 +393,20 @@ export class Pipeline {
   >();
   /** Key columns the last query read. */
   private lastNeeded = new Set<string>();
+  /** Advanced filter slice: key columns given as they are (the ids of `grid.rowFilter`), by id. */
+  private provided = new Map<string, KeyColumn>();
+  // Calculated columns slice: the plan, the results by column id (read by the row source that
+  // shows them), the computation under way, and requests waiting for the Worker.
+  private calc: CalcColumn[] = [];
+  readonly calcResults = new Map<string, CalcResult>();
+  private calcRunning: { epoch: number; plan: CalcColumn[]; done: Promise<void> } | null = null;
+  private calcSeq = 0;
+  private calcWaiting = new Map<
+    number,
+    { rows: Array<string | null>; resolve: (result: CoreCalcResult | null) => void }
+  >();
+  /** Called when results arrived or changed outside of `run()`'s own answer. */
+  onCalcChange: (() => void) | null = null;
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -378,6 +422,9 @@ export class Pipeline {
     this.localCols.clear();
     this.workerCols.clear();
     this.lastNeeded.clear();
+    // Calculated columns slice: results belong to the rows they were computed from.
+    this.calcResults.clear();
+    this.calcRunning = null;
     if (this.worker) this.worker.postMessage({ t: 'reset' });
     this.cancel();
     this.dropDistinct();
@@ -433,6 +480,8 @@ export class Pipeline {
         derived.push(id);
       }
     }
+    // Advanced filter slice: the row filter marks rows by their ids; a changed id marks anew.
+    if (source.idField && col.field === source.idField) derived.push(...this.provided.keys());
     for (const id of derived) {
       if (this.lastNeeded.has(id)) affects = true;
       this.dropKey(id);
@@ -467,8 +516,237 @@ export class Pipeline {
         }
       }
     }
+    // Calculated columns slice: the columns computed from this one follow.
+    if (this.calcFollow(col, indices)) affects = true;
     return affects;
   }
+
+  // ---------------------------------------------------------------- calculated columns slice
+
+  /**
+   * The calculated columns, each after the ones it reads. Results whose formula, type and
+   * inputs are unchanged are kept, so assigning equal columns again computes nothing.
+   */
+  setCalc(plan: CalcColumn[]): void {
+    this.calc = plan;
+    const wanted = new Map<string, string>();
+    for (const entry of plan) wanted.set(entry.col.id, entry.signature);
+    for (const [id, result] of this.calcResults) {
+      if (wanted.get(id) !== result.signature) this.calcDrop(id, result);
+    }
+  }
+
+  /** Forget a result and every key derived from it. */
+  private calcDrop(id: string, result: CalcResult): void {
+    this.calcResults.delete(id);
+    for (const type of KEY_TYPES) {
+      const key = `${type}|${result.field}`;
+      this.dropKey(key);
+      this.scanned.delete(key);
+    }
+  }
+
+  private calcStore(
+    entry: CalcColumn,
+    data: CalcResult['data'],
+    codes: Uint8Array | null,
+    issue: FormulaIssueCode | null,
+    runtime: boolean,
+  ): void {
+    const col = entry.col;
+    const old = this.calcResults.get(col.id);
+    if (old) this.calcDrop(col.id, old);
+    this.calcResults.set(col.id, {
+      signature: entry.signature,
+      field: col.field,
+      type: col.type,
+      data,
+      codes,
+      marker: issue ? ISSUE_MARKERS[issue] : null,
+      runtime: runtime ? issue : null,
+    });
+    // A computed number column is its own key column and never holds integers beyond 2^53.
+    if (col.type === 'number' && data) this.scanned.add(keyId(col));
+  }
+
+  /** The planned columns without a result. Columns that cannot be computed get their marker here. */
+  private calcStale(): CalcColumn[] {
+    const stale: CalcColumn[] = [];
+    for (const entry of this.calc) {
+      if (this.calcResults.has(entry.col.id)) continue;
+      if (entry.issue || !entry.ast) {
+        this.calcStore(entry, null, null, entry.issue ? entry.issue.code : 'syntax', false);
+      } else stale.push(entry);
+    }
+    return stale;
+  }
+
+  /** A column the formula reads cannot be computed: neither can this one. */
+  private calcBroken(entry: CalcColumn): boolean {
+    if (!entry.deps.some((dep) => this.calcResults.get(dep.id)?.marker)) return false;
+    this.calcStore(entry, null, null, 'depends-on-error', true);
+    return true;
+  }
+
+  /** Issues found while computing, by column id. */
+  calcRuntimeIssues(): Map<string, FormulaIssueCode> {
+    const issues = new Map<string, FormulaIssueCode>();
+    for (const [id, result] of this.calcResults) if (result.runtime) issues.set(id, result.runtime);
+    return issues;
+  }
+
+  /** Compute what is missing here, on the main thread: small data, or no Worker. */
+  private calcLocal(): void {
+    const source = this.source as RowSource;
+    for (const entry of this.calcStale()) {
+      if (this.calcBroken(entry)) continue;
+      const deps: string[] = [];
+      let big = false;
+      for (const dep of entry.deps) {
+        if (this.isBig(dep)) big = true;
+        const id = keyId(dep);
+        if (!this.localCols.has(id)) {
+          this.local.setColumn(id, this.keyColumn(dep));
+          this.localCols.add(id);
+        }
+        deps.push(id);
+      }
+      if (big) {
+        this.calcStore(entry, null, null, 'big-integer', true);
+        continue;
+      }
+      const result = this.local.calc({
+        ast: entry.ast as CoreCalcNode,
+        deps,
+        type: entry.col.type,
+        rowCount: source.rowCount,
+      });
+      this.calcStore(entry, result.data, result.codes, null, false);
+    }
+  }
+
+  /**
+   * Compute what is missing in the Worker, one column after the other (a column may read the
+   * one before it). The columns a formula reads are handed over like any key column, in slices.
+   * Returns early when the data or the plan changed meanwhile, or the Worker failed; `run()`
+   * then starts over or computes here.
+   */
+  private async calcRemote(worker: Worker, plan: CalcColumn[]): Promise<void> {
+    const epoch = this.epoch;
+    const current = () => this.epoch === epoch && this.worker === worker && this.calc === plan;
+    for (;;) {
+      const entry = this.calcStale()[0];
+      if (!entry) return;
+      if (this.calcBroken(entry)) continue;
+      const source = this.source as RowSource;
+      const unread = entry.deps.filter(
+        (dep) =>
+          dep.type === 'number' &&
+          !this.scanned.has(keyId(dep)) &&
+          !this.keys.has(keyId(dep)) &&
+          !ArrayBuffer.isView(source.column?.(dep.field)),
+      );
+      if (unread.length > 0) {
+        await this.scan(unread);
+        if (!current()) return;
+      }
+      if (entry.deps.some((dep) => this.isBig(dep))) {
+        this.calcStore(entry, null, null, 'big-integer', true);
+        continue;
+      }
+      const deps: string[] = [];
+      for (const dep of entry.deps) {
+        const id = keyId(dep);
+        const complete = await this.handOver(worker, id, dep);
+        if (!current() || !complete) return;
+        deps.push(id);
+      }
+      const result = await new Promise<CoreCalcResult | null>((resolve) => {
+        const id = ++this.calcSeq;
+        this.calcWaiting.set(id, { rows: [], resolve });
+        worker.postMessage({
+          t: 'calc',
+          id,
+          spec: {
+            ast: entry.ast as CoreCalcNode,
+            deps,
+            type: entry.col.type,
+            rowCount: source.rowCount,
+          } satisfies CoreCalc,
+        });
+      });
+      if (!current() || !result) return;
+      this.calcStore(entry, result.data, result.codes, null, false);
+    }
+  }
+
+  /**
+   * Cell editing: cells of `col` changed. Every calculated column that reads it is computed
+   * again for those rows (through a few-row copy of its inputs), and then treated as a changed
+   * column itself, which brings its keys up to date and reaches the columns that read it.
+   */
+  private calcFollow(col: Col, indices: readonly number[]): boolean {
+    const source = this.source as RowSource;
+    let affects = false;
+    for (const entry of this.calc) {
+      if (!entry.ast || !entry.deps.some((dep) => dep.id === col.id)) continue;
+      const result = this.calcResults.get(entry.col.id);
+      // Not computed yet: the next run computes it from the new values.
+      if (!result) continue;
+      const big = entry.deps.some((dep) => dep.type === 'number' && this.bigFields.has(dep.field));
+      if (big || !result.data || indices.length > PATCH_LIMIT) {
+        // An integer beyond 2^53 was typed into a column the formula reads, or too many rows
+        // changed to follow one by one: this column and the ones that read it are settled by
+        // the next run.
+        if (big && result.runtime === 'big-integer') continue;
+        const dropped = new Set<string>([entry.col.id]);
+        for (const later of this.calc) {
+          if (later !== entry && !later.deps.some((dep) => dropped.has(dep.id))) continue;
+          dropped.add(later.col.id);
+          const old = this.calcResults.get(later.col.id);
+          if (old) this.calcDrop(later.col.id, old);
+        }
+        if (big) {
+          // Known at once, so that one report names every column that stopped.
+          this.calcStore(entry, null, null, 'big-integer', true);
+          for (const later of this.calc) {
+            if (later !== entry && dropped.has(later.col.id)) this.calcBroken(later);
+          }
+        }
+        affects = true;
+        continue;
+      }
+      const n = indices.length;
+      const deps: string[] = [];
+      entry.deps.forEach((dep, k) => {
+        const id = `calc|rows|${k}`;
+        if (dep.type === 'text') {
+          const data: Array<string | null> = [];
+          for (let j = 0; j < n; j++) data.push(toStringKey(source.value(indices[j], dep)));
+          this.local.setColumn(id, { kind: 's', type: 'text', data });
+        } else {
+          const data = new Float64Array(n);
+          for (let j = 0; j < n; j++) {
+            data[j] = keyValue(dep.type, source.value(indices[j], dep)) as number;
+          }
+          this.local.setColumn(id, { kind: 'n', type: dep.type, data });
+        }
+        deps.push(id);
+      });
+      const part = this.local.calc({ ast: entry.ast, deps, type: entry.col.type, rowCount: n });
+      for (const id of deps) this.local.drop(id);
+      if (part.codes && !result.codes) result.codes = new Uint8Array(source.rowCount);
+      const data = result.data as unknown[];
+      for (let j = 0; j < n; j++) {
+        data[indices[j]] = part.data[j];
+        if (result.codes) result.codes[indices[j]] = part.codes ? part.codes[j] : 0;
+      }
+      if (this.cellsChanged(entry.col, indices)) affects = true;
+    }
+    return affects;
+  }
+
+  // ---------------------------------------------------------------- end calculated columns slice
 
   /** Drop any result still on its way. */
   private cancel(): void {
@@ -633,17 +911,21 @@ export class Pipeline {
 
   /** Start producing the key column behind an id. */
   private jobFor(id: string, col: Col): KeyJob {
-    const done = this.keys.get(id);
+    const done = this.keys.get(id) ?? this.provided.get(id);
     if (done) return { key: done, pending: false, fill: () => {} };
-    if (id === maskKeyId(col)) return this.maskJob(id, col);
+    // Advanced filter slice: its exact conditions have masks of their own.
+    if (id === maskKeyId(col) || this.masks.has(id)) return this.maskJob(id, col);
     // The exact values of a big-integer column: for sums, and for the core to rank.
     if (id === bigKeyId(col)) return this.bigJob(col);
     return this.keyJob(col);
   }
 
   private columnFor(id: string, col: Col): KeyColumn {
+    // Advanced filter slice: a column given as it is, and the masks of its exact conditions.
+    const given = this.provided.get(id);
+    if (given) return given;
     if (id === bigKeyId(col)) return this.bigKeyColumn(col);
-    if (id !== maskKeyId(col)) return this.keyColumn(col);
+    if (id !== maskKeyId(col) && !this.masks.has(id)) return this.keyColumn(col);
     let key = this.keys.get(id);
     if (!key) {
       const job = this.maskJob(id, col);
@@ -673,6 +955,96 @@ export class Pipeline {
     }
     return { col: id, kind: 'number', op: 'equals', a: 1 };
   }
+
+  // ---------------------------------------------------------------- advanced filter slice
+
+  /**
+   * Translate the advanced filter. Every condition goes the way a column filter goes: through
+   * `coreFilter`, or, when it must compare integers beyond 2^53 exactly, through a mask column of
+   * its own (keyed by column and operands, so equal conditions share one). Null when a condition
+   * cannot be evaluated: no row passes then.
+   */
+  private buildAdvanced(
+    node: AdvancedNode,
+    needed: Map<string, Col>,
+    used: Set<string>,
+  ): CoreAdvNode | null {
+    if ('items' in node) {
+      const kids: CoreAdvNode[] = [];
+      for (const item of node.items) {
+        const kid = this.buildAdvanced(item, needed, used);
+        if (!kid) return null;
+        kids.push(kid);
+      }
+      return { op: node.op, kids };
+    }
+    const { col, filter: input } = node;
+    if (!col) return null;
+    if (
+      input.kind === 'number' &&
+      col.type === 'number' &&
+      input.op !== 'blank' &&
+      input.op !== 'notBlank' &&
+      (isBigOperand(input.value) || isBigOperand(input.valueTo) || this.isBig(col))
+    ) {
+      const id = `${ADV_MASK}${col.id}|${input.op}|${String(input.value)}|${String(input.valueTo)}`;
+      if (!this.masks.has(id))
+        this.masks.set(id, { filter: input, signature: id, field: col.field });
+      used.add(id);
+      needed.set(id, col);
+      return { f: { col: id, kind: 'number', op: 'equals', a: 1 } };
+    }
+    const filter = coreFilter(col, input, col.type !== 'text');
+    if (!filter) return null;
+    needed.set(filter.col, col);
+    return { f: filter };
+  }
+
+  /** Forget the masks of advanced filter conditions that are no longer part of the filter. */
+  private sweepAdvanced(used: Set<string>): void {
+    for (const id of this.masks.keys()) {
+      if (!id.startsWith(ADV_MASK) || used.has(id)) continue;
+      this.masks.delete(id);
+      this.dropKey(id);
+    }
+  }
+
+  /**
+   * `grid.rowFilter`: the id list is stored like a key column (handed to the Worker once, text in
+   * slices), and the core marks the listed rows from it and from the row id column.
+   */
+  private buildRowFilter(spec: RowFilterSpec, needed: Map<string, Col>): CoreRequest['rows'] {
+    const source = this.source as RowSource;
+    const id = `${ROW_FILTER}${spec.version}`;
+    if (!this.provided.has(id)) {
+      for (const old of this.provided.keys()) {
+        if (!old.startsWith(ROW_FILTER)) continue;
+        this.provided.delete(old);
+        this.dropKey(old);
+      }
+      this.provided.set(id, spec.key);
+    }
+    needed.set(id, keyOnlyCol('', 'text'));
+    const idField = source.idField ?? '';
+    if (!idField) return { ids: id, key: null, exclude: spec.exclude };
+    const stored = source.column?.(idField);
+    const typed =
+      ArrayBuffer.isView(stored) && !isBigArray(stored) && !(stored instanceof DataView);
+    const idCol = keyOnlyCol(idField, typed ? 'number' : 'text');
+    needed.set(keyId(idCol), idCol);
+    return { ids: id, key: keyId(idCol), exclude: spec.exclude };
+  }
+
+  /** The number columns the advanced filter compares, for the sliced first look at them. */
+  private advancedNumberCols(node: AdvancedNode, add: (col: Col) => void): void {
+    if ('items' in node) {
+      for (const item of node.items) this.advancedNumberCols(item, add);
+    } else if (node.col && node.filter.kind === 'number') {
+      add(node.col);
+    }
+  }
+
+  // ---------------------------------------------------------------- end advanced filter slice
 
   // ---------------------------------------------------------------- grouping slice
 
@@ -1004,6 +1376,15 @@ export class Pipeline {
     // Grouping slice
     else if (query.tree) request.tree = this.buildTree(query.tree, needed);
     else if (query.group) request.group = this.buildGroup(query.group, needed);
+    // Advanced filter slice
+    const usedMasks = new Set<string>();
+    if (query.advanced) {
+      const adv = this.buildAdvanced(query.advanced, needed, usedMasks);
+      if (adv) request.adv = adv;
+      else none = true;
+    }
+    this.sweepAdvanced(usedMasks);
+    if (query.rowFilter) request.rows = this.buildRowFilter(query.rowFilter, needed);
     return { request, needed, none };
   }
 
@@ -1054,7 +1435,30 @@ export class Pipeline {
     error?: string;
     d?: number;
     res?: DistinctValues;
+    // Calculated columns slice
+    c?: number;
+    data?: Float64Array;
+    codes?: Uint8Array | null;
+    at?: number;
+    rows?: Array<string | null>;
+    done?: number;
   }) {
+    if (message.c !== undefined) {
+      // Calculated columns slice: a column's result, text in parts.
+      const waiting = this.calcWaiting.get(message.c);
+      if (!waiting) return;
+      if (message.rows) {
+        const rows = message.rows;
+        for (let j = 0; j < rows.length; j++) waiting.rows.push(rows[j]);
+        return;
+      }
+      this.calcWaiting.delete(message.c);
+      const data = message.done ? waiting.rows : message.data;
+      waiting.resolve(
+        message.error !== undefined || !data ? null : { data, codes: message.codes ?? null },
+      );
+      return;
+    }
     if (message.d !== undefined) {
       // Column menus slice: answer to a distinct-values request.
       const waiting = this.distinctWaiting.get(message.d);
@@ -1101,6 +1505,10 @@ export class Pipeline {
     if (flight && settle) {
       settle(this.runLocal(flight.request, flight.needed, flight.group, flight.pivot));
     }
+    // Calculated columns slice: what waited for the Worker is computed here by `run()`.
+    const calcWaiting = [...this.calcWaiting.values()];
+    this.calcWaiting.clear();
+    for (const entry of calcWaiting) entry.resolve(null);
     const waiting = [...this.distinctWaiting.values()];
     this.distinctWaiting.clear();
     for (const entry of waiting) {
@@ -1242,7 +1650,8 @@ export class Pipeline {
     // structured clone is the expensive part. (`text` reads "goes over in parts".)
     const text = key.kind === 's' || (key.kind === 'b' && Array.isArray(key.data));
     const part = key.kind === 'b' ? 'b' : undefined;
-    const n = (this.source as RowSource).rowCount;
+    // Advanced filter slice: a column given as it is has its own length (a list of row ids).
+    const n = this.provided.has(id) ? key.data.length : (this.source as RowSource).rowCount;
     // Cell editing: cells of the column written while it is on its way make the rows already
     // sent stale, so the hand-over starts over with the keys as they are then.
     const version = () => this.edits.get(id) ?? 0;
@@ -1316,6 +1725,8 @@ export class Pipeline {
         add(spec.col);
       }
     }
+    // Advanced filter slice
+    if (query.advanced) this.advancedNumberCols(query.advanced, add);
     if (query.group && !query.tree) {
       for (const level of query.group.levels) add(level.col);
       for (const spec of query.group.aggregates) add(spec.col);
@@ -1410,6 +1821,43 @@ export class Pipeline {
     this.cancel();
     const source = this.source;
     if (!source) return new IndexView(null, 0);
+    // Calculated columns slice: their results exist before anything reads them. Small data is
+    // computed here; large data in the Worker, and the query runs when the results are back.
+    if (this.calcStale().length > 0) {
+      const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
+      if (!worker) {
+        this.calcLocal();
+      } else {
+        const id = this.seq;
+        const plan = this.calc;
+        let running = this.calcRunning;
+        if (!running || running.epoch !== this.epoch || running.plan !== plan) {
+          running = { epoch: this.epoch, plan, done: this.calcRemote(worker, plan) };
+          this.calcRunning = running;
+        }
+        const started = running;
+        return new Promise<RowView | null>((resolve) => {
+          this.settle = resolve;
+          const proceed = () => {
+            if (this.calcRunning === started) this.calcRunning = null;
+            if (this.seq !== id || this.settle !== resolve) return;
+            this.settle = null;
+            try {
+              // Whatever the Worker did not deliver (it failed) is computed here.
+              if (this.source === source && this.calc === plan) this.calcLocal();
+              this.onCalcChange?.();
+              resolve(this.run(query));
+            } catch (error) {
+              resolve(new IndexView(null, source.rowCount));
+              setTimeout(() => {
+                throw error;
+              });
+            }
+          };
+          started.done.then(proceed, proceed);
+        });
+      }
+    }
     // Responsiveness slice: with a Worker the request must not be built from a full pass over
     // the rows on the main thread. Number columns are read in slices first.
     if (source.rowCount >= WORKER_ROW_THRESHOLD && !this.workerBroken) {
@@ -1469,6 +1917,9 @@ export class Pipeline {
       !request.group &&
       !request.tree &&
       !request.pivot &&
+      // Advanced filter slice
+      !request.adv &&
+      !request.rows &&
       !request.none;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;

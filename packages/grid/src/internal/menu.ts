@@ -12,10 +12,15 @@ export interface MenuEntry {
   disabled?: boolean;
   /** The item opens a dialog instead of acting at once. */
   opensDialog?: boolean;
-  /** Aggregates slice: a checkable item that is one of a set (`menuitemradio`). */
+  /** A checkable item that is one of a set (`menuitemradio`), as in the Aggregate submenu. */
   radio?: boolean;
-  /** Aggregates slice: the item opens this submenu instead of acting. */
-  submenu?: ReadonlyArray<MenuEntry>;
+  /**
+   * The item opens a submenu with these items instead of acting (ArrowRight, Enter, hover). The
+   * one way to nest menus: the column menu's Aggregate chooser and the cell context menu use it.
+   */
+  items?: MenuItems;
+  /** A named icon: the item gets a `menu-icon menu-icon-<name>` part in front of its label. */
+  icon?: string;
 }
 
 /** `null` is a separator. */
@@ -28,6 +33,30 @@ export interface Menu {
   focusFirst(): void;
 }
 
+// ---- context menu slice: submenus
+
+const topLayer = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
+
+/** Place an open submenu beside its item: at the inline end, or the start when that does not fit. */
+function placeSubmenu(sub: HTMLElement, item: HTMLElement): void {
+  const rtl = getComputedStyle(item).direction === 'rtl';
+  const anchor = item.getBoundingClientRect();
+  const view = document.documentElement;
+  const margin = 8;
+  sub.style.maxHeight = `${Math.max(120, view.clientHeight - 2 * margin)}px`;
+  const width = sub.offsetWidth;
+  const height = sub.offsetHeight;
+  const after = anchor.right - 2;
+  const before = anchor.left + 2 - width;
+  let left = rtl ? before : after;
+  if (!rtl && left + width > view.clientWidth - margin && before >= margin) left = before;
+  if (rtl && left < margin && after + width <= view.clientWidth - margin) left = after;
+  left = Math.max(margin, Math.min(left, view.clientWidth - margin - width));
+  const top = Math.max(margin, Math.min(anchor.top - 4, view.clientHeight - margin - height));
+  sub.style.left = `${Math.round(left)}px`;
+  sub.style.top = `${Math.round(top)}px`;
+}
+
 /**
  * Build the items of a menu. `onSelect` receives the id of an activated item; `onDismiss` is
  * called for Tab, which leaves a menu.
@@ -38,16 +67,67 @@ export function buildMenu(
   onDismiss: () => void,
 ): Menu {
   const el = h('div', 'menu-items', { role: 'presentation' });
-  /** The items of the menu, or of one submenu, and the item that opens it. */
-  interface Level {
-    items: HTMLElement[];
-    parent: HTMLElement | null;
-  }
-  const top: Level = { items: [], parent: null };
-  const levelOf = new Map<HTMLElement, Level>();
-  const submenuOf = new Map<HTMLElement, { el: HTMLElement; level: Level }>();
-
-  const itemElement = (item: MenuEntry, level: Level): HTMLElement => {
+  const elements: HTMLElement[] = [];
+  // Context menu slice: the open submenu, if any, and how to open the one of an item.
+  let openSub: { item: HTMLElement; el: HTMLElement; menu: Menu } | null = null;
+  const subs = new Map<HTMLElement, MenuItems>();
+  const closeSub = (focusItem: boolean) => {
+    const sub = openSub;
+    if (!sub) return;
+    openSub = null;
+    sub.el.remove();
+    sub.item.setAttribute('aria-expanded', 'false');
+    if (focusItem) sub.item.focus({ preventScroll: true });
+  };
+  const openSubmenu = (item: HTMLElement, focusFirst: boolean) => {
+    const entries = subs.get(item);
+    if (!entries || item.getAttribute('aria-disabled') === 'true') return;
+    if (openSub && openSub.item === item) {
+      if (focusFirst) openSub.menu.focusFirst();
+      return;
+    }
+    closeSub(false);
+    const inner = buildMenu(entries, onSelect, onDismiss);
+    const sub = h('div', 'popup submenu', {
+      part: 'popup menu submenu',
+      role: 'menu',
+      'aria-label': item.querySelector('.menu-label')?.textContent ?? '',
+    });
+    if (topLayer) sub.setAttribute('popover', 'manual');
+    sub.appendChild(inner.el);
+    // Keys of the submenu are its own: the menu above must not move its focus because of them.
+    sub.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      const back = getComputedStyle(sub).direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+      if (event.key === 'Escape' || event.key === back) {
+        event.preventDefault();
+        closeSub(true);
+      }
+    });
+    for (const type of ['click', 'pointermove']) {
+      sub.addEventListener(type, (event) => event.stopPropagation());
+    }
+    // A sibling of its item, so it stays inside the popup (focus and presses there are inside).
+    item.after(sub);
+    if (topLayer) {
+      try {
+        sub.showPopover();
+      } catch {
+        // Not connected: the fixed position still applies.
+      }
+    }
+    item.setAttribute('aria-expanded', 'true');
+    openSub = { item, el: sub, menu: inner };
+    placeSubmenu(sub, item);
+    if (focusFirst) inner.focusFirst();
+  };
+  for (const item of items) {
+    if (!item) {
+      if (el.lastElementChild && el.lastElementChild.getAttribute('role') !== 'separator') {
+        el.appendChild(h('div', 'menu-separator', { role: 'separator', part: 'menu-separator' }));
+      }
+      continue;
+    }
     const checkable = item.checked !== undefined;
     const element = h('div', 'menu-item', {
       role: checkable ? (item.radio ? 'menuitemradio' : 'menuitemcheckbox') : 'menuitem',
@@ -62,112 +142,74 @@ export function buildMenu(
       h('span', 'menu-check', { 'aria-hidden': 'true' }),
       h('span', 'menu-label', undefined, item.label),
     );
-    level.items.push(element);
-    levelOf.set(element, level);
-    return element;
-  };
-
-  for (const item of items) {
-    if (!item) {
-      if (el.lastElementChild && el.lastElementChild.getAttribute('role') !== 'separator') {
-        el.appendChild(h('div', 'menu-separator', { role: 'separator', part: 'menu-separator' }));
-      }
-      continue;
+    // Context menu slice: icon, submenu arrow.
+    if (item.icon && /^[a-z][a-z0-9-]{0,31}$/.test(item.icon)) {
+      element.insertBefore(
+        h('span', 'menu-icon', {
+          part: `menu-icon menu-icon-${item.icon}`,
+          'data-icon': item.icon,
+          'aria-hidden': 'true',
+        }),
+        element.lastElementChild,
+      );
     }
-    const element = itemElement(item, top);
-    el.appendChild(element);
-    if (item.submenu && item.submenu.length > 0) {
-      // Aggregates slice: a submenu is a menu of its own, shown under its item while open.
+    if (item.items) {
       element.setAttribute('aria-haspopup', 'menu');
       element.setAttribute('aria-expanded', 'false');
-      element.append(h('span', 'menu-arrow', { 'aria-hidden': 'true' }));
-      const level: Level = { items: [], parent: element };
-      const sub = h('div', 'menu-submenu', {
-        role: 'menu',
-        part: 'menu-submenu',
-        'aria-label': item.label,
-      });
-      sub.hidden = true;
-      for (const entry of item.submenu.slice(0, 50)) sub.appendChild(itemElement(entry, level));
-      el.appendChild(sub);
-      submenuOf.set(element, { el: sub, level });
+      element.appendChild(h('span', 'menu-arrow', { 'aria-hidden': 'true' }));
+      subs.set(element, item.items);
     }
+    el.appendChild(element);
+    elements.push(element);
   }
   if (el.lastElementChild?.getAttribute('role') === 'separator') el.lastElementChild.remove();
 
-  const focused = () => (el.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement;
-  const focusIn = (level: Level, index: number) => {
-    const count = level.items.length;
-    if (count) level.items[((index % count) + count) % count].focus({ preventScroll: false });
+  const focusAt = (index: number) => {
+    const count = elements.length;
+    if (count) elements[((index % count) + count) % count].focus({ preventScroll: false });
   };
-  const setOpen = (parent: HTMLElement, open: boolean) => {
-    const sub = submenuOf.get(parent);
-    if (!sub) return;
-    sub.el.hidden = !open;
-    parent.setAttribute('aria-expanded', open ? 'true' : 'false');
-  };
-  /** Open the submenu of an item and move into it: to the checked item, else the first. */
-  const enter = (parent: HTMLElement) => {
-    const sub = submenuOf.get(parent);
-    if (!sub || parent.getAttribute('aria-disabled') === 'true') return;
-    setOpen(parent, true);
-    const checked = sub.level.items.findIndex(
-      (item) => item.getAttribute('aria-checked') === 'true',
-    );
-    focusIn(sub.level, Math.max(0, checked));
-  };
-  /** Close the submenu the focus is in and return to the item that opened it. */
-  const leave = (level: Level) => {
-    if (!level.parent) return;
-    setOpen(level.parent, false);
-    level.parent.focus({ preventScroll: false });
-  };
+  const current = () =>
+    elements.indexOf((el.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement);
   const activate = (element: HTMLElement) => {
     if (element.getAttribute('aria-disabled') === 'true') return;
-    if (submenuOf.has(element)) {
-      if (element.getAttribute('aria-expanded') === 'true') setOpen(element, false);
-      else enter(element);
+    if (subs.has(element)) {
+      openSubmenu(element, true);
       return;
     }
     onSelect(element.getAttribute('data-id') as string);
   };
+  // Focus on another item of this menu closes the submenu that was open. The focused item is the
+  // one tab stop of the menu (a menu taller than the window scrolls, and is then reachable).
+  let tabStop: HTMLElement | null = null;
+  el.addEventListener('focusin', (event) => {
+    const target = event.target as HTMLElement;
+    if (!elements.includes(target)) return;
+    if (openSub && target !== openSub.item) closeSub(false);
+    if (tabStop !== target) {
+      if (tabStop) tabStop.tabIndex = -1;
+      target.tabIndex = 0;
+      tabStop = target;
+    }
+  });
 
   let typed = '';
   let typedAt = 0;
   el.addEventListener('keydown', (event) => {
-    const at = focused();
-    const level = levelOf.get(at) ?? top;
-    const elements = level.items;
-    const index = elements.indexOf(at);
-    const rtl = getComputedStyle(el).direction === 'rtl';
+    const index = current();
     switch (event.key) {
       case 'ArrowDown':
-        focusIn(level, index + 1);
+        focusAt(index + 1);
         break;
       case 'ArrowUp':
-        focusIn(level, index < 0 ? -1 : index - 1);
-        break;
-      case 'ArrowRight':
-      case 'ArrowLeft':
-        // Towards the end of the line opens a submenu; towards its start leaves one.
-        if ((event.key === 'ArrowRight') !== rtl) {
-          if (index >= 0) enter(elements[index]);
-        } else {
-          leave(level);
-        }
-        break;
-      case 'Escape':
-        // In a submenu, Escape closes only the submenu; elsewhere the popup handles it.
-        if (!level.parent) return;
-        leave(level);
+        focusAt(index < 0 ? -1 : index - 1);
         break;
       case 'Home':
       case 'PageUp':
-        focusIn(level, 0);
+        focusAt(0);
         break;
       case 'End':
       case 'PageDown':
-        focusIn(level, -1);
+        focusAt(-1);
         break;
       case 'Enter':
       case ' ':
@@ -176,6 +218,14 @@ export function buildMenu(
       case 'Tab':
         onDismiss();
         break;
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        // Context menu slice: the arrow towards the inline end opens a submenu.
+        const forward = getComputedStyle(el).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+        if (event.key !== forward || index < 0 || !subs.has(elements[index])) return;
+        openSubmenu(elements[index], true);
+        break;
+      }
       default: {
         if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
         // Type-ahead: a repeated letter cycles through the items starting with it; several
@@ -188,9 +238,10 @@ export function buildMenu(
         const needle = single ? typed[0] : typed;
         const start = single ? index + 1 : Math.max(index, 0);
         for (let step = 0; step < elements.length; step++) {
-          const next = (start + step) % elements.length;
-          if ((elements[next].textContent ?? '').toLowerCase().startsWith(needle)) {
-            focusIn(level, next);
+          const at = (start + step) % elements.length;
+          const label = elements[at].querySelector('.menu-label')?.textContent ?? '';
+          if (label.toLowerCase().startsWith(needle)) {
+            focusAt(at);
             break;
           }
         }
@@ -202,20 +253,22 @@ export function buildMenu(
     const element = (event.target as Element).closest<HTMLElement>('.menu-item');
     if (element) activate(element);
   });
-  // Roving tabindex: the item that has focus is the one tab stop of the menu, so a menu long
-  // enough to scroll is a scrollable region with keyboard access.
-  let tabStop: HTMLElement | null = null;
-  el.addEventListener('focusin', (event) => {
-    const element = event.target as HTMLElement;
-    if (!levelOf.has(element) || element === tabStop) return;
-    tabStop?.setAttribute('tabindex', '-1');
-    element.setAttribute('tabindex', '0');
-    tabStop = element;
-  });
   el.addEventListener('pointermove', (event) => {
     const element = (event.target as Element).closest<HTMLElement>('.menu-item');
-    if (element && focused() !== element) element.focus({ preventScroll: true });
+    if (element && elements[current()] !== element) element.focus({ preventScroll: true });
+    // Context menu slice: resting on an item with a submenu opens it.
+    if (element && subs.has(element)) openSubmenu(element, false);
   });
 
-  return { el, focusFirst: () => focusIn(top, 0) };
+  // A set of choices is entered on the one in effect; any other menu on its first item.
+  const start = () =>
+    Math.max(
+      0,
+      elements.findIndex(
+        (element) =>
+          element.getAttribute('role') === 'menuitemradio' &&
+          element.getAttribute('aria-checked') === 'true',
+      ),
+    );
+  return { el, focusFirst: () => focusAt(start()) };
 }

@@ -1,9 +1,12 @@
 import type { AeGridAggregate, AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
+import { normalizeCell } from './cell-spec.js';
 import { normalizeConditional } from './conditional.js';
-import { defaultEditor, normalizeEditor } from './edit-spec.js';
+import { defaultEditor } from './edit-spec.js';
+import { richEditor } from './editors-spec.js';
 import { normalizeFormat } from './format.js';
+import { CALC_FIELD, MAX_FORMULA_LENGTH } from './formula.js';
 import { describe, warn } from './warn.js';
 
 export const MAX_COLUMNS = 2000;
@@ -78,6 +81,10 @@ function normalizeColumn(input: unknown, position: number): Col | null {
   if (raw.type !== undefined) {
     if (TYPES.includes(raw.type as AeGridColumnType)) type = raw.type as AeGridColumnType;
     else warn(`column "${id}": unknown type ${describe(raw.type)}; using "text"`);
+  }
+  // Calculated columns slice: a formula gives numbers unless the column says otherwise.
+  if (raw.type === undefined && typeof raw.formula === 'string' && raw.formula !== '') {
+    type = 'number';
   }
   let minWidth = DEFAULT_MIN_WIDTH;
   if (raw.minWidth !== undefined) {
@@ -178,13 +185,40 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     aggregate,
     editable,
     // The editor description only matters, and is only validated, for editable columns.
-    editor: editable ? normalizeEditor(raw.editor, id, type) : defaultEditor(type),
+    // Richer editors slice: `richEditor` is `normalizeEditor` plus the kinds of editors-spec.ts.
+    editor: editable ? richEditor(raw.editor, id, type, raw.format) : defaultEditor(type),
     readOnlyField,
     // --- row features slice
     conditional: normalizeConditional(raw.conditional, id, type),
     tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
+    // --- cell renderers slice
+    cell: normalizeCell(raw.cell, id),
   };
 }
+
+// ---------------------------------------------------------------- calculated columns slice
+
+/** `column.formula`: the column is computed, so it has its own field and cannot be edited. */
+function calculatedColumn(col: Col | null, input: unknown): Col | null {
+  if (!col) return null;
+  const formula = (input as { formula?: unknown }).formula;
+  if (formula === undefined || formula === null) return col;
+  if (typeof formula !== 'string' || formula.trim() === '') {
+    warn(`column "${col.id}": formula must be a non-empty string and was ignored`);
+    return col;
+  }
+  if (col.editable) warn(`column "${col.id}": a calculated column cannot be editable`);
+  return {
+    ...col,
+    field: CALC_FIELD + col.id,
+    path: null,
+    editable: false,
+    // Longer text is not kept; the column then reports that its formula is too long.
+    formula: formula.slice(0, MAX_FORMULA_LENGTH + 1),
+  };
+}
+
+// ---------------------------------------------------------------- end calculated columns slice
 
 const SELECT_COLUMN: Col = {
   id: SELECT_COLUMN_ID,
@@ -210,6 +244,7 @@ const SELECT_COLUMN: Col = {
   readOnlyField: null,
   conditional: [],
   tooltip: false,
+  cell: null,
 };
 
 /** Master/detail slice: its cells hold the toggle of a row and, while open, the row's detail. */
@@ -370,7 +405,8 @@ export class ColumnModel {
       }
       const count = Math.min(input.length, MAX_COLUMNS);
       for (let i = 0; i < count; i++) {
-        const col = normalizeColumn(input[i], i);
+        // Calculated columns slice: a column with a formula reads no field of the data.
+        const col = calculatedColumn(normalizeColumn(input[i], i), input[i]);
         if (!col) continue;
         if (byId.has(col.id)) {
           warn(`columns[${i}] repeats the id "${col.id}" and was ignored`);

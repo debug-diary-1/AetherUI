@@ -74,7 +74,7 @@ export interface AeGridEditor {
    * Default: the column's `type`. `textarea` edits text on several lines: Enter commits,
    * Shift+Enter or Alt+Enter starts a new line.
    */
-  kind?: AeGridEditorKind;
+  kind?: AeGridEditorKind | AeGridRichEditorKind;
   /** Choices of a `select` editor (at most 1,000). */
   options?: AeGridEditorOption[];
   /**
@@ -172,6 +172,14 @@ export interface AeGridColumn {
   editor?: AeGridEditor;
   /** Field holding a boolean per row; where it is `true` this column's cell is read-only. */
   readOnlyField?: string;
+  // --- calculated columns
+  /**
+   * Makes this a calculated column: its value in every row is the result of this formula, for
+   * example `"[price] * [qty] * (1 - [discount])"`. `[id]` refers to another column of the same
+   * row. See the README for the language. The column is never editable and ignores `field`.
+   * At most 1,000 characters.
+   */
+  formula?: string;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -573,6 +581,10 @@ export interface AeGridView {
   pinnedRows?: { top?: AeGridRowId[]; bottom?: AeGridRowId[] };
   /** Column groups slice: ids of collapsed column groups. Present only when there are any. */
   collapsedColumnGroups?: string[];
+  /** Advanced filter slice: the grid-level filter expression. Present only when there is one. */
+  advancedFilter?: AeGridAdvancedFilter;
+  /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
+  sideBar?: { open: AeGridSideBarPanel };
 }
 
 // ---------------------------------------------------------------- column groups slice
@@ -686,6 +698,10 @@ export interface AeGridFilterEventDetail {
   /** Rows in `data`. */
   totalRowCount: number;
   source: AeGridChangeSource;
+  /** Advanced filter slice: `advancedFilter` as validated. Left out while there is none. */
+  advancedFilter?: AeGridAdvancedFilter;
+  /** Advanced filter slice: mode and number of ids of `rowFilter` (never the ids). Left out while there is none. */
+  rowFilter?: AeGridRowFilterInfo;
 }
 
 export interface AeGridSelectEventDetail {
@@ -726,7 +742,9 @@ export interface AeGridViewChangeEventDetail {
     | 'detail'
     | 'pinned-rows'
     // column groups slice
-    | 'column-groups';
+    | 'column-groups'
+    // Side bar slice
+    | 'side-bar';
   source: AeGridChangeSource;
 }
 
@@ -991,6 +1009,8 @@ export interface AeGridCellEditEventDetail {
   newValue: unknown;
   /** `user`: an editor was committed. `undo` / `redo`: an earlier write is being reverted or repeated. */
   source: 'user' | 'undo' | 'redo';
+  /** Batch editing: `true` when the change will be staged (`grid.editBatch`), not written or left to you. */
+  staged?: boolean;
 }
 
 /** A change for `applyEdits()`. */
@@ -1186,4 +1206,513 @@ export type AeGridPinnedRow = AeGridRowId | Record<string, unknown>;
 export interface AeGridPinnedRows {
   top?: AeGridPinnedRow[];
   bottom?: AeGridPinnedRow[];
+}
+// ---------------------------------------------------------------- context menu, find and notes slice
+
+/**
+ * Ids of the built-in items of the cell context menu. `export`, `pin` and `sort` are submenus
+ * (their items can also be named on their own); `separator` is a dividing line. An item whose
+ * feature is not in use is left out (the group items without grouping, `cut` and `paste` when the
+ * grid or the browser has no such operation); one that does not apply to the cell is disabled.
+ */
+export type AeGridContextMenuBuiltIn =
+  | 'copy'
+  | 'copyWithHeaders'
+  | 'cut'
+  | 'paste'
+  | 'export'
+  | 'exportCsv'
+  | 'exportXlsx'
+  | 'editCell'
+  | 'clearCells'
+  | 'fillDown'
+  | 'fillRight'
+  | 'commitEdits'
+  | 'discardEdits'
+  | 'selectAll'
+  | 'showNote'
+  | 'editNote'
+  | 'deleteNote'
+  | 'expand'
+  | 'collapse'
+  | 'expandAll'
+  | 'collapseAll'
+  | 'pin'
+  | 'pinLeft'
+  | 'pinRight'
+  | 'unpin'
+  | 'hideColumn'
+  | 'autoSizeColumn'
+  | 'sort'
+  | 'sortAscending'
+  | 'sortDescending'
+  | 'clearSort'
+  | 'filterByValue'
+  | 'clearColumnFilter'
+  | 'groupByColumn'
+  | 'separator';
+
+/** An item of the application: choosing it fires `ae-grid-context-menu-action` with its `id`. */
+export interface AeGridContextMenuCustomItem {
+  /** Reported in the event. At most 64 characters. */
+  id: string;
+  /** Shown as text. At most 100 characters are used. */
+  label: string;
+  /**
+   * A named icon: lower-case letters, digits and hyphens. The item gets an element with the parts
+   * `menu-icon` and `menu-icon-<name>` in front of its label, which a theme draws.
+   */
+  icon?: string;
+  /** Show the item but do not let it be chosen. */
+  disabled?: boolean;
+}
+
+/** A submenu. Menus nest at most 3 levels deep. */
+export interface AeGridContextMenuSubmenu {
+  label: string;
+  icon?: string;
+  items: AeGridContextMenuItem[];
+}
+
+export type AeGridContextMenuItem =
+  | AeGridContextMenuBuiltIn
+  | AeGridContextMenuCustomItem
+  | AeGridContextMenuSubmenu;
+
+/** The cell context menu as data. At most 100 items in all are used. */
+export interface AeGridContextMenu {
+  items: AeGridContextMenuItem[];
+}
+
+/** The cell a context menu belongs to. Everything is plain JSON. */
+export interface AeGridContextMenuTarget {
+  /** Index of the row in the current view. */
+  rowIndex: number;
+  /** Id of a data row; `null` for a group row or the total row. */
+  rowId: AeGridRowId | null;
+  columnId: string;
+  /**
+   * Value of the cell: a string (at most 2,000 characters), number, boolean or `null`. Dates are
+   * ISO 8601 strings and BigInts strings of digits. `null` for cells without a value.
+   */
+  value: string | number | boolean | null;
+  /** The selected cell ranges at that moment (at most 64). */
+  ranges: AeGridResolvedRange[];
+}
+
+/** The context menu is about to open. Cancelable: the grid then opens nothing. */
+export interface AeGridContextMenuEventDetail extends AeGridContextMenuTarget {
+  rowKind: 'data' | 'group' | 'total';
+  /** What asked for the menu. */
+  trigger: 'pointer' | 'keyboard' | 'touch' | 'api';
+}
+
+/** An item of the context menu was chosen. Cancelable: a built-in item then does nothing. */
+export interface AeGridContextMenuActionEventDetail extends AeGridContextMenuTarget {
+  /** The built-in id, or the `id` of a custom item. */
+  id: string;
+  /** Whether the item is one of the grid's own. */
+  builtIn: boolean;
+}
+
+/** What to find. The search is over the displayed text of the cells. */
+export interface AeGridFind {
+  /** The text to look for, as typed (no wildcards, no regular expressions). At most 1,000 characters. */
+  query: string;
+  /** Upper and lower case must match. Default `false`. */
+  matchCase?: boolean;
+  /** The whole text of the cell must equal the query. Default `false`: the cell contains it. */
+  wholeCell?: boolean;
+  /** Ids of the columns to search. Default: every visible column. Hidden columns are never searched. */
+  columns?: string[];
+  /**
+   * Also search the rows inside collapsed groups (and collapsed tree rows). Going to a match in
+   * such a row expands all groups. Default `false`: only displayed rows are searched.
+   */
+  expandGroups?: boolean;
+}
+
+/** The state of a find: fired when a search finishes and when the current match changes. */
+export interface AeGridFindEventDetail {
+  query: string;
+  /** Number of matching cells found, at most 10,000. */
+  matchCount: number;
+  /** There are more matching cells than `matchCount`. */
+  capped: boolean;
+  /** The search is still running; `matchCount` is what was found so far. */
+  searching: boolean;
+  /** The match that is the active cell, or `null`. */
+  current: { rowIndex: number; columnId: string } | null;
+}
+
+/** A note (comment) on a cell. The application owns the list. */
+export interface AeGridNote {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** Plain text, at most 2,000 characters. */
+  text: string;
+  /** Shown above the text. At most 100 characters. */
+  author?: string;
+  /** When the note was written: an ISO 8601 string or epoch milliseconds. Shown as a date and time. */
+  time?: string | number;
+}
+
+/** The user added, changed or deleted a note. Cancelable. */
+export interface AeGridNoteChangeEventDetail {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** Index of the row in the current view. */
+  rowIndex: number;
+  /** The new text, or `null` when the note is deleted. */
+  text: string | null;
+  /** The text before, or `null` when there was no note. */
+  previous: string | null;
+}
+
+// ---------------------------------------------------------------- end context menu, find and notes slice
+
+// ---------------------------------------------------------------- richer editors slice
+
+/**
+ * Editor kinds beyond the base ones. `richSelect`: a combobox with a filtered, virtualized list.
+ * `datetime` / `time`: date with time of day, and time of day alone. `checkbox`: a `boolean`
+ * editor whose cell also toggles with Space without opening an editor.
+ */
+export type AeGridRichEditorKind = 'richSelect' | 'datetime' | 'time' | 'checkbox';
+
+/** Further keys of a choice (`richSelect`). */
+export interface AeGridEditorOption {
+  /** A second line of text shown next to the label. */
+  description?: string;
+  /** Heading the choice is listed under; choices of one group should follow each other. */
+  group?: string;
+  /** A tone mark, in the colors of conditional formatting. */
+  tone?: AeGridConditionalTone;
+}
+
+/** Further keys of `column.editor`. */
+export interface AeGridEditor {
+  /** `number`: ArrowUp/ArrowDown and two buttons step the value by `step` (default 1; 0.01 in a percent column). */
+  spinner?: boolean;
+  /** `number`: fraction digits the stored number is rounded to (0–15). */
+  precision?: number;
+  /** `richSelect`: accept text that is not one of the choices. */
+  allowCustom?: boolean;
+  /** `richSelect`: several choices; the cell holds an array of their values (at most 200). */
+  multiple?: boolean;
+  /**
+   * `richSelect`: the choices come from the page: the editor fires
+   * `ae-grid-editor-options-request` and shows what `grid.provideEditorOptions()` is given.
+   */
+  asyncOptions?: boolean;
+  /**
+   * `select` and `richSelect`: the choices depend on another field of the row. `map` has one
+   * list per value of `field` (at most 1,000 values and 100,000 choices in all); rows whose value
+   * has no list use `options`.
+   */
+  optionsFrom?: {
+    field: string;
+    map: Record<string, Array<AeGridEditorOption | string | number | boolean | null>>;
+  };
+}
+
+/** Detail of `ae-grid-editor-options-request`. */
+export interface AeGridEditorOptionsRequestEventDetail {
+  /** Pass it to `grid.provideEditorOptions(requestId, options)`. */
+  requestId: string;
+  columnId: string;
+  rowId: AeGridRowId;
+  /** What the user typed (at most 200 characters); `''` when the list was just opened. */
+  query: string;
+}
+
+// ---------------------------------------------------------------- cell renderers slice
+
+/**
+ * How a column shows its values, as data. The value itself is untouched: sorting, filtering,
+ * copies and exports work on it as for a text cell.
+ */
+export type AeGridCell =
+  | { kind: 'text' }
+  | {
+      /**
+       * A link whose text is the cell's text. The address is the value of `hrefField` (default:
+       * the cell's own value) or `hrefTemplate` with `{field}` placeholders (each value is
+       * percent-encoded). Only http, https and mailto addresses become links.
+       */
+      kind: 'link';
+      hrefField?: string;
+      hrefTemplate?: string;
+      target?: '_blank' | '_self';
+    }
+  | {
+      /** The text in a pill. `toneMap` picks a tone by value (at most 200 entries); `tone` is the default. */
+      kind: 'badge';
+      toneMap?: Record<string, AeGridConditionalTone>;
+      tone?: AeGridConditionalTone;
+    }
+  | {
+      /** A bar from `min` (default 0) to `max` (default 100) with the text beside it. */
+      kind: 'progress';
+      min?: number;
+      max?: number;
+    }
+  | {
+      /** Stars out of `max` (1–10, default 5). */
+      kind: 'rating';
+      max?: number;
+    }
+  | {
+      /** A check mark or a cross. */
+      kind: 'boolean';
+    }
+  | {
+      /**
+       * An image of `size` × `size` CSS pixels (12–96, default 24). The address is the value of
+       * `srcField` (default: the cell's own value): http, https, or a `data:image/…;base64` URL
+       * of PNG, JPEG, GIF, WebP or AVIF up to 32,768 characters. `altField` names its text.
+       */
+      kind: 'image';
+      srcField?: string;
+      altField?: string;
+      size?: number;
+    }
+  | {
+      /**
+       * A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces
+       * between them (the first 200 are drawn).
+       */
+      kind: 'sparkline';
+      variant?: 'line' | 'bar' | 'area';
+    }
+  | {
+      /**
+       * A button; pressing it fires `ae-grid-cell-action` with `action` (default: the column id).
+       * `label` defaults to the cell's text.
+       */
+      kind: 'button';
+      label?: string;
+      action?: string;
+    }
+  | {
+      /**
+       * A renderer registered in code with `AeGrid.registerCellRenderer(name, fn)`. Runs only
+       * when `grid.allowCustomCells` is `true`.
+       */
+      kind: 'custom';
+      name: string;
+    };
+
+export interface AeGridColumn {
+  /** How the column shows its values. Default: text. */
+  cell?: AeGridCell;
+}
+
+/** Detail of `ae-grid-cell-action`. */
+export interface AeGridCellActionEventDetail {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The `action` of the column's button (the column id when it has none). */
+  action: string;
+}
+
+/** What a renderer registered with `AeGrid.registerCellRenderer` is called with. */
+export interface AeGridCustomCellContext {
+  /** An element inside the cell, reused from row to row: set its content; do not keep it. */
+  element: HTMLElement;
+  value: unknown;
+  /** The value as the grid would show it. */
+  text: string;
+  rowId: AeGridRowId;
+  columnId: string;
+}
+
+// ---------------------------------------------------------------- batch editing slice
+
+/** One staged cell of `grid.pendingEdits` and of `ae-grid-edits-commit`. */
+export interface AeGridPendingEdit {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The value `data` holds for the cell now. */
+  oldValue: unknown;
+  /** The staged value, validated and in the form it is stored. */
+  value: unknown;
+}
+
+/** Detail of `ae-grid-pending-change`. */
+export interface AeGridPendingChangeEventDetail {
+  /** Number of staged cells afterwards. */
+  count: number;
+  /**
+   * `stage`: the user changed, undid or redid something. `commit` / `discard`: `commitEdits()` or
+   * `discardEdits()`. `data`: `data` was replaced and staged cells whose rows are gone were dropped.
+   */
+  reason: 'stage' | 'commit' | 'discard' | 'data';
+}
+
+/** Detail of `ae-grid-edits-commit`. Cancelable: a canceled commit leaves the edits staged. */
+export interface AeGridEditsCommitEventDetail {
+  /** Every staged cell, at most 100,000. */
+  edits: AeGridPendingEdit[];
+  count: number;
+}
+
+/** A staged cell `commitEdits()` could not write; it stays staged. */
+export interface AeGridRejectedPending {
+  rowId: AeGridRowId;
+  columnId: string;
+  value: unknown;
+  reason: 'read-only' | 'invalid';
+  message: string;
+}
+
+export interface AeGridCommitResult {
+  /** `editMode="apply"`: cells written into `data`. `"request"`: staged cells handed to the event. */
+  committed: number;
+  /** Cells that became read-only or invalid after they were staged (`editMode="apply"`). */
+  rejected: AeGridRejectedPending[];
+  /** The commit did not happen: the event was canceled, or an open editor holds an invalid value. */
+  canceled: boolean;
+}
+
+// ---------------------------------------------------------------- fill slice
+
+/** One cell a fill changes. */
+export interface AeGridFillChange {
+  rowId: AeGridRowId;
+  /** Position of the row in the view when the fill was made. */
+  rowIndex: number;
+  columnId: string;
+  /** The value, validated and in the form it is stored. */
+  value: unknown;
+}
+
+/** A cell a fill left alone. */
+export interface AeGridFillSkipped {
+  rowId: AeGridRowId;
+  /** Position of the row in the view, or -1 when the cell was refused while writing. */
+  rowIndex: number;
+  columnId: string;
+  /** `read-only`: the user may not edit the cell. `invalid`: the cell's editor refuses the value. */
+  reason: 'read-only' | 'invalid';
+}
+
+/** Detail of `ae-grid-fill`. Cancelable; listeners may edit `changes` before the grid applies them. */
+export interface AeGridFillEventDetail {
+  /** The cells the values come from. */
+  source: AeGridResolvedRange;
+  /** The cells that are filled (cut to 100,000 cells; see `truncated`). */
+  target: AeGridResolvedRange;
+  /** `right` and `left` follow the column order (`right` is towards the last column). */
+  direction: 'down' | 'up' | 'right' | 'left';
+  /** What the source was read as; `mixed` when columns (or rows) differ. */
+  mode: 'copy' | 'series' | 'pattern' | 'mixed';
+  /** Every cell to change, at most 100,000. */
+  changes: AeGridFillChange[];
+  /** Cells that are read-only or whose editor refuses the value: the first 1,000. */
+  skipped: AeGridFillSkipped[];
+  /** Number of skipped cells, also beyond those listed. */
+  skippedCount: number;
+  /** The target was cut at the limit of 100,000 cells. */
+  truncated: boolean;
+  /** `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. */
+  trigger: 'drag' | 'keyboard';
+  /** Cells whose value changed; present when the grid applied or staged the fill. */
+  applied?: number;
+}
+
+// ---------------------------------------------------------------- advanced filter, side bar and calculated columns
+
+/** One condition of an advanced filter: a column filter plus the id of the column it tests. */
+export type AeGridAdvancedCondition = { column: string } & AeGridFilter;
+
+/**
+ * A group of an advanced filter. `and`: every entry holds. `or`: at least one holds. `not`: not
+ * all of them hold (with one entry: that entry does not hold).
+ */
+export interface AeGridAdvancedGroup {
+  op: 'and' | 'or' | 'not';
+  conditions: Array<AeGridAdvancedCondition | AeGridAdvancedGroup>;
+}
+
+/**
+ * A grid-level filter expression over columns, as data. Groups nest up to 5 levels and a filter
+ * has at most 200 conditions and groups; beyond that no rows match.
+ */
+export interface AeGridAdvancedFilter {
+  op: 'and' | 'or';
+  conditions: Array<AeGridAdvancedCondition | AeGridAdvancedGroup>;
+}
+
+/**
+ * Rows chosen by the page, by id: the data-described replacement for a callback filter. At most
+ * 1,000,000 ids, as an array or a typed array (which is used as it is, without a copy).
+ */
+export interface AeGridRowFilter {
+  /** Row ids (values of the `rowId` field, or row indices without `rowId`). */
+  ids: ArrayLike<AeGridRowId>;
+  /** `include` (default): only these rows are shown. `exclude`: these rows are left out. */
+  mode?: 'include' | 'exclude';
+}
+
+/** `rowFilter` as events report it: never the ids themselves. */
+export interface AeGridRowFilterInfo {
+  mode: 'include' | 'exclude';
+  /** Number of ids in the list. */
+  count: number;
+}
+
+/** A tool panel of the side bar. */
+export type AeGridSideBarPanel = 'columns' | 'filters';
+
+/** The side bar: a collapsible region beside the rows with tool panels. */
+export interface AeGridSideBar {
+  /** The panels, in tab order. Default `['columns', 'filters']`. */
+  panels?: AeGridSideBarPanel[];
+  /** The panel that is open when the side bar appears. Default `null`: collapsed to its tabs. */
+  open?: AeGridSideBarPanel | null;
+  /** Inline edge the side bar is on. Default `'end'`. */
+  position?: 'start' | 'end';
+}
+
+/** Something that keeps a calculated column from being computed. */
+export interface AeGridFormulaIssue {
+  columnId: string;
+  /**
+   * `syntax`: the formula cannot be read. `unknown-column` / `unknown-function`: a name it uses
+   * does not exist. `arguments`: a function has the wrong number of arguments. `too-long` /
+   * `too-complex`: over 1,000 characters or 500 parts. `cycle`: calculated columns refer to each
+   * other in a circle. `too-deep`: more than 16 calculated columns build on one another.
+   * `too-many`: the grid has more than 64 calculated columns; the ones after the 64th are not
+   * computed.
+   * `depends-on-error`: it refers to a calculated column that has an issue. `big-integer`: it
+   * refers to a column holding integers beyond 2^53, which formulas do not compute with.
+   */
+  code:
+    | 'syntax'
+    | 'unknown-column'
+    | 'unknown-function'
+    | 'arguments'
+    | 'too-long'
+    | 'too-complex'
+    | 'cycle'
+    | 'too-deep'
+    | 'too-many'
+    | 'depends-on-error'
+    | 'big-integer';
+  message: string;
+  /** The character of the formula the issue is at, counted from 1, when it has one. */
+  position?: number;
+}
+
+export interface AeGridFormulaIssuesEventDetail {
+  issues: AeGridFormulaIssue[];
+}
+
+/** The side bar changed a column's aggregate. */
+export interface AeGridAggregateChangeEventDetail {
+  columnId: string;
+  /** The new aggregate, or `null` for none. */
+  aggregate: AeGridAggregate | null;
+  source: AeGridChangeSource;
 }

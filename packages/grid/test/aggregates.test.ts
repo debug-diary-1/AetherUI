@@ -288,11 +288,24 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
     expect(item.getAttribute('role')).to.equal('menuitem');
     expect(item.getAttribute('aria-haspopup')).to.equal('menu');
     expect(item.getAttribute('aria-expanded')).to.equal('false');
-    const submenu = item.nextElementSibling as HTMLElement;
-    expect(submenu.getAttribute('role')).to.equal('menu');
-    expect(submenu.getAttribute('aria-label')).to.equal('Aggregate');
-    expect(submenu.hidden).to.equal(true);
-    const choices = () => [...submenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    // One submenu mechanism for the whole grid: a submenu is a popup beside its item that
+    // exists only while it is open (the cell context menu's submenus are the same).
+    const submenu = () => root(grid).querySelector<HTMLElement>('[part~="submenu"]');
+    expect(submenu()).to.equal(null);
+    const choices = () => [
+      ...(submenu() as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ];
+    // ArrowDown goes to the next item of the menu; ArrowRight opens the submenu on the checked item.
+    item.focus();
+    press(grid, 'ArrowDown');
+    expect(root(grid).activeElement?.getAttribute('role')).to.equal('menuitem');
+    expect(root(grid).activeElement === item).to.equal(false);
+    press(grid, 'ArrowUp');
+    expect(root(grid).activeElement === item).to.equal(true);
+    press(grid, 'ArrowRight');
+    expect(item.getAttribute('aria-expanded')).to.equal('true');
+    expect(submenu()?.getAttribute('role')).to.equal('menu');
+    expect(submenu()?.getAttribute('aria-label')).to.equal('Aggregate');
     expect(choices().map((choice) => choice.textContent)).to.deep.equal([
       'Sum',
       'Average',
@@ -307,15 +320,6 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
         .map((choice) => choice.getAttribute('aria-checked'))
         .join(),
     ).to.equal('true,false,false,false,false,false,false');
-    // ArrowDown skips the closed submenu's items; ArrowRight opens it on the checked item.
-    item.focus();
-    press(grid, 'ArrowDown');
-    expect(choices().includes(root(grid).activeElement as HTMLElement)).to.equal(false);
-    press(grid, 'ArrowUp');
-    expect(root(grid).activeElement === item).to.equal(true);
-    press(grid, 'ArrowRight');
-    expect(item.getAttribute('aria-expanded')).to.equal('true');
-    expect(submenu.hidden).to.equal(false);
     expect(root(grid).activeElement?.textContent).to.equal('Sum');
     await expect(grid).to.be.accessible();
     // Arrows stay inside the submenu and wrap.
@@ -326,13 +330,14 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
     expect(root(grid).activeElement?.textContent).to.equal('Average');
     // Escape and ArrowLeft close only the submenu and return to its item.
     press(grid, 'Escape');
-    expect(submenu.hidden).to.equal(true);
+    expect(submenu()).to.equal(null);
+    expect(item.getAttribute('aria-expanded')).to.equal('false');
     expect(root(grid).activeElement === item).to.equal(true);
     expect(root(grid).querySelector('[role="menu"]') !== null).to.equal(true);
     press(grid, 'Enter');
-    expect(submenu.hidden).to.equal(false);
+    expect(submenu() !== null).to.equal(true);
     press(grid, 'ArrowLeft');
-    expect(submenu.hidden).to.equal(true);
+    expect(submenu()).to.equal(null);
     expect(root(grid).activeElement === item).to.equal(true);
     press(grid, ' ');
     press(grid, 'ArrowDown');
@@ -357,13 +362,14 @@ describe('ae-grid aggregates: the Aggregate submenu and view.aggregates', () => 
 
     // The second Escape closes the whole menu.
     grid.openColumnMenu('amount');
+    menuItem(grid, 'Aggregate').focus();
+    press(grid, 'ArrowRight');
     expect(
       [...root(grid).querySelectorAll('[role="menuitemradio"][aria-checked="true"]')].map(
         (choice) => choice.textContent,
       ),
     ).to.deep.equal(['Average']);
-    menuItem(grid, 'Aggregate').focus();
-    press(grid, 'ArrowRight');
+    expect(root(grid).activeElement?.textContent).to.equal('Average');
     press(grid, 'Escape');
     press(grid, 'Escape');
     expect(root(grid).querySelector('[role="menu"]') === null).to.equal(true);

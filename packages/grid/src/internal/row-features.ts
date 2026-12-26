@@ -14,6 +14,7 @@ import type {
   AeGridTree,
 } from '../types.js';
 import { announce } from './announce.js';
+import { setCellDescribedBy, setCellPart } from './cell-attrs.js';
 import { matchConditional } from './conditional.js';
 import type { CellRef, Col, GridHost, GridLayer } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
@@ -43,6 +44,8 @@ interface GridElement extends HTMLElement {
   tree: AeGridTree | null;
   pivot: unknown;
   remote: unknown;
+  advancedFilter?: unknown;
+  rowFilter?: unknown;
   readonly scrollElement: HTMLElement | null;
 }
 
@@ -109,12 +112,10 @@ export function rowFeaturesLayer(): GridLayer {
     return span.id;
   }
 
+  /** The layer's pieces of `aria-describedby`; other layers keep theirs (cell-attrs.ts). */
   function describedBy(cell: HTMLElement, tone: AeGridConditionalTone | null): void {
-    const ids: string[] = [];
-    if (tone) ids.push(toneDescription(tone));
-    if (tip && tip.cell === cell) ids.push(tip.el.id);
-    if (ids.length) cell.setAttribute('aria-describedby', ids.join(' '));
-    else cell.removeAttribute('aria-describedby');
+    setCellDescribedBy(cell, 'tone', tone ? toneDescription(tone) : null);
+    setCellDescribedBy(cell, 'tooltip', tip && tip.cell === cell ? tip.el.id : null);
   }
 
   function decorate(cell: HTMLElement, viewIndex: number, sourceIndex: number, col: Col): void {
@@ -140,7 +141,7 @@ export function rowFeaturesLayer(): GridLayer {
     else cell.removeAttribute('data-tone');
     if (bold) cell.setAttribute('data-bold', '');
     else cell.removeAttribute('data-bold');
-    cell.setAttribute('part', tone ? `cell tone-${tone}` : 'cell');
+    setCellPart(cell, 'tone', tone ? `tone-${tone}` : null);
     describedBy(cell, tone);
     if (!tone && !bold) states.delete(cell);
     else states.set(cell, { tone, bold });
@@ -165,7 +166,10 @@ export function rowFeaturesLayer(): GridLayer {
             g.quickFilter !== '' ||
             g.group.length > 0 ||
             g.tree !== null ||
-            Object.keys(g.filters).length > 0
+            Object.keys(g.filters).length > 0 ||
+            // The advanced filter and the row filter remove rows like any other filter.
+            (g.advancedFilter ?? null) !== null ||
+            (g.rowFilter ?? null) !== null
           ? 'rowMoveBlocked'
           : '';
     return blocked;
@@ -418,7 +422,7 @@ export function rowFeaturesLayer(): GridLayer {
 
     connect(next) {
       host = next;
-      next.setCellDecor(decorate);
+      next.addCellDecor(decorate);
       next.body.addEventListener('pointerover', onPointerOver);
       next.body.addEventListener('pointerout', onPointerOut);
       next.body.addEventListener('focusin', onFocusIn);

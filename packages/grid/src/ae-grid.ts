@@ -1,5 +1,8 @@
 import { LitElement, html, nothing } from 'lit';
+import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
+import type { FormulasLayer } from './internal/formulas.js';
+import type { SideBarLayer } from './internal/side-bar.js';
 import { columnUi } from './internal/column-menu.js';
 import {
   moveColumnTo,
@@ -11,9 +14,11 @@ import type { ColumnOpsHost } from './internal/column-ops.js';
 import type { ColumnGroupsLayer } from './internal/column-groups.js';
 import { AUTO_COLUMN_LIMIT, inferColumns } from './internal/auto-columns.js';
 import { ColumnModel } from './internal/columns.js';
+import type { ContextFindNotesLayer } from './internal/context-find-notes.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
   CellDecor,
+  CellWidget,
   CellRef,
   CellSelectedTest,
   Col,
@@ -33,6 +38,8 @@ import { REGION_CENTER, ROW_GROUP, ROW_REMOTE_ERROR, ROW_TOTAL } from './interna
 import type { DetailLayer } from './internal/detail.js';
 import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
+import { provideOptions } from './internal/editor-widgets.js';
+import { registerRenderer } from './internal/cell-render.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import type { PivotLayer } from './internal/pivot.js';
@@ -42,6 +49,7 @@ import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
 import { IdSelection } from './internal/remote.js';
 import type { RemoteLayer } from './internal/remote.js';
+import type { SheetLayer } from './internal/sheet.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
@@ -58,7 +66,12 @@ import type { RowMetrics } from './internal/viewport.js';
 import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
 import type {
+  AeGridAdvancedFilter,
   AeGridApplyEditsResult,
+  AeGridCommitResult,
+  AeGridCustomCellContext,
+  AeGridEditorOption,
+  AeGridPendingEdit,
   AeGridCellClickEventDetail,
   AeGridCellFocusEventDetail,
   AeGridCellPosition,
@@ -67,6 +80,7 @@ import type {
   AeGridColumnGroup,
   AeGridColumnGroupToggleEventDetail,
   AeGridColumnResizeEventDetail,
+  AeGridContextMenu,
   AeGridCopyOptions,
   AeGridCopyResult,
   AeGridCutResult,
@@ -75,10 +89,14 @@ import type {
   AeGridEdit,
   AeGridEmptyValues,
   AeGridFilterEventDetail,
+  AeGridFormulaIssue,
   AeGridFilters,
+  AeGridFind,
+  AeGridNote,
   AeGridPasteEventDetail,
   AeGridAggregate,
   AeGridPasteOptions,
+  AeGridAggregateChangeEventDetail,
   AeGridPivot,
   AeGridPivotColumn,
   AeGridRange,
@@ -91,8 +109,10 @@ import type {
   AeGridGroupKey,
   AeGridRenderEventDetail,
   AeGridResolvedRange,
+  AeGridRowFilter,
   AeGridRowId,
   AeGridRowInfo,
+  AeGridSideBar,
   AeGridSelectEventDetail,
   AeGridTree,
   AeGridTreeIssues,
@@ -197,6 +217,16 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
  * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
  * @property {'blank'|'sql'} emptyValues - What counts as no value in aggregates, group keys and sorting: `blank` (default) also `''`; `sql` only `null`/`undefined`, and the sum of no values is `null`
+ * @property {boolean|AeGridContextMenu} contextMenu - The cell context menu: `true` (default) for the built-in menu, `false` for none, or `{ items }` as JSON
+ * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
+ * @property {AeGridNote[]} notes - Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
+ * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
+ * @property {boolean} allowCustomCells - Let columns with `cell: { kind: 'custom', name }` run renderers registered with `AeGrid.registerCellRenderer` (default `false`; a property only, there is no attribute)
+ * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
+ * @property {AeGridAdvancedFilter} advancedFilter - A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
+ * @property {boolean} advancedFilterBar - Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
+ * @property {AeGridRowFilter} rowFilter - Rows kept or left out by id: `{ ids, mode }`, the data form of a callback filter
+ * @property {boolean | AeGridSideBar} sideBar - A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -226,6 +256,17 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
+ * @fires {CustomEvent<AeGridContextMenuEventDetail>} ae-grid-context-menu - The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
+ * @fires {CustomEvent<AeGridContextMenuActionEventDetail>} ae-grid-context-menu-action - An item of the context menu was chosen; cancelable (a built-in item then does nothing)
+ * @fires {CustomEvent<AeGridFindEventDetail>} ae-grid-find - A find finished, or its current match changed
+ * @fires {CustomEvent<AeGridNoteChangeEventDetail>} ae-grid-note-change - The user added, changed or deleted a note; cancelable. With `editMode="apply"` the grid then updates `notes`
+ * @fires {CustomEvent<AeGridEditorOptionsRequestEventDetail>} ae-grid-editor-options-request - A `richSelect` editor with `asyncOptions` asks for its choices; answer with `provideEditorOptions(detail.requestId, options)`
+ * @fires {CustomEvent<AeGridPendingChangeEventDetail>} ae-grid-pending-change - The staged edits of batch editing changed; `detail.count` is how many cells are staged
+ * @fires {CustomEvent<AeGridEditsCommitEventDetail>} ae-grid-edits-commit - `commitEdits()` is about to commit the staged edits in `detail.edits`; cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise persist them yourself
+ * @fires {CustomEvent<AeGridCellActionEventDetail>} ae-grid-cell-action - The button of a `cell: { kind: 'button' }` column was pressed (click, or Enter or Space on its cell)
+ * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
+ * @fires {CustomEvent<AeGridAggregateChangeEventDetail>} ae-grid-aggregate-change - The user set or removed the aggregate of a column (the column menu's Aggregate submenu, the Values zone of the Columns tool panel)
+ * @fires {CustomEvent<AeGridFormulaIssuesEventDetail>} ae-grid-formula-issues - The list of calculated columns that cannot be computed changed (see `formulaIssues`)
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -277,7 +318,6 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart status-counts - Its row counts
  * @csspart status-range - Its numbers about the selected cells
  * @csspart status-item - One labelled value of the status bar; `data-item` names it
- * @csspart menu-submenu - A submenu of a column menu, under its item
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
@@ -303,6 +343,60 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
  * @csspart busy-label - Text of the busy indicator
  * @csspart range-handle - Handle at a corner of a cell range on touch screens
+ * @csspart context-menu - The cell context menu popup (also has `popup` and `menu`)
+ * @csspart submenu - A submenu popup (also has `popup` and `menu`)
+ * @csspart menu-icon - Icon of a menu item; also has `menu-icon-<name>` for the item's icon name
+ * @csspart find-bar - The find bar (also has `popup`)
+ * @csspart find-input - Text field of the find bar
+ * @csspart find-option - A toggle of the find bar (match case, whole cell)
+ * @csspart find-count - The "n of m" text of the find bar
+ * @csspart find-button - Previous, next and close buttons of the find bar
+ * @csspart find-match - Text of a cell that matches the find
+ * @csspart find-current - Matching text in the cell that is the current match (also has `find-match`)
+ * @csspart note-marker - Corner mark of a cell that has a note
+ * @csspart note - The popover that shows a note
+ * @csspart note-meta - Author and time of a note
+ * @csspart note-text - Text of a note
+ * @csspart note-editor - The note editor popup (also has `popup`)
+ * @csspart note-input - Text area of the note editor
+ * @csspart editor-popup - Popup of an editor: the list of a `richSelect` (`editor-listbox-popup`) or the calendar (`editor-calendar`)
+ * @csspart editor-listbox - The listbox of a `richSelect` editor
+ * @csspart editor-option - A choice in that listbox; `editor-option-group` is a group heading
+ * @csspart editor-list-status - "No matches" or "Loading…" in that popup
+ * @csspart editor-chips - The chosen values of a `multiple` editor; each is an `editor-chip`
+ * @csspart editor-calendar-button - Button of a date editor that opens the calendar
+ * @csspart calendar-title - Month and year of the calendar; `calendar-nav` are its previous and next buttons
+ * @csspart calendar-day - A day of the calendar
+ * @csspart editor-spin - The two step buttons of a number editor with `spinner`; each is an `editor-spin-button`
+ * @csspart cell-link - Link of a `link` cell
+ * @csspart cell-badge - Pill of a `badge` cell
+ * @csspart cell-progress - Progress bar of a `progress` cell (`cell-progress-track`, `cell-progress-bar` inside)
+ * @csspart cell-rating - Stars of a `rating` cell
+ * @csspart cell-boolean - Mark of a `boolean` cell
+ * @csspart cell-image - Image of an `image` cell
+ * @csspart cell-sparkline - Chart of a `sparkline` cell
+ * @csspart cell-button - Button of a `button` cell
+ * @csspart cell-custom - Element a registered renderer fills
+ * @csspart cell-pending - A body cell with a staged change (batch editing), in addition to `cell`
+ * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
+ * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
+ * @csspart chrome - The row that holds the advanced filter bar, the side bar and their dialogs
+ * @csspart advanced-filter-bar - The bar above the header that shows the advanced filter
+ * @csspart advanced-filter-input - The typed expression in the advanced filter bar (also has `popup-input`)
+ * @csspart advanced-filter-summary - The advanced filter in words, or the error of a typed expression
+ * @csspart advanced-filter-popup - The advanced filter builder dialog (also has `popup`)
+ * @csspart advanced-filter-builder - Content of the advanced filter builder
+ * @csspart side-bar - The side bar: its tabs and the open tool panel
+ * @csspart side-tabs - The tab list of the side bar
+ * @csspart side-tab - A tab of the side bar
+ * @csspart side-panel - The open tool panel of the side bar
+ * @csspart side-panel-content - Content of a tool panel
+ * @csspart side-tree - The tree of columns in the Columns tool panel
+ * @csspart side-zone - A zone of the Columns tool panel (row groups, values, pivot columns)
+ * @csspart side-chip - A column listed in a zone
+ * @csspart side-sections - The list of sections of the Filters tool panel
+ * @csspart side-section - One column's section of the Filters tool panel
+ * @csspart side-section-head - The button that opens or closes a section
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -382,6 +476,20 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-tooltip-fg - Text color of the cell tooltip
  * @cssproperty --ae-grid-range-handle-color - Knob color of the range handles shown after touch input
  * @cssproperty --ae-grid-busy-color - Color of the busy indicator
+ * @cssproperty --ae-grid-find-match-bg - Background of matching text
+ * @cssproperty --ae-grid-find-match-fg - Color of matching text
+ * @cssproperty --ae-grid-find-current-bg - Background of matching text in the current match
+ * @cssproperty --ae-grid-find-current-fg - Color of matching text in the current match
+ * @cssproperty --ae-grid-note-marker-color - Color of the note marker
+ * @cssproperty --ae-grid-note-marker-size - Size of the note marker (default 7px)
+ * @cssproperty --ae-grid-note-bg - Background of the note popover
+ * @cssproperty --ae-grid-note-fg - Text color of the note popover
+ * @cssproperty --ae-grid-note-border-color - Border of the note popover
+ * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
+ * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
+ * @cssproperty --ae-grid-formula-error-color - Text color of a calculated cell that shows an error marker
  *
  * @example
  * ```html
@@ -458,6 +566,10 @@ export class AeGrid extends LitElement {
     // Row features slice
     rowNumbers: { type: Boolean, attribute: 'row-numbers', noAccessor: true },
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
+    // Fill, batch editing, richer editors and cell renderers slice
+    fillHandle: { type: Boolean, attribute: 'fill-handle', noAccessor: true },
+    editBatch: { type: Boolean, attribute: 'edit-batch', noAccessor: true },
+    allowCustomCells: { attribute: false, noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
     // --- fixes: empty values
@@ -469,6 +581,16 @@ export class AeGrid extends LitElement {
       // On unless the attribute says otherwise, so that it can be turned off in markup.
       converter: (value: string | null) => value === null || !/^(false|off|0|no)$/i.test(value),
     },
+    // Context menu, find and notes slice
+    contextMenu: { attribute: false, noAccessor: true },
+    find: { attribute: false, noAccessor: true },
+    notes: { attribute: false, noAccessor: true },
+    // Advanced filter slice
+    advancedFilter: { attribute: false, noAccessor: true },
+    advancedFilterBar: { type: Boolean, attribute: 'advanced-filter-bar', noAccessor: true },
+    rowFilter: { attribute: false, noAccessor: true },
+    // Side bar slice
+    sideBar: { type: Boolean, attribute: 'side-bar', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -621,7 +743,24 @@ export class AeGrid extends LitElement {
   // Row features slice (the behavior lives in internal/row-features.ts)
   private _rowNumbers = false;
   private _rowDrag = false;
-  private _cellDecor: CellDecor | null = null;
+  /** Decorators of data cells, in the order the layers registered them (`GridHost.addCellDecor`). */
+  private _cellDecors: CellDecor[] = [];
+  private _decorAll: CellDecor = (cell, viewIndex, sourceIndex, col, text) => {
+    for (const decor of this._cellDecors) decor(cell, viewIndex, sourceIndex, col, text);
+  };
+  // Context menu, find and notes slice
+  private _cfn = this._layers.find(
+    (layer) => layer.name === 'context-find-notes',
+  ) as unknown as ContextFindNotesLayer;
+  /** A layer computes in slices on the main thread (`GridHost.setWorking`). */
+  private _working = false;
+  // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
+  private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
+  private _cellWidget: CellWidget | null = null;
+  // Advanced filter slice (the behavior lives in internal/advanced-filter.ts)
+  private _advanced = this._layers.find(
+    (layer) => layer.name === 'advanced-filter',
+  ) as AdvancedFilterLayer;
 
   constructor() {
     super();
@@ -636,6 +775,18 @@ export class AeGrid extends LitElement {
     // One header above the columns: while a pivot is on display, the header rows show the pivot
     // keys of its generated columns; the application's column groups return with its columns.
     this._colGroups.setGenerated(() => this._pivoting.headerGroups());
+    // Calculated columns slice: results are computed by the pipeline; when they arrive, cells
+    // that were painted without them are painted again.
+    this._formulas.attach(this._pipeline, this._messages.text);
+    this._pipeline.onCalcChange = () => {
+      this._contentVersion++;
+    };
+    // Advanced filter slice: a change of the advanced filter or the row filter is a filter change.
+    this._advanced.onChange = (source) => {
+      this._pipelineDirty = true;
+      this._filterFlag = source;
+      this.requestUpdate();
+    };
     // Column groups slice: a collapsed group leaves columns out of the layout.
     this._userColumns.suppressor = (shown) => this._colGroups.suppressed(shown);
     this._colGroups.onToggle = (detail) => {
@@ -1130,15 +1281,19 @@ export class AeGrid extends LitElement {
   }
 
   set pivot(value: AeGridPivot | null) {
+    this._setPivot(value, 'api');
+  }
+
+  private _setPivot(value: AeGridPivot | null, source: AeGridChangeSource): void {
     const was = this._pivoting.active(this._userColumns);
-    this._pivoting.setPivot(value, 'api');
+    this._pivoting.setPivot(value, source);
     const now = this._pivoting.active(this._userColumns);
     // Open row groups are remembered by key: they stay while only the pivot's details change.
     if (was !== now) this._grouping.setPivoting(now, true);
     // Sort entries name generated columns in pivot mode and the grid's own columns outside it.
     this._modelsDirty = true;
     this._pipelineDirty = true;
-    this._viewFlag = { reason: 'pivot', source: 'api' };
+    this._viewFlag = { reason: 'pivot', source };
     this.requestUpdate();
   }
 
@@ -1441,6 +1596,102 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end column groups slice
 
+  // ------------------------------------------- fill, batch editing, editors and renderers slice
+
+  /**
+   * Show a fill handle at the end corner of the selected cells (the last cell range, else the
+   * active cell) and enable Ctrl/⌘+D (fill down) and Ctrl/⌘+R (fill right). Dragging the handle
+   * along rows or columns fills the cells it passes from the selected ones; every filled cell is
+   * a user edit. Fires a cancelable `ae-grid-fill`. Default `false`.
+   */
+  get fillHandle(): boolean {
+    return this._sheet.fill.enabled;
+  }
+
+  set fillHandle(value: boolean) {
+    const old = this._sheet.fill.enabled;
+    this._sheet.fill.enabled = !!value;
+    this.requestUpdate('fillHandle', old);
+  }
+
+  /**
+   * Batch editing. While `true`, what the user changes (editor commits, pastes, fills, Delete,
+   * and undo and redo of those) is staged instead of written or left to the application: staged
+   * cells show the pending value and a mark, sorting, filtering and grouping keep using the
+   * committed values, and `commitEdits()` or `discardEdits()` ends the batch. Turning it off
+   * discards staged edits. Default `false`.
+   */
+  get editBatch(): boolean {
+    return this._sheet.batch.on;
+  }
+
+  set editBatch(value: boolean) {
+    const old = this._sheet.batch.on;
+    this._sheet.batch.on = !!value;
+    this.requestUpdate('editBatch', old);
+  }
+
+  /**
+   * Register a cell renderer under a name, for columns with `cell: { kind: 'custom', name }`.
+   * This is code, not data: the function is given `{ element, value, text, rowId, columnId }`
+   * each time a cell is filled and sets the content of `element`, which is reused as rows
+   * scroll. It only runs in grids whose `allowCustomCells` is `true`. `null` removes the name.
+   */
+  static registerCellRenderer(
+    name: string,
+    render: ((context: AeGridCustomCellContext) => void) | null,
+  ): boolean {
+    return registerRenderer(name, render);
+  }
+
+  /**
+   * Whether `cell: { kind: 'custom' }` columns run their registered renderer. Off by default,
+   * and a property only: column JSON alone (an agent document, a saved view) cannot run code.
+   */
+  get allowCustomCells(): boolean {
+    return this._sheet.cells.custom;
+  }
+
+  set allowCustomCells(value: boolean) {
+    const old = this._sheet.cells.custom;
+    this._sheet.cells.custom = value === true;
+    this.requestUpdate('allowCustomCells', old);
+  }
+
+  /** The staged cells of batch editing as `{ rowId, columnId, oldValue, value }`, at most 100,000. */
+  get pendingEdits(): AeGridPendingEdit[] {
+    return this._sheet.batch.pending();
+  }
+
+  /** Number of staged cells (batch editing). */
+  get pendingCount(): number {
+    return this._sheet.batch.count;
+  }
+
+  /**
+   * Commit the staged edits of batch editing. Fires one cancelable `ae-grid-edits-commit` with
+   * all of them. Unless it is canceled: with `editMode="apply"` they are written into `data` as
+   * one undo step; with `"request"` they are handed over to the listener and no longer staged.
+   * Returns `{ committed, rejected, canceled }`.
+   */
+  commitEdits(): AeGridCommitResult {
+    return this._sheet.batch.commit();
+  }
+
+  /** Drop the staged edits of batch editing; the cells show the data again. Returns how many were dropped. */
+  discardEdits(): number {
+    return this._sheet.batch.discard();
+  }
+
+  /**
+   * Answer an `ae-grid-editor-options-request` of a `richSelect` editor with `asyncOptions`:
+   * `options` are choices as in `editor.options` (at most 10,000 are used), already filtered by
+   * the request's `query`. False when the request is no longer the latest one or the editor closed.
+   */
+  provideEditorOptions(requestId: string, options: AeGridEditorOption[]): boolean {
+    return provideOptions(this, requestId, options);
+  }
+
   // ---------------------------------------------------------------- row features slice
 
   /**
@@ -1519,6 +1770,208 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end localisation slice
+
+  // ---------------------------------------------------------------- context menu, find and notes slice
+
+  /**
+   * The cell context menu, as data. `true` (default): the built-in menu. `false`: none, the
+   * browser's own menu stays. `{ items: [...] }`: built-in item ids as strings, `"separator"`,
+   * custom items `{ id, label, icon?, disabled? }` and submenus `{ label, items }`. Unknown
+   * entries are ignored; at most 100 items and 3 levels are used.
+   */
+  get contextMenu(): boolean | AeGridContextMenu {
+    return this._cfn.menu.config as boolean | AeGridContextMenu;
+  }
+
+  set contextMenu(value: boolean | AeGridContextMenu) {
+    const old = this.contextMenu;
+    this._cfn.menu.config = value;
+    this.requestUpdate('contextMenu', old);
+  }
+
+  /**
+   * Open the context menu of a cell of the current view, as Shift+F10 does. False when it did not
+   * open: no such cell, `contextMenu` is `false`, a listener cancelled `ae-grid-context-menu`, or
+   * an open editor holds an invalid value. Needs a rendered grid.
+   */
+  openContextMenu(rowIndex: number, columnId: string): boolean {
+    return this._cfn.menu.open(rowIndex, columnId, 'api');
+  }
+
+  /** Close the open context menu, if any. */
+  closeContextMenu(): void {
+    this._cfn.menu.close();
+  }
+
+  /**
+   * What is being searched for: `{ query, matchCase?, wholeCell?, columns?, expandGroups? }`, or
+   * `null` for nothing. Assigning starts a search over the displayed text of the visible columns
+   * of the current view and highlights the matches; it does not move the active cell. The find is
+   * not part of `view`.
+   */
+  get find(): AeGridFind | null {
+    return this._cfn.finder.find;
+  }
+
+  set find(value: AeGridFind | null) {
+    const old = this.find;
+    this._cfn.finder.find = value;
+    this.requestUpdate('find', old);
+  }
+
+  /** Make the next matching cell the active cell and scroll to it (wraps around). */
+  findNext(): void {
+    this._cfn.finder.step(1);
+  }
+
+  /** Make the previous matching cell the active cell and scroll to it (wraps around). */
+  findPrevious(): void {
+    this._cfn.finder.step(-1);
+  }
+
+  /** Open the find bar, as Ctrl/⌘+F does, and move focus into it. Needs a rendered grid. */
+  openFind(): void {
+    this._cfn.finder.open();
+  }
+
+  /** Close the find bar and end the find; focus returns to the active cell if it was in the bar. */
+  closeFind(): void {
+    this._cfn.finder.close();
+  }
+
+  /**
+   * Notes on cells: `[{ rowId, columnId, text, author?, time? }, …]` (default `[]`). The
+   * application owns the list; with `editMode="apply"` the grid changes the array in place when
+   * the user adds, edits or deletes a note. At most 100,000 notes of at most 2,000 characters
+   * are used.
+   */
+  get notes(): AeGridNote[] {
+    return this._cfn.notes.list;
+  }
+
+  set notes(value: AeGridNote[]) {
+    const old = this.notes;
+    this._cfn.notes.list = value;
+    this.requestUpdate('notes', old);
+  }
+
+  /** Show the note of a cell of the current view in its popover. False when the cell has none. */
+  showNote(rowIndex: number, columnId: string): boolean {
+    return this._cfn.notes.show(rowIndex, columnId);
+  }
+
+  /** Open the note editor on a cell of the current view, as Shift+F2 does. */
+  editNote(rowIndex: number, columnId: string): boolean {
+    return this._cfn.notes.edit(rowIndex, columnId);
+  }
+
+  /** Close the note popover or the note editor (without saving), if one is open. */
+  closeNote(): void {
+    this._cfn.notes.close();
+  }
+
+  // ---------------------------------------------------------------- end context menu, find and notes slice
+  // ---------------------------------------------------------------- advanced filter slice
+
+  /**
+   * A filter expression over columns, as data: `{ op: 'and' | 'or', conditions: [...] }`, where an
+   * entry is a condition (`{ column, kind, op, value }`, a column filter plus the column's id) or
+   * a nested group (`{ op: 'and' | 'or' | 'not', conditions }`). It is combined with the column
+   * filters and the quick filter by AND. Groups nest up to 5 levels and a filter has at most 200
+   * entries; `null` (default) removes it. Reading returns the validated filter.
+   */
+  get advancedFilter(): AeGridAdvancedFilter | null {
+    return this._advanced.get(this._columns);
+  }
+
+  set advancedFilter(value: AeGridAdvancedFilter | null) {
+    this._advanced.set(value, 'api');
+  }
+
+  /**
+   * Show a bar above the header with the advanced filter in words, a field for typing it as an
+   * expression (`[Country] = "Norway" AND ([Total] > 100 OR NOT [Status] blank)`), an Edit button
+   * that opens the builder, and a Clear button. Default `false`.
+   */
+  get advancedFilterBar(): boolean {
+    return this._advanced.getBar();
+  }
+
+  set advancedFilterBar(value: boolean) {
+    const old = this._advanced.getBar();
+    this._advanced.setBar(!!value);
+    this.requestUpdate('advancedFilterBar', old);
+  }
+
+  /**
+   * Keep (`mode: 'include'`, default) or leave out (`mode: 'exclude'`) the rows with these ids:
+   * `{ ids: [...], mode }`. The ids are `rowId` values (row indices without `rowId`), at most
+   * 1,000,000, as an array or a typed array. This is the data-described form of a callback
+   * filter: the page decides which rows it wants (a map selection, a search result) and names
+   * them. It is combined with the other filters by AND and is not part of `view`.
+   */
+  get rowFilter(): AeGridRowFilter | null {
+    return this._advanced.getRowFilter();
+  }
+
+  set rowFilter(value: AeGridRowFilter | null) {
+    this._advanced.setRowFilter(value);
+  }
+
+  /** Open the advanced filter builder. Needs a rendered grid. */
+  openAdvancedFilter(): void {
+    this._advanced.open();
+  }
+
+  /** Close the advanced filter builder without applying what it shows. */
+  closeAdvancedFilter(): void {
+    this._advanced.close();
+  }
+
+  // ---------------------------------------------------------------- end advanced filter slice
+
+  // ---------------------------------------------------------------- side bar slice
+
+  /** The side bar layer (internal/side-bar.ts). */
+  private get _sideBar(): SideBarLayer {
+    return this._layers.find((layer) => layer.name === 'side-bar') as SideBarLayer;
+  }
+
+  /**
+   * A collapsible side bar beside the rows with tool panels: `true` (both panels, at the inline
+   * end, closed), or `{ panels: ['columns', 'filters'], open: 'columns' | 'filters' | null,
+   * position: 'start' | 'end' }`. `false` (default) removes it. Reading gives `false` or the
+   * settings with the panel that is open now. Which panel is open is part of `view`.
+   */
+  get sideBar(): AeGridSideBar | boolean {
+    return this._sideBar.get();
+  }
+
+  set sideBar(value: AeGridSideBar | boolean) {
+    const old = this._sideBar.get();
+    this._sideBar.set(value);
+    this.requestUpdate('sideBar', old);
+  }
+
+  // ---------------------------------------------------------------- end side bar slice
+
+  // ---------------------------------------------------------------- calculated columns slice
+
+  /** The calculated columns layer (internal/formulas.ts). */
+  private get _formulas(): FormulasLayer {
+    return this._layers.find((layer) => layer.name === 'formulas') as FormulasLayer;
+  }
+
+  /**
+   * The calculated columns (`column.formula`) that cannot be computed, one entry per column:
+   * `{ columnId, code, message, position? }`. Empty when every formula is fine. The
+   * `ae-grid-formula-issues` event fires when the list changes.
+   */
+  get formulaIssues(): AeGridFormulaIssue[] {
+    return this._formulas.issues(this._columns);
+  }
+
+  // ---------------------------------------------------------------- end calculated columns slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -2015,7 +2468,9 @@ export class AeGrid extends LitElement {
     // Server-side rows slice: the remote layer is the source, the pipeline gets nothing to work
     // on, and rows are selected by id because most of them are not here.
     const remote = this._remote.source(this._rowId);
-    this._source = remote ?? createRowSource(this._dataInput, this._rowId);
+    // Calculated columns slice: the source also answers for columns that have a formula. Rows
+    // that a server supplies are not computed here (see "Not supported together" in the README).
+    this._source = remote ?? this._formulas.wrap(createRowSource(this._dataInput, this._rowId));
     this._pipeline.setSource(remote ? createRowSource([], '') : this._source);
     if (!!remote !== this._selection instanceof IdSelection) {
       this._selection = remote ? new IdSelection(() => this._source) : new SelectionModel();
@@ -2307,7 +2762,16 @@ export class AeGrid extends LitElement {
           : msg('sortCleared'),
       );
     }
-    const filterJson = JSON.stringify([this._filters, this._quickFilter]);
+    // Advanced filter slice: the layers' filter state is part of what the event reports.
+    const layerDetail: Pick<AeGridFilterEventDetail, 'advancedFilter' | 'rowFilter'> = {};
+    let layerKey = '';
+    for (const layer of this._layers) {
+      const state = layer.filterState?.(this._columns);
+      if (!state) continue;
+      layerKey += state.key;
+      Object.assign(layerDetail, state.detail);
+    }
+    const filterJson = JSON.stringify([this._filters, this._quickFilter]) + layerKey;
     if (filterJson !== this._filterBaseline) {
       this._filterBaseline = filterJson;
       reason = 'filter';
@@ -2318,6 +2782,7 @@ export class AeGrid extends LitElement {
         rowCount: this._dataView.rowCount,
         totalRowCount: this._source.rowCount,
         source,
+        ...layerDetail,
       });
       announce(
         this._messages.text('rowsShown', {
@@ -2631,6 +3096,12 @@ export class AeGrid extends LitElement {
       if (moved && PLAIN_NAVIGATION.test(event.key) && !hasModifier(event)) {
         for (let j = i + 1; j < layers.length; j++) layers[j].navigated?.();
       }
+      return;
+    }
+    // Claims that yield to every other layer (the find bar's Escape).
+    for (const layer of layers) {
+      if (!layer.fallbackKey || !layer.fallbackKey(event, active)) continue;
+      event.preventDefault();
       return;
     }
     if (!active) return;
@@ -2953,7 +3424,8 @@ export class AeGrid extends LitElement {
   }
 
   protected updated(): void {
-    const busy = this.loading || this._pending !== null;
+    // (`_working`: context menu, find and notes slice, a find that runs in slices.)
+    const busy = this.loading || this._pending !== null || this._working;
     if (busy) this.setAttribute('aria-busy', 'true');
     else this.removeAttribute('aria-busy');
     this._syncMultiselectable();
@@ -3112,7 +3584,10 @@ export class AeGrid extends LitElement {
         return grid._activeRef();
       },
       text: grid._text,
-      value: (sourceIndex, col) => grid._shown.value(sourceIndex, col),
+      // What the cell shows: a staged value while one is pending (batch editing).
+      value: (sourceIndex, col) => grid._shownSource().value(sourceIndex, col),
+      displayText: (sourceIndex, col) =>
+        grid._sheet.cells.label(sourceIndex, col, grid._text(sourceIndex, col)),
       cellElement: (row, colId) => renderer.cellElement(row, colId),
       setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
@@ -3128,12 +3603,31 @@ export class AeGrid extends LitElement {
       setRowPainter: (kind, painter) => renderer.setRowPainter(kind, painter),
       setSort: (sort, source) => grid._setSort(sort, source),
       setGroup: (group, source) => grid._setGroup(group, source),
-      // Status bar slice
       get contentVersion() {
         return grid._contentVersion;
       },
-      setAggregate: (columnId, fn, source) =>
-        grid._setAggregates({ ...grid._userColumns.getAggregates(), [columnId]: fn }, source),
+      setAggregate: (columnId, fn, source) => {
+        const before = grid._userColumns.get(columnId)?.aggregate ?? null;
+        grid._setAggregates({ ...grid._userColumns.getAggregates(), [columnId]: fn }, source);
+        const after = grid._userColumns.get(columnId)?.aggregate ?? null;
+        // One event for a choice the user made, wherever it was made (column menu, side bar).
+        if (source === 'user' && before !== after) {
+          grid._emit<AeGridAggregateChangeEventDetail>('ae-grid-aggregate-change', {
+            columnId,
+            aggregate: after,
+            source,
+          });
+        }
+      },
+      setPivot: (pivot, source) => grid._setPivot(pivot, source),
+      dataColumns: () => {
+        const out: Col[] = [];
+        for (const id of grid._userColumns.getState().columnOrder) {
+          const col = grid._userColumns.get(id);
+          if (col && !col.special) out.push(col);
+        }
+        return out;
+      },
       setFilters: (filters, source) => {
         grid._filtersInput = filters;
         grid._modelsDirty = true;
@@ -3232,8 +3726,11 @@ export class AeGrid extends LitElement {
         grid.requestUpdate();
       },
       // --- cell editing (it also uses `column` above)
-      applyUserEdits: (edits) =>
-        grid._editing && grid._editMode === 'apply' ? grid._editing.applyUser(edits) : null,
+      applyUserEdits: (edits, options) =>
+        // Batch editing slice: staged edits are taken in either edit mode.
+        grid._editing && (grid._editMode === 'apply' || grid._sheet.batch.on)
+          ? grid._editing.applyUser(edits, options)
+          : null,
       clearUserCells: () => (grid._editing ? grid._editing.clearForCut() : null),
       suspendKeys: (suspended) => {
         grid._keysSuspended = suspended;
@@ -3265,11 +3762,31 @@ export class AeGrid extends LitElement {
       },
       columnGroupPath: (columnId) => grid._colGroups.pathOf(columnId),
       msg: grid._messages.text,
-      setCellDecor: (decor) => {
-        grid._cellDecor = decor;
+      addCellDecor: (decor) => {
+        grid._cellDecors.push(decor);
       },
       moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
       setCellRanges: (ranges, source) => grid._ranges.setRanges(ranges, source),
+      // Context menu, find and notes slice
+      setWorking: (working) => {
+        if (working === grid._working) return;
+        grid._working = working;
+        grid.requestUpdate();
+      },
+      // Fill, batch editing, richer editors and cell renderers slice
+      checkUserEdit: (edit) =>
+        grid._editing ? grid._editing.check(edit) : { ok: false, reason: 'read-only', message: '' },
+      get staging() {
+        return grid._sheet.batch.on;
+      },
+      stageEdits: (items) => grid._sheet.batch.stage(items),
+      resetEditHistory: () => grid._editing?.forget(),
+      get shownSource() {
+        return grid._shownSource();
+      },
+      setCellWidget: (widget) => {
+        grid._cellWidget = widget;
+      },
     };
   }
 
@@ -3277,6 +3794,27 @@ export class AeGrid extends LitElement {
   // the geometry key.
   private _shapedMetrics: RowMetrics | null = null;
   private _metricsTick = 0;
+
+  /** Batch editing slice: the rows with staged values over stored ones, for copy and export. */
+  private _stagedView: { base: RowSource; view: RowSource } | null = null;
+
+  /**
+   * The rows on display with what is pending laid over them: the staged value of a cell while
+   * one is pending, else the stored one. The rows of a pivot are never staged.
+   */
+  private _shownSource(): RowSource {
+    const base = this._shown;
+    if (this._sheet.batch.count === 0 || base !== this._source) return base;
+    if (!this._stagedView || this._stagedView.base !== base) {
+      const batch = this._sheet.batch;
+      const view = Object.create(base) as RowSource;
+      Object.defineProperty(view, 'value', {
+        value: (sourceIndex: number, col: Col) => batch.value(sourceIndex, col, base),
+      });
+      this._stagedView = { base, view };
+    }
+    return this._stagedView.view;
+  }
 
   /**
    * `aria-rowindex` of view row 0: after the header rows (the column headers and the rows a layer
@@ -3288,7 +3826,8 @@ export class AeGrid extends LitElement {
   }
 
   private _text = (sourceIndex: number, col: Col): string =>
-    this._formatter.text(this._shown.value(sourceIndex, col), col);
+    // Batch editing slice: a staged value is what the cell shows.
+    this._formatter.text(this._shownSource().value(sourceIndex, col), col);
 
   // Pivot slice: the rows of a pivot are not rows of `data` and cannot be selected.
   private _isSelected = (sourceIndex: number): boolean =>
@@ -3379,7 +3918,13 @@ export class AeGrid extends LitElement {
       cellSelected: this._cellSelected ?? undefined,
       cellReadOnly: this._cellReadOnly,
       specialText: this._specialText,
-      cellDecor: this._cellDecor,
+      cellDecor:
+        this._cellDecors.length === 0
+          ? null
+          : this._cellDecors.length === 1
+            ? this._cellDecors[0]
+            : this._decorAll,
+      cellWidget: this._cellWidget,
     };
   }
 
