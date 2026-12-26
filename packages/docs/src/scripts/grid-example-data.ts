@@ -2,11 +2,17 @@
 // Deterministic: a fixed seed, no Math.random() and no clock.
 
 import type {
+  AeGridChart,
   AeGridColumn,
   AeGridColumnGroup,
   AeGridColumnarData,
   AeGridDetail,
+  AeGridEditorComponent,
+  AeGridGroupItem,
+  AeGridNote,
   AeGridPivot,
+  AeGridRowsRequestEventDetail,
+  AeGridRowsResponse,
 } from '@aetherui-kit/grid';
 
 const DAY = 86_400_000;
@@ -724,3 +730,255 @@ export const exampleAdvancedFilter = {
     },
   ],
 };
+
+// ── Pages ────────────────────────────────────────────────────────────────────
+
+const PAGE_WIDTHS: Record<string, number> = {
+  id: 90,
+  customer: 170,
+  country: 130,
+  city: 130,
+  status: 120,
+  total: 120,
+};
+
+/** Order columns that fit the page, for the examples that are about rows rather than columns. */
+export const pageColumns: AeGridColumn[] = orderColumns
+  .filter((column) => (column.id ?? '') in PAGE_WIDTHS)
+  .map((column) => ({ ...column, width: PAGE_WIDTHS[column.id ?? ''], pin: undefined }));
+
+// ── Charts and sparklines ────────────────────────────────────────────────────
+
+const REGIONS = ['North', 'South', 'East', 'West'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+const wholeUsd = { kind: 'currency', currency: 'USD', maximumFractionDigits: 0 } as const;
+
+/** Sales and cost of four regions over six months: 24 rows of round numbers. */
+export const createSales = () =>
+  REGIONS.flatMap((region, r) =>
+    MONTHS.map((month, m) => ({
+      id: `${region}-${month}`,
+      region,
+      month,
+      sales: 400 + r * 150 + m * 60 + ((r * 7 + m * 3) % 5) * 20,
+      cost: 250 + r * 90 + m * 35 + ((r + m) % 4) * 15,
+    })),
+  );
+
+export const salesColumns: AeGridColumn[] = [
+  { id: 'region', header: 'Region', width: 120 },
+  { id: 'month', header: 'Month', width: 100 },
+  { id: 'sales', header: 'Sales', type: 'number', width: 120, format: wholeUsd },
+  { id: 'cost', header: 'Cost', type: 'number', width: 120, format: wholeUsd },
+];
+
+/** One chart as data: sales and cost per region, stacked. */
+export const salesChart: AeGridChart[] = [
+  { id: 'sales', type: 'column', category: 'region', series: ['sales', 'cost'], stack: 'stacked' },
+];
+
+export const trendRows = [
+  {
+    id: 't-1',
+    product: 'Pallet wrap',
+    weekly: [12, 15, 9, 18, 22, 20],
+    profit: [4, -2, 6, 8, -5, 3],
+  },
+  {
+    id: 't-2',
+    product: 'Corner boards',
+    weekly: [30, 28, 25, 27, 21, 19],
+    profit: [2, 3, -1, -4, 5, 6],
+  },
+  { id: 't-3', product: 'Strapping', weekly: [5, 9, 14, 11, 16, 24], profit: [-3, -1, 2, 4, 7, 9] },
+];
+
+export const trendColumns: AeGridColumn[] = [
+  { id: 'product', header: 'Product', width: 150 },
+  {
+    id: 'weekly',
+    header: 'Weekly sales',
+    width: 220,
+    cell: { kind: 'sparkline', points: ['min', 'max'], axis: true },
+  },
+  { id: 'profit', header: 'Profit', width: 200, cell: { kind: 'sparkline', variant: 'column' } },
+];
+
+// ── Merged cells and PDF ─────────────────────────────────────────────────────
+
+type PriceRow = {
+  id: string;
+  kind: string;
+  region: string;
+  country: string;
+  product: string;
+  qty: number | null;
+  price: number | null;
+};
+
+const PRICES: [region: string, country: string, product: string, qty: number, price: number][] = [
+  ['Nordic', 'Norway', 'Pallet wrap', 40, 12.5],
+  ['Nordic', 'Norway', 'Corner boards', 150, 3.2],
+  ['Nordic', 'Norway', 'Strapping', 6, 48],
+  ['Nordic', 'Sweden', 'Pallet wrap', 25, 12.9],
+  ['Nordic', 'Sweden', 'Stretch hood', 4, 95],
+  ['Central', 'Germany', 'Pallet wrap', 80, 11.8],
+  ['Central', 'Germany', 'Edge protectors', 320, 1.75],
+  ['Central', 'Austria', 'Strapping', 10, 49.5],
+  ['Central', 'Austria', 'Desiccant bags', 900, 0.6],
+];
+
+/** A price list: a heading row in front of each region, then its items. */
+export const createPriceRows = (): PriceRow[] => {
+  const rows: PriceRow[] = [];
+  let section = '';
+  PRICES.forEach(([region, country, product, qty, price], index) => {
+    if (region !== section) {
+      section = region;
+      rows.push({
+        id: `h-${region}`,
+        kind: 'section',
+        region,
+        country: '',
+        product: `${region}: prices valid from 1 March 2024`,
+        qty: null,
+        price: null,
+      });
+    }
+    rows.push({ id: `p-${index + 1}`, kind: 'item', region, country, product, qty, price });
+  });
+  return rows;
+};
+
+/** Region and Country merge downwards; a heading row's Product cell covers three columns. */
+export const priceColumns: AeGridColumn[] = [
+  { id: 'region', header: 'Region', width: 110, rowSpan: true },
+  { id: 'country', header: 'Country', width: 120, rowSpan: { within: ['region'] } },
+  {
+    id: 'product',
+    header: 'Product',
+    width: 170,
+    colSpan: {
+      rules: [{ when: { kind: 'text', op: 'equals', value: 'section' }, field: 'kind', span: 3 }],
+    },
+  },
+  { id: 'qty', header: 'Qty', type: 'number', width: 80 },
+  { id: 'price', header: 'Price', type: 'number', width: 100, format: usd },
+];
+
+export const priceNotes: AeGridNote[] = [
+  { rowId: 'p-3', columnId: 'price', text: 'Price agreed until June', author: 'Dana' },
+];
+
+// ── Top groups ───────────────────────────────────────────────────────────────
+
+export const allCountries: AeGridGroupItem[] = [{ column: 'country' }, { column: 'city' }];
+
+/** The three countries with the largest totals, largest first. */
+export const topCountries: AeGridGroupItem[] = [
+  { column: 'country', orderBy: 'aggregate', orderColumn: 'total', direction: 'desc', limit: 3 },
+  { column: 'city' },
+];
+
+// ── A server that groups ─────────────────────────────────────────────────────
+
+export const serverGroupColumns: AeGridColumn[] = pageColumns.map((column) => ({
+  ...column,
+  filterable: false,
+  ...(column.id === 'total' ? { aggregate: 'sum' as const } : {}),
+}));
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Answers one request of a grid with `remote.group`: a level of groups with their counts
+ * and sums, or the rows of an innermost group. An endpoint would do this with GROUP BY.
+ */
+export function answerGroupRequest(
+  rows: Order[],
+  request: AeGridRowsRequestEventDetail,
+): AeGridRowsResponse {
+  const fields = (request.group ?? []).map((item) => item.column as keyof Order);
+  const keys = request.groupKeys ?? [];
+  const members = rows.filter((row) => keys.every((key, index) => row[fields[index]] === key));
+  if (keys.length >= fields.length) {
+    return { rows: members.slice(request.startRow, request.endRow), rowCount: members.length };
+  }
+  const summed = (request.aggregates ?? []).filter((item) => item.aggregate === 'sum');
+  const sums = (of: Order[]) =>
+    Object.fromEntries(
+      summed.map(({ column }) => [
+        column,
+        round(of.reduce((sum, row) => sum + Number(row[column as keyof Order]), 0)),
+      ]),
+    );
+  const buckets = new Map<string, Order[]>();
+  for (const row of members) {
+    const key = String(row[fields[keys.length]]);
+    buckets.set(key, [...(buckets.get(key) ?? []), row]);
+  }
+  const inner = fields[keys.length + 1];
+  const groups = [...buckets]
+    .toSorted(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([key, of]) => ({
+      key,
+      count: of.length,
+      childCount: inner ? new Set(of.map((row) => row[inner])).size : of.length,
+      aggregates: sums(of),
+    }));
+  return {
+    groups: groups.slice(request.startRow, request.endRow),
+    rowCount: groups.length,
+    ...(keys.length === 0 && request.grandTotal
+      ? { total: { count: members.length, aggregates: sums(members) } }
+      : {}),
+  };
+}
+
+// ── A registered cell editor ─────────────────────────────────────────────────
+
+export const PRIORITIES = ['Low', 'Normal', 'High'];
+
+/**
+ * A cell editor a page registers in code: three buttons, and a press commits. The column
+ * only names it (`editor: { kind: 'custom', name: 'priority' }`); it runs on a grid whose
+ * `allowCustomEditors` is `true`.
+ */
+export const priorityEditor: AeGridEditorComponent<{ value: unknown; buttons: HTMLElement[] }> = {
+  create(context) {
+    const state = { value: context.value, buttons: [] as HTMLElement[] };
+    for (const name of PRIORITIES) {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = name;
+      choice.setAttribute('aria-pressed', String(name === context.value));
+      choice.style.cssText = 'font: inherit; padding: 0 8px; margin-inline-end: 4px;';
+      choice.addEventListener('click', () => {
+        state.value = name;
+        context.commit();
+      });
+      state.buttons.push(choice);
+      context.element.append(choice);
+    }
+    return state;
+  },
+  value: (_context, state) => state.value,
+  focus(_context, state) {
+    (state.buttons.find((item) => item.textContent === state.value) ?? state.buttons[0]).focus();
+  },
+};
+
+export const createPriorityOrders = () =>
+  createOrders(12, 19).map((order, index) => ({ ...order, priority: PRIORITIES[index % 3] }));
+
+export const priorityColumns: AeGridColumn[] = [
+  ...pageColumns.filter((column) => ['id', 'customer', 'status'].includes(column.id ?? '')),
+  {
+    id: 'priority',
+    header: 'Priority',
+    width: 240,
+    editable: true,
+    // The rules are the grid's, with or without the component.
+    editor: { kind: 'custom', name: 'priority', required: true, pattern: '^(Low|Normal|High)$' },
+  },
+];

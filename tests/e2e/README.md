@@ -160,6 +160,9 @@ npx playwright show-trace test-results/path/to/trace.zip
 - Grid (single tab stop and arrow keys, header sort, filter row, cell editing with validation and undo, group toggle, CSV download, light/dark tokens)
 - Grid features (pivot totals, a detail row with a nested grid, server-side blocks while scrolling, column group collapse, moving a row by keyboard and by its handle, right to left, cut to the clipboard)
 - Grid tools (the cell menu by right click, find with Ctrl+F, a note by hover and Shift+F2, a series by dragging the fill handle, batch edits held and saved, a searchable dropdown and the calendar, button and link cells, a calculated column after an edit, a typed advanced filter, a pivot built in the side bar)
+- Grid more (the pager by pointer, Alt+PageDown and its page field, a chart's legend, tools and arrow keys, a chart from a right click on selected cells, sparkline points by pointer and keyboard, merged cells, a PDF download, a double click on the fill handle, a condition and a value list in one filter panel, a group limit, a row dragged from one grid to another, the Columns panel's pivot switch)
+- Grid server (a group, a tree row and a detail opened against a stand-in server in the page, a pivot sorted by the server, pages asked for one at a time)
+- Grid components (a registered cell editor, filter panel, header, tool panel, menu item and empty overlay, each also with its switch off)
 
 ### 🔄 Priority for Additional Coverage
 Add more tests as bugs are discovered or for critical user flows.

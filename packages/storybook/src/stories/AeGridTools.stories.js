@@ -50,7 +50,7 @@ export default {
     docs: {
       description: {
         component: `
-The tools of \`<ae-grid>\` (package \`@aetherui-kit/grid\`) for working in a grid, one per story. Each is set as plain data: menu items, notes, formulas, editors and cell displays are JSON, and nothing in them is run as code. The basics are under **Components / Grid**, and pivot, server-side rows, master/detail and more under **Components / Grid Features**.
+The tools of \`<ae-grid>\` (package \`@aetherui-kit/grid\`) for working in a grid, one per story. Each is set as plain data: menu items, notes, formulas, editors and cell displays are JSON, and nothing in them is run as code. The basics are under **Components / Grid**, and pivot, server-side rows, master/detail and more under **Components / Grid Features**. Pages, charts, merged cells and PDF export are under **Components / Grid More**.
 
 - **On a cell:** the cell context menu, find, cell notes.
 - **Editing:** the fill handle with Ctrl+D and Ctrl+R, batch editing (changes held until they are saved), richer editors (searchable dropdown, dependent and multiple choices, spinner, calendar, date and time, checkbox).
