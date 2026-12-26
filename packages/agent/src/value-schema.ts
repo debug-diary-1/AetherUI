@@ -1,4 +1,4 @@
-import { LIMITS, UNSAFE_KEYS } from './limits.js';
+import { hasAtLeast, hasAtMost, LIMITS, UNSAFE_KEYS } from './limits.js';
 import { isSafePattern } from './pattern-screen.js';
 import type { AgentUiSchemaType, AgentUiValidationIssue, AgentUiValueSchema } from './types.js';
 
@@ -49,6 +49,13 @@ interface Run {
   /** The budget that ran out; nothing inside it is visited any more. */
   spent: ValueBudget | undefined;
   names: NameRegistry | undefined;
+  /** The values a whole document may still hold; checking stops when it runs out. */
+  total: ValueCount | undefined;
+}
+
+/** A count of strings, numbers, booleans and nulls shared by every property of a document. */
+export interface ValueCount {
+  remaining: number;
 }
 
 /** JSON kinds only: functions, symbols, class instances, DOM nodes and non-finite numbers are `other`. */
@@ -87,7 +94,11 @@ function report(
 }
 
 function stopped(run: Run): boolean {
-  return run.spent !== undefined || run.issues.length >= run.issueLimit;
+  return (
+    run.spent !== undefined ||
+    run.issues.length >= run.issueLimit ||
+    (run.total !== undefined && run.total.remaining < 0)
+  );
 }
 
 const COUNTED_NAMES = {
@@ -208,14 +219,14 @@ function intlAccepts(kind: keyof typeof intlProbes, value: string): boolean {
 }
 
 function checkString(value: string, schema: AgentUiValueSchema, path: string, run: Run): void {
-  if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+  if (schema.maxLength !== undefined && !hasAtMost(value, schema.maxLength)) {
     report(
       run,
       path,
       'limit-exceeded',
       `Text must be at most ${schema.maxLength} characters long.`,
     );
-  } else if (schema.minLength !== undefined && value.length < schema.minLength) {
+  } else if (schema.minLength !== undefined && !hasAtLeast(value, schema.minLength)) {
     report(
       run,
       path,
@@ -349,7 +360,7 @@ function checkObject(
       copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
       report(run, keyPath, 'unknown-property', `Unknown key "${key.slice(0, MAX_KEY_IN_PATH)}".`);
-    } else if (maxKeyLength !== undefined && key.length > maxKeyLength) {
+    } else if (maxKeyLength !== undefined && !hasAtMost(key, maxKeyLength)) {
       report(run, keyPath, 'limit-exceeded', `Keys must be at most ${maxKeyLength} characters.`);
     } else if (additional !== true) {
       if (keyRef !== undefined && !isGenerated(key, generated))
@@ -420,6 +431,8 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
     copy = own ? checkObject(own, schema, path, run) : INVALID;
   } else {
     count(run, 'values');
+    // The caller reports a document that holds more values than it may.
+    if (run.total) run.total.remaining -= 1;
     if (kind === 'string') checkString(value as string, schema, path, run);
     else if (kind === 'number') checkNumber(value as number, schema, path, run);
   }
@@ -440,6 +453,9 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
  * the work is bounded by the limits the schema declares. Every property is read once, into the
  * copy, so a value that passes is JSON data all the way down and the copy is what was checked.
  * The copy is meaningful only when no issue was added.
+ *
+ * `total` counts the strings, numbers, booleans and nulls of a whole document. When it runs
+ * out (`remaining` below zero) checking stops without an issue: the caller reports it.
  */
 export function checkValueAgainstSchema(
   value: unknown,
@@ -448,6 +464,7 @@ export function checkValueAgainstSchema(
   issues: AgentUiValidationIssue[],
   names?: NameRegistry,
   issueLimit = Infinity,
+  total?: ValueCount,
 ): unknown {
   return check(value, schema, path, {
     issues,
@@ -455,6 +472,7 @@ export function checkValueAgainstSchema(
     budgets: [],
     spent: undefined,
     names,
+    total,
   });
 }
 

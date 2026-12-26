@@ -33,13 +33,15 @@ renderAgentUi(document.querySelector('#surface')!, {
 
 Agent documents are JSON data. The renderer rejects unknown interface fields and never evaluates handlers, scripts, or HTML. Use `agent-ui.schema.json` for structured model output and keep the runtime validator at the rendering seam.
 
-The default `maxNodes` is 100 and counts the root, nested components, and every text child (including empty strings). The returned `nodeCount` uses the same definition; it excludes component shadow DOM. Validation stops visiting siblings once the budget is exceeded, and rendering leaves existing content intact on failure. `maxDepth` limits component nesting to 12 by default, and `maxPropertyDepth` limits JSON property nesting to 32. Hosts should also bound incoming JSON size before parsing it.
+The default `maxNodes` is 100 and counts the root, nested components, and every text child (including empty strings). The returned `nodeCount` uses the same definition; it excludes component shadow DOM. Validation stops visiting siblings once the budget is exceeded, and rendering leaves existing content intact on failure. `maxDepth` limits component nesting to 12 by default, and `maxPropertyDepth` limits JSON property nesting to 32. `maxValues` limits the strings, numbers, booleans and nulls that all property values of a document hold together to 250,000 by default: the cells of every grid, the entries of every option list. Each grid may inline 100,000 cells, so without this limit a document of many grids, each within its own limits, could keep a page busy for seconds; with it a document is refused (`limit-exceeded` at the property that goes over) before anything is drawn. A host that renders larger trusted documents raises it: `validateAgentUi(document, { maxValues: 1_000_000 })`. Hosts should also bound incoming JSON size before parsing it.
 
-A limit in the policy is a whole number of at least 1. Anything else (`NaN`, `Infinity`, zero, a negative number, a fraction, text) is ignored and the default applies, and a value above the ceiling is lowered to it: 10,000 nodes, 64 levels of components, 64 levels inside a property. Validation therefore cannot be switched off or made to overflow the stack by the policy.
+A limit in the policy is a whole number of at least 1. Anything else (`NaN`, `Infinity`, zero, a negative number, a fraction, text) is ignored and the default applies, and a value above the ceiling is lowered to it: 10,000 nodes, 64 levels of components, 64 levels inside a property, 5,000,000 values. Validation therefore cannot be switched off or made to overflow the stack by the policy.
 
 ## Limits on every document
 
 These apply to every component, whatever the policy. Exceeding one gives `limit-exceeded` at the path of the value, and nothing is rendered.
+
+Lengths are counted in characters the way JSON Schema counts `maxLength`: in Unicode code points. A character outside the basic plane, such as most emoji, is one character although a JavaScript string holds it as two UTF-16 units, so 200 emoji fit where 200 characters do. The schema file and the validator count the same way, for every limit on this page.
 
 | What | Limit |
 | --- | --- |
@@ -48,10 +50,28 @@ These apply to every component, whatever the policy. Exceeding one gives `limit-
 | All of that text in one document, keys included | 200,000 characters |
 | Keys of one object (a node, `props`, `actions`, an object inside a property) | 1,000 |
 | Items of one list inside a property that has no schema | 10,000 |
-| Strings, numbers, booleans and nulls inside a property that has no schema | 10,000 |
+| Values inside one property that has no schema: every list item and object field, and what those hold in turn (the property's own value is not counted, so a list of 10,000 strings fits) | 100,000 |
+| Strings, numbers, booleans and nulls in all property values of a document together | 250,000 unless the policy sets `maxValues` |
 | Issues reported for one document | 100; validation stops there |
 
-A property that has a schema (the columns, data and view of a grid) is checked against the limits of its schema instead, listed under [Data grids](#data-grids); its text does not count towards the 200,000 characters.
+A property that has a schema (the columns, data and view of a grid, the entries of an option list) is checked against the limits of its schema instead, listed under [Data grids](#data-grids) and [Option lists and patterns](#option-lists-and-patterns); its text does not count towards the 200,000 characters. Its values do count towards the 250,000 of the document.
+
+A list that the catalog types as `string[]` (the open items of an accordion, the values of a multiple select) holds text only: a number, null, a list or an object as an item is `invalid-property`.
+
+## Option lists and patterns
+
+The lists of entries that core components take have schemas, declared in `packages/core/agent-contract.mjs`. An entry is checked field by field, because the components write these fields into the page: text where they show text, never a number, null, a list or an object (`invalid-property`).
+
+| Property | An entry is | Limits |
+| --- | --- | --- |
+| `ae-select` `options` | `{ value, label, disabled?, selected? }` | 10,000 entries |
+| `ae-combo` `items` | a string, or `{ id, label, disabled? }` | 10,000 entries |
+| `ae-autocomplete` `options` | a string, or `{ id, text, group?, disabled?, data? }`; `id` is text or a number, `data` holds strings, numbers, booleans or nulls by key | 10,000 entries |
+| `ae-treeview` `data` | `{ id, label, children?, disabled?, icon? }`; `icon` is text | 10,000 nodes in all, 16 levels |
+
+A label, `text` or `group` has at most 2,000 characters; an `id`, a `value`, an `icon` and the name of a field at most 200. An entry may carry other fields, up to 1,000 keys in all. The components do not read them, and each holds text of at most 2,000 characters, a number, a boolean or null, never a list or an object.
+
+`ae-input` `pattern` is a regular expression that the browser checks the text against as soon as the input is drawn. A document's pattern goes through the [pattern screen](#editing) (`unsafe-pattern`) and has at most 256 characters, and next to a `pattern` the document's own `value` has at most 1,000 characters (`limit-exceeded`), because the screen bounds the work for short text. What a person types later is theirs.
 
 Component names, event names and property names come from the catalog, so they need no limit of their own: an unknown name is rejected, and issue paths and messages quote at most 40 characters of it.
 
@@ -168,7 +188,7 @@ Unknown keys are rejected at every level (`unknown-property`), so a column or an
 
 Column ids are checked across properties once every property is well-formed. Two columns with the same id give `duplicate-id`. A column id that starts with `ae-grid:` or `pivot:` gives `reserved-id`: the grid uses such ids for columns of its own (`ae-grid:select` is the checkbox column) and would drop a column that took one. The grid's own columns are `ae-grid:select`, `ae-grid:detail`, `ae-grid:rownum` and `ae-grid:rowdrag`. When the document has `columns`, a column id in `sort`, `filters`, `group`, `ranges`, `aggregates`, `pivot`, `columnGroups` or `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`, `aggregates`, `pivot`) that no column declares gives `unknown-reference`. There is one exception: the columns a pivot generates (`pivot:rows`, `pivot:["Norway",2024]:amount:sum`, `pivot:total:amount:sum`) depend on the data, so `sort`, `ranges` and the view's `columnOrder`, `columnWidths`, `pinned` and `hidden` may name an id that starts with `pivot:` without declaring it; the grid ignores one that names no column. Such an id is still text of at most 200 characters, so a generated column whose keys make its id longer cannot be named in a document. Column group ids are a kind of their own: unique among the groups (`duplicate-id`), and `view.collapsedColumnGroups` must name one (`unknown-reference`). A document without `columns`, for a grid whose columns the host assigns, is not checked this way. Field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`, `tree.pathField`, `detail.fields`) are not column ids and are not compared with them.
 
-### `view` or separate properties, not both
+### `view` and separate properties
 
 `view` replaces the whole view: sort, filters, quick filter, column order, widths, pins, hidden columns, groups, expansion, grand total, pivot, chosen aggregates, open details, rows pinned by id, collapsed column groups, and selection and ranges when it carries them. A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is assigned after it and changes that one aspect, whatever the order of the keys: `{ view: { columnWidths }, sort }` is a sorted grid with those widths. Only the same thing set in both places is rejected, with `conflicting-properties` at the separate property: `view.sort` with `sort`, `view.filters` with `filters`, and likewise `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates` and `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. The keys decide, not their values: `view: { sort: [] }` with `sort` is a conflict, `view: {}` with `sort` is not. The note in the catalog entry, the schema file and the validator say the same.
 
@@ -263,7 +283,27 @@ A property in the catalog can carry a `schema` (exported types: `AgentUiValueSch
 
 A component's catalog entry can also carry `defaults`: property values the renderer assigns when a document is silent, merged under the document's keys for an object value. It can carry `conflicts`: pairs of properties a document must not set together (`conflicting-properties`), each with an optional `reason` for the message; `assignLast`: properties the renderer assigns after all others; and `hostOnly`: properties of the element that only the host application may set, each with the reason the `unknown-property` issue gives. A property can carry `idRole` (`id` or `idrefs`) so the renderer knows to prefix it.
 
-In `agent-ui.schema.json` every component has a closed `props` and a closed `actions` schema: a standard JSON Schema validator on its own rejects an unknown property, an unknown event, an event that cannot be an action, a reserved id, a conflicting pair, and text over the limits above. `pnpm test:agent-evals` compares the schema file with `validateAgentUi` on a few thousand generated documents. What the schema file cannot express, and only the validator enforces, is listed in the schema's description: unique ids, the text budget of a document, safe URL protocols, the `x-` extensions other than reserved prefixes, and the policy limits.
+In `agent-ui.schema.json` every component has a closed `props` and a closed `actions` schema: a standard JSON Schema validator on its own rejects an unknown property, an unknown event, an event that cannot be an action, a reserved id, a conflicting pair, a prototype key, a field name that reaches a prototype, numeric text that is not a number, and text or lists over their limits. Where an `x-` keyword can be said in standard JSON Schema it is said a second time (`x-reservedPrefixes` and `x-keyPath` as a `not`/`pattern`, `x-numeric` as a `pattern`).
+
+### Rules only the validator checks
+
+The schema file never refuses a document that `validateAgentUi` accepts. The other way round, the validator refuses a schema-valid document only for one of these reasons, which standard JSON Schema cannot express. The schema file lists them under `x-validatorOnly`:
+
+| Rule | What the validator checks |
+| --- | --- |
+| `unique-ids` | An element id (a node `id` or an id property) is used once in a document, and so is every id a property declares with "x-defines", such as a grid column id. |
+| `references` | Text marked "x-ref" (and a key under a `propertyNames` with "x-ref") names an id that the same node declares with "x-defines" of that kind, unless it starts with one of the "x-generatedPrefixes". Checked only when the node declares ids of that kind. |
+| `safe-patterns` | Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookarounds or named groups, and a bounded number of ways to match. |
+| `intl` | Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts. |
+| `value-budgets` | "x-maxValues", "x-maxObjects" and "x-maxListItems" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together. |
+| `document-values` | All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option). |
+| `untyped-values` | A property that has only a catalog type and no schema holds at most 100,000 values in all (list items, object fields and what those hold), nested at most 32 levels (the `maxPropertyDepth` policy option). |
+| `document-text` | The text children of a document and the strings of properties that have only a catalog type hold at most 200,000 characters in all. |
+| `document-size` | A document has at most 100 nodes and 12 levels of components (the `maxNodes` and `maxDepth` policy options). |
+| `safe-urls` | A URL property (`href`, `src`, `action`, `formAction`) is a relative URL or uses an allowed protocol: https, http, mailto or tel by default (the `allowedUrlProtocols` policy option). |
+| `allowed-components` | With the `allowedComponents` policy option, only the listed components are accepted. |
+
+`pnpm test:agent-evals` holds the two to this: it generates tens of thousands of documents from the schema file (valid values, then one place changed at a time: text at and over its length in ASCII and in characters outside the basic plane, lists at and over their size, numbers at and beyond their range, wrong kinds of value, unknown and prototype keys, missing keys) and fails when the schema refuses what the validator accepts, or when the validator refuses a schema-valid document with an issue that is not one of these rules.
 
 Schemas are generated, not written here. A package declares them in an agent contract module next to its component (`packages/grid/agent-contract.mjs`), and `scripts/generate-agent-artifacts.mjs` refuses a contract that leaves a string, list or object unbounded.
 

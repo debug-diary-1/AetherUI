@@ -253,6 +253,24 @@ export function checkAgentContract(contract, file) {
     if (!valid)
       fail('hostOnly must map properties that have no schema in the contract to a reason');
   }
+  if (contract.textLimits !== undefined) {
+    const valid =
+      Array.isArray(contract.textLimits) &&
+      contract.textLimits.every(
+        (entry) =>
+          isObject(entry) &&
+          typeof entry.property === 'string' &&
+          typeof entry.when === 'string' &&
+          entry.property !== entry.when &&
+          Object.hasOwn(contract.properties ?? {}, entry.when) &&
+          Number.isInteger(entry.maxLength) &&
+          entry.maxLength >= 0,
+      );
+    if (!valid)
+      fail(
+        'textLimits must be a list of { property, when, maxLength } where "when" has a schema in the contract',
+      );
+  }
   for (const key of ['notes', 'nonActionEvents']) {
     const value = contract[key] ?? [];
     if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string'))

@@ -2211,19 +2211,23 @@
   },
   {
     "id": "reject-long-key-in-json-property",
-    "prompt": "Give a tree item a field whose name is 201 characters long.",
+    "prompt": "Give an autocomplete option's data a field whose name is 201 characters long.",
     "document": {
       "version": "1",
       "root": {
-        "component": "ae-treeview",
+        "component": "ae-autocomplete",
         "props": {
-          "label": "Files",
-          "data": [
+          "ariaLabel": "Files",
+          "options": [
             {
-              "$keys": {
-                "count": 1,
-                "prefix": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
-                "value": 1
+              "id": "a",
+              "text": "A",
+              "data": {
+                "$keys": {
+                  "count": 1,
+                  "prefix": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+                  "value": 1
+                }
               }
             }
           ]
@@ -2238,19 +2242,23 @@
   },
   {
     "id": "json-property-key-at-limit",
-    "prompt": "Give a tree item a field whose name is 200 characters long.",
+    "prompt": "Give an autocomplete option's data a field whose name is 200 characters long.",
     "document": {
       "version": "1",
       "root": {
-        "component": "ae-treeview",
+        "component": "ae-autocomplete",
         "props": {
-          "label": "Files",
-          "data": [
+          "ariaLabel": "Files",
+          "options": [
             {
-              "$keys": {
-                "count": 1,
-                "prefix": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
-                "value": 1
+              "id": "a",
+              "text": "A",
+              "data": {
+                "$keys": {
+                  "count": 1,
+                  "prefix": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+                  "value": 1
+                }
               }
             }
           ]
@@ -2259,7 +2267,7 @@
     },
     "expected": {
       "valid": true,
-      "components": ["ae-treeview"],
+      "components": ["ae-autocomplete"],
       "accessible": true
     }
   },
@@ -2343,19 +2351,23 @@
   },
   {
     "id": "object-with-1000-keys",
-    "prompt": "Give a tree item 1,000 extra fields.",
+    "prompt": "Give an autocomplete option's data 1,000 fields.",
     "document": {
       "version": "1",
       "root": {
-        "component": "ae-treeview",
+        "component": "ae-autocomplete",
         "props": {
-          "label": "Files",
-          "data": [
+          "ariaLabel": "Files",
+          "options": [
             {
-              "$keys": {
-                "count": 1000,
-                "prefix": "k",
-                "value": 1
+              "id": "a",
+              "text": "A",
+              "data": {
+                "$keys": {
+                  "count": 1000,
+                  "prefix": "k",
+                  "value": 1
+                }
               }
             }
           ]
@@ -2364,7 +2376,7 @@
     },
     "expected": {
       "valid": true,
-      "components": ["ae-treeview"],
+      "components": ["ae-autocomplete"],
       "accessible": true
     }
   },
@@ -2394,19 +2406,23 @@
   },
   {
     "id": "reject-data-object-with-1001-keys",
-    "prompt": "Give a tree item 1,001 fields.",
+    "prompt": "Give an autocomplete option's data 1,001 fields.",
     "document": {
       "version": "1",
       "root": {
-        "component": "ae-treeview",
+        "component": "ae-autocomplete",
         "props": {
-          "label": "Files",
-          "data": [
+          "ariaLabel": "Files",
+          "options": [
             {
-              "$keys": {
-                "count": 1001,
-                "prefix": "k",
-                "value": 1
+              "id": "a",
+              "text": "A",
+              "data": {
+                "$keys": {
+                  "count": 1001,
+                  "prefix": "k",
+                  "value": 1
+                }
               }
             }
           ]
@@ -2416,7 +2432,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["limit-exceeded"],
-      "issuePaths": ["$.root.props.data[0]"],
+      "issuePaths": ["$.root.props.options[0].data"],
       "issueCount": 1
     }
   },

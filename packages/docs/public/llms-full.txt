@@ -17,10 +17,26 @@
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
-- In a model-generated document, an `id`, a `slot`, an action identifier and a key inside a JSON property have at most 200 characters; a text child or text property at most 20,000 characters; all node text together at most 200,000 characters; an object at most 1,000 keys. Properties with a schema of their own (the data of `<ae-grid>`) have their own limits.
+- In a model-generated document, an `id`, a `slot`, an action identifier and a key inside a JSON property have at most 200 characters; a text child or text property at most 20,000 characters; all node text together at most 200,000 characters; an object at most 1,000 keys. Lengths count characters as JSON Schema does (Unicode code points: an emoji is one character). Properties with a schema of their own (the data of `<ae-grid>`, option lists) have their own limits, and all property values of a document together hold at most 250,000 strings, numbers, booleans and nulls unless the host raises `maxValues`.
 - An `id` starts with a letter, continues with letters, digits, `_` or `-`, and is unique within the document. The renderer puts a prefix in front of it in the page, and rewrites id references between elements of the document to match.
 - Set only the properties and events the catalog lists for a component; anything else is rejected, by the validator and by the JSON schema alone.
 - `<ae-grid>` comes from @aetherui-kit/grid; register it with `import '@aetherui-kit/grid/define'`. In model-generated documents it takes at most 200 columns, 5,000 inline rows and 100,000 cell values; llms-full.txt lists every limit.
+
+# Rules only the validator checks
+
+A document that agent-ui.schema.json accepts is refused by `validateAgentUi` and the MCP server only for one of these reasons; the schema file lists them under `x-validatorOnly`.
+
+- `unique-ids`: An element id (a node `id` or an id property) is used once in a document, and so is every id a property declares with "x-defines", such as a grid column id.
+- `references`: Text marked "x-ref" (and a key under a `propertyNames` with "x-ref") names an id that the same node declares with "x-defines" of that kind, unless it starts with one of the "x-generatedPrefixes". Checked only when the node declares ids of that kind.
+- `safe-patterns`: Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookarounds or named groups, and a bounded number of ways to match.
+- `intl`: Text marked "x-intl" is a language tag, currency code or time zone that `Intl` accepts.
+- `value-budgets`: "x-maxValues", "x-maxObjects" and "x-maxListItems" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together.
+- `document-values`: All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option).
+- `untyped-values`: A property that has only a catalog type and no schema holds at most 100,000 values in all (list items, object fields and what those hold), nested at most 32 levels (the `maxPropertyDepth` policy option).
+- `document-text`: The text children of a document and the strings of properties that have only a catalog type hold at most 200,000 characters in all.
+- `document-size`: A document has at most 100 nodes and 12 levels of components (the `maxNodes` and `maxDepth` policy options).
+- `safe-urls`: A URL property (`href`, `src`, `action`, `formAction`) is a relative URL or uses an allowed protocol: https, http, mailto or tel by default (the `allowedUrlProtocols` policy option).
+- `allowed-components`: With the `allowedComponents` policy option, only the listed components are accepted.
 
 # Complete component catalog
 
@@ -132,6 +148,9 @@ CSS parts:
 - `group`: Group heading for categorized options
 - `input`: The text input element
 - `option`: Each option in the dropdown
+
+In agent documents (`@aetherui-kit/agent`):
+- `options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
 
 ## `<ae-badge>`
 
@@ -298,6 +317,9 @@ CSS parts:
 - `listbox`: Scroll container
 - `option`: Each list option
 - `overlay`: Positioned wrapper for the popup
+
+In agent documents (`@aetherui-kit/agent`):
+- `items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
 
 ## `<ae-drawer>`
 
@@ -768,6 +790,9 @@ CSS parts:
 - `prefix`: The prefix slot container
 - `suffix`: The suffix slot container
 
+In agent documents (`@aetherui-kit/agent`):
+- `pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookarounds or named groups, and a bounded number of ways to match. With a `pattern`, a `value` in the document is at most 1,000 characters (`limit-exceeded`).
+
 ## `<ae-menu>`
 
 A menu container component for grouping menu items.
@@ -1083,6 +1108,9 @@ CSS parts:
 - `select`: The native select element
 - `select-wrapper`: The wrapper around the select
 
+In agent documents (`@aetherui-kit/agent`):
+- `options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
+
 ## `<ae-spinner>`
 
 A loading spinner component for indicating loading or processing states.
@@ -1379,3 +1407,7 @@ CSS parts:
 - `loading`: Loading state container
 - `node`: Focusable row for each item
 - `spinner`: Loading spinner
+
+In agent documents (`@aetherui-kit/agent`):
+- `data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
+- A tree has at most 10,000 nodes in all and 16 levels.

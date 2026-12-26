@@ -4,7 +4,53 @@ export const agentUiSchema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://debug-diary-1.github.io/AetherUI/docs/agent-ui.schema.json",
   "title": "AetherUI Agent Document",
-  "description": "A constrained, validated document for rendering AetherUI custom elements. Keywords beyond standard JSON Schema, enforced by validateAgentUi and the MCP server and read as annotations by other validators: \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value, \"x-maxObjects\" the number of objects inside it and \"x-maxListItems\" the items of all lists in it together; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; \"x-numeric\" marks text that must be a decimal number; \"x-safePattern\" marks a regular expression that must compile in unicode mode and be free of backreferences, lookarounds and nested repetition; \"x-defines\" declares an id and \"x-ref\" must name a declared id of the same kind, except an id that starts with one of its \"x-generatedPrefixes\", which the component generates itself; \"x-reservedPrefixes\" lists prefixes an id must not start with; \"x-intl\" marks a language tag, currency code or time zone that Intl must accept. Not expressible here and enforced by the validator only: ids are unique within a document, the text of a document is at most 200,000 characters in all, URL properties allow only safe protocols, and the policy limits on depth and node count.",
+  "description": "A constrained, validated document for rendering AetherUI custom elements. Lengths are counted in characters as JSON Schema counts them (Unicode code points). Keywords that start with \"x-\" are read as annotations by a standard validator; where standard JSON Schema can say the same, it is said as well (\"x-reservedPrefixes\" and \"x-keyPath\" as a \"not\"/\"pattern\", \"x-numeric\" as a \"pattern\"). A document this file accepts is refused by validateAgentUi and the MCP server only for a reason listed under \"x-validatorOnly\"; a document this file refuses is never accepted by them.",
+  "x-validatorOnly": [
+    {
+      "id": "unique-ids",
+      "rule": "An element id (a node `id` or an id property) is used once in a document, and so is every id a property declares with \"x-defines\", such as a grid column id."
+    },
+    {
+      "id": "references",
+      "rule": "Text marked \"x-ref\" (and a key under a `propertyNames` with \"x-ref\") names an id that the same node declares with \"x-defines\" of that kind, unless it starts with one of the \"x-generatedPrefixes\". Checked only when the node declares ids of that kind."
+    },
+    {
+      "id": "safe-patterns",
+      "rule": "Text marked \"x-safePattern\" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookarounds or named groups, and a bounded number of ways to match."
+    },
+    {
+      "id": "intl",
+      "rule": "Text marked \"x-intl\" is a language tag, currency code or time zone that `Intl` accepts."
+    },
+    {
+      "id": "value-budgets",
+      "rule": "\"x-maxValues\", \"x-maxObjects\" and \"x-maxListItems\" cap what one property value holds in all: strings, numbers, booleans and nulls; objects; and the items of all its lists together."
+    },
+    {
+      "id": "document-values",
+      "rule": "All property values of a document together hold at most 250,000 strings, numbers, booleans and nulls (the `maxValues` policy option)."
+    },
+    {
+      "id": "untyped-values",
+      "rule": "A property that has only a catalog type and no schema holds at most 100,000 values in all (list items, object fields and what those hold), nested at most 32 levels (the `maxPropertyDepth` policy option)."
+    },
+    {
+      "id": "document-text",
+      "rule": "The text children of a document and the strings of properties that have only a catalog type hold at most 200,000 characters in all."
+    },
+    {
+      "id": "document-size",
+      "rule": "A document has at most 100 nodes and 12 levels of components (the `maxNodes` and `maxDepth` policy options)."
+    },
+    {
+      "id": "safe-urls",
+      "rule": "A URL property (`href`, `src`, `action`, `formAction`) is a relative URL or uses an allowed protocol: https, http, mailto or tel by default (the `allowedUrlProtocols` policy option)."
+    },
+    {
+      "id": "allowed-components",
+      "rule": "With the `allowedComponents` policy option, only the listed components are accepted."
+    }
+  ],
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -798,6 +844,19 @@ export const agentUiSchema = {
               "actions": {
                 "$ref": "#/$defs/ae-tab.actions"
               }
+            },
+            "not": {
+              "required": [
+                "id",
+                "props"
+              ],
+              "properties": {
+                "props": {
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
             }
           }
         },
@@ -819,6 +878,19 @@ export const agentUiSchema = {
               },
               "actions": {
                 "$ref": "#/$defs/ae-tab-panel.actions"
+              }
+            },
+            "not": {
+              "required": [
+                "id",
+                "props"
+              ],
+              "properties": {
+                "props": {
+                  "required": [
+                    "id"
+                  ]
+                }
               }
             }
           }
@@ -966,14 +1038,16 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "string",
+            "maxLength": 20000
           }
         },
         "expanded": {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "string",
+            "maxLength": 20000
           }
         },
         "multiselectable": {
@@ -983,7 +1057,8 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "string",
+            "maxLength": 20000
           }
         }
       }
@@ -1101,7 +1176,78 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": [
+              "string",
+              "object"
+            ],
+            "required": [
+              "id",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "data": {
+                "type": "object",
+                "maxProperties": 1000,
+                "propertyNames": {
+                  "maxLength": 200,
+                  "not": {
+                    "enum": [
+                      "__proto__",
+                      "constructor",
+                      "prototype"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 2000
+                }
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200,
+              "not": {
+                "enum": [
+                  "__proto__",
+                  "constructor",
+                  "prototype"
+                ]
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            },
+            "maxLength": 2000
           }
         },
         "placeholder": {
@@ -1374,7 +1520,48 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": [
+              "string",
+              "object"
+            ],
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200,
+              "not": {
+                "enum": [
+                  "__proto__",
+                  "constructor",
+                  "prototype"
+                ]
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            },
+            "maxLength": 2000
           }
         },
         "placeholder": {
@@ -1554,7 +1741,14 @@ export const agentUiSchema = {
           "maxProperties": 200,
           "propertyNames": {
             "maxLength": 200,
-            "x-ref": "column"
+            "x-ref": "column",
+            "not": {
+              "enum": [
+                "__proto__",
+                "constructor",
+                "prototype"
+              ]
+            }
           },
           "additionalProperties": {
             "enum": [
@@ -1857,14 +2051,27 @@ export const agentUiSchema = {
                   "pivot:"
                 ],
                 "not": {
-                  "pattern": "^(?:ae-grid:|pivot:)"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:ae-grid:|pivot:)"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                    }
+                  ]
                 }
               },
               "field": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-keyPath": true
+                "x-keyPath": true,
+                "not": {
+                  "type": "string",
+                  "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                }
               },
               "header": {
                 "type": "string",
@@ -2185,7 +2392,11 @@ export const agentUiSchema = {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "x-keyPath": true
+                "x-keyPath": true,
+                "not": {
+                  "type": "string",
+                  "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                }
               },
               "conditional": {
                 "type": "array",
@@ -2275,7 +2486,8 @@ export const agentUiSchema = {
                               ],
                               "minLength": 1,
                               "maxLength": 64,
-                              "x-numeric": true
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                             },
                             "valueTo": {
                               "type": [
@@ -2284,7 +2496,8 @@ export const agentUiSchema = {
                               ],
                               "minLength": 1,
                               "maxLength": 64,
-                              "x-numeric": true
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                             }
                           }
                         },
@@ -2439,7 +2652,8 @@ export const agentUiSchema = {
                                         ],
                                         "minLength": 1,
                                         "maxLength": 64,
-                                        "x-numeric": true
+                                        "x-numeric": true,
+                                        "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                                       },
                                       "valueTo": {
                                         "type": [
@@ -2448,7 +2662,8 @@ export const agentUiSchema = {
                                         ],
                                         "minLength": 1,
                                         "maxLength": 64,
-                                        "x-numeric": true
+                                        "x-numeric": true,
+                                        "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                                       }
                                     }
                                   },
@@ -2581,7 +2796,14 @@ export const agentUiSchema = {
             "type": "object",
             "maxProperties": 200,
             "propertyNames": {
-              "maxLength": 200
+              "maxLength": 200,
+              "not": {
+                "enum": [
+                  "__proto__",
+                  "constructor",
+                  "prototype"
+                ]
+              }
             },
             "additionalProperties": {
               "type": [
@@ -2602,7 +2824,14 @@ export const agentUiSchema = {
               "type": "object",
               "maxProperties": 200,
               "propertyNames": {
-                "maxLength": 200
+                "maxLength": 200,
+                "not": {
+                  "enum": [
+                    "__proto__",
+                    "constructor",
+                    "prototype"
+                  ]
+                }
               },
               "additionalProperties": {
                 "type": "array",
@@ -2660,12 +2889,20 @@ export const agentUiSchema = {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "x-keyPath": true
+                    "x-keyPath": true,
+                    "not": {
+                      "type": "string",
+                      "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+                    }
                   },
                   "label": {
                     "type": "string",
                     "maxLength": 200
                   }
+                },
+                "not": {
+                  "type": "string",
+                  "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
                 }
               }
             },
@@ -2701,7 +2938,14 @@ export const agentUiSchema = {
           "maxProperties": 200,
           "propertyNames": {
             "maxLength": 200,
-            "x-ref": "column"
+            "x-ref": "column",
+            "not": {
+              "enum": [
+                "__proto__",
+                "constructor",
+                "prototype"
+              ]
+            }
           },
           "additionalProperties": {
             "oneOf": [
@@ -2768,7 +3012,8 @@ export const agentUiSchema = {
                     ],
                     "minLength": 1,
                     "maxLength": 64,
-                    "x-numeric": true
+                    "x-numeric": true,
+                    "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                   },
                   "valueTo": {
                     "type": [
@@ -2777,7 +3022,8 @@ export const agentUiSchema = {
                     ],
                     "minLength": 1,
                     "maxLength": 64,
-                    "x-numeric": true
+                    "x-numeric": true,
+                    "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                   }
                 }
               },
@@ -2932,7 +3178,8 @@ export const agentUiSchema = {
                               ],
                               "minLength": 1,
                               "maxLength": 64,
-                              "x-numeric": true
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                             },
                             "valueTo": {
                               "type": [
@@ -2941,7 +3188,8 @@ export const agentUiSchema = {
                               ],
                               "minLength": 1,
                               "maxLength": 64,
-                              "x-numeric": true
+                              "x-numeric": true,
+                              "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                             }
                           }
                         },
@@ -3066,7 +3314,14 @@ export const agentUiSchema = {
                 ],
                 "maxProperties": 200,
                 "propertyNames": {
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "not": {
+                    "enum": [
+                      "__proto__",
+                      "constructor",
+                      "prototype"
+                    ]
+                  }
                 },
                 "additionalProperties": {
                   "type": [
@@ -3091,7 +3346,14 @@ export const agentUiSchema = {
                 ],
                 "maxProperties": 200,
                 "propertyNames": {
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "not": {
+                    "enum": [
+                      "__proto__",
+                      "constructor",
+                      "prototype"
+                    ]
+                  }
                 },
                 "additionalProperties": {
                   "type": [
@@ -3246,7 +3508,11 @@ export const agentUiSchema = {
           "type": "string",
           "minLength": 0,
           "maxLength": 200,
-          "x-keyPath": true
+          "x-keyPath": true,
+          "not": {
+            "type": "string",
+            "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+          }
         },
         "rowDrag": {
           "type": "boolean"
@@ -3260,7 +3526,11 @@ export const agentUiSchema = {
           "type": "string",
           "minLength": 0,
           "maxLength": 200,
-          "x-keyPath": true
+          "x-keyPath": true,
+          "not": {
+            "type": "string",
+            "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+          }
         },
         "rowNumbers": {
           "type": "boolean"
@@ -3344,13 +3614,21 @@ export const agentUiSchema = {
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "x-keyPath": true
+              "x-keyPath": true,
+              "not": {
+                "type": "string",
+                "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+              }
             },
             "pathField": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "x-keyPath": true
+              "x-keyPath": true,
+              "not": {
+                "type": "string",
+                "pattern": "(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)"
+              }
             },
             "pathDelimiter": {
               "type": "string",
@@ -3403,7 +3681,14 @@ export const agentUiSchema = {
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "not": {
+                  "enum": [
+                    "__proto__",
+                    "constructor",
+                    "prototype"
+                  ]
+                }
               },
               "additionalProperties": {
                 "oneOf": [
@@ -3470,7 +3755,8 @@ export const agentUiSchema = {
                         ],
                         "minLength": 1,
                         "maxLength": 64,
-                        "x-numeric": true
+                        "x-numeric": true,
+                        "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                       },
                       "valueTo": {
                         "type": [
@@ -3479,7 +3765,8 @@ export const agentUiSchema = {
                         ],
                         "minLength": 1,
                         "maxLength": 64,
-                        "x-numeric": true
+                        "x-numeric": true,
+                        "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                       }
                     }
                   },
@@ -3634,7 +3921,8 @@ export const agentUiSchema = {
                                   ],
                                   "minLength": 1,
                                   "maxLength": 64,
-                                  "x-numeric": true
+                                  "x-numeric": true,
+                                  "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                                 },
                                 "valueTo": {
                                   "type": [
@@ -3643,7 +3931,8 @@ export const agentUiSchema = {
                                   ],
                                   "minLength": 1,
                                   "maxLength": 64,
-                                  "x-numeric": true
+                                  "x-numeric": true,
+                                  "pattern": "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"
                                 }
                               }
                             },
@@ -3724,7 +4013,14 @@ export const agentUiSchema = {
                 "x-ref": "column",
                 "x-generatedPrefixes": [
                   "pivot:"
-                ]
+                ],
+                "not": {
+                  "enum": [
+                    "__proto__",
+                    "constructor",
+                    "prototype"
+                  ]
+                }
               },
               "additionalProperties": {
                 "type": "number",
@@ -3992,7 +4288,14 @@ export const agentUiSchema = {
               "maxProperties": 200,
               "propertyNames": {
                 "maxLength": 200,
-                "x-ref": "column"
+                "x-ref": "column",
+                "not": {
+                  "enum": [
+                    "__proto__",
+                    "constructor",
+                    "prototype"
+                  ]
+                }
               },
               "additionalProperties": {
                 "enum": [
@@ -4441,7 +4744,8 @@ export const agentUiSchema = {
         },
         "pattern": {
           "type": "string",
-          "maxLength": 20000
+          "maxLength": 256,
+          "x-safePattern": true
         },
         "placeholder": {
           "type": "string",
@@ -4464,7 +4768,30 @@ export const agentUiSchema = {
           "type": "string",
           "maxLength": 20000
         }
-      }
+      },
+      "x-textLimits": [
+        {
+          "property": "value",
+          "when": "pattern",
+          "maxLength": 1000
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "pattern"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "maxLength": 1000
+              }
+            }
+          }
+        }
+      ]
     },
     "ae-input.actions": {
       "description": "Events of <ae-input> a document may map to an action identifier.",
@@ -4867,7 +5194,47 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "object",
+            "required": [
+              "value",
+              "label"
+            ],
+            "properties": {
+              "value": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "selected": {
+                "type": "boolean"
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200,
+              "not": {
+                "enum": [
+                  "__proto__",
+                  "constructor",
+                  "prototype"
+                ]
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            }
           }
         },
         "placeholder": {
@@ -4885,7 +5252,8 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "string",
+            "maxLength": 20000
           }
         }
       }
@@ -5348,8 +5716,770 @@ export const agentUiSchema = {
         "data": {
           "type": "array",
           "maxItems": 10000,
+          "x-maxObjects": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "children": {
+                "type": "array",
+                "maxItems": 10000,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "disabled": {
+                      "type": "boolean"
+                    },
+                    "icon": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "children": {
+                      "type": "array",
+                      "maxItems": 10000,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "icon": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "children": {
+                            "type": "array",
+                            "maxItems": 10000,
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                "disabled": {
+                                  "type": "boolean"
+                                },
+                                "icon": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "children": {
+                                  "type": "array",
+                                  "maxItems": 10000,
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "maxLength": 2000
+                                      },
+                                      "disabled": {
+                                        "type": "boolean"
+                                      },
+                                      "icon": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      },
+                                      "children": {
+                                        "type": "array",
+                                        "maxItems": 10000,
+                                        "items": {
+                                          "type": "object",
+                                          "required": [
+                                            "id",
+                                            "label"
+                                          ],
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "label": {
+                                              "type": "string",
+                                              "maxLength": 2000
+                                            },
+                                            "disabled": {
+                                              "type": "boolean"
+                                            },
+                                            "icon": {
+                                              "type": "string",
+                                              "maxLength": 200
+                                            },
+                                            "children": {
+                                              "type": "array",
+                                              "maxItems": 10000,
+                                              "items": {
+                                                "type": "object",
+                                                "required": [
+                                                  "id",
+                                                  "label"
+                                                ],
+                                                "properties": {
+                                                  "id": {
+                                                    "type": "string",
+                                                    "maxLength": 200
+                                                  },
+                                                  "label": {
+                                                    "type": "string",
+                                                    "maxLength": 2000
+                                                  },
+                                                  "disabled": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "icon": {
+                                                    "type": "string",
+                                                    "maxLength": 200
+                                                  },
+                                                  "children": {
+                                                    "type": "array",
+                                                    "maxItems": 10000,
+                                                    "items": {
+                                                      "type": "object",
+                                                      "required": [
+                                                        "id",
+                                                        "label"
+                                                      ],
+                                                      "properties": {
+                                                        "id": {
+                                                          "type": "string",
+                                                          "maxLength": 200
+                                                        },
+                                                        "label": {
+                                                          "type": "string",
+                                                          "maxLength": 2000
+                                                        },
+                                                        "disabled": {
+                                                          "type": "boolean"
+                                                        },
+                                                        "icon": {
+                                                          "type": "string",
+                                                          "maxLength": 200
+                                                        },
+                                                        "children": {
+                                                          "type": "array",
+                                                          "maxItems": 10000,
+                                                          "items": {
+                                                            "type": "object",
+                                                            "required": [
+                                                              "id",
+                                                              "label"
+                                                            ],
+                                                            "properties": {
+                                                              "id": {
+                                                                "type": "string",
+                                                                "maxLength": 200
+                                                              },
+                                                              "label": {
+                                                                "type": "string",
+                                                                "maxLength": 2000
+                                                              },
+                                                              "disabled": {
+                                                                "type": "boolean"
+                                                              },
+                                                              "icon": {
+                                                                "type": "string",
+                                                                "maxLength": 200
+                                                              },
+                                                              "children": {
+                                                                "type": "array",
+                                                                "maxItems": 10000,
+                                                                "items": {
+                                                                  "type": "object",
+                                                                  "required": [
+                                                                    "id",
+                                                                    "label"
+                                                                  ],
+                                                                  "properties": {
+                                                                    "id": {
+                                                                      "type": "string",
+                                                                      "maxLength": 200
+                                                                    },
+                                                                    "label": {
+                                                                      "type": "string",
+                                                                      "maxLength": 2000
+                                                                    },
+                                                                    "disabled": {
+                                                                      "type": "boolean"
+                                                                    },
+                                                                    "icon": {
+                                                                      "type": "string",
+                                                                      "maxLength": 200
+                                                                    },
+                                                                    "children": {
+                                                                      "type": "array",
+                                                                      "maxItems": 10000,
+                                                                      "items": {
+                                                                        "type": "object",
+                                                                        "required": [
+                                                                          "id",
+                                                                          "label"
+                                                                        ],
+                                                                        "properties": {
+                                                                          "id": {
+                                                                            "type": "string",
+                                                                            "maxLength": 200
+                                                                          },
+                                                                          "label": {
+                                                                            "type": "string",
+                                                                            "maxLength": 2000
+                                                                          },
+                                                                          "disabled": {
+                                                                            "type": "boolean"
+                                                                          },
+                                                                          "icon": {
+                                                                            "type": "string",
+                                                                            "maxLength": 200
+                                                                          },
+                                                                          "children": {
+                                                                            "type": "array",
+                                                                            "maxItems": 10000,
+                                                                            "items": {
+                                                                              "type": "object",
+                                                                              "required": [
+                                                                                "id",
+                                                                                "label"
+                                                                              ],
+                                                                              "properties": {
+                                                                                "id": {
+                                                                                  "type": "string",
+                                                                                  "maxLength": 200
+                                                                                },
+                                                                                "label": {
+                                                                                  "type": "string",
+                                                                                  "maxLength": 2000
+                                                                                },
+                                                                                "disabled": {
+                                                                                  "type": "boolean"
+                                                                                },
+                                                                                "icon": {
+                                                                                  "type": "string",
+                                                                                  "maxLength": 200
+                                                                                },
+                                                                                "children": {
+                                                                                  "type": "array",
+                                                                                  "maxItems": 10000,
+                                                                                  "items": {
+                                                                                    "type": "object",
+                                                                                    "required": [
+                                                                                      "id",
+                                                                                      "label"
+                                                                                    ],
+                                                                                    "properties": {
+                                                                                      "id": {
+                                                                                        "type": "string",
+                                                                                        "maxLength": 200
+                                                                                      },
+                                                                                      "label": {
+                                                                                        "type": "string",
+                                                                                        "maxLength": 2000
+                                                                                      },
+                                                                                      "disabled": {
+                                                                                        "type": "boolean"
+                                                                                      },
+                                                                                      "icon": {
+                                                                                        "type": "string",
+                                                                                        "maxLength": 200
+                                                                                      },
+                                                                                      "children": {
+                                                                                        "type": "array",
+                                                                                        "maxItems": 10000,
+                                                                                        "items": {
+                                                                                          "type": "object",
+                                                                                          "required": [
+                                                                                            "id",
+                                                                                            "label"
+                                                                                          ],
+                                                                                          "properties": {
+                                                                                            "id": {
+                                                                                              "type": "string",
+                                                                                              "maxLength": 200
+                                                                                            },
+                                                                                            "label": {
+                                                                                              "type": "string",
+                                                                                              "maxLength": 2000
+                                                                                            },
+                                                                                            "disabled": {
+                                                                                              "type": "boolean"
+                                                                                            },
+                                                                                            "icon": {
+                                                                                              "type": "string",
+                                                                                              "maxLength": 200
+                                                                                            },
+                                                                                            "children": {
+                                                                                              "type": "array",
+                                                                                              "maxItems": 10000,
+                                                                                              "items": {
+                                                                                                "type": "object",
+                                                                                                "required": [
+                                                                                                  "id",
+                                                                                                  "label"
+                                                                                                ],
+                                                                                                "properties": {
+                                                                                                  "id": {
+                                                                                                    "type": "string",
+                                                                                                    "maxLength": 200
+                                                                                                  },
+                                                                                                  "label": {
+                                                                                                    "type": "string",
+                                                                                                    "maxLength": 2000
+                                                                                                  },
+                                                                                                  "disabled": {
+                                                                                                    "type": "boolean"
+                                                                                                  },
+                                                                                                  "icon": {
+                                                                                                    "type": "string",
+                                                                                                    "maxLength": 200
+                                                                                                  },
+                                                                                                  "children": {
+                                                                                                    "type": "array",
+                                                                                                    "maxItems": 10000,
+                                                                                                    "items": {
+                                                                                                      "type": "object",
+                                                                                                      "required": [
+                                                                                                        "id",
+                                                                                                        "label"
+                                                                                                      ],
+                                                                                                      "properties": {
+                                                                                                        "id": {
+                                                                                                          "type": "string",
+                                                                                                          "maxLength": 200
+                                                                                                        },
+                                                                                                        "label": {
+                                                                                                          "type": "string",
+                                                                                                          "maxLength": 2000
+                                                                                                        },
+                                                                                                        "disabled": {
+                                                                                                          "type": "boolean"
+                                                                                                        },
+                                                                                                        "icon": {
+                                                                                                          "type": "string",
+                                                                                                          "maxLength": 200
+                                                                                                        }
+                                                                                                      },
+                                                                                                      "maxProperties": 1000,
+                                                                                                      "propertyNames": {
+                                                                                                        "maxLength": 200,
+                                                                                                        "not": {
+                                                                                                          "enum": [
+                                                                                                            "__proto__",
+                                                                                                            "constructor",
+                                                                                                            "prototype"
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      },
+                                                                                                      "additionalProperties": {
+                                                                                                        "type": [
+                                                                                                          "string",
+                                                                                                          "number",
+                                                                                                          "boolean",
+                                                                                                          "null"
+                                                                                                        ],
+                                                                                                        "maxLength": 2000
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                },
+                                                                                                "maxProperties": 1000,
+                                                                                                "propertyNames": {
+                                                                                                  "maxLength": 200,
+                                                                                                  "not": {
+                                                                                                    "enum": [
+                                                                                                      "__proto__",
+                                                                                                      "constructor",
+                                                                                                      "prototype"
+                                                                                                    ]
+                                                                                                  }
+                                                                                                },
+                                                                                                "additionalProperties": {
+                                                                                                  "type": [
+                                                                                                    "string",
+                                                                                                    "number",
+                                                                                                    "boolean",
+                                                                                                    "null"
+                                                                                                  ],
+                                                                                                  "maxLength": 2000
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          },
+                                                                                          "maxProperties": 1000,
+                                                                                          "propertyNames": {
+                                                                                            "maxLength": 200,
+                                                                                            "not": {
+                                                                                              "enum": [
+                                                                                                "__proto__",
+                                                                                                "constructor",
+                                                                                                "prototype"
+                                                                                              ]
+                                                                                            }
+                                                                                          },
+                                                                                          "additionalProperties": {
+                                                                                            "type": [
+                                                                                              "string",
+                                                                                              "number",
+                                                                                              "boolean",
+                                                                                              "null"
+                                                                                            ],
+                                                                                            "maxLength": 2000
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    },
+                                                                                    "maxProperties": 1000,
+                                                                                    "propertyNames": {
+                                                                                      "maxLength": 200,
+                                                                                      "not": {
+                                                                                        "enum": [
+                                                                                          "__proto__",
+                                                                                          "constructor",
+                                                                                          "prototype"
+                                                                                        ]
+                                                                                      }
+                                                                                    },
+                                                                                    "additionalProperties": {
+                                                                                      "type": [
+                                                                                        "string",
+                                                                                        "number",
+                                                                                        "boolean",
+                                                                                        "null"
+                                                                                      ],
+                                                                                      "maxLength": 2000
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              },
+                                                                              "maxProperties": 1000,
+                                                                              "propertyNames": {
+                                                                                "maxLength": 200,
+                                                                                "not": {
+                                                                                  "enum": [
+                                                                                    "__proto__",
+                                                                                    "constructor",
+                                                                                    "prototype"
+                                                                                  ]
+                                                                                }
+                                                                              },
+                                                                              "additionalProperties": {
+                                                                                "type": [
+                                                                                  "string",
+                                                                                  "number",
+                                                                                  "boolean",
+                                                                                  "null"
+                                                                                ],
+                                                                                "maxLength": 2000
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        },
+                                                                        "maxProperties": 1000,
+                                                                        "propertyNames": {
+                                                                          "maxLength": 200,
+                                                                          "not": {
+                                                                            "enum": [
+                                                                              "__proto__",
+                                                                              "constructor",
+                                                                              "prototype"
+                                                                            ]
+                                                                          }
+                                                                        },
+                                                                        "additionalProperties": {
+                                                                          "type": [
+                                                                            "string",
+                                                                            "number",
+                                                                            "boolean",
+                                                                            "null"
+                                                                          ],
+                                                                          "maxLength": 2000
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "maxProperties": 1000,
+                                                                  "propertyNames": {
+                                                                    "maxLength": 200,
+                                                                    "not": {
+                                                                      "enum": [
+                                                                        "__proto__",
+                                                                        "constructor",
+                                                                        "prototype"
+                                                                      ]
+                                                                    }
+                                                                  },
+                                                                  "additionalProperties": {
+                                                                    "type": [
+                                                                      "string",
+                                                                      "number",
+                                                                      "boolean",
+                                                                      "null"
+                                                                    ],
+                                                                    "maxLength": 2000
+                                                                  }
+                                                                }
+                                                              }
+                                                            },
+                                                            "maxProperties": 1000,
+                                                            "propertyNames": {
+                                                              "maxLength": 200,
+                                                              "not": {
+                                                                "enum": [
+                                                                  "__proto__",
+                                                                  "constructor",
+                                                                  "prototype"
+                                                                ]
+                                                              }
+                                                            },
+                                                            "additionalProperties": {
+                                                              "type": [
+                                                                "string",
+                                                                "number",
+                                                                "boolean",
+                                                                "null"
+                                                              ],
+                                                              "maxLength": 2000
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "maxProperties": 1000,
+                                                      "propertyNames": {
+                                                        "maxLength": 200,
+                                                        "not": {
+                                                          "enum": [
+                                                            "__proto__",
+                                                            "constructor",
+                                                            "prototype"
+                                                          ]
+                                                        }
+                                                      },
+                                                      "additionalProperties": {
+                                                        "type": [
+                                                          "string",
+                                                          "number",
+                                                          "boolean",
+                                                          "null"
+                                                        ],
+                                                        "maxLength": 2000
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "maxProperties": 1000,
+                                                "propertyNames": {
+                                                  "maxLength": 200,
+                                                  "not": {
+                                                    "enum": [
+                                                      "__proto__",
+                                                      "constructor",
+                                                      "prototype"
+                                                    ]
+                                                  }
+                                                },
+                                                "additionalProperties": {
+                                                  "type": [
+                                                    "string",
+                                                    "number",
+                                                    "boolean",
+                                                    "null"
+                                                  ],
+                                                  "maxLength": 2000
+                                                }
+                                              }
+                                            }
+                                          },
+                                          "maxProperties": 1000,
+                                          "propertyNames": {
+                                            "maxLength": 200,
+                                            "not": {
+                                              "enum": [
+                                                "__proto__",
+                                                "constructor",
+                                                "prototype"
+                                              ]
+                                            }
+                                          },
+                                          "additionalProperties": {
+                                            "type": [
+                                              "string",
+                                              "number",
+                                              "boolean",
+                                              "null"
+                                            ],
+                                            "maxLength": 2000
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "maxProperties": 1000,
+                                    "propertyNames": {
+                                      "maxLength": 200,
+                                      "not": {
+                                        "enum": [
+                                          "__proto__",
+                                          "constructor",
+                                          "prototype"
+                                        ]
+                                      }
+                                    },
+                                    "additionalProperties": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean",
+                                        "null"
+                                      ],
+                                      "maxLength": 2000
+                                    }
+                                  }
+                                }
+                              },
+                              "maxProperties": 1000,
+                              "propertyNames": {
+                                "maxLength": 200,
+                                "not": {
+                                  "enum": [
+                                    "__proto__",
+                                    "constructor",
+                                    "prototype"
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {
+                                "type": [
+                                  "string",
+                                  "number",
+                                  "boolean",
+                                  "null"
+                                ],
+                                "maxLength": 2000
+                              }
+                            }
+                          }
+                        },
+                        "maxProperties": 1000,
+                        "propertyNames": {
+                          "maxLength": 200,
+                          "not": {
+                            "enum": [
+                              "__proto__",
+                              "constructor",
+                              "prototype"
+                            ]
+                          }
+                        },
+                        "additionalProperties": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ],
+                          "maxLength": 2000
+                        }
+                      }
+                    }
+                  },
+                  "maxProperties": 1000,
+                  "propertyNames": {
+                    "maxLength": 200,
+                    "not": {
+                      "enum": [
+                        "__proto__",
+                        "constructor",
+                        "prototype"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200,
+              "not": {
+                "enum": [
+                  "__proto__",
+                  "constructor",
+                  "prototype"
+                ]
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "maxLength": 2000
+            }
           }
         },
         "emptyMessage": {
@@ -5360,7 +6490,8 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "string",
+            "maxLength": 20000
           }
         },
         "indentSize": {
@@ -5377,7 +6508,8 @@ export const agentUiSchema = {
           "type": "array",
           "maxItems": 10000,
           "items": {
-            "$ref": "#/$defs/jsonValue"
+            "type": "string",
+            "maxLength": 20000
           }
         },
         "selectionMode": {
@@ -5472,7 +6604,9 @@ export const componentGuide = [
         "description": "Custom template for rendering each option"
       }
     ],
-    "notes": []
+    "notes": [
+      "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+    ]
   },
   {
     "tagName": "ae-badge",
@@ -5546,7 +6680,9 @@ export const componentGuide = [
         "description": "Default slot (not used)"
       }
     ],
-    "notes": []
+    "notes": [
+      "`items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+    ]
   },
   {
     "tagName": "ae-drawer",
@@ -5636,7 +6772,9 @@ export const componentGuide = [
         "description": "Content to display after the input"
       }
     ],
-    "notes": []
+    "notes": [
+      "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookarounds or named groups, and a bounded number of ways to match. With a `pattern`, a `value` in the document is at most 1,000 characters (`limit-exceeded`)."
+    ]
   },
   {
     "tagName": "ae-menu",
@@ -5763,7 +6901,9 @@ export const componentGuide = [
         "description": "The select options (ae-option elements)"
       }
     ],
-    "notes": []
+    "notes": [
+      "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+    ]
   },
   {
     "tagName": "ae-spinner",
@@ -5875,6 +7015,9 @@ export const componentGuide = [
         "description": "Default slot for ae-tree-item elements (slot-based mode)"
       }
     ],
-    "notes": []
+    "notes": [
+      "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
+      "A tree has at most 10,000 nodes in all and 16 levels."
+    ]
   }
 ] as const;

@@ -144,6 +144,15 @@ export interface AgentUiComponentContract {
    * document that sets one is rejected as `unknown-property`, and the issue gives the reason.
    */
   hostOnly?: { readonly [name: string]: string };
+  /**
+   * Text properties that are shorter when another property is set: `property` holds at most
+   * `maxLength` characters in a document that also sets `when`.
+   */
+  textLimits?: readonly {
+    readonly property: string;
+    readonly when: string;
+    readonly maxLength: number;
+  }[];
 }
 
 /**
@@ -158,6 +167,13 @@ export interface AgentUiPolicy {
   maxNodes?: number;
   /** Maximum nesting within each JSON property value. Default: 32. Ceiling: 64. */
   maxPropertyDepth?: number;
+  /**
+   * Maximum number of strings, numbers, booleans and nulls in all property values of the
+   * document together: the rows of every grid, the options of every list. Default: 250,000.
+   * Ceiling: 5,000,000. A page draws what a document holds, so this bounds the work of one
+   * render whatever the number of components.
+   */
+  maxValues?: number;
   allowedComponents?: readonly string[];
   allowedUrlProtocols?: readonly string[];
 }

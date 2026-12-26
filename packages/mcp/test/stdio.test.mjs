@@ -216,11 +216,11 @@ test('rejects a request with a huge object before parsing it, and answers the re
   for (let level = 0; level < 300; level += 1) nested = [nested];
   const tooDeep = await server.validate(11, {
     version: '1',
-    root: { component: 'ae-treeview', props: { data: nested } },
+    root: { component: 'ae-accordion', props: { value: nested } },
   });
   assert.deepEqual(
     tooDeep.result.structuredContent.issues.map((issue) => `${issue.code} ${issue.path}`),
-    ['limit-exceeded $.root.props.data'],
+    ['limit-exceeded $.root.props.value'],
   );
 
   const keys = Array.from({ length: 200_000 }, (_, index) => `"k${index}":1`).join(',');
@@ -234,19 +234,19 @@ test('rejects a request with a huge object before parsing it, and answers the re
   // Deep nesting is not refused unread: the tool answers it, as the library does.
   const depth = 100_000;
   await server.write(
-    `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"validate_agent_ui","arguments":{"document":{"version":"1","root":{"component":"ae-treeview","props":{"data":${'['.repeat(depth)}${']'.repeat(depth)}}}}}}}\n`,
+    `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"validate_agent_ui","arguments":{"document":{"version":"1","root":{"component":"ae-accordion","props":{"value":${'['.repeat(depth)}${']'.repeat(depth)}}}}}}}\n`,
   );
   const deep = await server.answer(2);
   assert.deepEqual(
     deep.result.structuredContent.issues.map((issue) => `${issue.code} ${issue.path}`),
-    ['limit-exceeded $.root.props.data'],
+    ['limit-exceeded $.root.props.value'],
   );
 
   // Braces and commas inside strings are text, not structure.
   const text = '{"a":1,'.repeat(5000);
   const reply = await server.validate(3, {
     version: '1',
-    root: { component: 'ae-treeview', props: { data: [{ label: text.slice(0, 20_000) }] } },
+    root: { component: 'ae-accordion', props: { value: [text.slice(0, 20_000)] } },
   });
   assert.equal(reply.result.structuredContent.ok, true);
 

@@ -76,18 +76,30 @@ describe('@aetherui-kit/agent hardening', () => {
         'limit-exceeded $.root.props.ariaLabel',
       ],
       [
-        'a string inside a JSON property without a schema',
-        doc(node('ae-treeview', { props: { data: [{ label: 'y'.repeat(20_001) }] } })),
+        'a string inside a list property without a schema',
+        doc(node('ae-accordion', { props: { value: ['y'.repeat(20_001)] } })),
+        'limit-exceeded $.root.props.value[0]',
+      ],
+      [
+        'a key inside a list property without a schema',
+        doc(node('ae-accordion', { props: { value: [{ ['k'.repeat(201)]: 1 }] } })),
+        `limit-exceeded $.root.props.value[0]["${'k'.repeat(40)}"]`,
+      ],
+      [
+        'a label in a list of options',
+        doc(node('ae-treeview', { props: { data: [{ id: 'a', label: 'y'.repeat(2001) }] } })),
         'limit-exceeded $.root.props.data[0].label',
       ],
       [
-        'a key inside a JSON property without a schema',
-        doc(node('ae-treeview', { props: { data: [{ ['k'.repeat(201)]: 1 }] } })),
+        'the name of an extra field of an option',
+        doc(
+          node('ae-treeview', { props: { data: [{ id: 'a', label: 'A', ['k'.repeat(201)]: 1 }] } }),
+        ),
         `limit-exceeded $.root.props.data[0]["${'k'.repeat(40)}"]`,
       ],
       [
-        'a key of millions of characters inside a JSON property',
-        doc(node('ae-treeview', { props: { data: [{ label: 'Files', [long]: 1 }] } })),
+        'a key of millions of characters in an option',
+        doc(node('ae-treeview', { props: { data: [{ id: 'a', label: 'Files', [long]: 1 }] } })),
         `limit-exceeded $.root.props.data[0]["${'x'.repeat(40)}"]`,
       ],
       ['a node id of millions of characters', button({ id: long }), 'limit-exceeded $.root.id'],
@@ -105,7 +117,7 @@ describe('@aetherui-kit/agent hardening', () => {
       });
     }
 
-    it('counts keys inside JSON properties towards the text of a document', () => {
+    it('counts keys inside a property without a schema towards the text of a document', () => {
       const item = (prefix: string) =>
         Object.fromEntries(
           Array.from({ length: 500 }, (_, index) => [
@@ -113,13 +125,26 @@ describe('@aetherui-kit/agent hardening', () => {
             1,
           ]),
         );
-      const tree = (data: unknown) => doc(node('ae-treeview', { props: { data } }));
-      // 500 keys of 200 characters are 100,000 characters: two such objects fit, three do not.
-      expect(issuesOf(tree([item('a'), item('b')]))).to.deep.equal([]);
+      const list = (value: unknown) => doc(node('ae-accordion', { props: { value } }));
+      // 500 keys of 200 characters are 100,000 characters: two such objects fit in the text of
+      // a document and are then refused for what they are, three are refused for their size.
+      expect(issuesOf(list([item('a'), item('b')])).map((issue) => issue.code)).to.deep.equal([
+        'invalid-property',
+      ]);
       expect(
-        issuesOf(tree([item('a'), item('b'), { c: 1 }])).map((issue) => issue.code),
+        issuesOf(list([item('a'), item('b'), { c: 1 }])).map((issue) => issue.code),
       ).to.deep.equal(['limit-exceeded']);
-      expect(issuesOf(tree([{ ['k'.repeat(200)]: 1 }]))).to.deep.equal([]);
+      // The extra fields of an option have a schema: their names are bounded one by one.
+      const tree = (data: unknown) => doc(node('ae-treeview', { props: { data } }));
+      expect(
+        issuesOf(
+          tree([
+            { id: 'a', label: 'A', ...item('a') },
+            { id: 'b', label: 'B', ...item('b') },
+          ]),
+        ),
+      ).to.deep.equal([]);
+      expect(issuesOf(tree([{ id: 'a', label: 'A', ['k'.repeat(200)]: 1 }]))).to.deep.equal([]);
     });
 
     it('limits the text of a whole document to 200,000 characters', () => {
@@ -222,7 +247,7 @@ describe('@aetherui-kit/agent hardening', () => {
       }
       const atLimit = Array.from({ length: 1000 }, (_, index) => `"k${index}":1`).join(',');
       const fits = validateAgentUiJson(
-        `{"version":"1","root":{"component":"ae-treeview","props":{"data":[{${atLimit}}]}}}`,
+        `{"version":"1","root":{"component":"ae-autocomplete","props":{"options":[{"id":"a","text":"A","data":{${atLimit}}}]}}}`,
       );
       expect(fits.ok).to.equal(true);
     });
@@ -761,8 +786,8 @@ describe('@aetherui-kit/agent hardening', () => {
 
       let value: unknown = 1;
       for (let index = 0; index < 50_000; index += 1) value = [value];
-      const deepValue = doc(node('ae-treeview', { props: { data: value } }));
-      expect(rejection(deepValue, policy)).to.equal('limit-exceeded $.root.props.data');
+      const deepValue = doc(node('ae-accordion', { props: { value } }));
+      expect(rejection(deepValue, policy)).to.equal('limit-exceeded $.root.props.value');
       expect(() => renderAgentUi(surface, deep, policy)).to.throw(AgentUiValidationError);
     });
 

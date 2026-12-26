@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkAgentContract } from './agent-contract-rules.mjs';
+import { validatorOnlyRules } from './agent-validator-only-rules.mjs';
 import {
   collectTypeAliases,
   compareText,
@@ -20,7 +21,11 @@ const checkOnly = process.argv.includes('--check');
  * elements: property schemas, limits, guidance and an example (see `packages/grid/agent-contract.mjs`).
  */
 const sources = [
-  { package: '@aetherui-kit/core', directory: 'packages/core' },
+  {
+    package: '@aetherui-kit/core',
+    directory: 'packages/core',
+    agentContract: 'packages/core/agent-contract.mjs',
+  },
   {
     package: '@aetherui-kit/grid',
     directory: 'packages/grid',
@@ -149,6 +154,7 @@ const collectComponents = async (source) => {
                   conflicts: contract.conflicts ?? [],
                   hostOnly: contract.hostOnly ?? {},
                   assignLast: contract.assignLast ?? [],
+                  textLimits: contract.textLimits ?? [],
                   limits: contract.limits ?? {},
                   notes: contract.notes ?? [],
                   example: contract.example ?? null,
@@ -196,6 +202,8 @@ const documentLimits = {
   maxTotalTextLength: 200_000,
   maxObjectKeys: 1000,
   maxListItems: 10_000,
+  maxPropertyValues: 100_000,
+  maxValues: 250_000,
 };
 const ID_PATTERN = '^[A-Za-z][A-Za-z0-9_-]*$';
 
@@ -252,7 +260,10 @@ const schemaOfTypeText = (type) => {
   };
   for (const part of parts) {
     if (/\[\]$|^(?:Readonly)?Array\s*</.test(part) || /^readonly\s+\[|^\[/.test(part)) {
-      add({ type: 'array', maxItems: documentLimits.maxListItems, items: jsonValueRef });
+      // `string[]`, `number[]` and `boolean[]` name the kind of their items; other lists do not.
+      const item = /^\(?\s*(string|number|boolean)\s*\)?\[\]$/.exec(part)?.[1];
+      const items = item === 'string' ? boundedText : item ? { type: item } : jsonValueRef;
+      add({ type: 'array', maxItems: documentLimits.maxListItems, items });
     } else if (/^string$|^`|^['"]/.test(part)) add(boundedText);
     else if (/^number$/.test(part)) add({ type: 'number' });
     else if (/^boolean$|^(?:true|false)$/.test(part)) add({ type: 'boolean' });
@@ -265,15 +276,44 @@ const schemaOfTypeText = (type) => {
 };
 
 const escapeRegExp = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A contract schema as published: reserved id prefixes also as a standard `not`/`pattern`. */
+const UNSAFE_KEYS = ['__proto__', 'constructor', 'prototype'];
+/** A dot-separated field name with a part that reaches a prototype ("x-keyPath"). */
+const UNSAFE_KEY_PATH = `(?:^|\\.)(?:${UNSAFE_KEYS.join('|')})(?:\\.|$)`;
+/** A decimal number as text ("x-numeric"), as the validator reads it. */
+const NUMERIC_TEXT = '^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$';
+/**
+ * A contract schema as published: what its "x-" keywords mean is also written in standard JSON
+ * Schema wherever that is possible, so another validator refuses the same values. Reserved id
+ * prefixes and unsafe field names become a `not`/`pattern`, numeric text a `pattern`, and an
+ * object that takes keys of the document's choosing refuses prototype keys and more than 1,000 keys.
+ */
 const published = (schema) => {
   if (Array.isArray(schema)) return schema.map(published);
   if (schema === null || typeof schema !== 'object') return schema;
   const copy = Object.fromEntries(
-    Object.entries(schema).map(([key, value]) => [key, published(value)]),
+    Object.entries(schema).map(([key, value]) =>
+      // Lists of names and literal values are not schemas.
+      key === 'enum' || key === 'const' || key === 'required' || key.startsWith('x-')
+        ? [key, value]
+        : [key, published(value)],
+    ),
   );
+  const refused = [];
   const prefixes = schema['x-reservedPrefixes'];
-  if (prefixes) copy.not = { pattern: `^(?:${prefixes.map(escapeRegExp).join('|')})` };
+  // `pattern` alone holds for anything that is not text, so the refusal names the type too.
+  if (prefixes) {
+    refused.push({ type: 'string', pattern: `^(?:${prefixes.map(escapeRegExp).join('|')})` });
+  }
+  if (schema['x-keyPath']) refused.push({ type: 'string', pattern: UNSAFE_KEY_PATH });
+  if (refused.length > 0) copy.not = refused.length === 1 ? refused[0] : { anyOf: refused };
+  if (schema['x-numeric']) copy.pattern = NUMERIC_TEXT;
+  if (schema.additionalProperties !== undefined && schema.additionalProperties !== false) {
+    copy.maxProperties = Math.min(
+      schema.maxProperties ?? documentLimits.maxObjectKeys,
+      documentLimits.maxObjectKeys,
+    );
+    copy.propertyNames = { ...copy.propertyNames, not: { enum: UNSAFE_KEYS } };
+  }
   return copy;
 };
 
@@ -295,6 +335,7 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
   );
   return {
     tagName,
+    idProperty: properties.find((property) => idRoleOf(tagName, property) === 'id')?.name,
     props: {
       description: `Properties a document may set on <${tagName}>.`,
       type: 'object',
@@ -314,6 +355,16 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
         }),
       ),
       ...(conflicts.length > 0 ? { not: { anyOf: conflicts } } : {}),
+      // Text that is shorter in a document that also sets another property.
+      ...(agent?.textLimits?.length
+        ? {
+            'x-textLimits': agent.textLimits,
+            allOf: agent.textLimits.map(({ property, when, maxLength }) => ({
+              if: { required: [when] },
+              then: { properties: { [property]: { maxLength } } },
+            })),
+          }
+        : {}),
     },
     actions: {
       description: `Events of <${tagName}> a document may map to an action identifier.`,
@@ -331,7 +382,9 @@ const agentUiSchema = {
   $id: 'https://debug-diary-1.github.io/AetherUI/docs/agent-ui.schema.json',
   title: 'AetherUI Agent Document',
   description:
-    'A constrained, validated document for rendering AetherUI custom elements. Keywords beyond standard JSON Schema, enforced by validateAgentUi and the MCP server and read as annotations by other validators: "x-maxValues" caps the number of strings, numbers, booleans and nulls inside a value, "x-maxObjects" the number of objects inside it and "x-maxListItems" the items of all lists in it together; "x-keyPath" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; "x-numeric" marks text that must be a decimal number; "x-safePattern" marks a regular expression that must compile in unicode mode and be free of backreferences, lookarounds and nested repetition; "x-defines" declares an id and "x-ref" must name a declared id of the same kind, except an id that starts with one of its "x-generatedPrefixes", which the component generates itself; "x-reservedPrefixes" lists prefixes an id must not start with; "x-intl" marks a language tag, currency code or time zone that Intl must accept. Not expressible here and enforced by the validator only: ids are unique within a document, the text of a document is at most 200,000 characters in all, URL properties allow only safe protocols, and the policy limits on depth and node count.',
+    'A constrained, validated document for rendering AetherUI custom elements. Lengths are counted in characters as JSON Schema counts them (Unicode code points). Keywords that start with "x-" are read as annotations by a standard validator; where standard JSON Schema can say the same, it is said as well ("x-reservedPrefixes" and "x-keyPath" as a "not"/"pattern", "x-numeric" as a "pattern"). A document this file accepts is refused by validateAgentUi and the MCP server only for a reason listed under "x-validatorOnly"; a document this file refuses is never accepted by them.',
+  // The rules of validateAgentUi that this file cannot express, each with an id.
+  'x-validatorOnly': validatorOnlyRules.map(({ id, rule }) => ({ id, rule })),
   type: 'object',
   additionalProperties: false,
   required: ['version', 'root'],
@@ -366,13 +419,22 @@ const agentUiSchema = {
         },
       },
       // The properties and events of each component; a component not listed here is not allowed.
-      allOf: componentSchemas.map(({ tagName }) => ({
+      allOf: componentSchemas.map(({ tagName, idProperty }) => ({
         if: { required: ['component'], properties: { component: { const: tagName } } },
         then: {
           properties: {
             props: { $ref: `#/$defs/${tagName}.props` },
             actions: { $ref: `#/$defs/${tagName}.actions` },
           },
+          // An element has one id: the node's `id` or the id property, not both.
+          ...(idProperty
+            ? {
+                not: {
+                  required: ['id', 'props'],
+                  properties: { props: { required: [idProperty] } },
+                },
+              }
+            : {}),
         },
       })),
     },
@@ -411,6 +473,7 @@ const compactContracts = components.map(({ tagName, properties, events, agent })
   ...(agent && agent.conflicts.length > 0 ? { conflicts: agent.conflicts } : {}),
   ...(agent && agent.assignLast.length > 0 ? { assignLast: agent.assignLast } : {}),
   ...(agent && Object.keys(agent.hostOnly).length > 0 ? { hostOnly: agent.hostOnly } : {}),
+  ...(agent && agent.textLimits.length > 0 ? { textLimits: agent.textLimits } : {}),
 }));
 const generatedTypeScript = `/* AUTO-GENERATED by scripts/generate-agent-artifacts.mjs. */
 import type { AgentUiComponentContract } from './types.js';
@@ -502,12 +565,18 @@ const llms = `# AetherUI
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
-- In a model-generated document, an \`id\`, a \`slot\`, an action identifier and a key inside a JSON property have at most ${count(documentLimits.maxNameLength)} characters; a text child or text property at most ${count(documentLimits.maxTextLength)} characters; all node text together at most ${count(documentLimits.maxTotalTextLength)} characters; an object at most ${count(documentLimits.maxObjectKeys)} keys. Properties with a schema of their own (the data of \`<ae-grid>\`) have their own limits.
+- In a model-generated document, an \`id\`, a \`slot\`, an action identifier and a key inside a JSON property have at most ${count(documentLimits.maxNameLength)} characters; a text child or text property at most ${count(documentLimits.maxTextLength)} characters; all node text together at most ${count(documentLimits.maxTotalTextLength)} characters; an object at most ${count(documentLimits.maxObjectKeys)} keys. Lengths count characters as JSON Schema does (Unicode code points: an emoji is one character). Properties with a schema of their own (the data of \`<ae-grid>\`, option lists) have their own limits, and all property values of a document together hold at most ${count(documentLimits.maxValues)} strings, numbers, booleans and nulls unless the host raises \`maxValues\`.
 - An \`id\` starts with a letter, continues with letters, digits, \`_\` or \`-\`, and is unique within the document. The renderer puts a prefix in front of it in the page, and rewrites id references between elements of the document to match.
 - Set only the properties and events the catalog lists for a component; anything else is rejected, by the validator and by the JSON schema alone.
 ${packageRules.join('\n')}${packageRules.length ? '\n' : ''}`;
 
-const llmsFull = `${llms}\n# Complete component catalog\n\n${components.map(renderComponent).join('\n')}`;
+const validatorOnlyText = `# Rules only the validator checks
+
+A document that agent-ui.schema.json accepts is refused by \`validateAgentUi\` and the MCP server only for one of these reasons; the schema file lists them under \`x-validatorOnly\`.
+
+${validatorOnlyRules.map(({ id, rule }) => `- \`${id}\`: ${rule}`).join('\n')}
+`;
+const llmsFull = `${llms}\n${validatorOnlyText}\n# Complete component catalog\n\n${components.map(renderComponent).join('\n')}`;
 
 const artifacts = new Map([
   ['packages/core/component-catalog.json', json(coreCatalog)],

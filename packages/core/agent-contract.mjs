@@ -1,0 +1,162 @@
+/**
+ * What a model-written document (`@aetherui-kit/agent`) may set on the core elements whose
+ * properties take structured JSON or a regular expression.
+ *
+ * The catalog's type text (`SelectOption[]`, `TreeNode[]`) only says that the value is a list.
+ * These components read fields of each entry and write them into templates and attributes, so
+ * an entry of the wrong shape (a number, null, an object where text is expected) raised an
+ * error in the page. The schemas here give every entry a shape: the fields the component's
+ * TypeScript type declares, text where it shows text.
+ *
+ * An entry may carry other fields as well, as it could before these schemas existed; the
+ * components do not read them. They hold text, numbers, booleans or null, never a list or an
+ * object, so nothing nested reaches a template.
+ *
+ * The limits are those of a document before these schemas existed (10,000 entries in a list)
+ * or wider; they are not limits of the components, which a host may hand any amount of data.
+ */
+
+export const limits = {
+  /** Entries in an option list, and nodes in a tree in all. */
+  maxOptions: 10_000,
+  /** Characters in a label or other text shown for one entry. */
+  maxOptionTextLength: 2000,
+  /** Characters in the id or value of an entry. */
+  maxOptionIdLength: 200,
+  /** Keys of one entry, and of an autocomplete option's `data`. */
+  maxEntryKeys: 1000,
+  /** Levels of nodes in a tree. */
+  maxTreeDepth: 16,
+  /** Characters in a validation pattern. */
+  maxPatternLength: 256,
+  /** Characters in the `value` of a text input that also sets `pattern`. */
+  maxPatternSubjectLength: 1000,
+};
+
+const label = { type: 'string', maxLength: limits.maxOptionTextLength };
+const id = { type: 'string', maxLength: limits.maxOptionIdLength };
+const flag = { type: 'boolean' };
+/** A field the component does not read: plain data that travels with the entry. */
+const extra = {
+  type: ['string', 'number', 'boolean', 'null'],
+  maxLength: limits.maxOptionTextLength,
+};
+/** An entry with the fields its component reads, and plain extra fields. */
+const entry = (required, properties) => ({
+  type: 'object',
+  required,
+  properties,
+  maxProperties: limits.maxEntryKeys,
+  propertyNames: { maxLength: limits.maxOptionIdLength },
+  additionalProperties: extra,
+});
+
+const optionList = (shape) => ({
+  type: 'array',
+  maxItems: limits.maxOptions,
+  items: {
+    ...shape,
+    type: ['string', 'object'],
+    // A plain string is an entry too: its own id and label.
+    maxLength: limits.maxOptionTextLength,
+  },
+});
+
+const autocompleteOption = entry(['id', 'text'], {
+  id: { type: ['string', 'number'], maxLength: limits.maxOptionIdLength },
+  text: label,
+  group: label,
+  disabled: flag,
+  // Extra data travels with the option into `ae-autocomplete-select`; it is not shown.
+  data: {
+    type: 'object',
+    maxProperties: limits.maxEntryKeys,
+    propertyNames: { maxLength: limits.maxOptionIdLength },
+    additionalProperties: extra,
+  },
+});
+
+const comboItem = entry(['id', 'label'], { id, label, disabled: flag });
+
+const selectOption = entry(['value', 'label'], {
+  value: id,
+  label,
+  disabled: flag,
+  selected: flag,
+});
+
+/** A tree node; the schema is written out level by level because it has no recursion. */
+const treeNodeAt = (level) =>
+  entry(['id', 'label'], {
+    id,
+    label,
+    disabled: flag,
+    // Text only: a document cannot hand the tree a template.
+    icon: { type: 'string', maxLength: limits.maxOptionIdLength },
+    // Below the last level a node has no `children` field, and an extra field is never a list.
+    ...(level < limits.maxTreeDepth
+      ? { children: { type: 'array', maxItems: limits.maxOptions, items: treeNodeAt(level + 1) } }
+      : {}),
+  });
+
+const listNotes = (name, shape) => [
+  `\`${name}\` is a list of at most ${limits.maxOptions.toLocaleString('en-US')} entries: ${shape}. Text is text: a number, null, a list or an object where text is expected is rejected (\`invalid-property\`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.`,
+];
+
+export default [
+  {
+    tagName: 'ae-autocomplete',
+    limits,
+    properties: { options: optionList(autocompleteOption) },
+    notes: listNotes(
+      'options',
+      'plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key',
+    ),
+  },
+  {
+    tagName: 'ae-combo',
+    limits,
+    properties: { items: optionList(comboItem) },
+    notes: listNotes('items', 'plain strings, or objects `{ id, label, disabled? }`'),
+  },
+  {
+    tagName: 'ae-select',
+    limits,
+    properties: { options: { type: 'array', maxItems: limits.maxOptions, items: selectOption } },
+    notes: listNotes('options', 'objects `{ value, label, disabled?, selected? }`'),
+  },
+  {
+    tagName: 'ae-treeview',
+    limits,
+    properties: {
+      data: {
+        type: 'array',
+        maxItems: limits.maxOptions,
+        'x-maxObjects': limits.maxOptions,
+        items: treeNodeAt(1),
+      },
+    },
+    notes: [
+      ...listNotes(
+        'data',
+        'nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text',
+      ),
+      `A tree has at most ${limits.maxOptions.toLocaleString('en-US')} nodes in all and ${limits.maxTreeDepth} levels.`,
+    ],
+  },
+  {
+    tagName: 'ae-input',
+    limits,
+    properties: {
+      pattern: { type: 'string', maxLength: limits.maxPatternLength, 'x-safePattern': true },
+    },
+    /**
+     * The browser checks `value` against `pattern` when the input is drawn. The pattern screen
+     * bounds the work for short text, so text a document supplies next to a pattern is short.
+     */
+    textLimits: [{ property: 'value', when: 'pattern', maxLength: limits.maxPatternSubjectLength }],
+    notes: [
+      `\`pattern\` is a regular expression the browser checks the text against. A document's pattern is screened first (\`unsafe-pattern\`): at most ${limits.maxPatternLength} characters, valid in unicode mode, no backreferences, lookarounds or named groups, and a bounded number of ways to match. With a \`pattern\`, a \`value\` in the document is at most ${limits.maxPatternSubjectLength.toLocaleString('en-US')} characters (\`limit-exceeded\`).`,
+    ],
+  },
+];

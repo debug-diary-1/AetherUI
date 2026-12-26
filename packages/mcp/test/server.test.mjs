@@ -64,7 +64,7 @@ test('returns structured validation issues for deeply nested property values', a
       arguments: {
         document: {
           version: '1',
-          root: { component: 'ae-treeview', props: { data } },
+          root: { component: 'ae-accordion', props: { value: data } },
         },
       },
     });

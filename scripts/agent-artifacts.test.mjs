@@ -167,9 +167,59 @@ test('core property-only fields stay out of the agent contract', () => {
   for (const component of catalog.components) {
     for (const property of component.properties) {
       assert.equal(typeof property.attribute, 'string', `${component.tagName}.${property.name}`);
-      assert.equal(property.schema, undefined, `${component.tagName}.${property.name}`);
     }
   }
+});
+
+test('core properties that take lists of entries or a pattern have a schema', async () => {
+  const core = (await import('../packages/core/agent-contract.mjs')).default;
+  const { checkAgentContract } = await import('./agent-contract-rules.mjs');
+  for (const contract of core) checkAgentContract(contract, 'packages/core/agent-contract.mjs');
+  const withSchema = catalog.components.flatMap((component) =>
+    component.properties
+      .filter((property) => property.schema)
+      .map((property) => `${component.tagName}.${property.name}`),
+  );
+  assert.deepEqual(withSchema.sort(), [
+    'ae-autocomplete.options',
+    'ae-combo.items',
+    'ae-input.pattern',
+    'ae-select.options',
+    'ae-treeview.data',
+  ]);
+  // No property of the catalog takes a list or an object of anything: a list either has a
+  // schema or names the kind of its items (`string[]`), and nothing is typed as an object.
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  for (const component of agentCatalog.components) {
+    const { properties } = schema.$defs[`${component.tagName}.props`];
+    for (const property of component.properties) {
+      if (property.schema) continue;
+      const published = properties[property.name];
+      const text = JSON.stringify(published);
+      assert.ok(!text.includes('#/$defs/jsonValue'), `${component.tagName}.${property.name}`);
+      if (published.type === 'array') {
+        assert.deepEqual(published.items, { type: 'string', maxLength: 20_000 }, property.name);
+      }
+    }
+  }
+  // The same limits in every core contract, and the text limit next to a pattern in the schema.
+  const input = agentCatalog.components.find((component) => component.tagName === 'ae-input');
+  assert.deepEqual(input.agent.textLimits, [
+    { property: 'value', when: 'pattern', maxLength: 1000 },
+  ]);
+  assert.deepEqual(schema.$defs['ae-input.props'].allOf, [
+    { if: { required: ['pattern'] }, then: { properties: { value: { maxLength: 1000 } } } },
+  ]);
+  assert.equal(
+    input.properties.find((property) => property.name === 'pattern').schema['x-safePattern'],
+    true,
+  );
+  const tree = agentCatalog.components.find((component) => component.tagName === 'ae-treeview');
+  const data = tree.properties.find((property) => property.name === 'data').schema;
+  let levels = 0;
+  for (let node = data.items; node; node = node.properties.children?.items) levels += 1;
+  assert.equal(levels, tree.agent.limits.maxTreeDepth);
+  assert.equal(data['x-maxObjects'], tree.agent.limits.maxOptions);
 });
 
 test('the document schema and the validator catalog carry the grid property schemas', async () => {
@@ -187,11 +237,78 @@ test('the document schema and the validator catalog carry the grid property sche
       },
     },
   );
-  assert.deepEqual(schema.$defs['ae-grid.props'].properties.data, gridProperty('data').schema);
-  // Reserved id prefixes are published a second time as a standard keyword.
-  const { not, ...columnId } = schema.$defs['ae-grid.props'].properties.columns.items.properties.id;
-  assert.deepEqual(columnId, gridProperty('columns').schema.items.properties.id);
-  assert.deepEqual(not, { pattern: '^(?:ae-grid:|pivot:)' });
+  // What the "x-" keywords mean is published a second time in standard keywords where JSON
+  // Schema can say it; taking those away leaves the contract schema.
+  const withoutStandardCopies = (value) => {
+    if (Array.isArray(value)) return value.map(withoutStandardCopies);
+    if (value === null || typeof value !== 'object') return value;
+    const copy = {};
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'not' && (value['x-reservedPrefixes'] || value['x-keyPath'])) continue;
+      if (key === 'pattern' && value['x-numeric']) continue;
+      copy[key] = withoutStandardCopies(child);
+    }
+    if (copy.propertyNames?.not) {
+      const { not: _unsafe, ...names } = copy.propertyNames;
+      if (Object.keys(names).length > 0) copy.propertyNames = names;
+      else delete copy.propertyNames;
+    }
+    return copy;
+  };
+  const contractSchema = (name) => {
+    // An object with free keys is published with the validator's own key limit.
+    const withKeyLimit = (value) => {
+      if (Array.isArray(value)) return value.map(withKeyLimit);
+      if (value === null || typeof value !== 'object') return value;
+      const copy = Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [key, withKeyLimit(child)]),
+      );
+      if (value.additionalProperties !== undefined && value.additionalProperties !== false) {
+        copy.maxProperties = Math.min(value.maxProperties ?? 1000, 1000);
+      }
+      return copy;
+    };
+    return withKeyLimit(gridProperty(name).schema);
+  };
+  const publishedProperties = schema.$defs['ae-grid.props'].properties;
+  for (const name of ['data', 'columns', 'view', 'filters', 'pinnedRows', 'tree']) {
+    assert.deepEqual(withoutStandardCopies(publishedProperties[name]), contractSchema(name), name);
+  }
+  const columnId = publishedProperties.columns.items.properties.id;
+  assert.deepEqual(columnId.not, {
+    anyOf: [
+      { type: 'string', pattern: '^(?:ae-grid:|pivot:)' },
+      { type: 'string', pattern: '(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$)' },
+    ],
+  });
+  // A row takes keys of the document's choosing: never a prototype key, at most 200 of them.
+  assert.deepEqual(publishedProperties.data.items.propertyNames, {
+    maxLength: 200,
+    not: { enum: ['__proto__', 'constructor', 'prototype'] },
+  });
+  assert.equal(publishedProperties.data.items.maxProperties, 200);
+  const numeric = JSON.stringify(publishedProperties.filters).match(
+    /"x-numeric":true,"pattern":"([^"]+)"/,
+  );
+  assert.ok(numeric, 'numeric text has a pattern');
+  for (const [text, valid] of [
+    ['12.5', true],
+    ['-3', true],
+    ['.5e-3', true],
+    ['1E3', true],
+    ['1,5', false],
+    ['0x10', false],
+    [' 1', false],
+    ['', false],
+  ]) {
+    assert.equal(new RegExp(JSON.parse(`"${numeric[1]}"`), 'u').test(text), valid, text);
+  }
+  // An element has one id, also for a standard validator.
+  assert.deepEqual(
+    schema.$defs.node.allOf.find((rule) => rule.if.properties.component.const === 'ae-tab').then
+      .not,
+    { required: ['id', 'props'], properties: { props: { required: ['id'] } } },
+  );
   assert.deepEqual(
     Object.keys(schema.$defs['ae-grid.props'].properties).sort(),
     agentCatalog.components
@@ -841,6 +958,10 @@ test('the limits the generator publishes are the ones the validator enforces', a
   );
   const limit = (name) =>
     Number(source.match(new RegExp(`${name}: ([\\d_]+)`))[1].replaceAll('_', ''));
+  const validator = await readFile(
+    new URL('../packages/agent/src/validate.ts', import.meta.url),
+    'utf8',
+  );
   const schema = await readJson('../packages/agent/agent-ui.schema.json');
   const { node, jsonValue } = schema.$defs;
   assert.equal(node.properties.id.maxLength, limit('maxNameLength'));
@@ -850,12 +971,23 @@ test('the limits the generator publishes are the ones the validator enforces', a
   assert.equal(jsonValue.anyOf[4].maxItems, limit('maxListItems'));
   assert.equal(jsonValue.anyOf[5].maxProperties, limit('maxObjectKeys'));
   assert.equal(jsonValue.anyOf[5].propertyNames.maxLength, limit('maxNameLength'));
-  assert.match(schema.description, new RegExp(limit('maxTotalTextLength').toLocaleString('en-US')));
-
-  const validator = await readFile(
-    new URL('../packages/agent/src/validate.ts', import.meta.url),
-    'utf8',
+  // The rules the schema cannot express name the validator's own numbers.
+  const rule = (id) => schema['x-validatorOnly'].find((entry) => entry.id === id).rule;
+  const shown = (name) => limit(name).toLocaleString('en-US');
+  assert.ok(rule('document-text').includes(`${shown('maxTotalTextLength')} characters`));
+  assert.ok(rule('document-values').includes(`at most ${shown('maxValues')} strings`));
+  assert.ok(rule('untyped-values').includes(`at most ${shown('maxPropertyValues')} values`));
+  const defaults = Object.fromEntries(
+    [...validator.matchAll(/const DEFAULT_(MAX_\w+) = (\d+);/g)].map((match) => [
+      match[1],
+      match[2],
+    ]),
   );
+  assert.ok(
+    rule('document-size').includes(`${defaults.MAX_NODES} nodes and ${defaults.MAX_DEPTH} levels`),
+  );
+  assert.ok(rule('untyped-values').includes(`at most ${defaults.MAX_PROPERTY_DEPTH} levels`));
+
   assert.ok(validator.includes(`/${node.properties.id.pattern}/`), 'the id pattern is the same');
 
   const llms = await readFile(new URL('../packages/docs/public/llms.txt', import.meta.url), 'utf8');
