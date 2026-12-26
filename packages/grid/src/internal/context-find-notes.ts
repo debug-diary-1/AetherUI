@@ -47,10 +47,15 @@ export function contextFindNotesLayer(): ContextFindNotesLayer {
 
     keydown(event: KeyboardEvent, active: CellRef | null): boolean {
       // Narrowest first: Escape for a note that shows and Shift+F2, the menu chords on a body
-      // cell, then find (Ctrl/⌘+F, F3, and Escape only when nothing else would take it).
+      // cell, then find (Ctrl/⌘+F, F3).
       return (
         notes.keydown(event, active) || menu.keydown(event, active) || finder.keydown(event, active)
       );
+    },
+
+    // Escape for the find bar: only when no layer took the key (a tooltip, a cell range).
+    fallbackKey(event: KeyboardEvent): boolean {
+      return finder.fallbackKey(event);
     },
 
     afterPaint(window: RenderWindow) {

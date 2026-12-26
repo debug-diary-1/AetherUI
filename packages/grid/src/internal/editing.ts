@@ -1220,8 +1220,13 @@ export function editingLayer(): EditingLayer {
         return toggle(h, active);
       }
       switch (event.key) {
-        case 'Enter':
+        case 'Enter': {
+          // A cell that shows one link or button gives Enter to it (APG grid: Enter performs the
+          // default action of a single widget in a cell); F2 edits such a cell.
+          const kind = active.col.col.cell?.kind;
+          if ((kind === 'link' || kind === 'button') && !event.shiftKey) return false;
           return !event.shiftKey && begin(active.row, colId, 'all');
+        }
         case 'F2':
           return begin(active.row, colId, 'end');
         case 'Backspace':

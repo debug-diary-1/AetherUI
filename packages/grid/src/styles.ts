@@ -2194,6 +2194,23 @@ export const gridStyles = css`
     border-radius: 2px;
   }
 
+  /*
+   * A matching cell whose value a widget shows (a link, a badge, a button): the cell carries
+   * data-find and the widget as a whole takes the colors of a mark.
+   */
+  .cell[data-find] > .cell-widget {
+    color: var(--ae-grid-find-match-fg, MarkText);
+    background: var(--ae-grid-find-match-bg, Mark);
+    border-radius: 2px;
+  }
+
+  .cell[data-find='current'] > .cell-widget {
+    color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
+    background: var(--ae-grid-find-current-bg, var(--_accent));
+    outline: 2px solid var(--ae-grid-find-current-bg, var(--_accent));
+    outline-offset: 0;
+  }
+
   /* The current match differs by more than its color: it is outlined. */
   .find-current {
     color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
@@ -2275,6 +2292,18 @@ export const gridStyles = css`
     }
 
     .find-current {
+      color: HighlightText;
+      background: Highlight;
+      outline-color: CanvasText;
+    }
+
+    .cell[data-find] > .cell-widget {
+      forced-color-adjust: none;
+      color: MarkText;
+      background: Mark;
+    }
+
+    .cell[data-find='current'] > .cell-widget {
       color: HighlightText;
       background: Highlight;
       outline-color: CanvasText;

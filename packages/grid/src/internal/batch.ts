@@ -15,6 +15,7 @@ import type {
   AeGridRowId,
 } from '../types.js';
 import { announce } from './announce.js';
+import { setCellDescribedBy, setCellPart } from './cell-attrs.js';
 import type {
   Col,
   GridHost,
@@ -314,24 +315,12 @@ export function createBatch(): BatchPart {
   }
 
   function mark(cell: HTMLElement, pending: boolean): void {
-    const ids = (cell.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
-    const at = ids.indexOf(descriptionId);
-    if (pending) {
-      if (!cell.hasAttribute('data-pending')) {
-        cell.setAttribute('data-pending', '');
-        cell.setAttribute('part', 'cell cell-pending');
-      }
-      // Another layer may have rewritten the attribute since (conditional tones).
-      if (at < 0) cell.setAttribute('aria-describedby', [...ids, descriptionId].join(' '));
-      return;
-    }
-    cell.removeAttribute('data-pending');
-    cell.setAttribute('part', 'cell');
-    if (at >= 0) {
-      ids.splice(at, 1);
-      if (ids.length) cell.setAttribute('aria-describedby', ids.join(' '));
-      else cell.removeAttribute('aria-describedby');
-    }
+    // The part name and the description are this layer's pieces of attributes that other layers
+    // write too (a tone is a part name and a description as well): see cell-attrs.ts.
+    if (pending) cell.setAttribute('data-pending', '');
+    else cell.removeAttribute('data-pending');
+    setCellPart(cell, 'pending', pending ? 'cell-pending' : null);
+    setCellDescribedBy(cell, 'pending', pending ? descriptionId : null);
   }
 
   /**

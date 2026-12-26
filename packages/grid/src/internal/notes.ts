@@ -9,6 +9,7 @@
  */
 import type { AeGridNote, AeGridNoteChangeEventDetail, AeGridRowId } from '../types.js';
 import { announce } from './announce.js';
+import { setCellDescription } from './cell-attrs.js';
 import type { CellRef, Col, GridHost } from './contracts.js';
 import type { MenuNotes } from './context-menu.js';
 import { h as make, openPopup } from './popup.js';
@@ -193,7 +194,7 @@ export function notesPart(): NotesPart {
       if (state) {
         state.marker.remove();
         cell.removeAttribute('data-note');
-        cell.removeAttribute('aria-description');
+        setCellDescription(cell, 'note', null);
         noted.delete(cell);
       }
       return;
@@ -206,7 +207,7 @@ export function notesPart(): NotesPart {
     if (marker.parentNode !== cell) cell.appendChild(marker);
     cell.setAttribute('data-note', '');
     // The note is the cell's description: it is read after the cell's own text.
-    cell.setAttribute('aria-description', text);
+    setCellDescription(cell, 'note', text);
     noted.set(cell, { marker, text });
   }
 

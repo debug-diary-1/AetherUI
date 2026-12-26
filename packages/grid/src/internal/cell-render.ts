@@ -66,6 +66,11 @@ export interface CellsPart {
   keydown(event: KeyboardEvent, active: CellRef | null): boolean;
   /** Whether `cell: { kind: 'custom' }` may run registered renderers. */
   custom: boolean;
+  /**
+   * The text a cell displays (`GridHost.displayText`): `text` unless the column has a renderer
+   * whose widget shows the value, then the widget's text or, for one without text, its name.
+   */
+  label(sourceIndex: number, col: Col, text: string): string;
 }
 
 export function createCells(): CellsPart {
@@ -368,6 +373,65 @@ export function createCells(): CellsPart {
     }
   }
 
+  const numeric = (value: unknown): number =>
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value !== ''
+        ? Number(value)
+        : NaN;
+
+  /**
+   * What `update` makes a widget show, as text. It follows the same rules without touching the
+   * DOM, so it also answers for cells that are not rendered (find walks every row).
+   */
+  function label(source: number, col: Col, text: string): string {
+    const h = host;
+    const spec = col.cell ?? null;
+    if (!h || !spec || source < 0) return text;
+    switch (spec.kind) {
+      case 'link': {
+        if (text !== '') return text;
+        const raw = spec.hrefTemplate
+          ? fillTemplate(spec.hrefTemplate, (field) => h.value(source, fieldCol(field)))
+          : spec.hrefField
+            ? h.value(source, fieldCol(spec.hrefField))
+            : h.value(source, col);
+        return typeof raw === 'string' && safeHref(raw) ? raw : text;
+      }
+      case 'rating':
+        return Number.isFinite(numeric(h.value(source, col)))
+          ? h.msg('cellRating', { value: text, max: spec.max })
+          : text;
+      case 'boolean': {
+        const value = h.value(source, col);
+        const on = value === true || value === 1 || value === 'true';
+        const off = value === false || value === 0 || value === 'false';
+        if (!on && !off) return text;
+        const named =
+          col.format !== null && col.format.kind === 'boolean' && text !== String(value);
+        return named ? text : h.msg(on ? 'cellYes' : 'cellNo');
+      }
+      case 'image': {
+        const src = safeImageSrc(
+          spec.srcField ? h.value(source, fieldCol(spec.srcField)) : h.value(source, col),
+        );
+        if (!src) return text;
+        const alt = spec.altField ? h.value(source, fieldCol(spec.altField)) : null;
+        return alt === null || alt === undefined || typeof alt === 'object'
+          ? ''
+          : String(alt).slice(0, 300);
+      }
+      case 'sparkline':
+        // A chart shows no text; its values are not what a reader would look for.
+        return sparkValues(h.value(source, col)).length > 0 ? '' : text;
+      case 'button':
+        return spec.label || text;
+      default:
+        // badge, progress and custom renderers show the formatted value.
+        return text;
+    }
+  }
+
   const widget: CellWidget = (cell, _viewIndex, source, col, text) => {
     const h = host;
     const spec = col.cell ?? null;
@@ -446,6 +510,8 @@ export function createCells(): CellsPart {
       // Nothing outlives the document: no timers, no listeners outside the grid.
     },
 
+    label,
+
     keydown(event: KeyboardEvent, active: CellRef | null): boolean {
       const h = host;
       if (!h || !active || active.row < 0) return false;
@@ -453,9 +519,9 @@ export function createCells(): CellsPart {
       if (!spec || (spec.kind !== 'link' && spec.kind !== 'button')) return false;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
       if (event.key === ' ') {
-        // Space selects rows where rows can be selected; elsewhere it presses a button.
-        const mode = (h.element as unknown as { selectionMode?: string }).selectionMode;
-        if (spec.kind !== 'button' || (mode !== undefined && mode !== 'none')) return false;
+        // Space presses a button, as it does on a button anywhere, also where rows can be
+        // selected (the row is then selected from any other cell of it). A link has no Space.
+        if (spec.kind !== 'button') return false;
       } else if (event.key !== 'Enter') return false;
       const col = active.col.col;
       const cell = h.cellElement(active.row, col.id);

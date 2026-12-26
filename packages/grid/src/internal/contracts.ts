@@ -408,10 +408,18 @@ export interface GridHost {
   /** Formatted text of a cell, as rendered. */
   text(sourceIndex: number, col: Col): string;
   /**
-   * Value of a cell as it is shown: the stored value, or (batch editing) the staged one while a
-   * change of the cell is pending. `source.value` is always the stored value.
+   * Value of a cell as it is shown: short for `shownSource.value()`. It is the stored value, or
+   * (batch editing) the staged one while a change of the cell is pending, and the computed value
+   * of a calculated column. `source.value` never returns a staged value.
    */
   value(sourceIndex: number, col: Col): unknown;
+  /**
+   * The text a cell displays. For a plain cell that is `text()`; for a cell whose column has a
+   * renderer (`column.cell`) it is the label the widget shows or names itself with (the text of
+   * a link, badge or button, "Yes"/"No" of a boolean mark, "4 of 5" of a rating, the alternative
+   * text of an image). Find searches this text.
+   */
+  displayText(sourceIndex: number, col: Col): string;
   /** Rendered element of a cell (row -1 is the header), or null outside the rendered window. */
   cellElement(row: number, colId: string): HTMLElement | null;
   /**
@@ -538,8 +546,12 @@ export interface GridHost {
   columnGroupPath(columnId: string): readonly ColumnGroupRef[];
   /** A message of the grid's message table (`grid.messages` over the defaults), placeholders filled. */
   readonly msg: Msg;
-  /** Row features slice: register the decorator of data cells; null removes it. Repaint afterwards. */
-  setCellDecor(decor: CellDecor | null): void;
+  /**
+   * Register a decorator of data cells (tones and drag handles, find marks, note markers). Every
+   * registered decorator runs on every fill of a cell, in the order the layers registered them
+   * (the order of `layerFactories`), and must set and remove what it owns. Repaint afterwards.
+   */
+  addCellDecor(decor: CellDecor): void;
   /**
    * Row features slice: move a row of the data in place (source indices; they equal view indices
    * while nothing sorts, filters or groups). Selection and the active cell follow the row. False,
@@ -555,11 +567,6 @@ export interface GridHost {
   // ---- context menu, find and notes slice
   /** Bumps when cell text may have changed (data, formats, an edit, `repaint(true)`). */
   readonly contentVersion: number;
-  /**
-   * Register a further decorator of data cells (find marks, note markers). It runs after the one
-   * set with `setCellDecor`, on every fill of a cell, and must set and remove what it owns.
-   */
-  addCellDecor(decor: CellDecor): void;
   /**
    * Say that a layer is computing in slices on the main thread: the grid carries `aria-busy`, so
    * the busy indicator shows, until it is called with false.
@@ -670,6 +677,12 @@ export interface GridLayer {
   transformView?(view: RowView): RowView;
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
+  /**
+   * Asked, in `layerFactories` order, only after every layer's `keydown` declined the key and
+   * before the grid's own handling: for a claim that must yield to every other one. The find bar
+   * closes on Escape this way, after a note, a tooltip and a cell range had their turn.
+   */
+  fallbackKey?(event: KeyboardEvent, active: CellRef | null): boolean;
   /**
    * A layer asked before this one answered a plain navigation key (an arrow, Home, End or a page
    * key without modifiers) by moving the active cell. This layer was not offered the key.

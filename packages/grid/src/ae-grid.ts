@@ -618,19 +618,17 @@ export class AeGrid extends LitElement {
   // Row features slice (the behavior lives in internal/row-features.ts)
   private _rowNumbers = false;
   private _rowDrag = false;
-  private _cellDecor: CellDecor | null = null;
+  /** Decorators of data cells, in the order the layers registered them (`GridHost.addCellDecor`). */
+  private _cellDecors: CellDecor[] = [];
+  private _decorAll: CellDecor = (cell, viewIndex, sourceIndex, col, text) => {
+    for (const decor of this._cellDecors) decor(cell, viewIndex, sourceIndex, col, text);
+  };
   // Context menu, find and notes slice
   private _cfn = this._layers.find(
     (layer) => layer.name === 'context-find-notes',
   ) as unknown as ContextFindNotesLayer;
-  /** Decorators added with `GridHost.addCellDecor`; they run after `_cellDecor`. */
-  private _extraDecor: CellDecor[] = [];
   /** A layer computes in slices on the main thread (`GridHost.setWorking`). */
   private _working = false;
-  private _decorAll: CellDecor = (cell, viewIndex, sourceIndex, col, text) => {
-    this._cellDecor?.(cell, viewIndex, sourceIndex, col, text);
-    for (const decor of this._extraDecor) decor(cell, viewIndex, sourceIndex, col, text);
-  };
   // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
   private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
   private _cellWidget: CellWidget | null = null;
@@ -2311,6 +2309,12 @@ export class AeGrid extends LitElement {
       }
       return;
     }
+    // Claims that yield to every other layer (the find bar's Escape).
+    for (const layer of layers) {
+      if (!layer.fallbackKey || !layer.fallbackKey(event, active)) continue;
+      event.preventDefault();
+      return;
+    }
     if (!active) return;
     const layout = this._columns.layout;
     const count = this._view.rowCount;
@@ -2722,8 +2726,10 @@ export class AeGrid extends LitElement {
         return grid._activeRef();
       },
       text: grid._text,
-      // Batch editing slice: the staged value while one is pending.
-      value: (sourceIndex, col) => grid._sheet.batch.value(sourceIndex, col, grid._source),
+      // What the cell shows: a staged value while one is pending (batch editing).
+      value: (sourceIndex, col) => grid._shownSource().value(sourceIndex, col),
+      displayText: (sourceIndex, col) =>
+        grid._sheet.cells.label(sourceIndex, col, grid._text(sourceIndex, col)),
       cellElement: (row, colId) => renderer.cellElement(row, colId),
       setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
@@ -2838,17 +2844,14 @@ export class AeGrid extends LitElement {
       },
       columnGroupPath: (columnId) => grid._colGroups.pathOf(columnId),
       msg: grid._messages.text,
-      setCellDecor: (decor) => {
-        grid._cellDecor = decor;
+      addCellDecor: (decor) => {
+        grid._cellDecors.push(decor);
       },
       moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
       setCellRanges: (ranges, source) => grid._ranges.setRanges(ranges, source),
       // Context menu, find and notes slice
       get contentVersion() {
         return grid._contentVersion;
-      },
-      addCellDecor: (decor) => {
-        grid._extraDecor.push(decor);
       },
       setWorking: (working) => {
         if (working === grid._working) return;
@@ -2874,7 +2877,7 @@ export class AeGrid extends LitElement {
 
   private _text = (sourceIndex: number, col: Col): string =>
     // Batch editing slice: a staged value is what the cell shows.
-    this._formatter.text(this._sheet.batch.value(sourceIndex, col, this._source), col);
+    this._formatter.text(this._shownSource().value(sourceIndex, col), col);
 
   /** Batch editing slice: the rows with staged values over stored ones, for copy and export. */
   private _shown: { base: RowSource; view: RowSource } | null = null;
@@ -2970,8 +2973,12 @@ export class AeGrid extends LitElement {
       cellReadOnly: this._cellReadOnly,
       headerRows: this._headerRows,
       specialText: this._specialText,
-      // (Context menu, find and notes slice: further decorators run after the first.)
-      cellDecor: this._extraDecor.length > 0 ? this._decorAll : this._cellDecor,
+      cellDecor:
+        this._cellDecors.length === 0
+          ? null
+          : this._cellDecors.length === 1
+            ? this._cellDecors[0]
+            : this._decorAll,
       cellWidget: this._cellWidget,
     };
   }

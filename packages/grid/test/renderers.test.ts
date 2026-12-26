@@ -521,15 +521,23 @@ describe('ae-grid cell renderers', () => {
       expect(seen).to.deep.equal([{ rowId: 'r1', columnId: 'note', action: 'note' }]);
     });
 
-    it('leaves Space to row selection and still presses with Enter', async () => {
+    // Changed by the wave-3 integration. The slice left Space on a button cell to row selection
+    // when rows can be selected; the decision (APG grid, cells with one widget) is that Space
+    // and Enter both press the button, and the row is selected from any other cell of it.
+    it('presses with Space and Enter also where rows can be selected', async () => {
       const { grid } = await mountRows(8, { selectionMode: 'multiple' });
       const seen = actions(grid);
       grid.focusCell(1, 'note');
+      expect(press(grid, ' ')).to.equal(false);
+      expect(grid.selectedRowIds).to.deep.equal([]);
+      expect(seen.length).to.equal(1);
+      press(grid, 'Enter');
+      expect(seen.length).to.equal(2);
+      // Space on another cell of the row still selects it; a link cell has no Space of its own.
+      grid.focusCell(1, 'name');
       press(grid, ' ');
       expect(grid.selectedRowIds).to.deep.equal(['r1']);
-      expect(seen.length).to.equal(0);
-      press(grid, 'Enter');
-      expect(seen.length).to.equal(1);
+      expect(seen.length).to.equal(2);
     });
   });
 

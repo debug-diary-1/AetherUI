@@ -6,6 +6,7 @@
  */
 import type { AeGridFormulaIssue, AeGridFormulaIssuesEventDetail } from '../types.js';
 import { announce } from './announce.js';
+import { setCellDescription } from './cell-attrs.js';
 import type { ColumnLookup, GridHost, GridLayer, RenderWindow, RowSource } from './contracts.js';
 import { CALC_FIELD, calcValue, ISSUE_MARKERS, planFormulas, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
@@ -156,14 +157,13 @@ export function formulasLayer(): FormulasLayer {
           else if (shown.startsWith('#') && ROW_MESSAGES[shown])
             description = text(ROW_MESSAGES[shown]);
         }
+        // The description is this layer's piece of the attribute; a note keeps its own.
         if (description !== undefined) {
-          if (cell.getAttribute('aria-description') !== description) {
-            cell.setAttribute('aria-description', description);
-          }
+          setCellDescription(cell, 'formula', description);
           cell.setAttribute('data-formula-error', '');
         } else if (cell.hasAttribute('data-formula-error')) {
           cell.removeAttribute('data-formula-error');
-          cell.removeAttribute('aria-description');
+          setCellDescription(cell, 'formula', null);
         }
       }
     }

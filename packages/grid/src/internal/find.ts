@@ -182,6 +182,8 @@ export interface FindPart {
   connect(host: GridHost): void;
   disconnect(): void;
   keydown(event: KeyboardEvent, active: CellRef | null): boolean;
+  /** Escape for the find bar, asked after every layer declined the key. */
+  fallbackKey(event: KeyboardEvent): boolean;
   afterPaint(): void;
   decorate(cell: HTMLElement, viewIndex: number, sourceIndex: number, col: Col, text: string): void;
 }
@@ -207,6 +209,8 @@ export function findPart(): FindPart {
   /** The count as it was last announced. */
   let lastSaid = '';
   const marked = new WeakMap<HTMLElement, Marked>();
+  /** Cells whose value a widget shows and that carry `data-find` instead of marks in their text. */
+  const flagged = new WeakMap<HTMLElement, string>();
   /** Ids of the columns being searched, for the decorator. */
   let searched: ReadonlySet<string> = new Set();
   let searchedLayout = -1;
@@ -367,6 +371,11 @@ export function findPart(): FindPart {
     if (node && node.data !== text) node.data = text;
   }
 
+  function unflag(cell: HTMLElement): void {
+    cell.removeAttribute('data-find');
+    flagged.delete(cell);
+  }
+
   function decorate(
     cell: HTMLElement,
     _viewIndex: number,
@@ -375,11 +384,23 @@ export function findPart(): FindPart {
     text: string,
   ): void {
     const state = marked.get(cell);
+    const flag = flagged.get(cell);
     const h = host;
-    // Most of the time nothing is being found and the cell carries nothing: two checks.
+    // Most of the time nothing is being found and the cell carries nothing: a few checks.
     if (!matcher || !h) {
       if (state) unmark(cell, state, text);
+      if (flag !== undefined) unflag(cell);
       return;
+    }
+    // A cell whose value a widget shows (`column.cell`) is searched by what the widget displays.
+    // The widget is not rebuilt as text and marks: the cell itself is flagged, and its own text
+    // node stays empty as the renderer left it.
+    const widget = !!col.cell && cell.querySelector(':scope > .cell-widget') !== null;
+    if (widget) {
+      text = sourceIndex >= 0 ? h.displayText(sourceIndex, col) : '';
+      if (state) unmark(cell, state, '');
+    } else if (flag !== undefined) {
+      unflag(cell);
     }
     const hit =
       sourceIndex >= 0 &&
@@ -388,7 +409,8 @@ export function findPart(): FindPart {
       searchedIds(h).has(col.id) &&
       matcher.test(text);
     if (!hit) {
-      if (state) unmark(cell, state, text);
+      if (state && !widget) unmark(cell, state, text);
+      if (widget && flag !== undefined) unflag(cell);
       return;
     }
     const isCurrent =
@@ -396,6 +418,14 @@ export function findPart(): FindPart {
       currentData === h.source &&
       current.source === sourceIndex &&
       current.colId === col.id;
+    if (widget) {
+      const value = isCurrent ? 'current' : 'match';
+      if (flag !== value) {
+        cell.setAttribute('data-find', value);
+        flagged.set(cell, value);
+      }
+      return;
+    }
     const key = `${matcherId}|${isCurrent ? 1 : 0}|${text}`;
     const node = textNodeOf(cell);
     if (!node) return;
@@ -469,7 +499,7 @@ export function findPart(): FindPart {
         col !== undefined &&
         current.source < h.source.rowCount &&
         s.view.viewIndexOf(current.source) >= 0 &&
-        matcher.test(h.text(current.source, col));
+        matcher.test(h.displayText(current.source, col));
       if (!keep) current = null;
     }
     const test = matcher;
@@ -493,7 +523,7 @@ export function findPart(): FindPart {
         const source = s.view.sourceAt(row);
         if (source >= 0) {
           for (let ord = 0; ord < width; ord++) {
-            const text = h.text(source, s.cols[ord]);
+            const text = h.displayText(source, s.cols[ord]);
             if (text !== '' && test.test(text)) {
               if (s.rows.length >= MAX_FIND_MATCHES) {
                 s.capped = true;
@@ -680,7 +710,7 @@ export function findPart(): FindPart {
             direction > 0 ? ord <= high : ord >= low;
             ord += direction
           ) {
-            const text = h.text(source, s.cols[ord]);
+            const text = h.displayText(source, s.cols[ord]);
             if (text !== '' && test.test(text)) {
               end(true, row, ord);
               return;
@@ -933,14 +963,19 @@ export function findPart(): FindPart {
         step(event.shiftKey ? -1 : 1);
         return true;
       }
-      // Escape from a cell closes the bar, unless a cell range wants it first.
+      return false;
+    },
+
+    fallbackKey(event) {
+      // Escape from a cell closes the bar, but only once nothing else wanted the key: a note or
+      // a tooltip that shows is dismissed first, and a cell range is cleared first.
       if (
         event.key === 'Escape' &&
         bar &&
-        !command &&
+        !event.ctrlKey &&
+        !event.metaKey &&
         !event.altKey &&
-        !event.shiftKey &&
-        grid().ranges.length === 0
+        !event.shiftKey
       ) {
         bar.popup.close(true);
         return true;
