@@ -365,7 +365,8 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
   const conflicts = (agent?.conflicts ?? []).flatMap(({ property, key, with: others }) =>
     others.map((other) => ({
       required: [property, other],
-      ...(key ? { properties: { [property]: { required: [key] } } } : {}),
+      // Only an object can have the key: a property that is `true` conflicts with nothing.
+      ...(key ? { properties: { [property]: { type: 'object', required: [key] } } } : {}),
     })),
   );
   return {

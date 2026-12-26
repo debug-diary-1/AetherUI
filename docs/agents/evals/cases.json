@@ -14397,5 +14397,88 @@
       "issuePaths": ["$.root.props.advancedFilter.conditions[0].kind"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "grid-pages-default-with-view",
+    "prompt": "Show the orders a page at a time with the default page size, sorted by region through a saved view.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "region",
+              "header": "Region"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number",
+              "aggregate": "sum"
+            },
+            {
+              "id": "units",
+              "header": "Units",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "region": "North",
+              "status": "open",
+              "amount": 1200,
+              "units": 3
+            },
+            {
+              "id": "o-2",
+              "region": "North",
+              "status": "blocked",
+              "amount": 560,
+              "units": 2
+            },
+            {
+              "id": "o-3",
+              "region": "South",
+              "status": "closed",
+              "amount": 2310,
+              "units": 7
+            },
+            {
+              "id": "o-4",
+              "region": "West",
+              "status": "open",
+              "amount": 4100,
+              "units": 9
+            }
+          ],
+          "pagination": true,
+          "view": {
+            "sort": [
+              {
+                "column": "region",
+                "direction": "asc"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
   }
 ]

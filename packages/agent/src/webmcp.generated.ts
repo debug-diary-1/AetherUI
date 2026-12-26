@@ -10619,6 +10619,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "sort"
                 ]
@@ -10632,6 +10633,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "filters"
                 ]
@@ -10645,6 +10647,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "quickFilter"
                 ]
@@ -10658,6 +10661,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "group"
                 ]
@@ -10671,6 +10675,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "grandTotal"
                 ]
@@ -10684,6 +10689,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10697,6 +10703,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "aggregates"
                 ]
@@ -10710,6 +10717,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "selection"
                 ]
@@ -10723,6 +10731,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "ranges"
                 ]
@@ -10736,6 +10745,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pinnedRows"
                 ]
@@ -10749,6 +10759,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "advancedFilter"
                 ]
@@ -10762,6 +10773,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "charts"
                 ]
@@ -10775,6 +10787,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "pagination": {
+                "type": "object",
                 "required": [
                   "page"
                 ]
@@ -10806,6 +10819,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10819,6 +10833,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10832,6 +10847,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10845,6 +10861,7 @@ export const agentUiSchema = {
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "group"
                 ]

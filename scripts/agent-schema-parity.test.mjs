@@ -54,6 +54,25 @@ test('the schema file and the validator agree on documents generated from the sc
   );
 });
 
+test('a conflict that names a key is the same in the schema file and in the validator', () => {
+  // The generated documents rarely set two properties at once, so these pairs are written out.
+  const grid = (props) => ({ version: '1', root: { component: 'ae-grid', props } });
+  for (const [props, expected] of [
+    // Only an object can have the key: `true` next to a view has no page to lose.
+    [{ pagination: true, view: {} }, true],
+    [{ pagination: { pageSize: 5 }, view: { pagination: { page: 2 } } }, true],
+    [{ pagination: { pageSize: 5, page: 2 } }, true],
+    [{ pagination: { pageSize: 5, page: 2 }, view: {} }, false],
+    [{ view: { sort: [] }, sort: [] }, false],
+    [{ view: {}, sort: [] }, true],
+    [{ view: { charts: [] }, charts: [] }, false],
+    [{ view: {}, charts: [] }, true],
+  ]) {
+    assert.equal(accepts(grid(props)), expected, `schema: ${JSON.stringify(props)}`);
+    assert.equal(validateAgentUi(grid(props)).ok, expected, `validator: ${JSON.stringify(props)}`);
+  }
+});
+
 test('the validator-only rules are published where a model and a host read them', async () => {
   const ids = validatorOnlyRules.map((rule) => rule.id);
   assert.equal(new Set(ids).size, ids.length);

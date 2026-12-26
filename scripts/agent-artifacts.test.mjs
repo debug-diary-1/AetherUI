@@ -1734,6 +1734,30 @@ test('the catalog marks id properties and conflicting properties for the validat
       assert.ok(grid.assignLast.indexOf(name) > 0, name);
     }
   }
+  // A conflict that names a key holds for an object with that key only: `pagination: true`
+  // next to a view has no page to lose, in the validator and in the schema file alike.
+  assert.deepEqual(excludedBy('pagination', 'page'), ['view']);
+  const published = JSON.parse(
+    await readFile(new URL('../packages/agent/agent-ui.schema.json', import.meta.url), 'utf8'),
+  );
+  const paged = published.$defs['ae-grid.props'].not.anyOf.find(
+    (entry) => entry.required[0] === 'pagination',
+  );
+  assert.deepEqual(paged, {
+    required: ['pagination', 'view'],
+    properties: { pagination: { type: 'object', required: ['page'] } },
+  });
+  const { default: Ajv2020 } = await import('ajv/dist/2020.js');
+  const accepts = new Ajv2020({ strict: false }).compile(published);
+  for (const [props, expected] of [
+    [{ pagination: true, view: {} }, true],
+    [{ pagination: { pageSize: 5 }, view: { pagination: { page: 2 } } }, true],
+    [{ pagination: { pageSize: 5, page: 2 } }, true],
+    [{ pagination: { pageSize: 5, page: 2 }, view: {} }, false],
+  ]) {
+    const document = { version: '1', root: { component: 'ae-grid', props } };
+    assert.equal(accepts(document), expected, JSON.stringify(props));
+  }
   assert.deepEqual(excludedBy('pivot'), ['group', 'tree', 'columnGroups']);
   assert.deepEqual(excludedBy('detail'), ['tree']);
   assert.deepEqual(grid.hostOnly, gridContract.hostOnly);

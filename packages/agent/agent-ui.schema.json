@@ -10617,6 +10617,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "sort"
                 ]
@@ -10630,6 +10631,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "filters"
                 ]
@@ -10643,6 +10645,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "quickFilter"
                 ]
@@ -10656,6 +10659,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "group"
                 ]
@@ -10669,6 +10673,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "grandTotal"
                 ]
@@ -10682,6 +10687,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10695,6 +10701,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "aggregates"
                 ]
@@ -10708,6 +10715,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "selection"
                 ]
@@ -10721,6 +10729,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "ranges"
                 ]
@@ -10734,6 +10743,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pinnedRows"
                 ]
@@ -10747,6 +10757,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "advancedFilter"
                 ]
@@ -10760,6 +10771,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "charts"
                 ]
@@ -10773,6 +10785,7 @@
             ],
             "properties": {
               "pagination": {
+                "type": "object",
                 "required": [
                   "page"
                 ]
@@ -10804,6 +10817,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10817,6 +10831,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10830,6 +10845,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "pivot"
                 ]
@@ -10843,6 +10859,7 @@
             ],
             "properties": {
               "view": {
+                "type": "object",
                 "required": [
                   "group"
                 ]
