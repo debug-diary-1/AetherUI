@@ -1829,7 +1829,11 @@ export function rangesLayer(): GridLayer & RangesApi {
     let width = PDF_PAGE_SIZES.a4[0];
     let height = PDF_PAGE_SIZES.a4[1];
     const size = raw.pageSize;
-    const named = typeof size === 'string' ? PDF_PAGE_SIZES[size.toLowerCase()] : undefined;
+    // An own key only: "constructor" is not a paper size.
+    const paper = typeof size === 'string' ? size.toLowerCase() : '';
+    const named = Object.prototype.hasOwnProperty.call(PDF_PAGE_SIZES, paper)
+      ? PDF_PAGE_SIZES[paper]
+      : undefined;
     const landscape =
       pick(raw, 'orientation', ['portrait', 'landscape'] as const, 'portrait', what) ===
       'landscape';

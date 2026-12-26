@@ -167,6 +167,12 @@ describe('<ae-grid> PDF export: the file', () => {
       ).to.deep.equal([595.28, 841.89]);
     });
     expect(seen.length).to.equal(4);
+    // Names every object answers to are not paper sizes.
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      expect(await size({ pageSize: name as never, orientation: 'landscape' })).to.deep.equal([
+        841.89, 595.28,
+      ]);
+    }
     // The margin moves the table; the font size is clamped to 4..24.
     const left = async (options: Parameters<AeGrid['exportPdf']>[0]) => {
       const texts = (await readPdf(await grid.exportPdf(options))).pages[0].texts;
