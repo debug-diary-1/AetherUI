@@ -211,3 +211,43 @@ describe('ae-grid fixes: the detail toggle', () => {
     }
   });
 });
+
+describe('ae-grid fixes: rows that are not loaded yet', () => {
+  it('shows the row number and draws the skeleton in data cells only', async () => {
+    const grid = await mount({
+      columns: orderColumns,
+      rowId: 'id',
+      rowNumbers: true,
+      rowDrag: true,
+      selectionMode: 'multiple',
+      checkboxSelection: true,
+      detail: fieldsDetail,
+      // No listener answers: every row stays a placeholder.
+      remote: { rowCount: 1_000_000 },
+    });
+    await grid.whenIdle();
+    await wait(50);
+    const loading = row(grid, 3) as HTMLElement;
+    expect(loading.getAttribute('aria-busy')).to.equal('true');
+    const skeleton = (columnId: string) => {
+      const cell = grid.getCellElement(3, columnId) as HTMLElement;
+      const bar = getComputedStyle(cell, '::after');
+      return bar.content !== 'none' && bar.content !== 'normal' && parseFloat(bar.height) > 0;
+    };
+    // The number of a row is known before its data.
+    const number = grid.getCellElement(3, 'ae-grid:rownum') as HTMLElement;
+    expect(number.textContent).to.equal('4');
+    expect(skeleton('ae-grid:rownum'), 'a bar over the row number').to.equal(false);
+    expect(skeleton('ae-grid:rowdrag'), 'a bar over the drag handle').to.equal(false);
+    expect(skeleton('ae-grid:select'), 'a bar over the checkbox').to.equal(false);
+    expect(skeleton('ae-grid:detail'), 'a bar in the detail column').to.equal(false);
+    for (const column of orderColumns) {
+      expect(skeleton(column.id), `a bar in the ${column.id} cell`).to.equal(true);
+      expect((grid.getCellElement(3, column.id) as HTMLElement).textContent).to.equal('');
+    }
+    // Nothing to open on a row without data.
+    const button = loading.querySelector<HTMLElement>('[part="detail-toggle"]');
+    expect(button === null || button.hidden).to.equal(true);
+    await expect(grid).to.be.accessible();
+  });
+});

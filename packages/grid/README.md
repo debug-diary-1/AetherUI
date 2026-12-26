@@ -848,7 +848,7 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 
 **The answer.** `provideRows(requestId, { rows, rowCount })`: `rows` are row objects (kept, not copied) in result order, starting at `startRow`. Fewer rows than asked for means the result ends there. `rowCount`, when given, replaces the grid's idea of the number of rows. An answer to a request that is outdated (the sort, a filter or the quick filter changed, `refreshRows()` was called, the block was dropped) returns `false` and is ignored, so answers may arrive late and in any order. Rows that are not objects are shown empty; surplus rows are ignored.
 
-**While rows are loading** their rows are in place with empty cells, `aria-busy="true"` on the row and its cells, and a skeleton bar (`--ae-grid-skeleton-color`); nothing moves when they arrive. Keyboard navigation and focus work across rows that are not loaded.
+**While rows are loading** their rows are in place with empty cells, `aria-busy="true"` on the row and its cells, and a skeleton bar (`--ae-grid-skeleton-color`) in every data cell; the grid's own cells keep what they know (the row number, the checkbox). Nothing moves when the rows arrive. Keyboard navigation and focus work across rows that are not loaded.
 
 **Failures.** After `failRows()`, or when a request was not answered within `timeout`, the rows of the block show the message and a Retry button (`row-error`, `retry-button` parts); Enter or Space on such a row, or a press on the button, asks again. `getRowKind()` reports `'error'` for them. An answer that arrives after its request timed out is outdated and ignored (`provideRows()` returns `false`).
 

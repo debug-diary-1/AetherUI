@@ -1399,8 +1399,9 @@ export const gridStyles = css`
 
   /* ---- server-side rows slice: placeholders for rows that are not loaded, and error rows ---- */
 
-  /* The cell keeps its box; a bar stands where its text will be. */
-  .row.loading-row .cell:not(.check-cell)::after {
+  /* The cell keeps its box; a bar stands where its text will be. Only cells of data: the grid's
+     own columns (row number, drag handle, checkbox, detail toggle) do not wait for the row. */
+  .row.loading-row .cell:not([data-column-id^='ae-grid:'])::after {
     content: '';
     position: absolute;
     inset-block: calc(50% - 0.3125rem);
@@ -1687,7 +1688,7 @@ export const gridStyles = css`
       border: 1px solid CanvasText;
     }
 
-    .row.loading-row .cell:not(.check-cell)::after {
+    .row.loading-row .cell:not([data-column-id^='ae-grid:'])::after {
       forced-color-adjust: none;
       background: GrayText;
     }
