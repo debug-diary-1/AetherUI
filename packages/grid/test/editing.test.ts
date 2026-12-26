@@ -1192,26 +1192,27 @@ describe('ae-grid cell editing', () => {
         grid.data = data;
       });
       const name = (id: unknown) => data.find((item) => item.id === id)?.name;
-      const first = grid.getRowIds(3, 4)[0];
+      const [first, below] = grid.getRowIds(3, 5);
       grid.focusCell(3, 'name');
 
-      // Enter: the row sorts to the end; the active cell and the focus stay with it.
+      // Enter: the row sorts to the end; the active cell goes to the row that was below it, as
+      // it does when the grid writes the value itself.
       press(grid, 'Enter');
       type(grid, 'AAA');
       press(grid, 'Enter');
       await grid.whenIdle();
       expect(name(first)).to.equal('AAA');
       expect(grid.indexOfRow(first)).to.equal(29);
-      expect(grid.activeCell).to.include({ rowIndex: 29, rowId: first, columnId: 'name' });
-      expect(root(grid).activeElement).to.equal(grid.getCellElement(29, 'name'));
+      expect(grid.activeCell).to.include({ rowIndex: 3, rowId: below, columnId: 'name' });
+      expect(root(grid).activeElement).to.equal(grid.getCellElement(3, 'name'));
 
       // Tab: the row sorts to the top and its next editable cell is edited.
       press(grid, 'Enter');
       type(grid, 'Zed');
       press(grid, 'Tab');
       await grid.whenIdle();
-      expect(name(first)).to.equal('Zed');
-      expect(grid.indexOfRow(first)).to.equal(0);
+      expect(name(below)).to.equal('Zed');
+      expect(grid.indexOfRow(below)).to.equal(0);
       expect(editor(grid).parentElement).to.equal(grid.getCellElement(0, 'qty'));
       expect(root(grid).activeElement).to.equal(control(grid));
       grid.stopEditing(true);
@@ -1223,16 +1224,16 @@ describe('ae-grid cell editing', () => {
       type(grid, 'Mid');
       pointerDown(grid.getCellElement(5, 'note') as HTMLElement);
       await grid.whenIdle();
-      expect(name(first)).to.equal('Mid');
+      expect(name(below)).to.equal('Mid');
       expect(grid.activeCell).to.include({ rowId: other, columnId: 'note' });
       expect(root(grid).activeElement).to.equal(
         grid.getCellElement(grid.indexOfRow(other), 'note'),
       );
 
-      // The new value fails the filter: the row leaves, focus stays on a cell of the grid.
+      // The new value fails the filter: the row leaves, and Enter still reaches the next row.
       grid.filters = { name: { kind: 'text', op: 'contains', value: 'Task' } };
       await grid.whenIdle();
-      const gone = grid.getRowIds(4, 5)[0];
+      const [gone, next] = grid.getRowIds(4, 6);
       grid.focusCell(4, 'name');
       press(grid, 'Enter');
       type(grid, 'Elsewhere');
@@ -1240,9 +1241,66 @@ describe('ae-grid cell editing', () => {
       await grid.whenIdle();
       expect(name(gone)).to.equal('Elsewhere');
       expect(grid.indexOfRow(gone)).to.equal(-1);
+      expect(grid.activeCell).to.include({ rowIndex: 4, rowId: next, columnId: 'name' });
+      expect(root(grid).activeElement).to.equal(grid.getCellElement(4, 'name'));
+
+      // The last row has nothing below it: focus stays on a cell of the grid.
+      const last = grid.rowCount - 1;
+      grid.focusCell(last, 'name');
+      press(grid, 'Enter');
+      type(grid, 'Away');
+      press(grid, 'Enter');
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(last);
       expect(grid.activeCell?.rowIndex).to.be.greaterThan(-1);
       expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
       expect(editor(grid)).to.equal(null);
+    });
+
+    it('keeps focus when a listener replaces 60,000 sorted rows (Worker)', async function () {
+      this.timeout(60000);
+      const n = 60_000;
+      let data = Array.from({ length: n }, (_, i) => ({
+        id: i,
+        word: `w${String(n - i).padStart(6, '0')}`,
+        qty: i % 7,
+      }));
+      const grid = await mount({
+        columns: [
+          { id: 'id', type: 'number' },
+          { id: 'word', editable: true },
+          { id: 'qty', type: 'number', editable: true },
+        ],
+        data,
+        rowId: 'id',
+        sort: [{ column: 'word', direction: 'asc' }],
+      });
+      grid.addEventListener('ae-grid-cell-edit', (event) => {
+        const { rowId, columnId, newValue } = (event as CustomEvent<AeGridCellEditEventDetail>)
+          .detail;
+        data = data.map((item) => (item.id === rowId ? { ...item, [columnId]: newValue } : item));
+        grid.data = data;
+      });
+      const [first, below] = grid.getRowIds(3, 5) as number[];
+      expect([first, below]).to.deep.equal([n - 4, n - 5]);
+      grid.focusCell(3, 'word');
+      press(grid, 'Enter');
+      type(grid, 'x');
+      press(grid, 'Enter');
+      await grid.whenIdle();
+      expect(data[first].word).to.equal('x');
+      expect(grid.indexOfRow(first)).to.equal(n - 1);
+      expect(grid.activeCell).to.include({ rowIndex: 3, rowId: below, columnId: 'word' });
+      expect(root(grid).activeElement).to.equal(grid.getCellElement(3, 'word'));
+      press(grid, 'Enter');
+      type(grid, 'y');
+      press(grid, 'Tab');
+      await grid.whenIdle();
+      expect(data[below].word).to.equal('y');
+      expect(grid.indexOfRow(below)).to.equal(n - 1);
+      expect(editor(grid).parentElement).to.equal(grid.getCellElement(n - 1, 'qty'));
+      expect(root(grid).activeElement).to.equal(control(grid));
+      grid.stopEditing(true);
     });
 
     it('ends the edit when the data or the columns are replaced under it', async () => {
@@ -1283,6 +1341,21 @@ describe('ae-grid cell editing', () => {
       expect(box.top >= port.top + 36 - 1 && box.bottom <= port.bottom + 1).to.equal(true);
       press(grid, 'Enter');
       expect(data[3].name).to.equal('Draft');
+    });
+
+    it('commits without scrolling back when another cell is pressed while its row is scrolled out', async () => {
+      const { grid, data } = await mountTasks(2000, { editMode: 'apply' });
+      grid.startEditing(3, 'name');
+      type(grid, 'Far away');
+      await scrollTo(grid, 32 * 1500);
+      const top = viewport(grid).scrollTop;
+      pointerDown(grid.getCellElement(1505, 'note') as HTMLElement);
+      expect(data[3].name).to.equal('Far away');
+      expect(editor(grid)).to.equal(null);
+      expect(viewport(grid).scrollTop).to.equal(top);
+      expect(grid.activeCell).to.include({ rowIndex: 1505, columnId: 'note' });
+      await grid.whenIdle();
+      expect(viewport(grid).scrollTop).to.equal(top);
     });
 
     it('follows horizontal scrolling and pinned columns', async () => {
