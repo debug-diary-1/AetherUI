@@ -443,6 +443,43 @@ export interface PivotData {
 
 // ---------------------------------------------------------------- end pivot slice
 
+// ---------------------------------------------------------------- charts slice
+
+/** What a chart asks the pipeline for: a stretch of a view reduced to categories and series. */
+export interface ChartRequest {
+  /** Rows with the same value in this column are one category. */
+  category: Col;
+  /** One value per category for each of these: an aggregate of a column over the category's rows. */
+  series: ReadonlyArray<{ col: Col; fn: AeGridAggregate }>;
+  /**
+   * The rows of the view on display that are read (inclusive; rows that are not data rows are
+   * skipped), or null for every row that passes the filters, displayed or not.
+   */
+  rows: { top: number; bottom: number } | null;
+  /** Most categories returned; every category is computed and counted first. */
+  limit: number;
+  /** `data`: the order of first appearance in the view. `value`, `valueAsc`: by the first series. */
+  order: 'data' | 'category' | 'value' | 'valueAsc';
+  locale: string | undefined;
+}
+
+/** The answer: `values[s][c]` is series s of category c, NaN where there is none. */
+export interface ChartValues {
+  /** Source index of the first row of each category (for its label). */
+  first: Uint32Array;
+  /** Number of rows of each category. */
+  counts: Uint32Array;
+  values: Float64Array[];
+  /** Categories found, before `limit`. */
+  total: number;
+  /** Data rows read. */
+  rows: number;
+  /** Position of the category of rows with an empty key, or -1. */
+  blank: number;
+}
+
+// ---------------------------------------------------------------- end charts slice
+
 /** Read access to all column definitions (visible or not), for layers that validate against them. */
 export interface ColumnLookup {
   get(id: string): Col | undefined;
@@ -847,6 +884,14 @@ export interface GridHost {
   readonly shownSource: RowSource;
   /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
   setCellWidget(widget: CellWidget | null): void;
+  // ---- charts slice
+  /**
+   * The values of a chart over rows of the data, computed where sorting runs (a Worker for large
+   * data) with the aggregates of the group rows. The promise resolves to null when the data was
+   * replaced meanwhile. Null instead of a promise while the rows asked for are not the
+   * pipeline's: server-side rows, and positions among the rows of a pivot.
+   */
+  chartData(request: ChartRequest): Promise<ChartValues | null> | null;
 }
 
 // ---- fill, batch editing, richer editors and cell renderers slice

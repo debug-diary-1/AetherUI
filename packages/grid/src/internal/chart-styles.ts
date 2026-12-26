@@ -1,0 +1,430 @@
+/**
+ * Charts slice: the rules of the chart panels. They are adopted by a grid's shadow root when
+ * its first chart is shown (`chart-view.ts`), so a grid without charts does not carry them.
+ * Structure plus token-driven defaults, like `styles.ts`: every colour resolves through
+ * `--ae-grid-chart-*`, then the grid's own colours. The series colours are one set for light and
+ * dark: each has a contrast of at least 3.7:1 against white and against a dark surface.
+ */
+export const chartCss = `
+  .base {
+    height: calc(100% - var(--_bar, 0px) - var(--_chart-below, 0px));
+    margin-inline-end: calc(var(--_side-end, 0px) + var(--_chart-side, 0px));
+  }
+
+  .chrome {
+    --_chart-bg: var(--ae-grid-chart-bg, var(--_bg));
+    --_chart-fg: var(--ae-grid-chart-fg, var(--_fg));
+    --_chart-axis: var(
+      --ae-grid-chart-axis-color,
+      color-mix(in srgb, var(--_chart-fg) 72%, var(--_chart-bg))
+    );
+    --_chart-grid: var(
+      --ae-grid-chart-grid-color,
+      color-mix(in srgb, var(--_chart-fg) 14%, var(--_chart-bg))
+    );
+    --_cc1: var(--ae-grid-chart-color-1, #2a78d6);
+    --_cc2: var(--ae-grid-chart-color-2, #2f8f2f);
+    --_cc3: var(--ae-grid-chart-color-3, #7d5fe0);
+    --_cc4: var(--ae-grid-chart-color-4, #d95f0e);
+    --_cc5: var(--ae-grid-chart-color-5, #c0489a);
+    --_cc6: var(--ae-grid-chart-color-6, #9a7b00);
+    --_cc7: var(--ae-grid-chart-color-7, #0a8f7f);
+    --_cc8: var(--ae-grid-chart-color-8, #d64550);
+  }
+
+  .chrome-charts-below,
+  .chrome-charts-side {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: auto;
+    color: var(--_chart-fg);
+    background: var(--_chart-bg);
+  }
+
+  .chrome-charts-below {
+    inset-block-end: 0;
+    inset-inline: var(--_side-start, 0px) calc(var(--_side-end, 0px) + var(--_chart-side, 0px));
+    height: var(--_chart-below, 0px);
+    border-block-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-charts-side {
+    inset-block: var(--_bar, 0px) 0;
+    inset-inline-end: var(--_side-end, 0px);
+    width: var(--_chart-side, 0px);
+    border-inline-start: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .chrome-charts-float {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 0;
+    height: 0;
+    pointer-events: auto;
+  }
+
+  .chart-dock {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+  }
+
+  .chart-dock[data-placement='side'] {
+    flex-direction: column;
+  }
+
+  .chart {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-width: 16rem;
+    min-height: 12rem;
+    padding: 0.375rem 0.5rem;
+    overflow: hidden;
+    font-size: var(--ae-grid-chart-font-size, 0.8125rem);
+    color: var(--_chart-fg);
+    background: var(--_chart-bg);
+  }
+
+  .chart-dock > .chart + .chart {
+    border-inline-start: 1px solid var(--_border);
+  }
+
+  .chart-dock[data-placement='side'] > .chart + .chart {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--_border);
+  }
+
+  .chart-dialog {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    width: min(44rem, 92vw);
+    height: min(30rem, 86vh);
+    min-width: 18rem;
+    min-height: 14rem;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    color: var(--_chart-fg);
+    background: var(--_chart-bg);
+    border: 1px solid var(--_border);
+    border-radius: 0.5rem;
+    box-shadow: 0 0.5rem 2rem color-mix(in srgb, CanvasText 28%, transparent);
+    resize: both;
+  }
+
+  .chart-dialog:not(:popover-open):not(.no-popover) {
+    display: none;
+  }
+
+  .chart-dialog > .chart {
+    width: 100%;
+    height: 100%;
+  }
+
+  .chart-dialog .chart-header {
+    cursor: move;
+  }
+
+  .chart-header {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+  }
+
+  .chart-title {
+    flex: 1 1 8rem;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chart-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+  }
+
+  .chart-tools button,
+  .chart-tools select,
+  .chart-settings input,
+  .chart-settings select,
+  .chart-legend button {
+    box-sizing: border-box;
+    min-height: 1.625rem;
+    margin: 0;
+    padding: 0.125rem 0.375rem;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+  }
+
+  .chart-tools button,
+  .chart-legend button {
+    cursor: pointer;
+  }
+
+  .chart-tools button[aria-pressed='true'],
+  .chart-tools button[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--_accent) 16%, transparent);
+    border-color: var(--_accent);
+  }
+
+  .chart :is(button, select, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--_accent));
+    outline-offset: 1px;
+  }
+
+  .chart-settings {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.375rem 0.75rem;
+    max-height: 45%;
+    padding: 0.375rem 0;
+    overflow: auto;
+    border-block-end: 1px solid var(--_border);
+  }
+
+  .chart-settings label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .chart-settings label.chart-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .chart-settings fieldset {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    min-width: 0;
+    max-height: 5.5rem;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    overflow: auto;
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+  }
+
+  .chart-settings input[type='checkbox'] {
+    min-height: 0;
+    margin: 0;
+  }
+
+  .chart-plot {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 6rem;
+    overflow: hidden;
+    border-radius: 0.25rem;
+  }
+
+  .chart-plot:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .chart-svg {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    font-family: inherit;
+    forced-color-adjust: none;
+  }
+
+  .chart-svg text {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-cursor {
+    fill: none;
+    stroke: var(--_chart-fg);
+    stroke-width: 2;
+    pointer-events: none;
+  }
+
+  .chart-tooltip {
+    position: absolute;
+    z-index: 1;
+    box-sizing: border-box;
+    max-width: 16rem;
+    padding: 0.25rem 0.5rem;
+    overflow: hidden;
+    line-height: 1.35;
+    white-space: pre-line;
+    pointer-events: none;
+    color: var(--_chart-bg);
+    background: var(--_chart-fg);
+    border-radius: 0.25rem;
+  }
+
+  .chart-tooltip[hidden],
+  .chart [hidden] {
+    display: none;
+  }
+
+  .chart-legend {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    justify-content: center;
+    max-height: 4.5rem;
+    padding-block-start: 0.25rem;
+    overflow: auto;
+  }
+
+  .chart-legend-item {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chart-legend button[aria-pressed='false'] {
+    text-decoration: line-through;
+    opacity: 0.6;
+  }
+
+  .chart-legend svg {
+    flex: none;
+    forced-color-adjust: none;
+  }
+
+  .chart-note {
+    flex: none;
+    padding-block-start: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--_chart-axis);
+  }
+
+  .chart-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .chart-table-wrap {
+    flex: 0 1 auto;
+    max-height: 45%;
+    margin-block-start: 0.25rem;
+    overflow: auto;
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+  }
+
+  .chart-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-table caption {
+    padding: 0.125rem 0.375rem;
+    font-weight: 600;
+    text-align: start;
+  }
+
+  .chart-table th,
+  .chart-table td {
+    padding: 0.125rem 0.375rem;
+    text-align: end;
+    white-space: nowrap;
+    border-block-end: 1px solid var(--_chart-grid);
+  }
+
+  .chart-table th:first-child {
+    text-align: start;
+  }
+
+  .chart-table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    background: var(--_chart-bg);
+  }
+
+  @media (pointer: coarse) {
+    .chart-tools button,
+    .chart-tools select,
+    .chart-legend button {
+      min-height: 2.25rem;
+      padding-inline: 0.625rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chrome {
+      --_chart-bg: Canvas;
+      --_chart-fg: CanvasText;
+      --_chart-axis: CanvasText;
+      --_chart-grid: GrayText;
+    }
+
+    .chart-dialog,
+    .chart-tools button,
+    .chart-tools select,
+    .chart-legend button {
+      border-color: CanvasText;
+    }
+
+    .chart-tools button[aria-pressed='true'],
+    .chart-tools button[aria-expanded='true'] {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .chart-tooltip {
+      color: CanvasText;
+      background: Canvas;
+      border: 1px solid CanvasText;
+    }
+  }
+`;
+
+const adopted = new WeakSet<ShadowRoot>();
+let sheet: CSSStyleSheet | null = null;
+
+/** Add the chart rules to a grid's shadow root, once. */
+export function adoptChartStyles(root: ShadowRoot): void {
+  if (adopted.has(root)) return;
+  adopted.add(root);
+  try {
+    sheet ??= new CSSStyleSheet();
+    if (sheet.cssRules.length === 0) sheet.replaceSync(chartCss);
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  } catch {
+    // No constructable style sheets: a style element in the shadow root does the same.
+    const style = document.createElement('style');
+    style.textContent = chartCss;
+    root.appendChild(style);
+  }
+}

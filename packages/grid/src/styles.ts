@@ -1972,6 +1972,46 @@ export const gridStyles = css`
     fill: color-mix(in srgb, currentColor 22%, transparent);
   }
 
+  /* charts slice: points of interest, column sparklines, axis line and the point under the pointer */
+
+  .cell-sparkline-column path {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .cell-sparkline .cell-sparkline-axis {
+    fill: none;
+    stroke: var(--ae-grid-sparkline-axis, color-mix(in srgb, var(--_fg) 45%, transparent));
+    stroke-width: 1;
+  }
+
+  .cell-sparkline .cell-sparkline-negative {
+    color: var(--ae-grid-sparkline-negative, #d64550);
+  }
+
+  .cell-sparkline .cell-sparkline-points,
+  .cell-sparkline .cell-sparkline-cursor {
+    color: var(--ae-grid-sparkline-marker, var(--_fg));
+  }
+
+  .cell-sparkline-dots :is(.cell-sparkline-negative, .cell-sparkline-points),
+  .cell-sparkline .cell-sparkline-cursor {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 5;
+    stroke-linecap: round;
+  }
+
+  .cell-sparkline .cell-sparkline-cursor {
+    stroke-width: 7;
+    pointer-events: none;
+  }
+
+  .cell-sparkline-tip {
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
   .cell-button {
     height: min(1.75rem, calc(var(--_rh) - 6px));
     margin: 0;
@@ -2006,6 +2046,27 @@ export const gridStyles = css`
 
     .cell-sparkline {
       color: CanvasText;
+    }
+
+    /* charts slice: the sign of a bar is read from the axis line; marked points stand out. */
+    .cell-sparkline .cell-sparkline-axis {
+      stroke: CanvasText;
+    }
+
+    .cell-sparkline .cell-sparkline-negative {
+      color: CanvasText;
+    }
+
+    .cell-sparkline .cell-sparkline-points,
+    .cell-sparkline .cell-sparkline-cursor {
+      forced-color-adjust: none;
+      color: Highlight;
+    }
+
+    .cell-sparkline-tip {
+      color: CanvasText;
+      background: Canvas;
+      border-color: CanvasText;
     }
   }
 

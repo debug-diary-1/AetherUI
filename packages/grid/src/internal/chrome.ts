@@ -26,6 +26,16 @@ export interface Chrome {
   setSide(position: 'start' | 'end', width: string | null): void;
   /** Keep the dialogs cell rendered while something is open in it. */
   setDialogs(open: boolean): void;
+  // ---- charts slice
+  /**
+   * A further cell of the chrome row with a name of its own (class `chrome-<name>`), created
+   * hidden on first use: a layer that puts something else around the rows owns its cell.
+   */
+  cell(name: string): HTMLElement;
+  /** Show or hide such a cell. */
+  show(name: string, on: boolean): void;
+  /** Set (or with null remove) a custom property on the chrome row and the root wrapper. */
+  setVar(name: string, value: string | null): void;
 }
 
 const registry = new WeakMap<HTMLElement, Chrome>();
@@ -44,8 +54,12 @@ export function chromeOf(host: GridHost): Chrome {
   const root = base.parentNode as ParentNode & Node;
   // In front of everything the element's template renders, so a re-render never touches it.
   root.insertBefore(row, root.firstChild);
+  // Charts slice: cells other layers own, by name.
+  const extra = new Map<string, HTMLElement>();
   const sync = () => {
-    row.hidden = bar.hidden && side.hidden && dialogs.hidden;
+    let hidden = bar.hidden && side.hidden && dialogs.hidden;
+    for (const cell of extra.values()) hidden = hidden && cell.hidden;
+    row.hidden = hidden;
   };
   const setVar = (name: string, value: string | null) => {
     for (const el of [row, base]) {
@@ -73,6 +87,23 @@ export function chromeOf(host: GridHost): Chrome {
       dialogs.hidden = !open;
       sync();
     },
+    cell(name) {
+      let cell = extra.get(name);
+      if (!cell) {
+        cell = h('div', `chrome-${name}`, { role: 'gridcell' });
+        cell.hidden = true;
+        row.appendChild(cell);
+        extra.set(name, cell);
+      }
+      return cell;
+    },
+    show(name, on) {
+      const cell = extra.get(name);
+      if (!cell || cell.hidden === !on) return;
+      cell.hidden = !on;
+      sync();
+    },
+    setVar,
   };
   registry.set(base, chrome);
   return chrome;

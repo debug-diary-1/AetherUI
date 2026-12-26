@@ -90,6 +90,9 @@ const CONTAINED = [
   'ae-grid-fill',
   'ae-grid-aggregate-change',
   'ae-grid-formula-issues',
+  // charts slice
+  'ae-grid-chart-change',
+  'ae-grid-chart-render',
 ];
 
 interface Config {

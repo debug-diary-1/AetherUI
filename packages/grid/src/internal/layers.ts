@@ -1,5 +1,6 @@
 import { advancedFilterLayer } from './advanced-filter.js';
 import { busyLayer } from './busy.js';
+import { chartsLayer } from './charts.js';
 import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
 import { contextFindNotesLayer } from './context-find-notes.js';
@@ -91,6 +92,11 @@ import { touchLayer } from './touch.js';
  *     row and handle their own). Its `extendQuery` adds the advanced filter and the row filter.
  * 15. `sideBarLayer`: no keys, no presses on cells (chrome, as above). After the advanced filter:
  *     both draw into the chrome row, and the bar is laid out first.
+ * 15a. `chartsLayer`: no keys, no presses on cells (its panels are chrome and handle their own
+ *     keys). After the side bar: both draw into the chrome row and the charts take the room
+ *     next to it. Before the status bar by rule C: a chart under the rows takes height off the
+ *     wrapper the status bar is measured in. Its `afterPaint` only compares what the paint
+ *     left (view, content version, layout) to decide whether a chart is computed again.
  * 16. `formulasLayer`: no keys, no presses. It wraps the row source with the calculated columns
  *     and plans them before each pipeline run. Its decorator comes after the others on purpose:
  *     a pending mark and a note are on the cell before a formula error is described.
@@ -138,6 +144,7 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   sheetLayer, // fill handle, batch editing marks, richer editors, cell renderers
   advancedFilterLayer, // advanced filter (builder, bar) and the row filter by id
   sideBarLayer, // side bar with the Columns and Filters tool panels
+  chartsLayer, // charts of the rows or the pivot, beside or under the rows; drawn by a module loaded on demand
   formulasLayer, // calculated columns: the source wrapper, the plan, error descriptions
   statusBarLayer, // the status bar: it claims nothing and reads what the others left
   busyLayer, // the visible busy indicator while the pipeline works

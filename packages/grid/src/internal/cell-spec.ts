@@ -4,6 +4,7 @@
  * touches the DOM; `cell-render.ts` draws what this file describes.
  */
 import type { AeGridConditionalTone } from '../types.js';
+import { SPARK_ALL, SPARK_POINT_NAMES } from './spark.js';
 import { describe, warn } from './warn.js';
 
 export type CellKind =
@@ -29,7 +30,7 @@ const KINDS: readonly string[] = [
   'custom',
 ];
 const TONES: readonly string[] = ['positive', 'negative', 'warning', 'info', 'muted'];
-const VARIANTS: readonly string[] = ['line', 'bar', 'area'];
+const VARIANTS: readonly string[] = ['line', 'bar', 'area', 'column'];
 
 export const MAX_HREF = 2_048;
 /** Characters of a `data:image/…` URL an image cell loads at most (about 24 KB of image). */
@@ -59,7 +60,12 @@ export interface CellSpec {
   readonly altField: string;
   readonly size: number;
   /** sparkline */
-  readonly variant: 'line' | 'bar' | 'area';
+  readonly variant: 'line' | 'bar' | 'area' | 'column';
+  /** sparkline, charts slice: the points drawn with a marker (`SPARK_*` bits of spark.ts). */
+  readonly points: number;
+  readonly axis: boolean;
+  /** sparkline, charts slice: a tooltip per point. */
+  readonly tip: boolean;
   /** button */
   readonly label: string;
   readonly action: string;
@@ -128,6 +134,9 @@ export function normalizeCell(input: unknown, columnId: string): CellSpec | null
     altField: '',
     size: 24,
     variant: 'line' as CellSpec['variant'],
+    points: 0,
+    axis: false,
+    tip: true,
     label: '',
     action: '',
     name: '',
@@ -188,7 +197,29 @@ export function normalizeCell(input: unknown, columnId: string): CellSpec | null
       if (raw.variant !== undefined) {
         if (VARIANTS.includes(raw.variant as string)) {
           spec.variant = raw.variant as CellSpec['variant'];
-        } else warn(`${what}.variant must be "line", "bar" or "area" and was ignored`);
+        } else warn(`${what}.variant must be "line", "bar", "area" or "column" and was ignored`);
+      }
+      // charts slice: points of interest, the axis line and the tooltip of a point.
+      if (raw.points === true) spec.points = SPARK_ALL;
+      else if (Array.isArray(raw.points)) {
+        for (const name of raw.points.slice(0, 16) as unknown[]) {
+          const bit = typeof name === 'string' ? SPARK_POINT_NAMES[name] : undefined;
+          if (typeof bit === 'number') spec.points |= bit;
+          else
+            warn(`${what}.points: ${describe(name)} is not a point of a sparkline and was ignored`);
+        }
+      } else if (raw.points !== undefined && raw.points !== null && raw.points !== false) {
+        warn(`${what}.points must be true or a list such as ["min", "max"] and was ignored`);
+      }
+      // A column sparkline has its axis unless told otherwise: the sign of a bar is read from it.
+      spec.axis = spec.variant === 'column';
+      if (typeof raw.axis === 'boolean') spec.axis = raw.axis;
+      else if (raw.axis !== undefined && raw.axis !== null) {
+        warn(`${what}.axis must be true or false and was ignored`);
+      }
+      if (raw.tooltip === false) spec.tip = false;
+      else if (raw.tooltip !== undefined && raw.tooltip !== null && raw.tooltip !== true) {
+        warn(`${what}.tooltip must be true or false and was ignored`);
       }
       break;
     case 'button':

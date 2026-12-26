@@ -9,6 +9,13 @@ import type { CellSpec } from './cell-spec.js';
 import { fillTemplate, safeHref, safeImageSrc, sparkPath, sparkValues } from './cell-spec.js';
 import type { CellRef, CellWidget, Col, GridHost } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
+import {
+  SPARK_NEGATIVE,
+  createSparkPoints,
+  sparkDots,
+  sparkGeometry,
+  sparkKinds,
+} from './spark.js';
 import { warn } from './warn.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -56,6 +63,12 @@ interface WidgetRec {
   bar?: HTMLElement;
   label?: HTMLElement;
   path?: SVGPathElement;
+  /** Sparkline, charts slice: the axis line, the negative bars or dots, the marked points. */
+  axisPath?: SVGPathElement;
+  negative?: SVGPathElement;
+  marks?: SVGPathElement;
+  /** Sparkline, charts slice: the numbers on display, for the tooltip of a point. */
+  values?: number[];
   /** What the widget shows now, so that an unchanged cell costs one comparison. */
   key: string;
 }
@@ -64,6 +77,8 @@ export interface CellsPart {
   connect(host: GridHost): void;
   disconnect(): void;
   keydown(event: KeyboardEvent, active: CellRef | null): boolean;
+  /** Charts slice: the tooltip of a sparkline point goes when its cell moved or changed. */
+  afterPaint(): void;
   /** Whether `cell: { kind: 'custom' }` may run registered renderers. */
   custom: boolean;
   /**
@@ -165,6 +180,20 @@ export function createCells(): CellsPart {
         svg.setAttribute('focusable', 'false');
         rec.path = document.createElementNS(SVG, 'path');
         svg.appendChild(rec.path);
+        // charts slice: further paths only for what the column asks for, made once per widget.
+        const more = (name: string) => {
+          const path = document.createElementNS(SVG, 'path');
+          path.setAttribute('class', name);
+          svg.appendChild(path);
+          return path;
+        };
+        if (spec.axis) rec.axisPath = more('cell-sparkline-axis');
+        if (spec.variant === 'column' || spec.points & SPARK_NEGATIVE) {
+          rec.negative = more('cell-sparkline-negative');
+        }
+        if (spec.points & ~SPARK_NEGATIVE) rec.marks = more('cell-sparkline-points');
+        if (spec.variant === 'line' || spec.variant === 'area')
+          svg.classList.add('cell-sparkline-dots');
         rec.root = svg;
         break;
       }
@@ -319,9 +348,33 @@ export function createCells(): CellsPart {
             if (n < low) low = n;
             if (n > high) high = n;
           }
+          // charts slice: a column sparkline draws its bars by sign; markers and the axis line.
+          rec.values = values;
+          const column = spec.variant === 'column';
+          const geometry =
+            column || rec.axisPath || rec.negative || rec.marks
+              ? sparkGeometry(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT)
+              : null;
+          if (geometry) {
+            const bars = column || spec.variant === 'bar';
+            const draw = (pick: (index: number) => boolean) =>
+              bars ? geometry.bars(pick) : sparkDots(geometry, pick);
+            rec.axisPath?.setAttribute('d', `M0 ${geometry.base}H${SPARK_WIDTH}`);
+            rec.negative?.setAttribute(
+              'd',
+              draw((index) => values[index] < 0),
+            );
+            const wanted = spec.points & ~SPARK_NEGATIVE;
+            rec.marks?.setAttribute(
+              'd',
+              draw((index) => (sparkKinds(values, geometry, index) & wanted) !== 0),
+            );
+          }
           (rec.path as SVGPathElement).setAttribute(
             'd',
-            sparkPath(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT),
+            column && geometry
+              ? geometry.bars((index) => values[index] >= 0)
+              : sparkPath(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT),
           );
           root.setAttribute(
             'aria-label',
@@ -475,6 +528,24 @@ export function createCells(): CellsPart {
     });
   }
 
+  // charts slice: the tooltip of a sparkline point, with the pointer and the keyboard (spark.ts).
+  const points = createSparkPoints(
+    (cell) => {
+      const rec = cell ? recs.get(cell) : undefined;
+      if (!cell || !rec || rec.spec.kind !== 'sparkline' || !rec.spec.tip) return null;
+      if (rec.root.parentNode !== cell || !rec.values || rec.values.length === 0) return null;
+      return {
+        root: rec.root as SVGSVGElement,
+        values: rec.values,
+        variant: rec.spec.variant,
+        key: rec.key,
+      };
+    },
+    compact,
+    SPARK_WIDTH,
+    SPARK_HEIGHT,
+  );
+
   function onClick(event: MouseEvent): void {
     const h = host;
     if (!h || !(event.target instanceof Element)) return;
@@ -504,11 +575,16 @@ export function createCells(): CellsPart {
       h.setCellWidget(widget);
       // On the grid's own body: stays for the lifetime of the element.
       h.body.addEventListener('click', onClick);
+      points.connect(h);
     },
 
     disconnect(): void {
-      // Nothing outlives the document: no timers, no listeners outside the grid.
+      // Nothing outlives the document: no timers; the tooltip of a sparkline point takes its key
+      // listener on the document with it.
+      points.hide();
     },
+
+    afterPaint: () => points.afterPaint(),
 
     label,
 
@@ -516,6 +592,9 @@ export function createCells(): CellsPart {
       const h = host;
       if (!h || !active || active.row < 0) return false;
       const spec = active.col.col.cell;
+      // charts slice
+      if (spec && spec.kind === 'sparkline' && spec.tip) return points.keydown(h, event, active);
+      points.hide();
       if (!spec || (spec.kind !== 'link' && spec.kind !== 'button')) return false;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
       if (event.key === ' ') {

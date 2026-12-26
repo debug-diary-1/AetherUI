@@ -22,8 +22,10 @@ import { announce } from './announce.js';
 import { autoSizeColumns, setColumnPinned, setColumnsHidden } from './column-ops.js';
 import type { CellRef, Col, GridHost, LaidCol, RenderWindow } from './contracts.js';
 import { ROW_DATA, ROW_GROUP, ROW_TOTAL, dataRowAt } from './contracts.js';
+import { chartsOf } from './charts.js';
 import { buildMenu } from './menu.js';
 import type { MenuEntry, MenuItems } from './menu.js';
+import type { MessageKey } from './messages.js';
 import { openPopup } from './popup.js';
 import type { Popup } from './popup.js';
 import { describe, warn } from './warn.js';
@@ -77,6 +79,15 @@ const BUILT_IN = [
   'filterByValue',
   'clearColumnFilter',
   'groupByColumn',
+  // charts slice
+  'chart',
+  'chartColumn',
+  'chartBar',
+  'chartLine',
+  'chartArea',
+  'chartPie',
+  'chartDonut',
+  'chartScatter',
 ] as const;
 type BuiltIn = (typeof BUILT_IN)[number];
 const builtInIds: ReadonlySet<string> = new Set(BUILT_IN);
@@ -125,14 +136,36 @@ const DEFAULT_ITEMS: readonly Item[] = [
   b('hideColumn'),
   b('autoSizeColumn'),
   SEPARATOR,
+  b('chart'),
   b('export'),
 ];
+
+// charts slice: the items of the Chart submenu and the chart type each one makes.
+const CHART_ITEMS = [
+  'chartColumn',
+  'chartBar',
+  'chartLine',
+  'chartArea',
+  'chartPie',
+  'chartDonut',
+  'chartScatter',
+] as const;
+const CHART_LABELS: Record<(typeof CHART_ITEMS)[number], MessageKey> = {
+  chartColumn: 'chartTypeColumn',
+  chartBar: 'chartTypeBar',
+  chartLine: 'chartTypeLine',
+  chartArea: 'chartTypeArea',
+  chartPie: 'chartTypePie',
+  chartDonut: 'chartTypeDonut',
+  chartScatter: 'chartTypeScatter',
+};
 
 /** The items of the built-in submenus. */
 const SUBMENUS: Partial<Record<BuiltIn, readonly BuiltIn[]>> = {
   export: ['exportCsv', 'exportXlsx'],
   pin: ['pinLeft', 'pinRight', 'unpin'],
   sort: ['sortAscending', 'sortDescending', 'clearSort'],
+  chart: CHART_ITEMS,
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -276,6 +309,8 @@ interface GridElement extends HTMLElement {
   setRowExpanded(rowIndex: number, expanded: boolean): boolean;
   expandAll(): void;
   collapseAll(): void;
+  /** Charts slice. */
+  charting?: boolean;
 }
 
 /** What the menu needs of the notes part (same slice). */
@@ -462,6 +497,17 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
       ? !pivot && anyEditable()
       : cell && t.col.editable && t.cell.getAttribute('aria-readonly') !== 'true';
     switch (id) {
+      // charts slice: offered while the grid's `charting` is on.
+      case 'chart':
+        return g.charting === true && column ? { label: msg('menuChart') } : null;
+      case 'chartColumn':
+      case 'chartBar':
+      case 'chartLine':
+      case 'chartArea':
+      case 'chartPie':
+      case 'chartDonut':
+      case 'chartScatter':
+        return g.charting === true && column ? { label: msg(CHART_LABELS[id]) } : null;
       case 'copy':
         return { label: msg('contextCopy'), disabled: !column && !ranged };
       case 'copyWithHeaders':
@@ -753,6 +799,16 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     const col = t.col;
     const name = col.header || col.id;
     switch (id) {
+      // charts slice
+      case 'chartColumn':
+      case 'chartBar':
+      case 'chartLine':
+      case 'chartArea':
+      case 'chartPie':
+      case 'chartDonut':
+      case 'chartScatter':
+        chartsOf(h)?.create({ type: id.slice(5).toLowerCase() }, 'user');
+        break;
       case 'copy':
         void g.copy();
         break;

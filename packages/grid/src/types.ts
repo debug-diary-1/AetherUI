@@ -637,6 +637,8 @@ export interface AeGridView {
   advancedFilter?: AeGridAdvancedFilter;
   /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
   sideBar?: { open: AeGridSideBarPanel };
+  /** Charts slice: the charts of the grid (at most 8). Present only when there is one. */
+  charts?: AeGridChart[];
 }
 
 // ---------------------------------------------------------------- column groups slice
@@ -805,7 +807,9 @@ export interface AeGridViewChangeEventDetail {
     // column groups slice
     | 'column-groups'
     // Side bar slice
-    | 'side-bar';
+    | 'side-bar'
+    // Charts slice
+    | 'charts';
   source: AeGridChangeSource;
 }
 
@@ -1322,6 +1326,15 @@ export type AeGridContextMenuBuiltIn =
   | 'filterByValue'
   | 'clearColumnFilter'
   | 'groupByColumn'
+  // Charts slice: the Chart submenu and its items (offered while `charting` is on).
+  | 'chart'
+  | 'chartColumn'
+  | 'chartBar'
+  | 'chartLine'
+  | 'chartArea'
+  | 'chartPie'
+  | 'chartDonut'
+  | 'chartScatter'
   | 'separator';
 
 /** An item of the application: choosing it fires `ae-grid-context-menu-action` with its `id`. */
@@ -1529,7 +1542,23 @@ export type AeGridCell =
        * between them (the first 200 are drawn).
        */
       kind: 'sparkline';
-      variant?: 'line' | 'bar' | 'area';
+      /**
+       * `'column'` (charts slice) draws bars from the line of zero, those below it in the
+       * negative colour, with the axis line unless `axis` is false.
+       */
+      variant?: 'line' | 'bar' | 'area' | 'column';
+      /**
+       * Charts slice. Points drawn with a marker of their own (on bars: in the marker's colour):
+       * any of `'first'`, `'last'`, `'min'`, `'max'` and `'negative'`, or `true` for all five.
+       */
+      points?: boolean | AeGridSparklinePoint[];
+      /** Charts slice. Draw the line of zero (the base line when the numbers do not cross it). */
+      axis?: boolean;
+      /**
+       * Charts slice. A tooltip for the point under the pointer, and for the point reached with
+       * Alt+ArrowLeft / Alt+ArrowRight on the cell. Default true.
+       */
+      tooltip?: boolean;
     }
   | {
       /**
@@ -1763,4 +1792,143 @@ export interface AeGridAggregateChangeEventDetail {
   /** The new aggregate, or `null` for none. */
   aggregate: AeGridAggregate | null;
   source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- charts slice
+
+/** A point of a sparkline that can be highlighted (`cell.points`). */
+export type AeGridSparklinePoint = 'first' | 'last' | 'min' | 'max' | 'negative';
+
+/** The kinds of chart. `donut` is a pie with a hole; `column` has vertical and `bar` horizontal bars. */
+export type AeGridChartType = 'column' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter';
+
+/**
+ * A chart of the grid's rows, as data. Every key is optional. Unknown keys and values that are
+ * not understood are dropped or replaced by the default with one console warning.
+ */
+export interface AeGridChart {
+  /** Names the chart within the grid: 1 to 64 characters. Given by the grid (`chart-1`, ...) when left out. */
+  id?: string;
+  /** Default `'column'`. */
+  type?: AeGridChartType;
+  /**
+   * What is charted. `'range'` (default): rows of the view, by `category` and `series`.
+   * `'pivot'`: the pivot on display, one category per row group and one series per generated
+   * value column (`series` may name generated columns to keep).
+   */
+  source?: 'range' | 'pivot';
+  /**
+   * `source: 'range'`: the view rows that are charted, zero-based and inclusive. Leave out (or
+   * `null`) for every row that passes the filters.
+   */
+  rows?: { start: number; end: number } | null;
+  /**
+   * The column whose values are the categories (for `scatter`: the x values, a number or date
+   * column). Without it every row is a category of its own, named by its row number.
+   */
+  category?: string;
+  /** Number columns: one series each, at most 50. */
+  series?: string[];
+  /**
+   * How the rows of a category become one value per series. Default `'sum'`. `'none'`: every
+   * row is a point of its own, in view order. A `scatter` chart always draws one point per row.
+   */
+  aggregate?: 'sum' | 'avg' | 'min' | 'max' | 'count' | 'none';
+  /**
+   * `column`, `bar` and `area`: `'stacked'` puts the series of a category on top of each other,
+   * `'percent'` as shares of their total. Default `'none'` (side by side; areas overlap).
+   */
+  stack?: 'none' | 'stacked' | 'percent';
+  /**
+   * Order of the categories. `'data'` (default): as they first appear in the view, so the chart
+   * follows the sort. `'category'`: by name. `'value'` / `'valueAsc'`: by the first series,
+   * largest or smallest first.
+   */
+  order?: 'data' | 'category' | 'value' | 'valueAsc';
+  /** Most categories drawn: 1 to 2,000, default 100. A chart that has more says so. */
+  maxCategories?: number;
+  /** Heading of the chart and its accessible name; at most 200 characters. */
+  title?: string;
+  /** Where the chart is shown: under the rows (default), beside them, or in a dialog over the grid. */
+  placement?: 'below' | 'side' | 'dialog';
+  /** Show the legend. Default true (a chart with one series has none). */
+  legend?: boolean;
+  /** Write each value next to its mark. Default false; a pie names its slices either way. */
+  labels?: boolean;
+  /** Show the values as a table under the chart. Default false. */
+  table?: boolean;
+  /** Fill the series with patterns as well as colours. Forced colours always do. Default false. */
+  patterns?: boolean;
+  /** Series (column ids) that are switched off in the legend. */
+  hiddenSeries?: string[];
+  /**
+   * `false` keeps the chart as it was drawn: it no longer follows the data, the filters or the
+   * sort. Default true.
+   */
+  live?: boolean;
+}
+
+/** Options of `createChart()`: a chart, and how its rows and columns are found when left out. */
+export type AeGridCreateChartOptions = AeGridChart;
+
+/** What a chart shows, as `getChartData()` returns it and as its table lists it. */
+export interface AeGridChartData {
+  chartId: string;
+  type: AeGridChartType;
+  /** The category names in drawing order (formatted like the column's cells). */
+  categories: string[];
+  /** Header of the category column, `''` when the categories are row numbers. */
+  categoryLabel: string;
+  series: Array<{
+    /** Column id. */
+    id: string;
+    /** The column's header (for an aggregate other than the sum: with its name). */
+    label: string;
+    /** One value per category; `null` where the category has none. */
+    values: Array<number | null>;
+    /** `scatter` only: the x value of each point. */
+    x?: Array<number | null>;
+    hidden: boolean;
+  }>;
+  /** Data rows the values were computed from. */
+  rowCount: number;
+  /** Categories (or points) the rows have; more than `categories.length` when the chart is cut. */
+  totalCategories: number;
+  /** The chart shows fewer categories, points or series than the data has. */
+  truncated: boolean;
+  /** Server-side rows: only loaded rows were read. */
+  partial: boolean;
+}
+
+/** `ae-grid-chart-change`: a chart was created, changed or removed, or `charts` was assigned. */
+export interface AeGridChartChangeEventDetail {
+  /** The chart concerned; `null` when the whole list was assigned. */
+  chartId: string | null;
+  reason: 'create' | 'update' | 'remove' | 'assign';
+  /** The charts after the change. */
+  charts: AeGridChart[];
+  source: AeGridChangeSource;
+}
+
+/** `ae-grid-chart-render`: a chart was drawn with new values. */
+export interface AeGridChartRenderEventDetail {
+  chartId: string;
+  type: AeGridChartType;
+  categories: number;
+  series: number;
+  /** Marks drawn (bars, points, slices). */
+  marks: number;
+  rowCount: number;
+  totalCategories: number;
+  truncated: boolean;
+}
+
+/** Options of `exportChart()`. */
+export interface AeGridChartExportOptions {
+  /** Default `'svg'`. */
+  format?: 'svg' | 'png';
+  /** Offer the file as a download with this name (the extension is added when missing). */
+  downloadFileName?: string;
+  /** `png`: pixels per CSS pixel, 1 to 4. Default 2. */
+  scale?: number;
 }
