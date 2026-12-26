@@ -30,8 +30,10 @@ import { rangesLayer } from './ranges.js';
  *    (Escape while a range exists, Ctrl+A, Shift+navigation, and it clears the range on plain
  *    navigation), so everything more specific has had its turn before it.
  *
- * Rows 1 to 3 are disjoint by where the active cell is (group row, data cell, header), so their
- * order among each other only documents intent; what matters is that all of them precede ranges.
+ * Rows 1 to 3 are almost disjoint by where the active cell is (group row, data cell, header). The
+ * one overlap is the tree cell of a tree row with children, a data cell on which grouping takes
+ * Enter, Space and the plain arrows before editing sees them (F2 and typing still edit). Apart
+ * from that their order among each other documents intent; all of them must precede ranges.
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data

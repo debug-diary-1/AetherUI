@@ -186,7 +186,7 @@ When the request has `group`, `groupStage` runs instead of `sortStage`:
 - In the layer, `rebuild()` gives every visible node one display row and no rows of its own, so `locate()` always lands on offset 0, `kindAt` is `ROW_DATA` and `sourceAt` is `index[node]`. Opening or closing a row therefore costs one step per visible row (not per row of the data), still without running the pipeline. A node's key is its row id, a path is `[rowId]`, and `findNode` goes through `RowSource.indexOfId` and the inverse of `index`.
 - Tree rows are ordinary rows painted by the renderer. `decorate()` adds the row attributes and marks the cell of the first data column (`tree-cell`, `data-tree`) on every paint, because the renderer resets a cell's classes when it lays it out. Indentation and the toggle are CSS on that cell (`--_level` is set on the row); the toggle is a pseudo-element in the cell's padding, so a press is hit-tested by its x position in `pointerdown`, and the click that follows is stopped in the capture phase so that it does not select the row.
 
-### Hooks this slice added to the contracts
+### Grouping hooks in the contracts
 
 | Addition | Why |
 | --- | --- |
@@ -279,7 +279,7 @@ New public surface (properties, events, column or view JSON keys) still has to b
 
 **Range selection and clipboard.** Done; see [Range selection, clipboard and export](#range-selection-clipboard-and-export).
 
-**Grouping, aggregation, tree, pivot.** Grouping and aggregation are implemented as described under "Grouping, aggregation and the total row"; tree data reuses the node arrays and the flattened view (a tree's nodes are its rows); pivot can be a group stage over row keys and column keys whose aggregates become generated columns. The original plan, for reference: grouping keys and aggregates are computed next to the sort: add a `groupStage` after `sortStage` in `pipeline-core.ts` and extend `CoreRequest`/`CoreResult` with the group description and the resulting group boundaries and aggregate values, so the heavy part stays in the Worker. The layer implements `transformView(view)`: it wraps the pipeline's view in a `RowView` whose rows are group rows (a new kind constant, `sourceAt()` -1, `payloadAt()` the group) or data rows, according to its expansion state. Expanding or collapsing changes that state and calls `host.refreshView()`; the Worker does not run again. `host.setRowPainter(GROUP_KIND, painter)` draws group rows into their full-width cell; `keydown` handles expand and collapse on the `active` row when `host.view.kindAt(active.row)` is the group kind. Group and aggregate descriptions belong in `AeGridView` as JSON. Selection and the active cell already tolerate rows whose `sourceAt()` is -1 (they are never selected, and the active cell keeps its position when the view changes).
+**Grouping, aggregation, tree, pivot.** Grouping, aggregation and tree data are built; see [Grouping, aggregation and the total row](#grouping-aggregation-and-the-total-row). Pivot can be a group stage over row keys and column keys whose aggregates become generated columns.
 
 **Export.** Done; see [Range selection, clipboard and export](#range-selection-clipboard-and-export). A further format is a `RowSink` (`cell-io.ts`) plus a method on the ranges layer.
 
@@ -311,7 +311,7 @@ How the column menus slice works (`column-menu.ts` and the modules it uses). It 
 
 **Auto-size.** Measures the header text and `host.text()` of the rows in the last render window on a canvas with the cells' computed font, with a budget of 40,000 measurements, so it does not depend on which cells exist and causes no layout.
 
-Not done in this slice: column groups (`columnGroups`, multi-row headers).
+Not done: column groups (`columnGroups`, multi-row headers).
 
 ## Range selection, clipboard and export
 
