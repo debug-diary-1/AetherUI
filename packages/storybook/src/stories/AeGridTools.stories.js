@@ -825,7 +825,9 @@ export const RicherEditors = {
     await waitFor(() =>
       expect(input).toHaveAttribute('aria-activedescendant', part(grid, 'editor-option').id),
     );
-    await expect(part(grid, 'editor-option')).toHaveAccessibleName('Sweden, SEK, Nordic');
+    // A choice is named by the text its row shows and described by its group.
+    await expect(part(grid, 'editor-option')).toHaveAccessibleName('Sweden SEK');
+    await expect(part(grid, 'editor-option')).toHaveAccessibleDescription('Nordic');
     await userEvent.keyboard('{Enter}');
     await closed();
     await expect(value(0, 'country')).toBe('Sweden');
