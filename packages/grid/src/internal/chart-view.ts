@@ -121,8 +121,8 @@ function fileName(input: string, extension: string): string {
 }
 
 /** Cells of the table of a chart that are in the document at once: more rows are more pages. */
-const MAX_CHART_TABLE_CELLS = 1200;
-const MAX_TABLE_PAGE_ROWS = 200;
+const MAX_CHART_TABLE_CELLS = 400;
+const MAX_TABLE_PAGE_ROWS = 100;
 const MIN_TABLE_PAGE_ROWS = 10;
 
 /** What of a chart decides its numbers: a change of anything else only draws again. */
@@ -602,25 +602,31 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
     // ---- numbers as text
 
-    function formats(
-      current: ChartModel,
-    ): Pick<DrawOptions, 'tick' | 'value' | 'x' | 'percent'> & { count(value: number): string } {
+    function formats(current: ChartModel): Pick<
+      DrawOptions,
+      'tick' | 'value' | 'x' | 'xTick' | 'percent'
+    > & {
+      count(value: number): string;
+    } {
       const { compact, whole, rounded, small, share } = numbers(host.locale);
-      const plain = (series: ChartSeries, value: number): string => {
-        const col = series.col as Col;
-        if (col.format || Number.isInteger(value) || !Number.isFinite(value)) {
+      // A column's own format, when it has one, and whole numbers as its cells show them.
+      // Everything else is rounded (see `numbers`).
+      const plain = (col: Col | null, value: number): string => {
+        if (col && (col.format || Number.isInteger(value) || !Number.isFinite(value))) {
           return host.format(value, col);
         }
+        if (Number.isInteger(value)) return whole.format(value);
         return Math.abs(value) < 1 ? small.format(value) : rounded.format(value);
       };
       const counted = current.spec.source === 'range' && current.spec.aggregate === 'count';
       const xCol = current.categoryCol;
+      const dated = !!xCol && xCol.type === 'date';
       return {
         tick: (value) => compact.format(value),
         value: (series: ChartSeries, value: number) =>
-          counted || !series.col ? whole.format(value) : plain(series, value),
-        x: (value) =>
-          xCol && xCol.type === 'date' ? host.format(value, xCol) : compact.format(value),
+          counted ? whole.format(value) : plain(series.col, value),
+        x: (value) => (dated ? host.format(value, xCol) : plain(xCol, value)),
+        xTick: (value) => (dated ? host.format(value, xCol) : compact.format(value)),
         percent: (value) => share.format(value),
         count: (value: number) => whole.format(value),
       };
@@ -685,8 +691,12 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       hold();
       const job = (): void => {
         queued = false;
-        drawNow();
-        settle();
+        // Whatever a drawing runs into, `settled()` does not wait for it for ever.
+        try {
+          drawNow();
+        } finally {
+          settle();
+        }
       };
       if (later) queueMicrotask(() => (turnTaken ? turns.push(job) : takeTurn(job)));
       else turns.push(job);
@@ -840,7 +850,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         focused instanceof HTMLElement && legend.contains(focused)
           ? focused.dataset.key
           : undefined;
-      const scrolled = legend.scrollTop;
+      // Read only where there is something to scroll: the read lays the document out.
+      const scrolled = legend.hidden || legend.childElementCount === 0 ? 0 : legend.scrollTop;
       legend.textContent = '';
       const entries = result.legend;
       legend.hidden = !current.spec.legend || entries.length < 2;
@@ -886,7 +897,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         }
       }
       // Built again, the list is where the reader had scrolled it.
-      legend.scrollTop = scrolled;
+      if (scrolled > 0) legend.scrollTop = scrolled;
     }
 
     /**

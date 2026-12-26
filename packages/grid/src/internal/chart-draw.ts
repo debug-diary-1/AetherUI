@@ -50,8 +50,10 @@ export interface DrawOptions {
   tick(value: number): string;
   /** A value of a series, as its column formats it. */
   value(series: ChartSeries, value: number): string;
-  /** `scatter`: an x value. */
+  /** `scatter`: an x value, as its column formats it (the name and the tooltip of a point). */
   x(value: number): string;
+  /** `scatter`: a number of the x axis. */
+  xTick(value: number): string;
   /** A share (0 to 1) as a percentage. */
   percent(share: number): string;
   /** Draw the title and the legend inside the drawing (a file that stands on its own). */
@@ -90,7 +92,7 @@ export interface DrawnMark {
  * Most marks a drawing holds as elements of their own. A chart of more values draws each series
  * as one path, so that no drawing costs more than a frame or two.
  */
-export const MAX_CHART_MARK_ELEMENTS = 1000;
+export const MAX_CHART_MARK_ELEMENTS = 250;
 
 export interface LegendEntry {
   /** Series id; `''` for an entry that is not a series (a slice of a pie). */
@@ -706,7 +708,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       const group = node('g', { class: 'chart-tick', 'data-tick': String(tick) }, categoryAxis);
       const x = left + plotW * xScale(tick);
       line(group, x, plotTop, x, axisBottom, paint.grid);
-      text(group, o.x(tick), x, axisBottom + 13, 'middle');
+      text(group, o.xTick(tick), x, axisBottom + 13, 'middle');
     }
   } else if (horizontal) {
     const every = Math.max(1, Math.ceil(14 / band));

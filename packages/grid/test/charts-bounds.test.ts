@@ -80,7 +80,7 @@ async function chartOf(
 describe('ae-grid charts: bounded work and rounded numbers', () => {
   describe('many values', () => {
     for (const type of ['column', 'bar', 'line', 'area'] as const) {
-      it(`${type}: more than a thousand values are a path per series, and every value can be reached`, async () => {
+      it(`${type}: more values than a drawing holds elements for are a path per series, and every value can be reached`, async () => {
         const { columns, data, ids } = wide(300, 8);
         const { grid, renders } = await chartOf(
           { columns, data },
@@ -145,7 +145,7 @@ describe('ae-grid charts: bounded work and rounded numbers', () => {
       const at = activeMark(grid, 'c') as Element;
       expect(at.getAttribute('data-x')).to.equal('1499');
       expect(at.getAttribute('data-value')).to.equal(String((1499 * 37) % 101));
-      expect(at.getAttribute('aria-label')).to.equal(`1.5K, Y: ${(1499 * 37) % 101}`);
+      expect(at.getAttribute('aria-label')).to.equal(`1499, Y: ${(1499 * 37) % 101}`);
       // The pointer on that point shows the same value.
       key(plot, 'Escape');
       plot.blur();
@@ -159,13 +159,13 @@ describe('ae-grid charts: bounded work and rounded numbers', () => {
       await mouseMove(2, 2);
     });
 
-    it('a thousand values keep their elements; one more and the series are paths', async () => {
-      const { columns, data, ids } = wide(501, 2);
+    it('two hundred and fifty values keep their elements; more and the series are paths', async () => {
+      const { columns, data, ids } = wide(126, 2);
       const { grid } = await chartOf(
-        { columns, data: data.slice(0, 500) },
+        { columns, data: data.slice(0, 125) },
         { type: 'column', category: 'name', series: ids, maxCategories: 2000 },
       );
-      expect(marks(grid, 'c').length).to.equal(1000);
+      expect(marks(grid, 'c').length).to.equal(250);
       expect(svgOf(grid, 'c').querySelectorAll('path.chart-series').length).to.equal(0);
       grid.data = data;
       await settled(grid);
@@ -195,7 +195,7 @@ describe('ae-grid charts: bounded work and rounded numbers', () => {
       pager(grid)?.querySelector(`button[data-turn="${name}"]`) as HTMLButtonElement;
     const rangeOf = (grid: AeGrid) => pager(grid)?.querySelector('.chart-table-range')?.textContent;
 
-    it('shows two hundred rows at a time, tells its whole size, and pages with buttons', async () => {
+    it('shows a hundred rows at a time, tells its whole size, and pages with buttons', async () => {
       const { columns, data, ids } = wide(2000, 2);
       const { grid } = await chartOf(
         { columns, data, locale: 'en-US' },
@@ -203,43 +203,43 @@ describe('ae-grid charts: bounded work and rounded numbers', () => {
       );
       const said: string[] = [];
       const table = tableOf(grid);
-      expect(rowsOf(grid).length).to.equal(200);
+      expect(rowsOf(grid).length).to.equal(100);
       // The whole chart with its table is a bounded number of elements.
-      expect(panel(grid, 'c').querySelectorAll('*').length < 1200).to.equal(true);
+      expect(panel(grid, 'c').querySelectorAll('*').length < 700).to.equal(true);
       // Assistive technology is told how many rows the table has, and which these are.
       expect(table.getAttribute('aria-rowcount')).to.equal('2001');
       expect(table.querySelector('thead tr')?.getAttribute('aria-rowindex')).to.equal('1');
       expect(rowsOf(grid)[0].getAttribute('aria-rowindex')).to.equal('2');
-      expect(rowsOf(grid)[199].getAttribute('aria-rowindex')).to.equal('201');
+      expect(rowsOf(grid)[99].getAttribute('aria-rowindex')).to.equal('101');
       expect(pager(grid)?.getAttribute('role')).to.equal('group');
       expect(pager(grid)?.getAttribute('aria-label')).to.equal('Rows of the table');
-      expect(rangeOf(grid)).to.equal('Rows 1 to 200 of 2,000');
+      expect(rangeOf(grid)).to.equal('Rows 1 to 100 of 2,000');
       expect(turnOf(grid, 'previous').getAttribute('aria-disabled')).to.equal('true');
       expect(turnOf(grid, 'next').hasAttribute('aria-disabled')).to.equal(false);
       expect(turnOf(grid, 'next').textContent).to.equal('Next rows');
       // The next rows: by keyboard, with the focus staying on the button.
       turnOf(grid, 'next').focus();
       turnOf(grid, 'next').click();
-      expect(rangeOf(grid)).to.equal('Rows 201 to 400 of 2,000');
-      expect(rowsOf(grid).length).to.equal(200);
-      expect(rowsOf(grid)[0].querySelector('th')?.textContent).to.equal('n200');
-      expect(rowsOf(grid)[0].getAttribute('aria-rowindex')).to.equal('202');
+      expect(rangeOf(grid)).to.equal('Rows 101 to 200 of 2,000');
+      expect(rowsOf(grid).length).to.equal(100);
+      expect(rowsOf(grid)[0].querySelector('th')?.textContent).to.equal('n100');
+      expect(rowsOf(grid)[0].getAttribute('aria-rowindex')).to.equal('102');
       expect(
         [...rowsOf(grid)[34].querySelectorAll('td')].map((cell) => cell.getAttribute('data-value')),
-      ).to.deep.equal([String(valueAt(234, 0)), String(valueAt(234, 1))]);
+      ).to.deep.equal([String(valueAt(134, 0)), String(valueAt(134, 1))]);
       expect(root(grid).activeElement === turnOf(grid, 'next')).to.equal(true);
       said.push(document.querySelector('[data-ae-grid-announcer]')?.textContent ?? '');
-      // To the last page: nine more turns; a tenth does nothing.
-      for (let turn = 0; turn < 9; turn++) turnOf(grid, 'next').click();
-      expect(rangeOf(grid)).to.equal('Rows 1,801 to 2,000 of 2,000');
-      expect(rowsOf(grid)[199].querySelector('th')?.textContent).to.equal('n1999');
+      // To the last page: eighteen more turns; one more does nothing.
+      for (let turn = 0; turn < 18; turn++) turnOf(grid, 'next').click();
+      expect(rangeOf(grid)).to.equal('Rows 1,901 to 2,000 of 2,000');
+      expect(rowsOf(grid)[99].querySelector('th')?.textContent).to.equal('n1999');
       expect(turnOf(grid, 'next').getAttribute('aria-disabled')).to.equal('true');
       expect(root(grid).activeElement === turnOf(grid, 'next')).to.equal(true);
       turnOf(grid, 'next').click();
-      expect(rangeOf(grid)).to.equal('Rows 1,801 to 2,000 of 2,000');
+      expect(rangeOf(grid)).to.equal('Rows 1,901 to 2,000 of 2,000');
       turnOf(grid, 'previous').focus();
       turnOf(grid, 'previous').click();
-      expect(rangeOf(grid)).to.equal('Rows 1,601 to 1,800 of 2,000');
+      expect(rangeOf(grid)).to.equal('Rows 1,801 to 1,900 of 2,000');
       expect(root(grid).activeElement === turnOf(grid, 'previous')).to.equal(true);
       // Another type, another size: the same numbers, the same table on the same page.
       const first = rowsOf(grid)[0];
@@ -248,43 +248,47 @@ describe('ae-grid charts: bounded work and rounded numbers', () => {
       grid.style.width = '700px';
       await settled(grid);
       expect(rowsOf(grid)[0] === first).to.equal(true);
-      expect(rangeOf(grid)).to.equal('Rows 1,601 to 1,800 of 2,000');
+      expect(rangeOf(grid)).to.equal('Rows 1,801 to 1,900 of 2,000');
       // Other numbers: a new table, from its first rows; few enough rows need no pages.
       grid.filters = { name: { kind: 'text', op: 'startsWith', value: 'n1' } };
       await settled(grid);
-      expect(rangeOf(grid)).to.equal('Rows 1 to 200 of 1,111');
+      expect(rangeOf(grid)).to.equal('Rows 1 to 100 of 1,111');
       expect(rowsOf(grid)[0].querySelector('th')?.textContent).to.equal('n1');
-      grid.filters = { name: { kind: 'text', op: 'startsWith', value: 'n19' } };
+      grid.filters = { name: { kind: 'text', op: 'startsWith', value: 'n199' } };
       await settled(grid);
-      expect(rowsOf(grid).length).to.equal(111);
+      expect(rowsOf(grid).length).to.equal(11);
       expect(pager(grid) === null).to.equal(true);
       expect(tableOf(grid).hasAttribute('aria-rowcount')).to.equal(false);
       // Closed, the table is gone.
       grid.updateChart('c', { table: false });
       await settled(grid);
       expect(panel(grid, 'c').querySelector('table.chart-table') === null).to.equal(true);
-      expect(said[0]).to.equal('Rows 201 to 400 of 2,000');
+      expect(said[0]).to.equal('Rows 101 to 200 of 2,000');
     });
 
-    it('holds at most twelve hundred cells, however many series and categories', async () => {
+    it('holds a bounded number of cells, however many series and categories', async () => {
       const { columns, data, ids } = wide(100, 50);
       const { grid } = await chartOf(
         { columns, data, locale: 'en-US' },
         { type: 'column', category: 'name', series: ids, table: true },
       );
-      // 5,000 values and a table of 5,100 cells: twenty-three rows of fifty-one at a time.
-      expect(rowsOf(grid).length).to.equal(23);
-      expect(tableOf(grid).querySelectorAll('th, td').length).to.equal(24 * 51);
-      expect(rangeOf(grid)).to.equal('Rows 1 to 23 of 100');
+      // 5,000 values and a table of 5,100 cells: ten rows of fifty-one at a time, the fewest.
+      expect(rowsOf(grid).length).to.equal(10);
+      expect(tableOf(grid).querySelectorAll('th, td').length).to.equal(11 * 51);
+      expect(rangeOf(grid)).to.equal('Rows 1 to 10 of 100');
       expect(svgOf(grid, 'c').querySelectorAll('*').length < 500).to.equal(true);
-      expect(panel(grid, 'c').querySelectorAll('*').length < 2200).to.equal(true);
-      for (let turn = 0; turn < 4; turn++) turnOf(grid, 'next').click();
-      expect(rangeOf(grid)).to.equal('Rows 93 to 100 of 100');
-      expect(rowsOf(grid).length).to.equal(8);
+      expect(panel(grid, 'c').querySelectorAll('*').length < 1400).to.equal(true);
+      for (let turn = 0; turn < 9; turn++) turnOf(grid, 'next').click();
+      expect(rangeOf(grid)).to.equal('Rows 91 to 100 of 100');
+      expect(rowsOf(grid).length).to.equal(10);
       expect(
-        [...rowsOf(grid)[7].querySelectorAll('td')].map((cell) => cell.getAttribute('data-value')),
+        [...rowsOf(grid)[9].querySelectorAll('td')].map((cell) => cell.getAttribute('data-value')),
       ).to.deep.equal(ids.map((_, s) => String(valueAt(99, s))));
-      // One series: a hundred categories are one page, as before.
+      // Four series: eighty rows of five cells. One series: a hundred categories are one page.
+      grid.updateChart('c', { series: ['v0', 'v1', 'v2', 'v3'] });
+      await settled(grid);
+      expect(rowsOf(grid).length).to.equal(80);
+      expect(rangeOf(grid)).to.equal('Rows 1 to 80 of 100');
       grid.updateChart('c', { series: ['v0'] });
       await settled(grid);
       expect(rowsOf(grid).length).to.equal(100);
@@ -443,6 +447,125 @@ describe('ae-grid charts: bounded work and rounded numbers', () => {
       await settled(grid);
       expect(names(grid, 'plain')[7]).to.equal('8, Plain: 123456,1235');
       expect(names(grid, 'plain')[0]).to.equal('1, Plain: 1');
+    });
+
+    it('whole numbers and fractions of one column read alike, grouped or not as its cells are', async () => {
+      const cols = [
+        { id: 'name', header: 'Name' },
+        { id: 'plain', header: 'Plain', type: 'number' as const },
+        {
+          id: 'grouped',
+          header: 'Grouped',
+          type: 'number' as const,
+          format: { kind: 'number' as const, maximumFractionDigits: 2 },
+        },
+      ];
+      const data = [
+        { name: 'a', plain: 1234567, grouped: 1234567 },
+        { name: 'b', plain: 1234567.5, grouped: 1234567.5 },
+        { name: 'c', plain: -1234567.123456, grouped: -1234567.123456 },
+      ];
+      const { grid } = await chartOf(
+        { columns: cols, data, locale: 'en-US' },
+        { type: 'column', category: 'name', series: ['plain', 'grouped'], table: true },
+      );
+      // A column without a format shows its cells without grouping: so does its chart.
+      expect(names(grid, 'plain')).to.deep.equal([
+        'a, Plain: 1234567',
+        'b, Plain: 1234567.5',
+        'c, Plain: -1234567.1235',
+      ]);
+      expect(names(grid, 'grouped')).to.deep.equal([
+        'a, Grouped: 1,234,567',
+        'b, Grouped: 1,234,567.5',
+        'c, Grouped: -1,234,567.12',
+      ]);
+      expect(cells(grid)).to.deep.equal([
+        ['1234567', '1,234,567'],
+        ['1234567.5', '1,234,567.5'],
+        ['-1234567.1235', '-1,234,567.12'],
+      ]);
+    });
+
+    it('a scatter point is named with the formats of both columns, not with the axis format', async () => {
+      const cols = [
+        { id: 'x', header: 'X', type: 'number' as const },
+        {
+          id: 'w',
+          header: 'W',
+          type: 'number' as const,
+          format: { kind: 'number' as const, maximumFractionDigits: 1 },
+        },
+        { id: 'y', header: 'Y', type: 'number' as const },
+      ];
+      const data = [
+        { x: 1499, w: 1499, y: 1 / 3 },
+        { x: 2500.123456789, w: 2500.123456789, y: 2 },
+        { x: 0.000123456789, w: 0.000123456789, y: 3 },
+      ];
+      const { grid } = await chartOf(
+        { columns: cols, data, locale: 'en-US' },
+        { type: 'scatter', category: 'x', series: ['y'] },
+      );
+      expect(names(grid, 'y')).to.deep.equal([
+        '1499, Y: 0.3333',
+        '2500.1235, Y: 2',
+        '0.0001235, Y: 3',
+      ]);
+      const plot = plotOf(grid, 'c');
+      plot.focus();
+      key(plot, 'ArrowRight');
+      expect(tipOf(grid, 'c')).to.equal('X: 1499\nY: 0.3333');
+      // The axis keeps its short numbers.
+      const ticks = [...svgOf(grid, 'c').querySelectorAll('text')].map((text) => text.textContent);
+      expect(ticks).to.include('2.5K');
+      grid.updateChart('c', { category: 'w' });
+      await settled(grid);
+      expect(names(grid, 'y')).to.deep.equal(['1,499, Y: 0.3333', '2,500.1, Y: 2', '0, Y: 3']);
+    });
+
+    it('a pivot of averages and the file of a chart are rounded like the panel', async () => {
+      const { grid } = await chartOf(
+        {
+          columns,
+          data: rows,
+          locale: 'en-US',
+          pivot: {
+            rows: [{ column: 'name' }],
+            values: [
+              { column: 'plain', aggregate: 'avg' },
+              { column: 'money', aggregate: 'avg' },
+            ],
+          },
+        },
+        { source: 'pivot', type: 'column', table: true, labels: true },
+      );
+      const data = (await grid.getChartData('c')) as AeGridChartData;
+      expect(data.series.length).to.equal(2);
+      expect(data.series[0].values[0]).to.equal(5 / 3);
+      const [plainId, moneyId] = data.series.map((series) => series.id);
+      const valueOf = (name: string | null) =>
+        (name ?? '').slice((name ?? '').lastIndexOf(': ') + 2);
+      expect(names(grid, plainId).map(valueOf)).to.deep.equal([
+        '1.6667',
+        '0.15',
+        '0.00001235',
+        '123456.1235',
+      ]);
+      expect(names(grid, moneyId).map(valueOf)).to.deep.equal(['$1.67', '$0.15', '$7.00', '$5.00']);
+      expect(cells(grid)).to.deep.equal([
+        ['1.6667', '$1.67'],
+        ['0.15', '$0.15'],
+        ['0.00001235', '$7.00'],
+        ['123456.1235', '$5.00'],
+      ]);
+      // The file: the same labels as text, and no float written out.
+      const file = await ((await grid.exportChart('c')) as Blob).text();
+      const doc = new DOMParser().parseFromString(file, 'image/svg+xml');
+      const texts = [...doc.querySelectorAll('text')].map((text) => text.textContent ?? '');
+      expect(texts).to.include('1.6667');
+      expect(texts).to.include('$1.67');
+      expect(texts.some((text) => /[\d.]{13,}/.test(text))).to.equal(false);
     });
   });
 });

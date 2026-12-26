@@ -411,8 +411,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart chart-settings - The settings form of a chart
  * @csspart chart-plot - The focusable plot area of a chart
  * @csspart chart-svg - The drawing of a chart
- * @csspart chart-mark - A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 1,000 values: the one value the pointer or the keyboard is on
- * @csspart chart-series - The path that draws a whole series in a chart of more than 1,000 values
+ * @csspart chart-mark - A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 250 values: the one value the pointer or the keyboard is on
+ * @csspart chart-series - The path that draws a whole series in a chart of more than 250 values
  * @csspart chart-legend - The legend of a chart
  * @csspart chart-legend-item - One entry of the legend (a toggle for a series)
  * @csspart chart-tooltip - The tooltip of the point under the pointer or reached with the keyboard
