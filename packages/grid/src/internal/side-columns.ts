@@ -110,7 +110,8 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
   allField.append(allBox, h('span', '', undefined, msg('sideAllColumns')));
   const foldAll = h('button', 'popup-button side-fold', { part: 'popup-button', type: 'button' });
   const toolRow = h('div', 'side-tools-row');
-  toolRow.append(allField, foldAll);
+  // The button that expands or collapses all groups joins the row while there are groups.
+  toolRow.append(allField);
   tools.append(pivotSwitch, toolRow);
   el.append(tools, search, tree, hint, zones);
 
@@ -240,9 +241,18 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
     allBox.disabled = ids.length === 0;
     const groups = headings();
     const anyOpen = groups.some((node) => !collapsed.has(node.key));
-    foldAll.hidden = groups.length === 0;
-    foldAll.textContent = msg(anyOpen ? 'sideCollapseAll' : 'sideExpandAll');
-    foldAll.setAttribute('aria-expanded', String(anyOpen));
+    if (groups.length === 0) {
+      // No column groups: there is no such button, shown or hidden, for anything to find.
+      if (foldAll.isConnected) {
+        const held = (el.getRootNode() as ShadowRoot).activeElement === foldAll;
+        foldAll.remove();
+        if (held) allBox.focus();
+      }
+    } else {
+      foldAll.textContent = msg(anyOpen ? 'sideCollapseAll' : 'sideExpandAll');
+      foldAll.setAttribute('aria-expanded', String(anyOpen));
+      if (!foldAll.isConnected) toolRow.appendChild(foldAll);
+    }
     const on = !!grid.pivot;
     if (!on) heldPivot.delete(grid);
     pivotSwitch.setAttribute('aria-checked', String(on));

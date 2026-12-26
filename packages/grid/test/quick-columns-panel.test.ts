@@ -89,8 +89,9 @@ describe('ae-grid Columns tool panel: the top area', () => {
     expect(allBox(grid).checked).to.equal(true);
     expect(allBox(grid).indeterminate).to.equal(false);
     expect((allBox(grid).closest('label') as HTMLElement).textContent).to.equal('Show all columns');
-    // No column groups: nothing to expand or collapse.
-    expect(fold(grid).hidden).to.equal(true);
+    // No column groups: nothing to expand or collapse, and no button for it.
+    expect(fold(grid) === null).to.equal(true);
+    expect(area.textContent).to.equal('Pivot modeShow all columns');
     await expect(grid).to.be.accessible();
     grid.columnGroups = groups;
     await settle(grid);
