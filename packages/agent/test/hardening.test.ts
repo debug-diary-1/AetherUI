@@ -286,18 +286,49 @@ describe('@aetherui-kit/agent hardening', () => {
     };
 
     for (const [name, value] of Object.entries(separate)) {
-      it(`rejects ${name} next to a view, whichever comes first`, () => {
-        const view = { columnWidths: { amount: 120 } };
+      it(`rejects ${name} in the view and beside it, whichever comes first`, () => {
+        const view = { columnWidths: { amount: 120 }, [name]: value };
         const expected = `conflicting-properties $.root.props.${name}`;
         expect(rejection(grid({ columns, data, [name]: value, view }))).to.equal(expected);
         expect(rejection(grid({ view, [name]: value, columns, data }))).to.equal(expected);
-        expect(issuesOf(grid({ columns, [name]: value, view }))[0].message).to.contain('"view"');
+        expect(issuesOf(grid({ columns, [name]: value, view }))[0].message).to.contain(
+          `"view.${name}"`,
+        );
         expect(() => renderAgentUi(surface, grid({ columns, data, [name]: value, view }))).to.throw(
           AgentUiValidationError,
         );
         expect(surface.querySelector('ae-grid')).to.equal(null);
       });
+
+      it(`accepts ${name} next to a view that does not set it, even an empty one`, () => {
+        for (const view of [{}, { columnWidths: { amount: 120 } }, { hidden: [] }]) {
+          expect(issuesOf(grid({ columns, data, [name]: value, view }))).to.deep.equal([]);
+          expect(issuesOf(grid({ view, [name]: value, columns, data }))).to.deep.equal([]);
+        }
+      });
     }
+
+    it('applies separate properties on top of a view, whatever the order of the keys', async () => {
+      const view = { columnWidths: { amount: 120 }, filters: separate.filters };
+      const props = { ariaLabel: 'Sales', columns, data, sort: separate.sort, grandTotal: true };
+      for (const input of [grid({ ...props, view }), grid({ view, ...props })]) {
+        const rendered = renderAgentUi(surface, input);
+        const element = rendered.element as HTMLElement & {
+          whenIdle(): Promise<void>;
+          view: Record<string, unknown>;
+          rowCount: number;
+        };
+        await element.whenIdle();
+        expect(element.view.sort).to.deep.equal(separate.sort);
+        expect(element.view.filters).to.deep.equal(separate.filters);
+        expect(element.view.grandTotal).to.equal(true);
+        expect((element.view.columnWidths as Record<string, number>).amount).to.equal(120);
+        // West (2) and North (3) pass the filter, and the total row follows.
+        expect(element.rowCount).to.equal(3);
+        rendered.dispose();
+        element.remove();
+      }
+    });
 
     it('rejects a selection or ranges given both in the view and beside it', () => {
       expect(

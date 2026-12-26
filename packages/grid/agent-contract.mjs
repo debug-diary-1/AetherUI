@@ -767,7 +767,7 @@ export default {
     'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.',
     `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default.`,
     `Tree data: \`tree: { parentField }\` names the field that holds the \`rowId\` value of each row's parent (it needs \`rowId\`). Or \`tree: { pathField, pathDelimiter? }\` names a field that holds each row's own path as one string (\`"docs/api/grid.md"\`; the delimiter is \`"/"\` or 1–${limits.maxPathDelimiterLength} characters of your choice). While \`tree\` is set, \`group\` and \`grandTotal\` are not applied, and a column's \`aggregate\` is rolled up into every row that has children.`,
-    `Pivot: \`pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }\` turns the rows into a cross table: at most ${limits.maxPivotRows} row groups, ${limits.maxPivotColumns} pivot columns and ${limits.maxPivotValues} values, and \`maxColumns\` from 1 to ${count(limits.maxPivotGeneratedColumns)} (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids \`pivot:rows\`, \`pivot:<JSON array of keys>:<column>:<aggregate>\` (\`pivot:["Norway",2024]:amount:sum\`) and \`pivot:total:<column>:<aggregate>\`; \`sort\` may name them (\`sort: [{ column: "pivot:total:amount:sum", direction: "desc" }]\`), filters may not. \`pivot\` cannot be combined with \`group\`, \`tree\` or \`columnGroups\` (\`conflicting-properties\`).`,
+    `Pivot: \`pivot: { rows: [{ column }], columns: [{ column }], values: [{ column, aggregate }], rowTotals, grandTotal, maxColumns }\` turns the rows into a cross table: at most ${limits.maxPivotRows} row groups, ${limits.maxPivotColumns} pivot columns and ${limits.maxPivotValues} values, and \`maxColumns\` from 1 to ${count(limits.maxPivotGeneratedColumns)} (default 1,000) generated columns. All of them name columns of the document. The generated columns have the ids \`pivot:rows\`, \`pivot:<JSON array of keys>:<column>:<aggregate>\` (\`pivot:["Norway",2024]:amount:sum\`) and \`pivot:total:<column>:<aggregate>\`; \`sort\` may name them (\`sort: [{ column: "pivot:total:amount:sum", direction: "desc" }]\`), filters may not. \`pivot\` (or \`view.pivot\`) cannot be combined with \`group\`, \`tree\` or \`columnGroups\` (\`conflicting-properties\`).`,
     '`aggregates: { columnId: "avg", other: null }` chooses aggregates on top of the column definitions (`null`: none). It applies to group rows, the total row and tree roll-ups; a pivot takes its aggregates from `pivot.values`.',
     `Column groups: \`columnGroups: [{ id, header, children: ["columnId", { id, children: [...] }], collapsible, collapsedShows }]\` puts spanning header cells above the columns. Group ids are unique (\`duplicate-id\`); children name columns of the document or nested groups, at most ${limits.maxColumnGroupDepth} levels deep, ${limits.maxColumnGroups} groups and ${count(limits.maxColumnGroupEntries)} entries (groups, column ids and \`collapsedShows\` ids) in all. \`view.collapsedColumnGroups\` lists the ids of the groups that start collapsed.`,
     `Conditional formatting: \`conditional: [{ when, tone, bold }]\` on a column (at most ${limits.maxConditionalRules} rules; the first that matches applies). \`when\` is a filter on the cell's value; \`kind\` may be left out and is then the column's type: \`{ op: "gt", value: 100 }\`, \`{ op: "contains", value: "late" }\`, \`{ op: "equals", value: true }\`, \`{ op: "blank" }\`. \`tone\` is \`positive\`, \`negative\`, \`warning\`, \`info\` or \`muted\`; a rule needs a \`tone\`, \`bold: true\`, or both. \`tooltip: true\` shows the full text of a truncated cell; \`flex\` (above 0, at most ${count(limits.maxFlex)}) lets a column share the width that is left over.`,
@@ -779,7 +779,7 @@ export default {
     `Editing: \`editable: true\` on a column lets the user edit its cells; \`editor\` describes the control (\`kind\`: \`text\`, \`textarea\` with \`rows\` from 1 to ${limits.maxEditorRows}, \`number\`, \`date\`, \`boolean\`, \`select\` with at most ${limits.maxEditorOptions} \`options\`; \`min\`, \`max\`, \`step\`, \`maxLength\` up to ${count(limits.maxEditorTextLength)}, \`required\`, \`pattern\`, \`patternMessage\`). \`min\` and \`max\` are numbers, ISO dates for a date editor, or strings of digits for whole numbers beyond 2^53 (\`"9007199254740993"\`). \`readOnlyField\` names a boolean field that locks a row.`,
     'With `editMode: "request"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: "apply"` is allowed: the grid then writes accepted edits into the document\'s own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.',
     `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it is not valid in unicode mode (the \`u\` flag: escape only syntax characters, write every \`{\` and \`}\` that is not a quantifier as \`\\{\` and \`\\}\`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than two open-ended repetitions (\`+\`, \`*\`, \`{2,}\`) that could trade characters with what follows them. A repetition of one character class followed by a required literal it cannot match does not count, so \`\\w+@\\w+\\.\\w+\` passes and \`a*a*a*b\` does not; four open-ended repetitions never pass. Example: \`[A-Z]{2}-[0-9]{4}\`.`,
-    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot` and `aggregates` properties, never both: a document with `view` and one of them is rejected (`conflicting-properties`), as is `view.selection` with `selectedRowIds`, `view.ranges` with `ranges` and `view.pinnedRows` with `pinnedRows`. A conflict is decided by the keys that are present, whatever their values.',
+    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is applied after it and changes that one aspect. Only the same thing in both places is rejected (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and so on for `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. A conflict is decided by the keys that are present, whatever their values.',
     'Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.',
     '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer.',
   ],
@@ -832,22 +832,41 @@ export default {
   },
 
   /**
-   * The renderer assigns properties in catalog order and these last. A view needs the columns
-   * and the data it refers to, a selection needs `rowId`, `selectionMode` and the rows, and
-   * ranges need both columns and rows; set earlier, the grid would drop or defer them. Pinned
-   * rows follow the view: a view without `pinnedRows` unpins the rows that were pinned by id.
+   * The renderer assigns properties in catalog order and these last, in this order. A view
+   * needs the columns and the data it refers to, and it replaces the whole view, so it comes
+   * first and every separate property that changes one aspect of the view follows it: a
+   * document with `view: { filters }` and `sort` gets both, whatever the order of its keys.
+   * A pivot precedes the sort that may name its generated columns. Pinned rows follow the
+   * view because a view without `pinnedRows` unpins the rows that were pinned by id; a
+   * selection needs `rowId`, `selectionMode` and the rows, and ranges need columns and rows.
    */
-  assignLast: ['view', 'pinnedRows', 'selectedRowIds', 'ranges'],
+  assignLast: [
+    'view',
+    'aggregates',
+    'filters',
+    'grandTotal',
+    'group',
+    'pivot',
+    'quickFilter',
+    'sort',
+    'pinnedRows',
+    'selectedRowIds',
+    'ranges',
+  ],
 
   /**
-   * `view` replaces the whole view, so a separate property it also carries would win or lose
-   * depending on which is assigned first. A document sets one or the other.
+   * The same thing set in two places: a key of `view` and the separate property for it. One
+   * would silently win, so a document sets one or the other. A `view` that does not carry the
+   * key is no conflict: the separate property is assigned after it.
    */
   conflicts: [
-    {
-      property: 'view',
-      with: ['sort', 'filters', 'quickFilter', 'group', 'grandTotal', 'pivot', 'aggregates'],
-    },
+    { property: 'view', key: 'sort', with: ['sort'] },
+    { property: 'view', key: 'filters', with: ['filters'] },
+    { property: 'view', key: 'quickFilter', with: ['quickFilter'] },
+    { property: 'view', key: 'group', with: ['group'] },
+    { property: 'view', key: 'grandTotal', with: ['grandTotal'] },
+    { property: 'view', key: 'pivot', with: ['pivot'] },
+    { property: 'view', key: 'aggregates', with: ['aggregates'] },
     { property: 'view', key: 'selection', with: ['selectedRowIds'] },
     { property: 'view', key: 'ranges', with: ['ranges'] },
     { property: 'view', key: 'pinnedRows', with: ['pinnedRows'] },
@@ -861,8 +880,14 @@ export default {
     {
       property: 'view',
       key: 'pivot',
-      with: ['tree', 'columnGroups'],
-      reason: 'a pivot is shown instead of a tree or column groups',
+      with: ['group', 'tree', 'columnGroups'],
+      reason: 'a pivot is shown instead of groups, a tree or column groups',
+    },
+    {
+      property: 'view',
+      key: 'group',
+      with: ['pivot'],
+      reason: 'a pivot is shown instead of groups',
     },
     // The grid can show a detail on tree rows; documents are kept to one way of opening a row.
     {

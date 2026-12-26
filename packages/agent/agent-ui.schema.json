@@ -4064,43 +4064,92 @@
             "required": [
               "view",
               "sort"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "sort"
+                ]
+              }
+            }
           },
           {
             "required": [
               "view",
               "filters"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "filters"
+                ]
+              }
+            }
           },
           {
             "required": [
               "view",
               "quickFilter"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "quickFilter"
+                ]
+              }
+            }
           },
           {
             "required": [
               "view",
               "group"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "group"
+                ]
+              }
+            }
           },
           {
             "required": [
               "view",
               "grandTotal"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "grandTotal"
+                ]
+              }
+            }
           },
           {
             "required": [
               "view",
               "pivot"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "pivot"
+                ]
+              }
+            }
           },
           {
             "required": [
               "view",
               "aggregates"
-            ]
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "aggregates"
+                ]
+              }
+            }
           },
           {
             "required": [
@@ -4162,6 +4211,19 @@
           {
             "required": [
               "view",
+              "group"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "pivot"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "view",
               "tree"
             ],
             "properties": {
@@ -4181,6 +4243,19 @@
               "view": {
                 "required": [
                   "pivot"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "view",
+              "pivot"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "group"
                 ]
               }
             }

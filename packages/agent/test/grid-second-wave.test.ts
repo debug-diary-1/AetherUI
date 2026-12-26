@@ -476,8 +476,10 @@ describe('@aetherui-kit/agent with <ae-grid>: second wave', () => {
         [{ pivot: null, columnGroups: [] }, 'columnGroups'],
         [{ view: { pivot }, tree: { parentField: 'parent' } }, 'tree'],
         [{ view: { pivot }, columnGroups: [{ id: 'g', children: ['region'] }] }, 'columnGroups'],
-        [{ view: {}, pivot }, 'pivot'],
-        [{ view: { sort: [] }, aggregates: { amount: 'avg' } }, 'aggregates'],
+        [{ view: { pivot }, pivot }, 'pivot'],
+        [{ view: { pivot }, group: [{ column: 'region' }] }, 'group'],
+        [{ view: { group: [{ column: 'region' }] }, pivot }, 'pivot'],
+        [{ view: { aggregates: {} }, aggregates: { amount: 'avg' } }, 'aggregates'],
         [{ view: { pinnedRows: { top: [1001] } }, pinnedRows: { top: [1002] } }, 'pinnedRows'],
         [
           { detail: { template: 'keyValue', fields: ['rep'] }, tree: { parentField: 'parent' } },
@@ -493,6 +495,11 @@ describe('@aetherui-kit/agent with <ae-grid>: second wave', () => {
       expect(issue.message).to.equal(
         '"group" cannot be set together with "pivot": a pivot is shown instead of groups, a tree or column groups. Set one of them.',
       );
+      // A view that does not carry the key is no conflict: the separate property follows it.
+      expect(rejection(grid({ ...base, view: {}, pivot }))).to.equal('');
+      expect(
+        rejection(grid({ ...base, view: { sort: [] }, aggregates: { amount: 'avg' } })),
+      ).to.equal('');
       // Pinned rows next to a view that does not pin any are fine, and so is a view on its own.
       expect(
         rejection(

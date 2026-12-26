@@ -280,7 +280,7 @@ test('applies the limits on node text and object size through the validation too
       props: {
         columns: [{ id: 'ae-grid:select' }, { id: 'a' }],
         sort: [{ column: 'a', direction: 'asc' }],
-        view: { columnWidths: { a: 120 } },
+        view: { columnWidths: { a: 120 }, sort: [{ column: 'a', direction: 'desc' }] },
       },
     }),
     ['reserved-id $.root.props.columns[0].id', 'conflicting-properties $.root.props.sort'],

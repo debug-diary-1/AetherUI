@@ -2447,8 +2447,8 @@
     }
   },
   {
-    "id": "reject-grid-view-with-sort",
-    "prompt": "Sort a grid and also give it a view that only sets a column width.",
+    "id": "grid-view-with-separate-sort",
+    "prompt": "Render a grid with a view that sets a column width, sorted by the separate sort property.",
     "document": {
       "version": "1",
       "root": {
@@ -2491,15 +2491,14 @@
       }
     },
     "expected": {
-      "valid": false,
-      "issueCodes": ["conflicting-properties"],
-      "issuePaths": ["$.root.props.sort"],
-      "issueCount": 1
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
     }
   },
   {
-    "id": "reject-grid-view-before-sort",
-    "prompt": "Give a grid a view and then a separate sort.",
+    "id": "reject-grid-view-sort-with-sort",
+    "prompt": "Sort a grid both in its view and with the separate sort property.",
     "document": {
       "version": "1",
       "root": {
@@ -2507,9 +2506,12 @@
         "props": {
           "ariaLabel": "Orders",
           "view": {
-            "columnWidths": {
-              "total": 120
-            }
+            "sort": [
+              {
+                "column": "total",
+                "direction": "asc"
+              }
+            ]
           },
           "sort": [
             {
@@ -2549,8 +2551,8 @@
     }
   },
   {
-    "id": "reject-grid-view-with-separate-properties",
-    "prompt": "Give a grid a view together with filters, a quick filter, grouping and a grand total.",
+    "id": "reject-grid-view-keys-with-separate-properties",
+    "prompt": "Set filters, the quick filter, groups and the grand total both in the view and with separate properties.",
     "document": {
       "version": "1",
       "root": {
@@ -2593,7 +2595,21 @@
           ],
           "grandTotal": true,
           "view": {
-            "hidden": ["region"]
+            "hidden": ["region"],
+            "filters": {
+              "total": {
+                "kind": "number",
+                "op": "gt",
+                "value": 1
+              }
+            },
+            "quickFilter": "north",
+            "group": [
+              {
+                "column": "region"
+              }
+            ],
+            "grandTotal": true
           }
         }
       }
@@ -2608,6 +2624,65 @@
         "$.root.props.grandTotal"
       ],
       "issueCount": 4
+    }
+  },
+  {
+    "id": "grid-empty-view-with-separate-properties",
+    "prompt": "Render a grid with an empty view and separate sort, filters, quick filter, groups and grand total.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "region"
+            },
+            {
+              "id": "total",
+              "type": "number",
+              "aggregate": "sum"
+            }
+          ],
+          "data": [
+            {
+              "region": "North",
+              "total": 3
+            },
+            {
+              "region": "South",
+              "total": 1
+            }
+          ],
+          "view": {},
+          "sort": [
+            {
+              "column": "total",
+              "direction": "desc"
+            }
+          ],
+          "filters": {
+            "total": {
+              "kind": "number",
+              "op": "gt",
+              "value": 0
+            }
+          },
+          "quickFilter": "o",
+          "group": [
+            {
+              "column": "region"
+            }
+          ],
+          "grandTotal": true
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
     }
   },
   {
@@ -5078,7 +5153,7 @@
   },
   {
     "id": "reject-grid-view-with-pivot-and-aggregates",
-    "prompt": "A view next to a separate pivot and separate aggregates; a view that pivots next to a tree.",
+    "prompt": "Pivot both in the view and with the separate property, choose aggregates in both places, and add a tree.",
     "document": {
       "version": "1",
       "root": {
@@ -5153,6 +5228,9 @@
                   "column": "region"
                 }
               ]
+            },
+            "aggregates": {
+              "amount": "sum"
             }
           },
           "pivot": {

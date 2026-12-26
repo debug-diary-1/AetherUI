@@ -3257,13 +3257,50 @@ export const componentCatalog = [
     "conflicts": [
       {
         "property": "view",
+        "key": "sort",
         "with": [
-          "sort",
-          "filters",
-          "quickFilter",
-          "group",
-          "grandTotal",
-          "pivot",
+          "sort"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "filters",
+        "with": [
+          "filters"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "quickFilter",
+        "with": [
+          "quickFilter"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "group",
+        "with": [
+          "group"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "grandTotal",
+        "with": [
+          "grandTotal"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "pivot",
+        "with": [
+          "pivot"
+        ]
+      },
+      {
+        "property": "view",
+        "key": "aggregates",
+        "with": [
           "aggregates"
         ]
       },
@@ -3301,10 +3338,19 @@ export const componentCatalog = [
         "property": "view",
         "key": "pivot",
         "with": [
+          "group",
           "tree",
           "columnGroups"
         ],
-        "reason": "a pivot is shown instead of a tree or column groups"
+        "reason": "a pivot is shown instead of groups, a tree or column groups"
+      },
+      {
+        "property": "view",
+        "key": "group",
+        "with": [
+          "pivot"
+        ],
+        "reason": "a pivot is shown instead of groups"
       },
       {
         "property": "detail",
@@ -3316,6 +3362,13 @@ export const componentCatalog = [
     ],
     "assignLast": [
       "view",
+      "aggregates",
+      "filters",
+      "grandTotal",
+      "group",
+      "pivot",
+      "quickFilter",
+      "sort",
       "pinnedRows",
       "selectedRowIds",
       "ranges"

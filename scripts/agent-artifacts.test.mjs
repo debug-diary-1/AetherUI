@@ -798,8 +798,9 @@ test('the document schema closes the properties and events of every component', 
     ['unknown literal', { component: 'ae-button', props: { variant: 'evil' } }],
     ['reserved column id', grid({ columns: [{ id: 'ae-grid:select' }] })],
     ['reserved pivot column id', grid({ columns: [{ id: 'pivot:1' }] })],
-    ['view next to sort', grid({ sort: [], view: {} })],
-    ['view next to grandTotal', grid({ view: {}, grandTotal: true })],
+    ['view.sort next to sort', grid({ sort: [], view: { sort: [] } })],
+    ['view.grandTotal next to grandTotal', grid({ view: { grandTotal: false }, grandTotal: true })],
+    ['view.pivot next to group', grid({ view: { pivot: {} }, group: [] })],
     [
       'view selection next to selectedRowIds',
       grid({ selectedRowIds: [], view: { selection: [] } }),
@@ -814,6 +815,9 @@ test('the document schema closes the properties and events of every component', 
     assert.equal(accepts(root), false, label);
   }
   assert.equal(accepts(grid({ selectedRowIds: [], view: { sort: [] } })), true);
+  // A view that does not carry the key is no conflict, not even an empty one.
+  assert.equal(accepts(grid({ sort: [], group: [], filters: {}, view: {} })), true);
+  assert.equal(accepts(grid({ sort: [], view: { filters: {} } })), true);
 });
 
 test('the limits the generator publishes are the ones the validator enforces', async () => {
@@ -915,22 +919,41 @@ test('the catalog marks id properties and conflicting properties for the validat
   }
   const grid = contracts.find((component) => component.tagName === 'ae-grid');
   assert.deepEqual(grid.conflicts, gridContract.conflicts);
-  assert.deepEqual(grid.assignLast, ['view', 'pinnedRows', 'selectedRowIds', 'ranges']);
-  const excludedBy = (property, key) =>
-    gridContract.conflicts.find((entry) => entry.property === property && entry.key === key).with;
-  // A view replaces everything it can carry, so each of those as a separate property conflicts.
-  assert.deepEqual(excludedBy('view'), [
-    'sort',
-    'filters',
-    'quickFilter',
-    'group',
-    'grandTotal',
-    'pivot',
+  // The view first, then what changes one aspect of it, then what needs the rows.
+  assert.deepEqual(grid.assignLast, [
+    'view',
     'aggregates',
+    'filters',
+    'grandTotal',
+    'group',
+    'pivot',
+    'quickFilter',
+    'sort',
+    'pinnedRows',
+    'selectedRowIds',
+    'ranges',
   ]);
+  const excludedBy = (property, key) =>
+    gridContract.conflicts
+      .filter((entry) => entry.property === property && entry.key === key)
+      .flatMap((entry) => entry.with);
+  // Only the same thing in both places conflicts: no entry excludes a property for any view.
+  assert.deepEqual(excludedBy('view'), []);
+  for (const key of ['sort', 'filters', 'quickFilter', 'grandTotal', 'aggregates', 'ranges']) {
+    assert.deepEqual(excludedBy('view', key), [key]);
+  }
+  assert.deepEqual(excludedBy('view', 'selection'), ['selectedRowIds']);
   assert.deepEqual(excludedBy('view', 'pinnedRows'), ['pinnedRows']);
+  assert.deepEqual(excludedBy('view', 'group'), ['group', 'pivot']);
+  assert.deepEqual(excludedBy('view', 'pivot'), ['pivot', 'group', 'tree', 'columnGroups']);
+  // Every separate property that a view also carries is assigned after the view.
+  for (const entry of gridContract.conflicts.filter((conflict) => conflict.property === 'view')) {
+    for (const name of entry.with) {
+      if (name === 'tree' || name === 'columnGroups') continue;
+      assert.ok(grid.assignLast.indexOf(name) > 0, name);
+    }
+  }
   assert.deepEqual(excludedBy('pivot'), ['group', 'tree', 'columnGroups']);
-  assert.deepEqual(excludedBy('view', 'pivot'), ['tree', 'columnGroups']);
   assert.deepEqual(excludedBy('detail'), ['tree']);
   assert.deepEqual(grid.hostOnly, gridContract.hostOnly);
   assert.match(gridContract.notes.join(' '), /conflicting-properties/);
