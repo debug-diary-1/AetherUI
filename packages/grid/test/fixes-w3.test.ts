@@ -178,4 +178,40 @@ describe('fixes: third wave, second batch', () => {
       grid.closeContextMenu();
     });
   });
+
+  describe('pinned row objects and calculated columns', () => {
+    it('shows the value a pinned row object carries for a calculated column', async () => {
+      const grid = await mount({
+        columns: [
+          { id: 'name', width: 140 },
+          { id: 'qty', type: 'number', width: 90 },
+          { id: 'price', type: 'number', width: 90 },
+          {
+            id: 'total',
+            type: 'number',
+            width: 120,
+            formula: '[qty] * [price]',
+            format: { kind: 'currency', currency: 'USD' },
+          },
+          { id: 'band', type: 'text', width: 90, formula: 'IF([qty] > 3, "high", "low")' },
+        ],
+        data: makeOrders(8),
+        rowId: 'id',
+        pinnedRows: {
+          top: [{ name: 'Target', qty: 3, price: 5, total: 99, band: 'goal' }, 'o4'],
+          bottom: [{ name: 'No total', qty: 1 }],
+        },
+      } as never);
+      const pinned = (edge: 'top' | 'bottom', index: number) =>
+        ['name', 'qty', 'price', 'total', 'band'].map(
+          (id) => grid.getPinnedCellElement(edge, index, id)?.textContent ?? null,
+        );
+      // The object's own values, formatted like the column; nothing is calculated for it.
+      expect(pinned('top', 0)).to.deep.equal(['Target', '3', '5', '$99.00', 'goal']);
+      // A row pinned by id shows what is calculated for the row: 5 × 14.
+      expect(pinned('top', 1)).to.deep.equal(['Order 4', '5', '14', '$70.00', 'high']);
+      // Without a value for the calculated column the cell is empty.
+      expect(pinned('bottom', 0)).to.deep.equal(['No total', '1', '', '', '']);
+    });
+  });
 });

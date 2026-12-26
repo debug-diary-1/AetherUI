@@ -174,7 +174,14 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
     // A row of the data shows what its cell among the scrolling rows shows, as text: the label
     // of a renderer cell, a calculated value, a value that is pending (batch editing).
     if (row.entry.row === null) return row.index >= 0 ? h.displayText(row.index, col) : '';
-    const value = col.path ? readPath(row.entry.row, col.path) : row.entry.row[col.field];
+    // A row object is not a row of the data, so nothing is calculated for it: a calculated
+    // column, which has no field, shows the value the object carries under the column's id.
+    const value =
+      col.formula !== undefined
+        ? row.entry.row[col.id]
+        : col.path
+          ? readPath(row.entry.row, col.path)
+          : row.entry.row[col.field];
     return value === null || value === undefined ? '' : h.format(value, col);
   }
 
