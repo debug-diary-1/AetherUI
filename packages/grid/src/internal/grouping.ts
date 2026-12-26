@@ -778,6 +778,23 @@ export function groupingLayer(): GroupingLayer {
     const pinEnd = document.createElement('span');
     pinEnd.className = 'group-pin group-pin-end';
     const layout = state.layout;
+    // Row features slice: a group row and the total row are rows of the view and show their
+    // number in the row number column, like data rows; the label starts after that column.
+    const numbers = layout.cols.find((laid) => laid.col.special === 'rownum');
+    const own = numbers ? numbers.x + numbers.width : 0;
+    if (numbers) {
+      const number = document.createElement('span');
+      number.className = 'group-row-number';
+      number.style.cssText = `inset-inline-start:${numbers.x}px;width:${numbers.width}px`;
+      // Read like the cell of a data row: the name of the column, then the number.
+      const name = document.createElement('span');
+      name.className = 'visually-hidden';
+      name.textContent = msg('rowNumberLabel');
+      number.append(name, state.specialText(viewIndex, numbers.col));
+      pinStart.append(number);
+    }
+    lead.style.marginInlineStart = own ? `${own}px` : '';
+    lead.style.insetInlineStart = own ? `${own}px` : '';
     let firstX = Infinity;
     let firstValue: HTMLElement | null = null;
     let firstEnd = 0;
@@ -823,15 +840,17 @@ export function groupingLayer(): GroupingLayer {
     // has the row to itself; when that column starts under the label (it is the first column, or
     // close to it), the two share it: the value keeps the end of the column, to the size of a
     // number, and the label is cut short in front of it.
-    let leadWidth = firstX === Infinity ? Infinity : Math.max(MIN_LEAD_WIDTH, firstX);
+    // `leadWidth` is where the label ends, measured like the columns: from the start of the row.
+    let leadWidth = firstX === Infinity ? Infinity : Math.max(MIN_LEAD_WIDTH + own, firstX);
     if (firstValue && firstX < leadWidth) {
       const room = Math.min(SHARED_VALUE_WIDTH, Math.max(0, (firstEnd - firstX) * 0.6));
-      leadWidth = Math.max(MIN_SHARED_LEAD, firstEnd - room);
+      leadWidth = Math.max(MIN_SHARED_LEAD + own, firstEnd - room);
       const style = (firstValue as HTMLElement).style;
       style.paddingInlineStart = `${Math.max(0, leadWidth - firstX)}px`;
       style.textAlign = 'end';
     }
-    lead.style.maxWidth = leadWidth === Infinity ? '' : `${leadWidth}px`;
+    lead.style.maxWidth =
+      leadWidth === Infinity ? (own ? `calc(100% - ${own}px)` : '') : `${leadWidth - own}px`;
     cell.replaceChildren(...children);
   }
 

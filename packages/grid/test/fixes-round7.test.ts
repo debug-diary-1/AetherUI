@@ -4,7 +4,7 @@
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridColumn } from '../src/index';
-import { columnar, mount, people, peopleColumns, press, root } from './helpers';
+import { VIEW_ROWS, columnar, mount, people, peopleColumns, press, root } from './helpers';
 import { media } from './input';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -521,4 +521,86 @@ describe('ae-grid evaluation fixes: a cell in several ranges counts once', () =>
     expect(cells).to.equal(rows * 3);
     expect(took).to.be.lessThan(50);
   });
+});
+
+describe('ae-grid evaluation fixes: every row of the view shows its number', () => {
+  const numberOf = (rowEl: Element) =>
+    rowEl.querySelector('.group-row-number, [data-column-id="ae-grid:rownum"]');
+  /** The number each rendered row shows, by its place in the view. */
+  const shown = (grid: AeGrid) =>
+    [...root(grid).querySelectorAll<HTMLElement>(`${VIEW_ROWS} [role="row"]`)]
+      .map((rowEl) => {
+        const el = numberOf(rowEl);
+        // The words for assistive technology are not part of the number on display.
+        const digits = el
+          ? [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent)
+          : [];
+        return [Number(rowEl.getAttribute('aria-rowindex')), digits.join('')] as const;
+      })
+      .sort((a, b) => a[0] - b[0]);
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    it(`numbers group rows and the total row like data rows (${dir})`, async () => {
+      const grid = await mount(
+        {
+          columns: peopleColumns.map((col) =>
+            col.id === 'amount' ? { ...col, aggregate: 'sum' as const } : col,
+          ),
+          data: people(12),
+          rowId: 'id',
+          rowNumbers: true,
+          group: [{ column: 'city' }],
+          grandTotal: true,
+          dir,
+        },
+        { width: 900, height: 900 },
+      );
+      await grid.whenIdle();
+      grid.expandAll();
+      await grid.whenIdle();
+      const numbers = shown(grid);
+      // One header row: the row with aria-rowindex 2 is number 1, and no number is missing.
+      expect(numbers.length).to.equal(grid.rowCount);
+      expect(numbers.map(([, text]) => text)).to.deep.equal(numbers.map((_, i) => String(i + 1)));
+      expect(numbers.map(([aria]) => aria)).to.deep.equal(numbers.map((_, i) => i + 2));
+      const groupRow = root(grid).querySelector('.group-row') as HTMLElement;
+      const number = groupRow.querySelector('.group-row-number') as HTMLElement;
+      // Read like the cell of a data row: the name of the column, then the number.
+      expect(number.textContent).to.equal('Row number1');
+      const head = (
+        grid.getCellElement(-1, 'ae-grid:rownum') as HTMLElement
+      ).getBoundingClientRect();
+      const at = number.getBoundingClientRect();
+      expect(Math.round(at.left)).to.equal(Math.round(head.left));
+      expect(Math.round(at.right)).to.equal(Math.round(head.right));
+      // The group's label starts after the number, on the side the text starts.
+      const lead = (groupRow.querySelector('.group-lead') as HTMLElement).getBoundingClientRect();
+      if (dir === 'ltr') expect(lead.left).to.be.at.least(at.right - 0.5);
+      else expect(lead.right).to.be.at.most(at.left + 0.5);
+      expect(lead.width).to.be.greaterThan(60);
+      // The total row.
+      const total = root(grid).querySelector('.total-row .group-row-number') as HTMLElement;
+      expect(total.textContent).to.equal(`Row number${grid.rowCount}`);
+      await expect(grid).to.be.accessible();
+
+      // Collapsing renumbers what follows; without the column there is no number.
+      grid.collapseAll();
+      await grid.whenIdle();
+      const collapsed = shown(grid);
+      expect(collapsed.map(([, text]) => text)).to.deep.equal(
+        collapsed.map((_, i) => String(i + 1)),
+      );
+      grid.rowNumbers = false;
+      await grid.whenIdle();
+      expect(root(grid).querySelectorAll('.group-row-number').length).to.equal(0);
+      const plain = (
+        root(grid).querySelector('.group-row .group-lead') as HTMLElement
+      ).getBoundingClientRect();
+      const body = (
+        root(grid).querySelector('[part="body"]') as HTMLElement
+      ).getBoundingClientRect();
+      if (dir === 'ltr') expect(Math.round(plain.left)).to.equal(Math.round(body.left));
+      else expect(Math.round(plain.right)).to.equal(Math.round(body.right));
+    });
+  }
 });
