@@ -473,6 +473,80 @@ describe('ae-grid clipboard: copy', () => {
     } finally {
       pivotCopy.restore();
     }
+
+    // The labels of group rows and the row labels of a pivot are text from the data as well.
+    const shownIds = (grid: AeGrid) =>
+      (grid.pivot ? grid.getPivotColumns() : grid.columns).map((column) => column.id as string);
+    const labelled = async (grid: AeGrid, options: Record<string, unknown>, count: number) => {
+      const labels = fakeClipboard('ok');
+      try {
+        const csv = (await (await grid.exportCsv(options)).text()).replace(/^\ufeff/, '');
+        const csvLabels = fields(csv, ',').map((row) => row[0]);
+        grid.ranges = [
+          {
+            startRow: 0,
+            endRow: grid.rowCount - 1,
+            startColumn: shownIds(grid)[0],
+            endColumn: shownIds(grid).at(-1) as string,
+          },
+        ];
+        await grid.whenIdle();
+        const copied = await grid.copy({ ...options, guardFormulas: true });
+        const textLabels = fields(copied.text, '\t').map((row) => row[0]);
+        const htmlLabels = cellsOf(labels.written.html as string, 'td:first-child');
+        for (const key of keys) {
+          // The key alone (a cell) or followed by a count (the label of a group row).
+          const guarded = (label: string, text: string) =>
+            label === text || label.startsWith(`${text} (`);
+          const label = JSON.stringify(key);
+          expect(
+            csvLabels.filter((text) => guarded(text, `'${key}`)),
+            label,
+          ).to.have.length(count);
+          expect(
+            csvLabels.some((text) => guarded(text, key)),
+            label,
+          ).to.equal(false);
+          expect(
+            textLabels.filter((text) => guarded(text, `'${key}`)),
+            label,
+          ).to.have.length(count);
+          expect(
+            textLabels.some((text) => guarded(text, key)),
+            label,
+          ).to.equal(false);
+          expect(
+            htmlLabels.filter((text) => guarded(text, flat(`'${key}`))),
+            label,
+          ).to.have.length(count);
+          expect(
+            htmlLabels.some((text) => guarded(text, flat(key))),
+            label,
+          ).to.equal(false);
+        }
+      } finally {
+        labels.restore();
+      }
+    };
+    const grouped = await mount({
+      columns: [
+        { id: 'key', header: 'Key' },
+        { id: 'amount', header: 'Amount', type: 'number', aggregate: 'sum' },
+      ],
+      data: keys.map((key) => ({ key, amount: 1 })),
+      view: { group: [{ column: 'key' }], expansion: { default: 'expanded' } },
+    });
+    // A group row and the one row under it both start with the key.
+    await labelled(grouped, { groupRows: true }, 2);
+    const byRow = await mount({
+      columns: [
+        { id: 'key', header: 'Key' },
+        { id: 'amount', header: 'Amount', type: 'number' },
+      ],
+      data: keys.map((key) => ({ key, amount: 1 })),
+      pivot: { rows: [{ column: 'key' }], values: [{ column: 'amount', aggregate: 'sum' }] },
+    });
+    await labelled(byRow, {}, 1);
   });
 
   it('guards boolean labels and headers in both clipboard flavours and in CSV', async () => {
