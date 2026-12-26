@@ -31,6 +31,8 @@ src/
     column-groups.ts    layer: column groups model (validation, ancestry, collapsed set) and the group header rows
     messages.ts         the message table: default texts, validated overrides, placeholders and plurals
     row-features.ts     layer: row drag handles and row moves, conditional formatting, cell tooltips
+    touch.ts            layer: long-press cell ranges and range handles for touch input
+    busy.ts             layer: the visible busy indicator while the pipeline works
     conditional.ts      column.conditional -> rules with a compiled test (filter semantics, one value at a time)
     column-menu.ts      layer: header menu, filter panel and filter row, column reordering, column chooser
     column-ops.ts       the one path for moving, hiding, pinning, auto-sizing and resetting columns (+ events)
@@ -256,7 +258,7 @@ export function notesLayer(): GridLayer {
 
 ### The layers together
 
-`layerFactories` is `[groupingLayer, editingLayer, columnGroupsLayer, columnMenuLayer, rowFeaturesLayer, rangesLayer]` (plus the layers of later slices, see `layers.ts`), and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
+`layerFactories` is `[groupingLayer, editingLayer, columnGroupsLayer, columnMenuLayer, rowFeaturesLayer, rangesLayer, touchLayer, busyLayer]` (plus the layers of later slices, see `layers.ts`), and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
@@ -266,6 +268,8 @@ export function notesLayer(): GridLayer {
 | column menu | Chords on the header row only (Alt+ArrowDown, Shift+F10, ContextMenu, F2, Ctrl/⌘+Shift+ArrowLeft/Right) | Before ranges, so a keyboard column move is not read as a range extension, and so its `afterPaint` has reserved the filter row's height before ranges positions its rectangles. Popups and filter inputs stop their own key events. |
 | row features | Alt+ArrowUp/ArrowDown on a data row while `rowDrag` is on; presses on a cell of the row drag column; Escape only while its tooltip shows | Its key claims are disjoint from every other layer's (nothing else uses Alt with the vertical arrows on a body row). Before ranges because of Escape: the first Escape dismisses the tooltip, the next clears the range; and because a press on a drag handle must not start a range drag. After editing, so an open editor (which suspends keys) is never interrupted by a row move. |
 | ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last: the only claims not tied to a kind of row. |
+| touch | Nothing: it watches touch presses on data cells for a long press and leaves them to the grid; its range handles take their own presses | After ranges, because its `afterPaint` places the handles from the ranges resolved in the same paint. |
+| busy | Nothing (no key, pointer or paint hook; it watches `aria-busy`) | Anywhere; last. |
 
 A layer that answers a plain navigation key (an arrow, Home, End or a page key without modifiers) by moving the active cell keeps that key from the layers after it. `_onKeyDown` then calls `navigated()` on those layers; ranges clears its range there, as it does for navigation it sees itself. Keys that toggle (Enter, Space, an arrow that opens or closes) do not move the active cell and leave ranges alone.
 
@@ -348,6 +352,19 @@ Four small features share `row-features.ts` (one layer) and a few hooks.
 **Row moves.** Pointer drags start in the layer's `pointerdown` on a `rowdrag` cell and run on `window` listeners; the drop slot comes from `metrics.indexAt(virtualTop + pointerY)`, never from the DOM, and the indicator is positioned at `metrics.top(slot) - scrollOffset` inside the body like a row. Auto-scroll uses `host.scrollBy` once per frame. Alt+Arrow goes through the layer's `keydown`. Both end in `requestMove(from, to)`: it emits the cancelable event and then calls `GridHost.moveSourceRow(fromSource, toSource)`, which the element answers only in apply mode. Moves are allowed only when nothing reorders or removes rows (no sort, filter, quick filter, group or tree), which is exactly when view index and source index are the same order; that is why the source can be moved by `RowSource.move()` (`Array.prototype.splice`; `copyWithin` per column for columnar data, O(distance) per column) and no pipeline run is needed. Because source indices are row identity for the selection and the active cell, the element remaps both through the permutation of the move and replaces the source through `_setSource()`, the same path as a `data` assignment (sort keys and the edit history are dropped).
 
 **Tooltip.** One `div[role=tooltip][popover=manual]` at a time, appended to the cell it describes (the grid role may only own rows; the pointer can travel onto it without leaving the cell) and shown in the top layer so the cell's clipping does not apply. It is positioned once from the cell's rectangle and removed on any paint where the cell, the scroll position or the row changed, on `focusout`, `pointerout`, a press and Escape (the layer claims Escape only while a tooltip shows, which is why it sits before `rangesLayer`). `scrollWidth > clientWidth` is read only when the delay expired, for one cell.
+
+## Busy indicator and main-thread work around the Worker
+
+**Indicator.** `busy.ts` is a layer with only `connect` and `disconnect`. The element already sets `aria-busy` when `_runPipeline` gets a promise and removes it in `updated()` once the result is adopted; the layer watches that attribute with a `MutationObserver`, starts a 150 ms timer when it appears and removes timer and indicator when it goes. The indicator is a role-less, `aria-hidden` child of `base` (`part="busy"`), absolutely positioned at `--_hh`, with `pointer-events: none`; it is announced once per appearance through the shared live region. No hook in the element was needed, and `loading` (which also sets `aria-busy`) is left to its own overlay.
+
+**Where the main thread was held.** Looking for the stalls reported at one million rows, a table of row objects (names, prices, quantities, dates) was sorted and filtered in a page with a `longtask` observer and timers around the element's and the pipeline's methods, each change started from its own task (a change made from a devtools evaluation is not a task and is not reported). Two places accounted for every long task seen, and both scale with the machine:
+
+- **Building the request read a whole number column synchronously.** `build()` asks `isBig(col)` for every number column it sorts, filters or aggregates by, and the first question called `keyColumn(col)`, which converts all rows in one go. For row objects that was the whole of the stall on the first numeric sort (a typed array is its own key and costs nothing). `run()` now collects those columns (`unscanned()`), reads them through `scanColumn()` in slices with `pause()` between stretches, and only then calls `compute()`, the former body of `run()`. The promise it returns is settled by the scan's continuation, or with null by `cancel()` when a newer request or a new source arrives, exactly as a request in flight is. Cells written while a column is read bump the same `edits` counter the hand-over uses, and the scan starts over.
+- **Slices of the hand-over could be long.** A slice was sized by doubling while it took under 4 ms, up to 131,072 rows, and a stretch ran until 16 ms had passed; one `postMessage` of tens of thousands of strings then took longer than the whole budget on a slow machine. Slices now start at 1,024 rows, double while they take under 1.5 ms, halve above 3 ms (`SLICE_TARGET_MS`), stop at 65,536 rows, and a stretch ends after 8 ms (`STRETCH_MS`). Total time did not grow in the runs made: the pauses are message-channel turns.
+
+What arrives from the Worker is a transferred index array; adopting it, the layers' `transformView` and one paint of the visible rows stayed in the low milliseconds in every run. Still on the main thread by design and documented: exact ranks of a column with integers beyond 2^53, and a pipeline run below 50,000 rows.
+
+`test/responsiveness.test.ts` checks the slicing without a clock (rows are accessors that count how many are read per turn of the event loop) and observes long tasks at one million rows with a tolerant bound, because the test machine is shared. No timing figure from these runs is a benchmark.
 
 ## Localisation
 

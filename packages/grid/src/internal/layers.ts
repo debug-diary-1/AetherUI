@@ -1,3 +1,4 @@
+import { busyLayer } from './busy.js';
 import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
 import type { GridLayer } from './contracts.js';
@@ -56,6 +57,9 @@ import { touchLayer } from './touch.js';
  * left to the grid). It is last because its `afterPaint` places the range handles from the ranges
  * that `rangesLayer` resolved in the same paint.
  *
+ * `busyLayer` has no hooks besides `connect` and `disconnect` (it watches `aria-busy`), so its
+ * place does not matter; it is last.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
@@ -68,4 +72,5 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   rowFeaturesLayer, // row drag handles and row moves, conditional formatting, cell tooltips
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
   touchLayer, // long-press cell ranges and range handles for touch
+  busyLayer, // the visible busy indicator while the pipeline works
 ];

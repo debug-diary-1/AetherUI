@@ -1385,7 +1385,7 @@ Column groups: `header-group-row`, `header-group-cell`, `header-group-label`, `h
 
 Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-positive`, `tone-negative`, `tone-warning`, `tone-info`, `tone-muted` (in addition to `cell`).
 
-Touch: `range-handle`.
+Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -1435,6 +1435,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-tone-bold-weight` | Weight of `bold` cells (default `700`) |
 | `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
 | `--ae-grid-range-handle-color` | Knob of the range handles on touch screens (default: the range border color) |
+| `--ae-grid-busy-color` | Busy indicator bar (default: the accent color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1447,7 +1448,8 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 ## Performance notes
 
 - Sorting and filtering run on the main thread below 50,000 rows and in a Worker from there on. The Worker is created from an inline Blob; if that is not possible (for example a Content Security Policy without `worker-src blob:`) or the Worker fails, the grid warns once and does the work on the main thread.
-- The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them. The hand-over is done in slices of about 16 ms with a pause for input and painting in between, so a million strings do not block the page.
+- The first sort or filter on a column extracts that column's values once and sends them to the Worker; later operations on the same column reuse them. Both the reading of the rows (also the look at a number column that decides whether it holds integers beyond 2^53) and the hand-over are done in slices of a few milliseconds, at most about 8 ms in a row, with a pause for input and painting in between, so a million values do not block the page. The aim is that no task of the grid around a Worker operation reaches 50 ms; rendering the result is one paint of the visible rows.
+- While the Worker is busy the grid has `aria-busy="true"`, and after 150 ms a [busy indicator](#busy-indicator) shows.
 - Sorting is a stable radix sort over numeric keys; text is first reduced to collation ranks, so the collator runs once per distinct string, and it runs on strings that are already in code-unit order, which saves most of its comparisons. Ranks are kept per column and collation, so reversing a sort or sorting again is immediate.
 - Text filters and the quick filter decide once per distinct value for columns with repeated values. The quick filter does not look at columns whose text cannot contain a word (a letter in a number, say), searches the numbers and dates of a column as one text, and stops at the first column that contains the word.
 - Number columns containing integers beyond 2^53 are ranked exactly on the main thread before sorting; an exact number filter on such a column is evaluated on the main thread (in slices when it runs for the Worker).
@@ -1455,6 +1457,12 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 - Every aggregate of every group is computed from the group's own rows, so each group level costs one more pass over the rows per aggregated column.
 - Editing: a write updates the cached sort and filter keys of the written cells, here and in the Worker, and the view is recomputed only when the current sort, filters, quick filter, grouping or aggregates read the edited column. One edit in a million sorted, filtered and grouped rows is one Worker run.
 - Tree data: parents are resolved once per `data` (a lookup by id for every row), then each sort or filter lays the rows out again in the Worker. With `rowId` set and a million rows, the lookup of a row by id for `setGroupExpanded` and for restoring `view.expansion` builds an id index on first use.
+
+### Busy indicator
+
+A sort, filter, quick filter or grouping that runs in the Worker (from 50,000 rows) sets `aria-busy="true"` on the grid at once. If it is still running 150 ms later, a thin bar appears under the header (`part="busy"`) with a small label (`part="busy-label"`, "Working…"), and the live region says "Working, please wait" once; the result is announced as usual when it arrives. Operations that finish sooner show nothing, so quick ones do not flash. The indicator is positioned over the grid: it takes no space, moves nothing and does not intercept the pointer, and the rows stay usable underneath. With `prefers-reduced-motion: reduce` the bar is whole and still. The `loading` property keeps its own overlay; the indicator is for the grid's own work.
+
+The texts are the messages `working` and `workingAnnounce`; the color is `--ae-grid-busy-color` (default: the accent color).
 
 ## TypeScript
 

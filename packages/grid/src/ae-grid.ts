@@ -244,7 +244,8 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart row-drag-handle - Handle in the row drag column that moves its row
  * @csspart row-drop-indicator - Line that shows where a dragged row will be placed
  * @csspart tooltip - Tooltip with the full text of a truncated cell
- * @csspart busy - Indicator shown while a sort, filter or grouping takes longer than a moment
+ * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
+ * @csspart busy-label - Text of the busy indicator
  * @csspart range-handle - Handle at a corner of a cell range on touch screens
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
