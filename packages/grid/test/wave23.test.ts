@@ -17,7 +17,7 @@ import type {
   AeGridRowsRequestEventDetail,
   AeGridView,
 } from '../src/index';
-import { mount, press, root } from './helpers';
+import { columnar, mount, press, root } from './helpers';
 import { media, pause } from './input';
 
 interface Order {
@@ -1263,6 +1263,503 @@ describe('ae-grid second and third wave together', () => {
       expect(second.pivot).to.equal(null);
       expect(second.advancedFilter).to.equal(null);
       expect(second.rowCount).to.equal(60);
+    });
+  });
+
+  describe('everything on at once', () => {
+    const groups = [
+      { id: 'facts', header: 'Facts', children: ['price', 'qty', 'total'], collapsible: true },
+    ];
+    const everything = (data: Order[]) => ({
+      columns: columns(),
+      data,
+      ...EVERYTHING,
+      columnGroups: groups,
+      pinnedRows: { top: ['o2'] },
+      detail: { template: 'keyValue', fields: ['name', 'status'] },
+      notes: [{ rowId: 'o1', columnId: 'name', text: 'A note' }],
+      sideBar: { open: 'columns' },
+      advancedFilterBar: true,
+      group: [{ column: 'status' }],
+      grandTotal: true,
+    });
+
+    it('works again after removal and re-insertion, and every event fires once', async () => {
+      const data = orders(60);
+      const grid = await mount(everything(data), { width: 1300, height: 640 });
+      grid.expandAll();
+      await grid.whenIdle();
+      const parent = grid.parentElement as HTMLElement;
+      for (let round = 0; round < 2; round++) {
+        grid.remove();
+        parent.append(grid);
+        await grid.whenIdle();
+      }
+      const names = [
+        'ae-grid-context-menu',
+        'ae-grid-context-menu-action',
+        'ae-grid-sort',
+        'ae-grid-find',
+        'ae-grid-note-change',
+        'ae-grid-pending-change',
+        'ae-grid-edits-commit',
+        'ae-grid-fill',
+        'ae-grid-detail-toggle',
+        'ae-grid-aggregate-change',
+        'ae-grid-pivot',
+        'ae-grid-column-group-toggle',
+        'ae-grid-cell-action',
+      ];
+      const counts: Record<string, number> = {};
+      for (const name of names) {
+        counts[name] = 0;
+        grid.addEventListener(name, () => counts[name]++);
+      }
+      const once = async (name: string, act: () => unknown, times = 1) => {
+        const before = counts[name];
+        await act();
+        await grid.whenIdle();
+        await wait(20);
+        expect(counts[name] - before, name).to.equal(times);
+      };
+      // The context menu by keyboard, and one of its items.
+      await once('ae-grid-context-menu', () => openMenu(grid, 1, 'price'));
+      await once('ae-grid-context-menu-action', () => menuItem(grid, 'Sort').click(), 0);
+      grid.closeContextMenu();
+      await openMenu(grid, 1, 'price');
+      press(grid, 'ArrowDown');
+      const sortItem = menuItem(grid, 'Sort');
+      sortItem.focus();
+      press(grid, 'ArrowRight');
+      await grid.whenIdle();
+      await once('ae-grid-sort', () => menuItem(grid, 'Sort ascending').click());
+      expect(counts['ae-grid-context-menu-action']).to.equal(1);
+      // Find, from the keyboard.
+      grid.focusCell(1, 'name');
+      press(grid, 'f', { ctrlKey: true });
+      await grid.whenIdle();
+      expect(root(grid).querySelector('[part~="find-bar"]') !== null).to.equal(true);
+      const before = counts['ae-grid-find'];
+      await found(grid, 'Order 1');
+      expect(counts['ae-grid-find'] - before).to.be.at.least(1);
+      grid.closeFind();
+      grid.find = null;
+      // A note, by Shift+F2 and the editor's Save.
+      grid.focusCell(2, 'price');
+      press(grid, 'F2', { shiftKey: true });
+      await grid.whenIdle();
+      const editor = noteEditor(grid) as HTMLElement;
+      const area = editor.querySelector('textarea') as HTMLTextAreaElement;
+      area.value = 'Written after re-insertion';
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      await once('ae-grid-note-change', () =>
+        (
+          [...editor.querySelectorAll('button')].find(
+            (el) => el.textContent === 'Save',
+          ) as HTMLElement
+        ).click(),
+      );
+      // A pending edit, a fill, a commit.
+      grid.focusCell(1, 'qty');
+      await once('ae-grid-pending-change', () => grid.paste('8'));
+      grid.ranges = [{ startRow: 1, endRow: 2, startColumn: 'qty', endColumn: 'qty' }] as never;
+      await grid.whenIdle();
+      await once('ae-grid-fill', () => press(grid, 'd', { ctrlKey: true }));
+      grid.ranges = [];
+      await once('ae-grid-edits-commit', () => grid.commitEdits());
+      // The detail of a row, with Enter on its toggle cell.
+      grid.focusCell(1, 'ae-grid:detail');
+      await once('ae-grid-detail-toggle', () => press(grid, 'Enter'));
+      await once('ae-grid-detail-toggle', () => press(grid, 'Enter'));
+      // The side bar: an aggregate, then the pivot and back.
+      const zone = (name: string) =>
+        root(grid).querySelector(`[part="side-zone"][aria-label="${name}"]`) as HTMLElement;
+      const pick = async (select: HTMLSelectElement, value: string) => {
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await grid.whenIdle();
+        await wait(0);
+      };
+      await once('ae-grid-aggregate-change', () =>
+        pick(zone('Values').querySelector('[data-k="values:add"]') as HTMLSelectElement, 'price'),
+      );
+      await once('ae-grid-pivot', () =>
+        pick(zone('Pivot columns').querySelector('select') as HTMLSelectElement, 'year'),
+      );
+      expect(grid.pivot?.columns).to.deep.equal([{ column: 'year' }]);
+      await once('ae-grid-pivot', () =>
+        (
+          zone('Pivot columns').querySelector(
+            'button[aria-label="Remove Year from Pivot columns"]',
+          ) as HTMLElement
+        ).click(),
+      );
+      expect(grid.pivot).to.equal(null);
+      // A column group, and the grid is still one grid.
+      await once('ae-grid-column-group-toggle', () => grid.setColumnGroupCollapsed('facts', true));
+      grid.setColumnGroupCollapsed('facts', false);
+      await grid.whenIdle();
+      expect(root(grid).querySelectorAll('[part~="side-bar"]').length).to.equal(1);
+      expect(root(grid).querySelectorAll('[part="status-bar"]').length).to.equal(1);
+      expect(root(grid).querySelectorAll('[part~="pinned-top"]').length).to.equal(1);
+      await expect(grid).to.be.accessible();
+    });
+
+    it('is accessible right to left, in dark and in forced colours, with the popups of both waves open', async function () {
+      this.timeout(60000);
+      const data = orders(60);
+      const grid = await mount(everything(data), { width: 1300, height: 640 });
+      grid.dir = 'rtl';
+      grid.expandAll();
+      await grid.whenIdle();
+      const check = async (state: string) => {
+        await expect(grid, state).to.be.accessible();
+      };
+      const inEveryScheme = async (state: string) => {
+        await check(state);
+        await media({ colorScheme: 'dark' });
+        grid.style.colorScheme = 'dark';
+        await pause(50);
+        await check(`${state}, dark`);
+        grid.style.colorScheme = '';
+        await media({ forcedColors: 'active' });
+        await pause(50);
+        await check(`${state}, forced colours`);
+        await media({});
+        await pause(50);
+      };
+      // Rows, bands, an open detail, a note and a pending cell.
+      grid.setDetailExpanded('o4', true);
+      grid.focusCell(2, 'qty');
+      grid.paste('9');
+      await grid.whenIdle();
+      await inEveryScheme('rows');
+      // The find bar and a context menu over them; the menu stays inside the window.
+      grid.openFind();
+      await grid.whenIdle();
+      await openMenu(grid, 2, 'price');
+      const menu = contextMenu(grid) as HTMLElement;
+      expect(menu.getBoundingClientRect().left).to.be.at.least(0);
+      expect(menu.getBoundingClientRect().right).to.be.at.most(
+        document.documentElement.clientWidth,
+      );
+      await inEveryScheme('find bar and context menu');
+      grid.closeContextMenu();
+      grid.closeFind();
+      // The column menu's Aggregate submenu (the one submenu mechanism), right to left.
+      grid.openColumnMenu('price');
+      await grid.whenIdle();
+      const aggregate = menuItem(grid, 'Aggregate');
+      aggregate.focus();
+      press(grid, 'ArrowLeft');
+      await grid.whenIdle();
+      expect(aggregate.getAttribute('aria-expanded')).to.equal('true');
+      const submenu = root(grid).querySelector('[part~="submenu"]') as HTMLElement;
+      expect(submenu.getBoundingClientRect().right).to.be.at.most(
+        aggregate.getBoundingClientRect().left + 4,
+      );
+      await inEveryScheme('aggregate submenu');
+      press(grid, 'Escape');
+      press(grid, 'Escape');
+      // A pivot with the side bar, the status bar and the pinned row.
+      grid.discardEdits();
+      grid.pivot = PIVOT;
+      await grid.whenIdle();
+      grid.ranges = [
+        {
+          startRow: 0,
+          endRow: 1,
+          startColumn: 'pivot:[2020]:total:sum',
+          endColumn: 'pivot:[2021]:total:sum',
+        },
+      ] as never;
+      await grid.whenIdle();
+      await openMenu(grid, 0, 'pivot:[2020]:total:sum');
+      await inEveryScheme('pivot with a context menu');
+      grid.closeContextMenu();
+      // Narrow: the side bar, the status bar and the bands at 400 px.
+      grid.style.width = '400px';
+      await pause(80);
+      await grid.whenIdle();
+      await inEveryScheme('pivot at 400 px');
+      const bar = root(grid).querySelector('[part="status-bar"]') as HTMLElement;
+      const box = grid.getBoundingClientRect();
+      expect(bar.getBoundingClientRect().right).to.be.at.most(box.right + 1);
+      expect(bar.getBoundingClientRect().left).to.be.at.least(box.left - 1);
+    });
+
+    it('decides the keys where features of both waves meet on a cell', async () => {
+      const data = orders(40);
+      const grid = await mount(
+        {
+          columns: columns(),
+          data,
+          ...EVERYTHING,
+          detail: { template: 'keyValue', fields: ['name', 'status'] },
+          pinnedRows: { top: ['o2'] },
+          notes: [{ rowId: 'o1', columnId: 'name', text: 'A note' }],
+        },
+        { width: 1200, height: 500 },
+      );
+      // The detail cell: F2 goes into the detail, Shift+F2 is no note (the column is the grid's).
+      grid.focusCell(1, 'ae-grid:detail');
+      press(grid, 'F2', { shiftKey: true });
+      await grid.whenIdle();
+      expect(noteEditor(grid) === null).to.equal(true);
+      expect(grid.isDetailExpanded('o1')).to.equal(false);
+      press(grid, 'F2');
+      await grid.whenIdle();
+      expect(grid.isDetailExpanded('o1')).to.equal(true);
+      grid.setDetailExpanded('o1', false);
+      await grid.whenIdle();
+      // A data cell beside it: Shift+F2 is the note, F2 the editor, Escape closes each.
+      grid.focusCell(1, 'price');
+      press(grid, 'F2', { shiftKey: true });
+      await grid.whenIdle();
+      expect(noteEditor(grid) !== null).to.equal(true);
+      grid.closeNote();
+      grid.focusCell(1, 'price');
+      press(grid, 'F2');
+      await grid.whenIdle();
+      expect(root(grid).querySelector('[part~="editor"]') !== null).to.equal(true);
+      grid.stopEditing(true);
+      // Shift+F10 on a body cell is the cell menu, on a header cell the column menu.
+      grid.focusCell(1, 'price');
+      press(grid, 'F10', { shiftKey: true });
+      await grid.whenIdle();
+      expect(contextMenu(grid) !== null).to.equal(true);
+      press(grid, 'Escape');
+      expect(contextMenu(grid) === null).to.equal(true);
+      // ArrowUp from the first row leads into the pinned row; keys there are the band's own:
+      // no cell menu, no note, no editor, and Escape order is untouched.
+      grid.focusCell(0, 'price');
+      press(grid, 'ArrowUp');
+      await grid.whenIdle();
+      const pinned = grid.getPinnedCellElement('top', 0, 'price') as HTMLElement;
+      expect(root(grid).activeElement === pinned).to.equal(true);
+      for (const [key, init] of [
+        ['F10', { shiftKey: true }],
+        ['F2', { shiftKey: true }],
+        ['F2', {}],
+        ['d', { ctrlKey: true }],
+      ] as const) {
+        pinned.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            ...init,
+          }),
+        );
+      }
+      await grid.whenIdle();
+      expect(contextMenu(grid) === null).to.equal(true);
+      expect(noteEditor(grid) === null).to.equal(true);
+      expect(root(grid).querySelector('[part~="editor"]') === null).to.equal(true);
+      expect(grid.pendingCount).to.equal(0);
+      // Escape, innermost first, with a range, a find bar and the status bar on.
+      grid.focusCell(1, 'name');
+      grid.openFind();
+      await grid.whenIdle();
+      grid.focusCell(1, 'name');
+      grid.ranges = [{ startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'price' }] as never;
+      await grid.whenIdle();
+      press(grid, 'Escape');
+      await grid.whenIdle();
+      expect(grid.ranges.length).to.equal(0);
+      expect(root(grid).querySelector('[part~="find-bar"]') !== null).to.equal(true);
+      press(grid, 'Escape');
+      await grid.whenIdle();
+      expect(root(grid).querySelector('[part~="find-bar"]') === null).to.equal(true);
+    });
+  });
+
+  describe('at one million rows with everything on', () => {
+    const n = 1_000_000;
+
+    it('keeps the DOM bounded and the main thread free through sort, group, pivot, filter, find and three calculated columns', async function () {
+      this.timeout(240000);
+      const { data, columns: defs } = columnar(n, 5);
+      const c = data.columns as Record<string, Float64Array>;
+      // A low-cardinality column to group and pivot by.
+      const band = new Float64Array(n);
+      const year = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        band[i] = c.c2[i] % 7;
+        year[i] = 2020 + (c.c3[i] % 3);
+      }
+      (data.columns as Record<string, ArrayLike<unknown>>).band = band;
+      (data.columns as Record<string, ArrayLike<unknown>>).year = year;
+      const all: AeGridColumn[] = [
+        ...defs.map((column, index) => ({
+          ...column,
+          width: 100,
+          editable: index === 3,
+          cell: index === 1 ? ({ kind: 'progress', max: 100000 } as const) : undefined,
+        })),
+        { id: 'band', header: 'Band', type: 'number', width: 80 },
+        { id: 'year', header: 'Year', type: 'number', width: 80 },
+        { id: 'double', header: 'Double', width: 100, formula: '[c1] * 2', aggregate: 'sum' },
+        { id: 'sum', header: 'Sum', width: 100, formula: '[double] + [c2]' },
+        {
+          id: 'size',
+          header: 'Size',
+          type: 'text',
+          width: 80,
+          formula: 'IF([c3] >= 50000, "high", "low")',
+        },
+      ];
+      const notes = [];
+      for (let i = 0; i < 2000; i++)
+        notes.push({ rowId: i * 500, columnId: 'c1', text: `Note ${i}` });
+      const grid = await mount(
+        {
+          columns: all,
+          data,
+          notes,
+          editMode: 'apply',
+          editBatch: true,
+          fillHandle: true,
+          cellSelection: 'range',
+          statusBar: true,
+          sideBar: { open: 'columns' },
+          advancedFilterBar: true,
+          pinnedRows: { top: [5], bottom: [{ c0: -1, c1: 1 }] },
+          detail: { template: 'keyValue', fields: ['c0', 'c1'] },
+          aggregates: { c2: 'sum' },
+        },
+        { width: 1300, height: 600 },
+      );
+      await pause(600);
+      await grid.whenIdle();
+      const tasks: number[] = [];
+      const marks: Array<[string, number]> = [];
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) tasks.push(entry.duration);
+      });
+      observer.observe({ entryTypes: ['longtask'] });
+      const inTask = (name: string, change: () => void | Promise<unknown>) =>
+        new Promise<void>((resolve) => {
+          setTimeout(async () => {
+            const from = tasks.length;
+            const start = performance.now();
+            await change();
+            await pause(0);
+            await grid.whenIdle();
+            const took = performance.now() - start;
+            await pause(80);
+            const worst = Math.max(0, ...tasks.slice(from));
+            marks.push([
+              `${name}: ${Math.round(took)} ms, longest task ${Math.round(worst)} ms`,
+              worst,
+            ]);
+            resolve();
+          }, 30);
+        });
+      const nodes = () => root(grid).querySelectorAll('*').length;
+      const scrollTop = async (top: number) => {
+        (root(grid).querySelector('[part="viewport"]') as HTMLElement).scrollTop = top;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await grid.whenIdle();
+      };
+      // A sweep through the rows with a pending cell, an open detail and a find in force.
+      grid.focusCell(3, 'c3');
+      grid.paste('123');
+      grid.setDetailExpanded(4, true);
+      const firstFind = found(grid, '77');
+      await firstFind;
+      await grid.whenIdle();
+      const before = nodes();
+      const height = (root(grid).querySelector('[part="viewport"]') as HTMLElement).scrollHeight;
+      let most = before;
+      for (let step = 1; step <= 40; step++) {
+        await scrollTop(Math.round((height * step) / 41));
+        most = Math.max(most, nodes());
+      }
+      await scrollTop(0);
+      const after = nodes();
+      console.log(
+        `[wave23 1M] DOM nodes: ${before} at the top, at most ${most} in the sweep, ${after} back at the top`,
+      );
+      expect(most).to.be.at.most(before + 250);
+      expect(after).to.be.at.most(before + 60);
+      grid.find = null;
+      grid.discardEdits();
+      grid.setDetailExpanded(4, false);
+      await grid.whenIdle();
+
+      await inTask('sort by a calculated column', () => {
+        grid.sort = [{ column: 'sum', direction: 'desc' }];
+      });
+      expect(Number(textAt(grid, 0, 'sum').replace(/\D/g, ''))).to.be.at.least(
+        Number(textAt(grid, 1, 'sum').replace(/\D/g, '')),
+      );
+      await inTask('clear the sort', () => {
+        grid.sort = [];
+      });
+      await inTask('group by a column, with aggregates of a calculated column', () => {
+        grid.group = [{ column: 'band' }];
+      });
+      expect(grid.rowCount).to.equal(7);
+      const group = grid.getRow(0) as unknown as {
+        group: { count: number; aggregates: Record<string, number> };
+      };
+      let expected = 0;
+      let rowsInGroup = 0;
+      for (let i = 0; i < n; i++) {
+        if (band[i] === 0) {
+          expected += c.c1[i] * 2;
+          rowsInGroup++;
+        }
+      }
+      expect(group.group.count).to.equal(rowsInGroup);
+      expect(group.group.aggregates.double).to.equal(expected);
+      await inTask('ungroup', () => {
+        grid.group = [];
+      });
+      await inTask('pivot by two columns, a calculated value', () => {
+        grid.pivot = {
+          rows: [{ column: 'band' }],
+          columns: [{ column: 'year' }],
+          values: [{ column: 'double', aggregate: 'sum' }],
+        };
+      });
+      expect(grid.rowCount).to.equal(7);
+      let cell = 0;
+      for (let i = 0; i < n; i++) if (band[i] === 0 && year[i] === 2020) cell += c.c1[i] * 2;
+      expect(Number(textAt(grid, 0, 'pivot:[2020]:double:sum').replace(/\D/g, ''))).to.equal(cell);
+      await inTask('advanced filter over a calculated column, in the pivot', () => {
+        grid.advancedFilter = {
+          op: 'and',
+          conditions: [{ column: 'size', kind: 'text', op: 'equals', value: 'high' }],
+        } as never;
+      });
+      let kept = 0;
+      for (let i = 0; i < n; i++) if (c.c3[i] >= 50000) kept++;
+      expect(grid.filteredRowCount).to.equal(kept);
+      await inTask('leave the pivot', () => {
+        grid.pivot = null;
+      });
+      expect(grid.rowCount).to.equal(kept);
+      await inTask('find in the filtered rows', () => found(grid, '4242'));
+      await inTask('find again', () => found(grid, '4243'));
+      await inTask('clear find and filter', () => {
+        grid.find = null;
+        grid.advancedFilter = null;
+      });
+      const next = columnar(n, 5).data;
+      (next.columns as Record<string, ArrayLike<unknown>>).band = band;
+      (next.columns as Record<string, ArrayLike<unknown>>).year = year;
+      await inTask('new data: three calculated columns computed again', () => {
+        grid.data = next as never;
+      });
+      observer.disconnect();
+      const report = marks.map(([text]) => text).join('\n  ');
+      console.log(`[wave23 1M] main thread:\n  ${report}`);
+      const worst = Math.max(0, ...marks.map(([, value]) => value));
+      // A shared machine: the bound is generous, the numbers that were seen are in the log.
+      expect(worst, report).to.be.below(250);
     });
   });
 });
