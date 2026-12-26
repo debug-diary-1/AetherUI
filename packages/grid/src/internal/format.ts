@@ -187,6 +187,21 @@ export class CellFormatter {
     this.cache.clear();
   }
 
+  private whole: Intl.NumberFormat | null = null;
+  private wholeLocale: string | undefined;
+
+  /**
+   * A whole number the grid itself shows (a row number), written like the numbers of the cells:
+   * with the digits and the grouping of the locale.
+   */
+  count(value: number): string {
+    if (!this.whole || this.wholeLocale !== this.locale) {
+      this.wholeLocale = this.locale;
+      this.whole = new Intl.NumberFormat(this.locale, { maximumFractionDigits: 0 });
+    }
+    return this.whole.format(value);
+  }
+
   private formatter(col: Col): Formatter | null {
     let formatter = this.cache.get(col.id);
     if (formatter !== undefined) return formatter;

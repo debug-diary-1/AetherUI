@@ -1973,7 +1973,8 @@ export class AeGrid extends LitElement {
 
   /** The grid's own columns in front of the others, wide enough for the largest row number. */
   private _syncRowColumns(): void {
-    const digits = String(Math.max(1, this._view.rowCount)).length;
+    // As the numbers are written: with the separators of the locale, which take room too.
+    const digits = this._formatter.count(Math.max(1, this._view.rowCount)).length;
     this._userColumns.setRowColumns(
       this._rowDrag ? this._messages.text('rowDragHeader') : null,
       this._rowNumbers ? this._messages.text('rowNumberHeader') : null,
@@ -4621,7 +4622,7 @@ export class AeGrid extends LitElement {
 
   /** Row features slice: text of a cell of one of the grid's own columns. */
   private _specialText = (viewIndex: number, col: Col): string =>
-    col.special === 'rownum' ? String(viewIndex + 1) : '';
+    col.special === 'rownum' ? this._formatter.count(viewIndex + 1) : '';
 
   /**
    * Row features slice: move a row inside `data` (apply mode). Source indices are the identity of

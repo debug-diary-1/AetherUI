@@ -9,7 +9,7 @@ import type {
   AeGridRowsCancelEventDetail,
   AeGridRowsRequestEventDetail,
 } from '../src/index';
-import { root } from './helpers';
+import { mount, root, rows } from './helpers';
 import { sales, serverGrid, settle, treeColumns, treeTable, wait } from './server-fake';
 
 /** The keys of a value, sorted, with the keys of what it holds: `{a, b: [{c}]}`. */
@@ -234,7 +234,9 @@ describe('ae-grid fourth-round fixes', () => {
       const collect = (server: { requests: AeGridRowsRequestEventDetail[] }) => {
         seen.push(...server.requests);
       };
-      collect((await serverGrid(sales(60), { rowCount: 60 }, { pagination: { pageSize: 20 } })).server);
+      collect(
+        (await serverGrid(sales(60), { rowCount: 60 }, { pagination: { pageSize: 20 } })).server,
+      );
       collect(
         (
           await serverGrid(
@@ -265,12 +267,90 @@ describe('ae-grid fourth-round fixes', () => {
       const missing = [...keys].filter((key) => !new RegExp(`\\b${key}\\b`).test(section));
       expect(missing.join(', ')).to.equal('');
       // The row of the table that describes `group`: the keys of a level are those of `grid.group`.
-      const row = section.split('\n').find((line) => line.startsWith('| `group` | `remote.group`')) ?? '';
+      const row =
+        section.split('\n').find((line) => line.startsWith('| `group` | `remote.group`')) ?? '';
       expect(row).to.contain('orderBy?');
       expect(row).to.contain('limitScope?');
       expect(/\border\?/.test(row)).to.equal(false);
       expect(row.includes('nulls?')).to.equal(false);
       expect(/each level's `order`/.test(section)).to.equal(false);
+    });
+  });
+
+  describe("row numbers in the grid's locale", () => {
+    const numbered = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ id: i, city: i % 2 ? 'Oslo' : 'Bergen' }));
+    const columns = [
+      { id: 'id', type: 'number' as const, width: 120 },
+      { id: 'city', width: 140 },
+    ];
+
+    /** The number the last rendered row of the view shows, and whether its cell cuts it. */
+    function lastNumber(grid: AeGrid): { text: string; cut: boolean; index: string } {
+      const el = last(rows(grid));
+      const cell = el.querySelector<HTMLElement>('.rownum-cell, .group-row-number') as HTMLElement;
+      const hidden = cell.querySelector('.visually-hidden')?.textContent ?? '';
+      return {
+        text: (cell.textContent ?? '').slice(hidden.length),
+        cut: cell.scrollWidth > cell.clientWidth,
+        index: el.getAttribute('aria-rowindex') ?? '',
+      };
+    }
+
+    it('groups the digits like every other number, and follows a change of locale', async () => {
+      const grid = await mount({
+        columns,
+        data: numbered(1234567),
+        rowNumbers: true,
+        locale: 'en-US',
+      });
+      grid.scrollToRow(1234566);
+      await grid.whenIdle();
+      expect(lastNumber(grid)).to.deep.equal({ text: '1,234,567', cut: false, index: '1234568' });
+      grid.locale = 'de-DE';
+      await grid.whenIdle();
+      expect(lastNumber(grid)).to.deep.equal({ text: '1.234.567', cut: false, index: '1234568' });
+      // Digits of the locale's own numbering system, too.
+      grid.locale = 'ar-EG';
+      await grid.whenIdle();
+      expect(lastNumber(grid).text).to.equal(new Intl.NumberFormat('ar-EG').format(1234567));
+      expect(lastNumber(grid).cut).to.equal(false);
+    });
+
+    it('numbers group rows and the total row the same way', async () => {
+      const grid = await mount({
+        columns,
+        data: numbered(3000),
+        rowNumbers: true,
+        locale: 'en-US',
+        group: [{ column: 'city' }],
+        grandTotal: true,
+      });
+      grid.expandAll();
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(3003);
+      // The total row is the last row of the view; the group row of the second city is row 1,502.
+      expect(lastNumber(grid).text).to.equal('3,003');
+      grid.scrollToRow(1501);
+      await grid.whenIdle();
+      const group = root(grid).querySelector('[role="row"][aria-rowindex="1503"]') as HTMLElement;
+      const number = group.querySelector('.group-row-number') as HTMLElement;
+      const hidden = number.querySelector('.visually-hidden')?.textContent ?? '';
+      expect((number.textContent ?? '').slice(hidden.length)).to.equal('1,502');
+      expect(number.scrollWidth > number.clientWidth).to.equal(false);
+    });
+
+    it('an export still writes plain numbers', async () => {
+      const grid = await mount({
+        columns,
+        data: numbered(1200),
+        rowNumbers: true,
+        locale: 'en-US',
+      });
+      const text = await (await grid.exportCsv({ rowNumbers: true } as never)).text();
+      const lines = text.trim().split('\r\n');
+      expect(lines.length).to.equal(1201);
+      expect(lines[1200]).to.equal('1200,1199,Oslo');
     });
   });
 });

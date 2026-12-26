@@ -727,6 +727,7 @@ describe('ae-grid row features', () => {
             : col,
         ),
         data,
+        locale: 'en-US',
         rowNumbers: true,
         rowDrag: true,
         editMode: 'apply',
@@ -737,8 +738,9 @@ describe('ae-grid row features', () => {
       const reference = [c1[999_998], c1[999_999]];
       grid.scrollToRow(999_999);
       await grid.whenIdle();
-      expect(text(grid, 999_999, 'ae-grid:rownum')).to.equal('1000000');
-      // The number column is wide enough for seven digits.
+      // Written like the other numbers of the grid, in its locale.
+      expect(text(grid, 999_999, 'ae-grid:rownum')).to.equal('1,000,000');
+      // The number column is wide enough for seven digits and their separators.
       const number = grid.getCellElement(999_999, 'ae-grid:rownum') as HTMLElement;
       expect(number.scrollWidth).to.be.at.most(number.clientWidth);
       expect(root(grid).querySelectorAll('[part="body"] [role="row"]').length).to.be.lessThan(40);
