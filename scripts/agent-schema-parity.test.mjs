@@ -98,23 +98,42 @@ test('formulas over the budget of work are refused under the published rule for 
     root: { component: 'ae-grid', props: { ariaLabel: 'Orders', ...props } },
   });
   const documents = {
+    // (Text with letters beyond U+00FF: its case counts four steps a character, and it takes
+    // two bytes a character.)
     'all rows': grid({
-      columns: [{ id: 't' }, { id: 'a', type: 'text', formula: 'UPPER(UPPER([t]))' }],
-      data: Array.from({ length: 5000 }, () => ({ t: 'x'.repeat(1000) })),
+      columns: [
+        { id: 't' },
+        ...Array.from({ length: 13 }, (_, index) => ({
+          id: `c${index}`,
+          formula: 'LEN(UPPER(UPPER([t])))',
+        })),
+      ],
+      data: Array.from({ length: 5000 }, () => ({ t: 'ж'.repeat(1000) })),
+    }),
+    'the text they hold': grid({
+      columns: [
+        { id: 't' },
+        ...Array.from({ length: 14 }, (_, index) => ({
+          id: `c${index}`,
+          type: 'text',
+          formula: '[t]',
+        })),
+      ],
+      data: Array.from({ length: 5000 }, () => ({ t: 'ж'.repeat(1000) })),
     }),
     'one row': grid({
       columns: [
         { id: 't' },
         { id: 'long', type: 'text', formula: join },
-        { id: 'deep', formula: 'LEN(UPPER(LOWER(UPPER(LOWER(UPPER([long]))))))' },
+        { id: 'deep', formula: `LEN(${'UPPER('.repeat(17)}[long]${')'.repeat(17)})` },
       ],
-      data: [{ t: 'x'.repeat(2000) }],
+      data: [{ t: 'ж'.repeat(2000) }],
     }),
     'rows the application assigns': grid({
       columns: [
         { id: 't' },
         { id: 'long', type: 'text', formula: join },
-        ...Array.from({ length: 8 }, (_, index) => ({
+        ...Array.from({ length: 10 }, (_, index) => ({
           id: `c${index}`,
           formula: 'LEN(UPPER(LOWER(UPPER([long]))))',
         })),

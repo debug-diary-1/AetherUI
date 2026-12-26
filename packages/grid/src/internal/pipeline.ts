@@ -14,17 +14,18 @@ import type {
 } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import {
+  CELL_TEXT,
   formulaBudget,
+  formulaColumnCost,
   formulaWork,
   GRID_FORMULA_ROW_STEPS,
   GRID_FORMULA_STEPS,
   GRID_FORMULA_TEXT,
+  plainText,
   SCALAR_LENGTH,
   scalarSize,
 } from './formula-cost.js';
-import type { FormulaColumnCost, FormulaShape, FormulaSize } from './formula-cost.js';
-
-type FormulaWork = ReturnType<typeof formulaWork>;
+import type { FormulaColumnCost, FormulaShape, FormulaSize, FormulaWork } from './formula-cost.js';
 import { ISSUE_MARKERS, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
@@ -79,7 +80,9 @@ const CALC_BLOCK_MS = 2;
 /**
  * The Worker computes a column a stretch of rows at a time: this many to begin with, then as
  * many as take about `CALC_CHUNK_MS`, so that it is never busy for long with one request. Text
- * comes back by structured clone, which the page pays for: at most `CALC_CHUNK_TEXT_ROWS` rows.
+ * comes back by structured clone, which the page pays for: at most `CALC_CHUNK_TEXT_ROWS` rows
+ * and about `CALC_CHUNK_TEXT_BYTES` of text at a time (with stretches of several megabytes the
+ * engine's collections of memory bunched into pauses of 100 to 170 ms, measured).
  */
 /**
  * A write is followed by the calculated columns row by row, at once, for up to this many steps
@@ -91,9 +94,21 @@ const CALC_CHUNK_ROWS = 2048;
 const CALC_CHUNK_MS = 32;
 const CALC_CHUNK_MAX_ROWS = 1 << 18;
 const CALC_CHUNK_TEXT_ROWS = 1 << 14;
+const CALC_CHUNK_TEXT_BYTES = 1 << 20;
 /** Cells computed ahead of their column are kept up to about this many, and this much text. */
 const CALC_CACHE_CELLS = 16_384;
 const CALC_CACHE_CHARS = 33_554_432;
+
+/**
+ * What a text column that formulas read holds: the longest value, all values together, what was
+ * written since it was measured, and whether all of it is plain (`plainText`).
+ */
+interface CalcSize {
+  longest: number;
+  total: number;
+  written: number;
+  plain: boolean;
+}
 
 /** A calculated column being filled on the main thread, front to back. */
 interface CalcFill {
@@ -106,7 +121,7 @@ interface CalcFill {
   filled: number;
   /** Rows per block, following what a block costs. */
   size: number;
-  /** Characters of text produced so far. */
+  /** What the text produced so far takes in memory, as `CoreCalcResult.size` counts it. */
   chars: number;
 }
 
@@ -493,7 +508,7 @@ export class Pipeline {
   private calcSkips = 0;
   /** `run()` used its time for the columns without finishing: the paint that follows adds none. */
   private calcSpent = false;
-  /** Characters of text in the stored results, against `GRID_FORMULA_TEXT`. */
+  /** What the text of the stored results takes in memory (`CoreCalcResult.size`), against `GRID_FORMULA_TEXT`. */
   private calcChars = 0;
   /** Whether the plan was held against the bounds for the rows of this source (`calcJudge`). */
   private calcJudged = false;
@@ -506,7 +521,7 @@ export class Pipeline {
   /** Steps left for following writes row by row (`calcFollow`); null outside of a write. */
   private calcFollowLeft: number | null = null;
   /** How long the values of the text columns are that formulas read, by field. */
-  private calcSizes = new Map<string, { longest: number; total: number; written: number }>();
+  private calcSizes = new Map<string, CalcSize>();
   private calcSeq = 0;
   private calcWaiting = new Map<number, (result: CoreCalcResult | 'capped' | null) => void>();
   /** Called when results arrived or changed outside of `run()`'s own answer. */
@@ -594,13 +609,17 @@ export class Pipeline {
     if (size) {
       let longest = 0;
       let written = 0;
+      let plain = true;
       for (const index of indices) {
         const value = source.value(index, col);
         const length =
           typeof value === 'string' ? value.length : value == null ? 0 : String(value).length;
         written += length;
         if (length > longest) longest = length;
+        if (plain && typeof value === 'string' && !plainText(value)) plain = false;
       }
+      // Text whose case is slow to change, written into a column that had none.
+      if (!plain) size.plain = false;
       if (
         longest > size.longest ||
         size.written + written > (size.total >> 3) + 4096 ||
@@ -833,7 +852,7 @@ export class Pipeline {
         ? `${head}one row would take more than ${GRID_FORMULA_ROW_STEPS} steps of work, the text read for it is that long`
         : why === 'work'
           ? `${head}over these rows the calculated columns would take more than ${GRID_FORMULA_STEPS} steps of work`
-          : `${head}over these rows the calculated columns would hold more than ${GRID_FORMULA_TEXT} characters of text (result length times rows)`,
+          : `${head}over these rows the text of the calculated columns would take more than ${GRID_FORMULA_TEXT} bytes of memory (the characters of the results, and ${CELL_TEXT} bytes a cell)`,
     );
   }
 
@@ -862,12 +881,7 @@ export class Pipeline {
   private calcMeasure(cols: readonly Col[], sliced?: true): void | Promise<boolean> {
     const source = this.source as RowSource;
     const n = source.rowCount;
-    const measure = (
-      col: Col,
-      size: { longest: number; total: number; written: number },
-      from: number,
-      to: number,
-    ) => {
+    const measure = (col: Col, size: CalcSize, from: number, to: number) => {
       let longest = size.longest;
       let total = size.total;
       for (let i = from; i < to; i++) {
@@ -876,13 +890,16 @@ export class Pipeline {
           typeof value === 'string' ? value.length : value == null ? 0 : String(value).length;
         total += length;
         if (length > longest) longest = length;
+        // Every text is asked until one is not plain. (Text stored narrow is answered without
+        // being read: some 20 ns a row, measured.)
+        if (size.plain && typeof value === 'string') size.plain = plainText(value);
       }
       size.longest = longest;
       size.total = total;
     };
     if (!sliced) {
       for (const col of cols) {
-        const size = { longest: 0, total: 0, written: 0 };
+        const size: CalcSize = { longest: 0, total: 0, written: 0, plain: true };
         measure(col, size, 0, n);
         this.calcSizes.set(col.field, size);
       }
@@ -894,7 +911,7 @@ export class Pipeline {
       let until = performance.now() + CALC_SLICE_MS;
       let pauses = 0;
       for (const col of cols) {
-        const size = { longest: 0, total: 0, written: 0 };
+        const size: CalcSize = { longest: 0, total: 0, written: 0, plain: true };
         for (let at = 0; at < n;) {
           const to = Math.min(n, at + 4096);
           measure(col, size, at, to);
@@ -960,7 +977,7 @@ export class Pipeline {
       const known = longest.get(ref);
       if (known) return known;
       const size = measured(ref);
-      return size ? { longest: size.longest, total: size.longest } : one;
+      return size ? { longest: size.longest, total: size.longest, plain: size.plain } : one;
     };
     // Columns with the same formula have the same shape, and the same work.
     const works = new Map<FormulaShape, [FormulaWork, FormulaWork]>();
@@ -983,12 +1000,7 @@ export class Pipeline {
         if (at >= 0) reads.push(at);
       }
       entries.push(entry);
-      costs.push({
-        steps: work.steps + work.total,
-        text: text ? work.total : 0,
-        row: row.steps,
-        reads,
-      });
+      costs.push(formulaColumnCost(work, row, rows, text, reads));
     }
     const verdicts = formulaBudget(costs);
     for (const why of ['row', 'work', 'text'] as const) {
@@ -1088,11 +1100,8 @@ export class Pipeline {
       });
       if (Array.isArray(fill.data)) {
         const rows = part.data as Array<string | null>;
-        for (let j = 0; j < rows.length; j++) {
-          const text = rows[j];
-          if (text !== null) fill.chars += text.length;
-          fill.data.push(text);
-        }
+        for (let j = 0; j < rows.length; j++) fill.data.push(rows[j]);
+        fill.chars += part.size ?? 0;
         // (The estimate keeps a set below the bound; this holds if it was ever too low.)
         if (this.calcChars + fill.chars > GRID_FORMULA_TEXT) {
           this.calcRefuse(entry, 'text');
@@ -1260,11 +1269,8 @@ export class Pipeline {
         }
         if (Array.isArray(data)) {
           const rows = part.data as Array<string | null>;
-          for (let j = 0; j < rows.length; j++) {
-            const value = rows[j];
-            if (value !== null) chars += value.length;
-            data[at + j] = value;
-          }
+          for (let j = 0; j < rows.length; j++) data[at + j] = rows[j];
+          chars += part.size ?? 0;
         } else data.set(part.data as Float64Array, at);
         if (part.codes) {
           if (!codes) codes = new Uint8Array(n);
@@ -1272,9 +1278,11 @@ export class Pipeline {
         }
         at = to;
         const took = performance.now() - asked;
-        if (took < CALC_CHUNK_MS / 2) {
+        const bytes = part.size ?? 0;
+        if (took > CALC_CHUNK_MS || bytes > CALC_CHUNK_TEXT_BYTES) size = Math.max(size >> 1, 16);
+        else if (took < CALC_CHUNK_MS / 2 && bytes * 2 <= CALC_CHUNK_TEXT_BYTES) {
           size = Math.min(size * 2, text ? CALC_CHUNK_TEXT_ROWS : CALC_CHUNK_MAX_ROWS);
-        } else if (took > CALC_CHUNK_MS) size = Math.max(size >> 1, 16);
+        }
       }
       if (outcome === 'again') continue;
       // (The estimate keeps a set below the bound; this holds if it was ever too low.)
@@ -2259,6 +2267,7 @@ export class Pipeline {
     c?: number;
     data?: Float64Array | Array<string | null>;
     codes?: Uint8Array | null;
+    size?: number;
   }) {
     if (message.c !== undefined) {
       // Calculated columns slice: a column's result, text in parts.
@@ -2273,7 +2282,7 @@ export class Pipeline {
       resolve(
         message.error !== undefined || !message.data
           ? null
-          : { data: message.data, codes: message.codes ?? null },
+          : { data: message.data, codes: message.codes ?? null, size: message.size },
       );
       return;
     }

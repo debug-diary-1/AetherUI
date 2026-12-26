@@ -10,7 +10,7 @@
  *
  * Reading a formula also gives its shape: what `formula-cost.ts`, the grid's own estimate of
  * what a formula costs, needs to know of it. The shape is built the way the grid's
- * `formulaShape` builds it from its tree.
+ * `formulaShape` builds it from its tree, with the same table of functions (`formulaCall`).
  *
  *   or := and { OR and }        and := not { AND not }       not := NOT not | cmp
  *   cmp := add [ (= <> != < <= > >=) add ]                   add := mul { (+ -) mul }
@@ -18,6 +18,7 @@
  *   primary := number | "text" | [column] | TRUE | FALSE | NAME ( args ) | ( or )
  */
 
+import { formulaCall, formulaNumber, formulaOperator, formulaText } from './formula-cost.js';
 import type { FormulaShape } from './formula-cost.js';
 
 export const MAX_FORMULA_LENGTH = 1000;
@@ -159,12 +160,6 @@ export type FormulaProblem =
   | 'too-long'
   | 'too-complex';
 
-/** How the grid's estimate counts a function: by what it makes of the text it reads. */
-const SAME_LENGTH = new Set(['TRIM', 'LEFT', 'RIGHT', 'MID']);
-const CASES = new Set(['UPPER', 'LOWER']);
-const PICKS = new Set(['IF', 'COALESCE', 'MIN', 'MAX']);
-const DATES = new Set(['YEAR', 'MONTH', 'DAY', 'DATEDIFF']);
-
 export type FormulaCheck =
   | { ok: true; refs: string[]; shape: FormulaShape }
   | { ok: false; problem: FormulaProblem; position: number; name?: string };
@@ -206,9 +201,7 @@ export function checkFormula(text: string): FormulaCheck {
     if (token.type === 'num' || token.type === 'str') {
       at++;
       shapes.push(
-        token.type === 'str'
-          ? { kind: 'fixed', length: token.text.length, args: [] }
-          : { kind: 'fixed', args: [] },
+        token.type === 'str' ? formulaText(token.text) : formulaNumber(Number(token.text)),
       );
       return part();
     }
@@ -246,20 +239,8 @@ export function checkFormula(text: string): FormulaCheck {
       if (!isOp(')')) throw new Failure('syntax', peek().pos);
       at++;
       if (count < limits[0] || count > limits[1]) throw new Failure('arguments', token.pos, name);
-      fold(
-        name === 'CONCAT'
-          ? 'concat'
-          : SAME_LENGTH.has(name)
-            ? 'same'
-            : CASES.has(name)
-              ? 'case'
-              : PICKS.has(name)
-                ? 'pick'
-                : DATES.has(name)
-                  ? 'date'
-                  : 'scalar',
-        count,
-      );
+      // What the call reads and gives is in the table of `formula-cost.ts`, as for the grid.
+      shapes.push(formulaCall(name, shapes.splice(shapes.length - count, count)));
       return part();
     }
     if (isOp('(')) {
@@ -300,9 +281,11 @@ export function checkFormula(text: string): FormulaCheck {
   const cmp = (level: number): void => {
     add(level);
     if (peek().type !== 'op' || !COMPARISONS.includes(peek().text)) return;
+    const op = peek().text;
     at++;
     add(level);
-    fold('scalar', 2);
+    // Text is compared in small letters: the estimate counts that (`formulaOperator`).
+    shapes.push(formulaOperator(op, shapes.splice(shapes.length - 2, 2)));
     part();
   };
 

@@ -11,8 +11,10 @@ import { checkChartRules } from './chart-rules.js';
 import { checkFormula } from './formula-check.js';
 import {
   formulaBudget,
+  formulaColumnCost,
   formulaWork,
-  GRID_FORMULA_TEXT,
+  plainText,
+  DOCUMENT_FORMULA_TEXT,
   SCALAR_LENGTH,
   scalarSize,
 } from './formula-cost.js';
@@ -294,20 +296,23 @@ export function checkColumnRules(
       // A field as the grid measures it: the longest value and the lengths of all values added
       // up (a number counts as long as it is written out, an empty cell as nothing). Neither
       // is taken below what the grid counts for a column of numbers, so the sizes here are at
-      // least the grid's whatever the type of the column.
+      // least the grid's whatever the type of the column. Whether all its text is plain is
+      // read from the rows as the grid reads it; text that is only assumed is not.
       const fieldSizes = new Map<string, FormulaSize>();
       const measured = (field: string): FormulaSize => {
         let size = fieldSizes.get(field);
         if (!size) {
           let longest = SCALAR_LENGTH;
           let total = 0;
+          let plain = true;
           eachValue(props, rules, path, field, (value) => {
             const written = typeof value === 'string' ? value.length : String(value ?? '').length;
             total += written;
             if (written > longest) longest = written;
+            if (plain && typeof value === 'string' && !plainText(value)) plain = false;
             return true;
           });
-          size = { longest, total: Math.max(total, SCALAR_LENGTH * rowCount) };
+          size = { longest, total: Math.max(total, SCALAR_LENGTH * rowCount), plain };
           fieldSizes.set(field, size);
         }
         return size;
@@ -325,10 +330,10 @@ export function checkColumnRules(
         const shape = shapes.get(id);
         let size: readonly [FormulaSize, FormulaSize];
         if (!shape || !column) {
-          const all = assumed
+          const all: FormulaSize = assumed
             ? { longest: assumedLength(column), total: assumedLength(column) * rowCount }
             : measured(column?.field ?? id);
-          size = [all, { longest: all.longest, total: all.longest }];
+          size = [all, { longest: all.longest, total: all.longest, plain: all.plain }];
         } else {
           const work = formulaWork(shape, rowCount, (ref) => sizeOf(ref)[0]);
           const row = formulaWork(shape, 1, (ref) => sizeOf(ref)[1]);
@@ -342,12 +347,7 @@ export function checkColumnRules(
           }
           position.set(id, costs.length);
           counted.push(column);
-          costs.push({
-            steps: work.steps + work.total,
-            text: text ? work.total : 0,
-            row: row.steps,
-            reads: read,
-          });
+          costs.push(formulaColumnCost(work, row, rowCount, text, read));
           size = text ? [work, row] : [scalarSize(rowCount), scalarSize(1)];
         }
         sizes.set(id, size);
@@ -356,7 +356,9 @@ export function checkColumnRules(
       for (const column of columns) if (shapes.has(column.id)) sizeOf(column.id);
       const verdicts = formulaBudget(costs, {
         steps: formulas.maxWork,
-        text: GRID_FORMULA_TEXT,
+        // Within a third of what the grid holds: it counts the text itself, which can be three
+        // times what the estimate takes it for.
+        text: DOCUMENT_FORMULA_TEXT,
         row: formulas.maxRowWork,
       });
       // One issue for the document: the first column the bounds stop at. The columns that read
@@ -368,7 +370,7 @@ export function checkColumnRules(
           ? ` for ${number(formulas.assumedRows)} rows the application may assign`
           : '';
         const counting =
-          'each value, column, operator and call of a formula counts one step, plus one for every character it reads and produces; a change of case counts sixteen for a character, a date function a hundred';
+          'each value, column, operator and call of a formula counts one step, plus one for every character it reads, joins or keeps; a change of case or a comparison counts four for a character of text with characters beyond U+00FF, a date function a hundred and a cell of text sixteen';
         let message: string;
         if (verdicts[stopped] === 'row') {
           message = `One row of a calculated column takes at most ${number(formulas.maxRowWork)} steps (${counting}); a row of this one takes about ${number(costs[stopped].row)} for the longest text it reads. Use shorter text or a simpler formula.`;
@@ -377,7 +379,7 @@ export function checkColumnRules(
           for (const cost of costs) total += cost.steps;
           message = `The calculated columns of a document take at most ${number(formulas.maxWork)} steps over all its rows (${counting}); these take about ${number(total)}${forRows}. Use fewer rows, shorter text or simpler formulas.`;
         } else {
-          message = `The calculated columns of a document hold at most ${number(GRID_FORMULA_TEXT)} characters of text over all its rows${forRows}. Use fewer rows or shorter text.`;
+          message = `The calculated columns of a document hold at most ${number(DOCUMENT_FORMULA_TEXT)} bytes of text over all its rows (one for a character, two in text with characters beyond U+00FF, and sixteen for a cell)${forRows}. Use fewer rows or shorter text.`;
         }
         report(`${at}[${counted[stopped].index}].${formulas.key}`, 'limit-exceeded', message);
       }
