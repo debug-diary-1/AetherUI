@@ -83,7 +83,7 @@ export function createAetherUiMcpServer(): McpServer {
     {
       title: 'Validate AetherUI agent document',
       description:
-        'Check a model-generated document against component, property, event, URL, depth, and node policies, and against the schemas and size limits of structured properties such as the columns, data and view of ae-grid.',
+        'Check a model-generated document against component, property, event, URL, depth, and node policies, the limits on text (200 characters for an id, slot or action identifier; 20,000 for a text child or text property) and on objects (1,000 keys), and against the schemas and size limits of structured properties such as the columns, data and view of ae-grid. At most 100 issues are returned. A request larger than the server limit (32 MiB unless the host raised it) is answered with a JSON-RPC error whose data.reason is "too-large".',
       inputSchema: z.object({
         document: z.unknown().describe('Candidate AetherUI agent document.'),
         allowedComponents: z.array(z.string()).optional(),
