@@ -5,10 +5,19 @@
  * A cell covers either several rows of its column or several columns of its row, never both.
  *
  * - Rows: the cells of a column with `rowSpan` merge while they are in consecutive data rows and
- *   hold equal values. A merged cell never crosses a multiple of `MAX_ROW_SPAN` view rows, so any
- *   question about one position reads at most that many rows, wherever the viewport is, and a
- *   position always resolves to the same cell.
+ *   hold equal values. A merged cell never crosses a multiple of the block size (`MAX_ROW_SPAN`
+ *   view rows, fewer in a layout where a row costs much to look at), so any question about one
+ *   position reads a bounded number of rows, wherever the viewport is, and a position always
+ *   resolves to the same cell.
  * - Columns: a cell with `colSpan` covers the next columns of its row inside its pinned region.
+ *
+ * THE COST BOUND. To find the ends of a merged cell every row of its block may be read: the key
+ * values of the merging column, and whether a wide cell covers the position in that row, which
+ * takes the `colSpan` rules of the row. Per row that is `reads` (the key columns of all merging
+ * columns) plus `tests` (the rules and fields of all `colSpan` columns), and the block is the
+ * largest power of two with `block * (reads + tests) <= MAX_SPAN_WORK`. So whatever the columns
+ * say, looking at one block costs at most `MAX_SPAN_WORK` value reads and rule tests, once: the
+ * wide cells of a row are found once per row and kept per block, not once per merging column.
  */
 import type { AeGridColumnType } from '../types.js';
 import { conditionTest } from './conditional.js';
@@ -27,9 +36,19 @@ export const MAX_ROW_SPAN_KEYS = 8;
 export const MAX_COL_SPAN_RULES = 20;
 /** Rows of a range that are looked at for column spans crossing its sides: this many from each end. */
 export const MAX_SPAN_EXPAND_ROWS = 2048;
+/**
+ * Most value reads and rule tests one block of rows may cost: the rows of a block times the work
+ * per row (see `MAX_ROW_SPAN_READS` and `MAX_COL_SPAN_TESTS`) stays at or below this, so a block
+ * has fewer rows than `MAX_ROW_SPAN` where a row costs more than 32.
+ */
+export const MAX_SPAN_WORK = 262144;
+/** Most values read per row to compare rows for merging: the key columns of all merging columns. */
+export const MAX_ROW_SPAN_READS = 4096;
+/** Most rule tests and field reads per row for column spans: the rules and fields of all `colSpan` columns. */
+export const MAX_COL_SPAN_TESTS = 4096;
 const MAX_NAME = 200;
-/** Rows whose column spans are remembered between questions. */
-const ROW_CACHE = 512;
+/** Blocks whose wide cells are remembered between questions. */
+const WIDE_BLOCKS = 4;
 /** Runs remembered per merging column. */
 const RUN_CACHE = 4;
 
@@ -196,8 +215,6 @@ export interface SpanInput {
   readonly page: { readonly first: number; readonly last: number } | null;
   readonly rowHeight: number;
   readonly contentVersion: number;
-  /** Value of a cell as it is shown. */
-  value(sourceIndex: number, col: Col): unknown;
   /** A column by id, shown or hidden. */
   column(id: string): Col | undefined;
 }
@@ -211,6 +228,30 @@ interface RowPlan {
 interface Run {
   top: number;
   bottom: number;
+}
+
+/** A column with `colSpan`, ready to be asked row by row. */
+interface WidePlan {
+  /** Layout index. */
+  index: number;
+  /** The last column a cell that starts here may cover: the end of its pinned region, or the column before the next one the grid added itself. */
+  limit: number;
+  spec: ColSpanSpec;
+  /** The columns the rules read, each once, and for every rule the place of its column in them. */
+  reads: Col[];
+  slot: number[];
+  field: Col | null;
+}
+
+/**
+ * The wide cells of the rows of one block, found row by row as they are asked for. `at[i]` is 0
+ * for a row not looked at yet, 1 for a row without a wide cell, else the place in `store` of
+ * the row's entry: the number of wide cells, then first and last column of each, ascending.
+ */
+interface WideBlock {
+  first: number;
+  at: Int32Array;
+  store: number[];
 }
 
 function blank(value: unknown): boolean {
@@ -240,14 +281,21 @@ export class SpanResolver {
   private plans: Array<RowPlan | null> = [];
   /** Layout indices of the columns with a row plan, ascending. */
   private planned: number[] = [];
-  /** Layout indices of the columns with `colSpan`, ascending. */
-  private wide: number[] = [];
+  /** The columns with `colSpan`, by layout index ascending. */
+  private wide: WidePlan[] = [];
   /** Per column, whether a wide cell that starts at or before it could cover it. */
   private coverable: boolean[] = [];
   /** Per column the runs last asked for, newest first: the window, a reaching row, the active row. */
   private runs: Array<Run[] | undefined> = [];
-  private rowCache = new Map<number, Int32Array | null>();
+  /** The blocks whose wide cells were asked for last, newest first. */
+  private wideBlocks: WideBlock[] = [];
+  /** Values of the columns the rules of one column read, for the row being asked. */
+  private readonly scratch: unknown[] = [];
   private named = new Map<string, Col>();
+  /** Rows of a block: no merged cell crosses a multiple of it. A power of two. */
+  private block = MAX_ROW_SPAN;
+  /** The source of the question being answered. */
+  private source: RowSource | null = null;
   /** Changes whenever an answer may have. */
   stamp = 0;
 
@@ -256,6 +304,8 @@ export class SpanResolver {
   /** Bring the plan and the caches in line with the input. Cheap when nothing changed. */
   private sync(): void {
     const { layout, view, metrics, contentVersion, page } = this.input;
+    // Read once per question, not once per row: nothing changes it while a question is answered.
+    this.source = this.input.source;
     const tall = metrics && metrics.variable ? metrics : null;
     const pageFirst = page ? page.first : -1;
     const pageLast = page ? page.last : -1;
@@ -266,27 +316,83 @@ export class SpanResolver {
       this.planned = [];
       this.wide = [];
       const cols = layout.cols;
-      for (let c = 0; c < cols.length; c++) {
+      const n = cols.length;
+      const leftEnd = layout.left.length - 1;
+      const centerEnd = leftEnd + layout.center.length;
+      // What a row costs to look at: `reads` to compare it with its neighbours in every merging
+      // column, `tests` to find its wide cells. Both are capped before any row is read; a column
+      // beyond a cap keeps plain cells.
+      let reads = 0;
+      let tests = 0;
+      let refusedRows = '';
+      let refusedColumns = '';
+      for (let c = 0; c < n; c++) {
         const col = cols[c].col;
         const spec = col.special ? null : (col.rowSpan ?? null);
-        if (spec) {
+        if (spec && reads + 1 + spec.within.length > MAX_ROW_SPAN_READS) {
+          if (!refusedRows) refusedRows = col.id;
+          this.plans.push(null);
+        } else if (spec) {
           const keys = [spec.by === null ? col : this.columnFor(spec.by)];
           for (const entry of spec.within) keys.push(this.columnFor(entry));
+          reads += keys.length;
           this.plans.push({ keys, blanks: spec.blanks });
           this.planned.push(c);
         } else {
           this.plans.push(null);
         }
-        if (!col.special && col.colSpan) this.wide.push(c);
+        const wide = col.special ? null : ((col.colSpan as ColSpanSpec | undefined) ?? null);
+        if (!wide) continue;
+        const cost = Math.max(1, wide.rules.length + (wide.field === null ? 0 : 1));
+        if (tests + cost > MAX_COL_SPAN_TESTS) {
+          if (!refusedColumns) refusedColumns = col.id;
+          continue;
+        }
+        tests += cost;
+        // A cell stays inside its pinned region, and never covers a column the grid added itself
+        // (checkboxes, row numbers).
+        let limit = c <= leftEnd ? leftEnd : c <= centerEnd ? centerEnd : n - 1;
+        for (let k = c + 1; k <= limit; k++) if (cols[k].col.special) limit = k - 1;
+        const plan: WidePlan = { index: c, limit, spec: wide, reads: [], slot: [], field: null };
+        for (const rule of wide.rules) {
+          const read = rule.field === null ? col : this.columnFor(rule.field);
+          let at = plan.reads.indexOf(read);
+          if (at < 0) at = plan.reads.push(read) - 1;
+          plan.slot.push(at);
+        }
+        if (wide.field !== null) plan.field = this.columnFor(wide.field);
+        this.wide.push(plan);
       }
+      if (refusedRows) {
+        warn(
+          `rowSpan: the columns compare more than ${MAX_ROW_SPAN_READS} values per row; "${refusedRows}" and the merging columns after it show plain cells`,
+        );
+      }
+      if (refusedColumns) {
+        warn(
+          `colSpan: the columns have more than ${MAX_COL_SPAN_TESTS} rules and fields in all; the colSpan of "${refusedColumns}" and of the columns after it is ignored`,
+        );
+      }
+      let block = MAX_ROW_SPAN;
+      while (block > 1 && block * (reads + tests) > MAX_SPAN_WORK) block >>= 1;
+      if (block < MAX_ROW_SPAN && this.planned.length > 0) {
+        warn(
+          `rowSpan: with ${this.planned.length} merging columns and ${tests} colSpan rules a merged cell covers at most ${block} rows`,
+        );
+      }
+      this.block = block;
       // A wide cell stays inside its pinned region, so only columns after a spanning column of
       // their own region can be covered.
       this.coverable = [];
-      const leftEnd = layout.left.length - 1;
-      const centerEnd = leftEnd + layout.center.length;
-      for (let c = 0; c < cols.length; c++) {
-        const from = c <= leftEnd ? 0 : c <= centerEnd ? leftEnd + 1 : centerEnd + 1;
-        this.coverable.push(this.wide.some((p) => p >= from && p <= c));
+      let next = 0;
+      let seen = false;
+      for (let c = 0; c < n; c++) {
+        if (c === leftEnd + 1 || c === centerEnd + 1) seen = false;
+        if (next < this.wide.length && this.wide[next].index === c) {
+          seen = true;
+          next++;
+        }
+        this.coverable.push(seen);
       }
     } else if (
       view === this.view &&
@@ -305,7 +411,7 @@ export class SpanResolver {
     this.content = contentVersion;
     this.metrics = tall;
     this.runs = [];
-    this.rowCache.clear();
+    this.wideBlocks = [];
     this.stamp++;
   }
 
@@ -341,81 +447,135 @@ export class SpanResolver {
 
   /** Source index of a view row that is a loaded row of data, else -1. */
   private dataRow(viewIndex: number): number {
-    const { view, source } = this.input;
+    const view = this.view as RowView;
     if (view.kindAt(viewIndex) !== ROW_DATA) return -1;
     const s = view.sourceAt(viewIndex);
-    return s >= 0 && source.isLoaded(s) ? s : -1;
+    return s >= 0 && (this.source as RowSource).isLoaded(s) ? s : -1;
+  }
+
+  /** Whether the cells of a shown column can merge down. */
+  merges(c: number): boolean {
+    this.sync();
+    return c >= 0 && c < this.plans.length && this.plans[c] !== null;
+  }
+
+  /** Rows of a block: the most a merged cell covers in this layout. */
+  get blockRows(): number {
+    this.sync();
+    return this.block;
   }
 
   /** How many columns the cell of a spanning column asks for in a row. */
-  private asked(sourceIndex: number, col: Col): number {
-    const spec = col.colSpan as ColSpanSpec;
-    const input = this.input;
-    for (const rule of spec.rules) {
-      const value = input.value(
-        sourceIndex,
-        rule.field === null ? col : this.columnFor(rule.field),
-      );
-      if (rule.test(value)) return rule.span;
+  private asked(source: RowSource, sourceIndex: number, plan: WidePlan): number {
+    const rules = plan.spec.rules;
+    if (rules.length > 0) {
+      // A column is read once per row, however many rules test it (at most 20, so a bit each).
+      const values = this.scratch;
+      const reads = plan.reads;
+      const slot = plan.slot;
+      let have = 0;
+      for (let i = 0; i < rules.length; i++) {
+        const k = slot[i];
+        if ((have & (1 << k)) === 0) {
+          values[k] = source.value(sourceIndex, reads[k]);
+          have |= 1 << k;
+        }
+        if (rules[i].test(values[k])) return rules[i].span;
+      }
     }
-    if (spec.field !== null) {
-      return spanCount(input.value(sourceIndex, this.columnFor(spec.field)));
+    if (plan.field !== null) return spanCount(source.value(sourceIndex, plan.field));
+    return plan.spec.count;
+  }
+
+  /** The block a row is in, with what is known of its wide cells; the newest block comes first. */
+  private wideBlock(viewIndex: number): WideBlock {
+    const size = this.block;
+    const first = viewIndex - (viewIndex % size);
+    const blocks = this.wideBlocks;
+    for (let i = 0; i < blocks.length; i++) {
+      const hit = blocks[i];
+      if (hit.first !== first) continue;
+      if (i > 0) {
+        blocks.splice(i, 1);
+        blocks.unshift(hit);
+      }
+      return hit;
     }
-    return spec.count;
+    let block: WideBlock;
+    if (blocks.length >= WIDE_BLOCKS) {
+      block = blocks.pop() as WideBlock;
+      block.at.fill(0);
+      block.store.length = 2;
+    } else {
+      // Places 0 and 1 of the store are never an entry: they are the two marks of `at`.
+      block = { first, at: new Int32Array(size), store: [0, 0] };
+    }
+    block.first = first;
+    blocks.unshift(block);
+    return block;
   }
 
   /**
-   * The column spans of a row: an array of `2 * columns` numbers, for every layout column first
-   * the first and then the last column of the cell that covers it. Null: no cell of the row
-   * covers more than its own column.
+   * The wide cells of a row: the place of its entry in `block.store` (the number of cells, then
+   * the first and last column of each), or 0 when no cell of the row covers more than its own
+   * column. A row is looked at once and remembered with its block.
    */
-  private rowSpans(viewIndex: number, remember: boolean): Int32Array | null {
-    if (this.wide.length === 0) return null;
-    const cached = this.rowCache.get(viewIndex);
-    if (cached !== undefined) return cached;
-    let out: Int32Array | null = null;
+  private wideCells(viewIndex: number, block: WideBlock): number {
+    const i = viewIndex - block.first;
+    const known = block.at[i];
+    if (known !== 0) return known === 1 ? 0 : known;
+    let place = 0;
     const s = this.dataRow(viewIndex);
     if (s >= 0) {
-      const layout = this.input.layout;
-      const cols = layout.cols;
-      const n = cols.length;
-      const leftEnd = layout.left.length - 1;
-      const centerEnd = leftEnd + layout.center.length;
+      const source = this.source as RowSource;
+      const store = block.store;
       let covered = -1;
-      for (const p of this.wide) {
+      for (const plan of this.wide) {
+        const p = plan.index;
         if (p <= covered) continue;
-        const want = this.asked(s, cols[p].col);
+        const want = this.asked(source, s, plan);
         if (want <= 1) continue;
-        // A cell stays inside its pinned region.
-        const regionEnd = p <= leftEnd ? leftEnd : p <= centerEnd ? centerEnd : n - 1;
-        let end = Math.min(regionEnd, p + want - 1);
-        // A column the grid added itself (checkboxes, row numbers) is never covered.
-        for (let c = p + 1; c <= end; c++) {
-          if (cols[c].col.special) end = c - 1;
-        }
+        const end = Math.min(plan.limit, p + want - 1);
         if (end <= p) continue;
-        if (!out) {
-          out = new Int32Array(2 * n);
-          for (let c = 0; c < n; c++) out[c] = out[n + c] = c;
+        if (place === 0) {
+          place = store.length;
+          store.push(0);
         }
-        for (let c = p; c <= end; c++) {
-          out[c] = p;
-          out[n + c] = end;
-        }
+        store[place]++;
+        store.push(p, end);
         covered = end;
       }
     }
-    if (remember) {
-      if (this.rowCache.size >= ROW_CACHE) this.rowCache.clear();
-      this.rowCache.set(viewIndex, out);
-    }
-    return out;
+    block.at[i] = place === 0 ? 1 : place;
+    return place;
   }
 
-  /** Whether the cell at a position is one column wide (so it can take part in a row merge). */
-  private narrow(viewIndex: number, c: number, remember: boolean): boolean {
-    const spans = this.rowSpans(viewIndex, remember);
-    return spans === null || (spans[c] === c && spans[spans.length / 2 + c] === c);
+  /**
+   * The wide cell that holds column `c` in a row: true with its first and last column in `out`,
+   * false when the position is one column wide.
+   */
+  private cover(viewIndex: number, c: number, out: SpanRect | null): boolean {
+    if (this.wide.length === 0) return false;
+    const block = this.wideBlock(viewIndex);
+    const place = this.wideCells(viewIndex, block);
+    if (place === 0) return false;
+    const store = block.store;
+    // The last cell that starts at or before `c`.
+    let low = 0;
+    let high = store[place] - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (store[place + 1 + 2 * mid] <= c) low = mid;
+      else high = mid - 1;
+    }
+    const start = store[place + 1 + 2 * low];
+    const end = store[place + 2 + 2 * low];
+    if (start > c || end < c) return false;
+    if (out) {
+      out.left = start;
+      out.right = end;
+    }
+    return true;
   }
 
   /** The rows the cell at `viewIndex` in a merging column covers. The result is reused. */
@@ -438,23 +598,24 @@ export class SpanResolver {
     const input = this.input;
     const s = this.dataRow(viewIndex);
     const coverable = this.coverable[c];
-    if (s < 0 || (coverable && !this.narrow(viewIndex, c, true))) return run;
+    if (s < 0 || (coverable && this.cover(viewIndex, c, null))) return run;
     const keys = plan.keys;
-    const first = input.value(s, keys[0]);
+    const source = this.source as RowSource;
+    const first = source.value(s, keys[0]);
     if (!plan.blanks && blank(first)) return run;
     const count = keys.length;
     const own: unknown[] = [first];
-    for (let k = 1; k < count; k++) own.push(input.value(s, keys[k]));
+    for (let k = 1; k < count; k++) own.push(source.value(s, keys[k]));
     const joins = (other: number): boolean => {
       const o = this.dataRow(other);
       if (o < 0) return false;
-      for (let k = 0; k < count; k++) if (!same(input.value(o, keys[k]), own[k])) return false;
-      return !coverable || this.narrow(other, c, false);
+      for (let k = 0; k < count; k++) if (!same(source.value(o, keys[k]), own[k])) return false;
+      return !coverable || !this.cover(other, c, null);
     };
     const tall = this.metrics;
     const height = input.rowHeight;
-    let blockTop = viewIndex - (viewIndex % MAX_ROW_SPAN);
-    let blockEnd = Math.min(this.rowCount - 1, blockTop + MAX_ROW_SPAN - 1);
+    let blockTop = viewIndex - (viewIndex % this.block);
+    let blockEnd = Math.min(this.rowCount - 1, blockTop + this.block - 1);
     // A merged cell ends with the page: nothing reaches into the page or out of it.
     if (this.pageFirst >= 0) {
       if (viewIndex < this.pageFirst) blockEnd = Math.min(blockEnd, this.pageFirst - 1);
@@ -486,15 +647,7 @@ export class SpanResolver {
     rect.left = rect.right = c;
     this.sync();
     if (viewIndex < 0 || viewIndex >= this.rowCount || c < 0 || c >= this.plans.length) return rect;
-    const spans = this.rowSpans(viewIndex, true);
-    if (spans !== null) {
-      const n = spans.length / 2;
-      if (spans[c] !== c || spans[n + c] !== c) {
-        rect.left = spans[c];
-        rect.right = spans[n + c];
-        return rect;
-      }
-    }
+    if (this.coverable[c] && this.cover(viewIndex, c, rect)) return rect;
     if (this.plans[c]) {
       const run = this.rowRun(viewIndex, c);
       rect.top = run.top;
@@ -531,17 +684,18 @@ export class SpanResolver {
       }
       if (this.wide.length > 0) {
         const height = out.bottom - out.top + 1;
-        const head = Math.min(height, MAX_SPAN_EXPAND_ROWS);
-        const tailFrom = Math.max(out.top + head, out.bottom - MAX_SPAN_EXPAND_ROWS + 1);
+        // As many rows from each end as one block has, so that this costs what a block costs.
+        const reach = Math.min(MAX_SPAN_EXPAND_ROWS, this.block);
+        const head = Math.min(height, reach);
+        const tailFrom = Math.max(out.top + head, out.bottom - reach + 1);
+        const side: SpanRect = { top: 0, bottom: 0, left: 0, right: 0 };
         const look = (row: number): void => {
-          const spans = this.rowSpans(row, false);
-          if (spans === null) return;
-          if (spans[out.left] < out.left) {
-            out.left = spans[out.left];
+          if (this.cover(row, out.left, side) && side.left < out.left) {
+            out.left = side.left;
             grown = true;
           }
-          if (spans[n + out.right] > out.right) {
-            out.right = spans[n + out.right];
+          if (this.cover(row, out.right, side) && side.right > out.right) {
+            out.right = side.right;
             grown = true;
           }
         };

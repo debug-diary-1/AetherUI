@@ -65,7 +65,6 @@ function inputOf(h: GridHost, view?: RowView, source?: RowSource, whole = false)
     get contentVersion() {
       return h.contentVersion;
     },
-    value: source ? (index, col) => source.value(index, col) : (index, col) => h.value(index, col),
     column: (id) => h.column(id),
   };
 }
@@ -302,14 +301,13 @@ export function spansLayer(): GridLayer {
     const leftCount = layout.left.length;
     const centerEnd = leftCount + layout.center.length - 1;
     const wide = r.hasColumnSpans;
-    const planned = r.rowSpanColumns;
     const first = win.firstRow;
     const last = win.lastRow;
     // The columns to look at: with wide cells any shown column can be covered; without, only the
     // merging columns matter.
     const shown: number[] = [];
     const add = (c: number): void => {
-      if (c >= 0 && c < cols.length && (wide || planned.includes(c))) shown.push(c);
+      if (c >= 0 && c < cols.length && (wide || r.merges(c))) shown.push(c);
     };
     for (let c = 0; c < leftCount; c++) add(c);
     if (win.lastCol >= win.firstCol) {
