@@ -284,7 +284,7 @@ grid.columns; // [{ id: 'id', field: 'id', header: 'id', type: 'number' }, …]
 - **Left out**: fields whose sampled values are all objects or arrays (nothing is flattened), names containing a dot (a dotted `field` is a path), the empty name, names longer than 200 characters, and `__proto__`, `constructor` and `prototype`. Rows that are not objects are skipped. Field names are data: they are shown as text, never as markup.
 - **Reading**: `grid.columns` returns the generated definitions (plain JSON, available as soon as `data` is assigned), and everything else treats them like assigned columns: sorting, filtering, the column menu, `grid.view`, export. Assign `grid.columns = grid.columns.map(...)` to take them over and adjust them.
 - **When they change**: new data with the same field names and types keeps the definitions and the view (widths, order, sort); data with other fields generates new ones; data without rows keeps what is shown.
-- **Stopping**: generation stops as soon as a non-empty `columns` is assigned, and data and columns assigned in the same task never generate anything. A view assigned before any columns exist is applied to the generated columns, and again to your columns if they arrive later. `grid.autoColumns = false` (or `auto-columns="false"`) turns generation off; a grid that then has rows but no columns draws nothing and says so once with `console.warn`.
+- **Stopping**: generation stops as soon as a non-empty `columns` is assigned, and data and columns assigned in the same task never generate anything. A view assigned before any columns exist is applied to the generated columns, and again to your columns if they arrive later. `grid.autoColumns = false` (or `auto-columns="false"`) turns generation off; a grid that then has rows but no columns draws nothing and says so once with `console.warn`. Columns are generated from `data` only: with [server-side rows](#server-side-rows) (`remote`) you name the columns, and a pivot works over generated columns like over any others.
 
 Generated columns are a starting point: they have no formats, are not editable and carry no aggregates. Assign `columns` for anything beyond showing the data.
 
@@ -547,7 +547,7 @@ grid.addEventListener('ae-grid-row-move', (event) => {
 });
 ```
 
-A row has a position of its own only in the order of `data`. While the grid is sorted, filtered (column filters or the quick filter), grouped or showing a tree, rows cannot be moved: the handles are `aria-disabled`, and a drag or Alt+Arrow announces "Rows cannot be moved while the grid is sorted, filtered or grouped". Without `rowId`, a row's id is its index in `data`, so the ids in the event are the positions before the move.
+A row has a position of its own only in the order of `data`. While the grid is sorted, filtered (column filters or the quick filter), grouped or showing a tree, rows cannot be moved: the handles are `aria-disabled`, and a drag or Alt+Arrow announces "Rows cannot be moved while the grid is sorted, filtered or grouped". The rows of a pivot and [server-side rows](#server-side-rows) have no position of their own either; there the grid says "The rows of a pivot cannot be moved" or "Rows cannot be moved while the server decides their order". Without `rowId`, a row's id is its index in `data`, so the ids in the event are the positions before the move.
 
 ## Conditional formatting
 
@@ -561,7 +561,7 @@ A row has a position of its own only in the order of `data`. While the grid is s
 ] }
 ```
 
-`when` is a [column filter](#filtering) (`kind` defaults to the column's type; conditions and `{ kind: 'set', values }` both work) and is evaluated with the same rules as filtering: text is compared without case, a date-only bound covers its whole day, blank cells match only `blank`. The first rule a value satisfies applies; a rule has a `tone` (`'positive'`, `'negative'`, `'warning'`, `'info'`, `'muted'`), `bold: true`, or both. At most 20 rules per column are used; rules that are not understood are ignored with a warning. Boolean columns compare `true` and `false` with `equals`.
+`when` is a [column filter](#filtering) (`kind` defaults to the column's type; conditions, `{ kind: 'set', values }` and two conditions joined with `{ kind: 'compound', join, conditions }` all work) and is evaluated with the same rules as filtering: text is compared without case, a date-only bound covers its whole day, blank cells match only `blank`. The first rule a value satisfies applies; a rule has a `tone` (`'positive'`, `'negative'`, `'warning'`, `'info'`, `'muted'`), `bold: true`, or both. At most 20 rules per column are used; rules that are not understood are ignored with a warning. Boolean columns compare `true` and `false` with `equals`.
 
 A toned cell gets `data-tone`, `part="cell tone-<tone>"` and, with `bold`, `data-bold`. **Tone is never color alone:** a mark stands in front of the value (▲ positive, ▼ negative, `!` warning, `i` info; muted text is italic), and the cell is described to assistive technology by the tone's name (`aria-describedby`; the names are the messages `tonePositive` … `toneMuted`). The text keeps the grid's own color, so its contrast stays the grid's: the tone is a 14% tint of `--ae-grid-tone-<tone>-color` over the row background (4.5:1 or better with the default tokens in light and dark). Raise `--ae-grid-tone-strength` only as far as your colors keep that contrast. Formatting is display only: it is not exported or copied.
 
@@ -862,7 +862,7 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 
 **Editing** works on loaded rows and fires `ae-grid-cell-edit` as usual; with `editMode="apply"` the value is written into the row object you provided. Undo history is dropped when the server view changes (sort, filter, `refreshRows()`).
 
-**Set-filter values.** The value list of a filter panel is asked from the page: `ae-grid-filter-values-request` has `{ requestId, columnId, field, limit, filters, quickFilter }`; answer with `provideFilterValues(requestId, { values, counts?, truncated? })` (`values`: up to `limit` strings, numbers, booleans or `null` for blank; `counts`: one number per value, optional; `truncated`: there are more). When a request is not answered within 30 seconds (or more than 16 are open), the panel says that the values are not available; the condition modes of the panel need no values.
+**Set-filter values.** The value list of a filter panel is asked from the page: `ae-grid-filter-values-request` has `{ requestId, columnId, field, limit, filters, quickFilter, search? }`; answer with `provideFilterValues(requestId, { values, counts?, truncated? })` (`values`: up to `limit` strings, numbers, booleans or `null` for blank; `counts`: one number per value, optional; `truncated`: there are more). When the list was cut and the user searches it, the request carries `search` (the text typed, at most 200 characters): answer with the values that contain it, among all values of the column. When a request is not answered within 30 seconds (or more than 16 are open), the panel says that the values are not available; the condition modes of the panel need no values.
 
 **Not in this mode:** `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are computed from all rows, which the grid does not have. While `remote` is set they are **not applied**: the grid shows the server's rows under the columns as you set them, with no group rows, no total row and no generated columns, and says so once in the console. The settings are kept, reported by their properties and by `view`, and applied again when `remote` is cleared. Sorting is never touched by them: every request carries `grid.sort` as set. See [Not yet supported](#not-yet-supported).
 
@@ -1578,6 +1578,80 @@ grid.messages = {
 | `toneMuted` | `muted` |
 | **Touch** | |
 | `touchSelectionStarted` | `Selection started; drag to extend` |
+| **Filter panel: two conditions and search** | |
+| `filterNoSecond` | `No second condition` |
+| `filterSecondCondition` | `Second condition` |
+| `filterCombine` | `Combine conditions` |
+| `filterAnd` | `And` |
+| `filterOr` | `Or` |
+| `filterJoinAnd` | ` and ` |
+| `filterJoinOr` | ` or ` |
+| `filterSearchAll` | `Search all values` |
+| `filterSearchMore` | `{listed} of {distinct} matching values are listed; {more} more match. Type more to narrow the search.` |
+| `filterSearchMorePartial` | `{listed} matching values are listed and more match. Type more to narrow the search.` |
+| `filterTooManyPartial` | `Too many values: {listed} are listed. Only checked values are kept.` |
+| **Pivot** | |
+| `pivotValue` | `{column} ({aggregate})` |
+| `pivotTruncated` | `Pivot shows the first {shown} of {total} value columns.` |
+| `pivotShown` | `Pivot: {rows} rows, {columns} value columns` |
+| `pivotCleared` | `Pivot cleared` |
+| **Status bar** | |
+| `statusRows` | `Rows` |
+| `statusLoaded` | `Loaded` |
+| `statusFiltered` | `Filtered` |
+| `statusSelected` | `Selected` |
+| `statusCount` | `Count` |
+| `statusSum` | `Sum` |
+| `statusAvg` | `Average` |
+| `statusMin` | `Min` |
+| `statusMax` | `Max` |
+| `statusTruncatedLabel` | `Of the first` |
+| `statusTruncatedValue` | `{cells} cells` |
+| `statusPartialLabel` | `Of` |
+| `statusPartialValue` | `the loaded rows` |
+| `statusAnnounce` | `Selected numbers: count {count}, sum {sum}, average {avg}, minimum {min}, maximum {max}` |
+| `statusAnnounceTruncated` | `{text}, of the first {cells} cells` |
+| `statusAnnouncePartial` | `{text}, of the loaded rows` |
+| **Server-side rows** | |
+| `remoteLoading` | `Loading rows` |
+| `remoteLoaded` | `Rows loaded` |
+| `remoteFailed` | `Rows {from} to {to} could not be loaded` |
+| `remoteError` | `These rows could not be loaded.` |
+| `remoteErrorWith` | `These rows could not be loaded: {message}` |
+| `remoteRetry` | `Retry` |
+| `remoteTimeout` | `The server did not answer in time` |
+| `remoteNoRows` | `The answer held no rows.` |
+| **Master/detail** | |
+| `detailLabel` | `Details` |
+| `detailShown` | `Details shown` |
+| `detailHidden` | `Details hidden` |
+| **Cut** | |
+| `cutTooMany` | `Too many cells are selected to cut at once; the limit is {limit}` |
+| `cutFailed` | `Cut failed: the browser did not allow access to the clipboard; nothing was cleared` |
+| `cutChanged` | `Copied; the selection changed meanwhile, so nothing was cleared` |
+| `cutDone` | `Cut {cells}` |
+| `cutRequested` | `Copied {cells}; {count} changes requested` |
+| `cutRequested#one` | `Copied {cells}; {count} change requested` |
+| `cutReadOnly` | `{text}; {count} cannot be edited and were left` |
+| `cutReadOnly#one` | `{text}; {count} cannot be edited and was left` |
+| `cutRequired` | `{text}; {count} must have a value` |
+| **Aggregate chooser** | |
+| `menuAggregate` | `Aggregate` |
+| `menuAggSum` | `Sum` |
+| `menuAggAvg` | `Average` |
+| `menuAggMin` | `Minimum` |
+| `menuAggMax` | `Maximum` |
+| `menuAggCount` | `Count` |
+| `menuAggCountDistinct` | `Distinct count` |
+| `menuAggNone` | `None` |
+| `aggregateChosen` | `{column}: {aggregate}` |
+| `aggregateNone` | `{column}: no aggregate` |
+| **Other** | |
+| `groupEmptyText` | `(empty text)` |
+| `editInexact` | `This whole number is too large to be stored exactly here` |
+| `editMaxDigits` | `Enter at most {max} digits` |
+| `rowMoveBlockedPivot` | `The rows of a pivot cannot be moved` |
+| `rowMoveBlockedRemote` | `Rows cannot be moved while the server decides their order` |
 
 </details>
 
@@ -1690,7 +1764,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive). Answer with `provideRows()` or `failRows()`. |
-| `ae-grid-filter-values-request` | `{ requestId, columnId, field, limit, filters, quickFilter }` | Server-side rows: a filter panel needs the distinct values of a column. Answer with `provideFilterValues()`. |
+| `ae-grid-filter-values-request` | `{ requestId, columnId, field, limit, filters, quickFilter, search? }` | Server-side rows: a filter panel needs the distinct values of a column. Answer with `provideFilterValues()`. |
 | `ae-grid-detail-toggle` | `{ rowId, rowIndex, expanded, source }` | The detail of a row was opened or closed. `rowIndex` is the row's display position, `-1` when it is not on display. |
 
 `ae-grid-view-change` also has the reasons `'detail'` (a detail was opened or closed) and `'pinned-rows'`.
@@ -1879,7 +1953,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-A fill handle for cell ranges, reordering inside the column chooser list, more than two conditions per column filter, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+A fill handle for cell ranges, reordering inside the column chooser list, more than two conditions per column filter, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered, grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

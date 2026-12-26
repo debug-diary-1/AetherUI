@@ -40,7 +40,7 @@ interface Box {
   right: number;
 }
 
-const CHANGE_EVENTS = ['ae-grid-range-change', 'ae-grid-selection-change'];
+const CHANGE_EVENTS = ['ae-grid-range-change', 'ae-grid-select'];
 
 const ITEMS: ReadonlyArray<[keyof AeGridRangeStats, MessageKey]> = [
   ['count', 'statusCount'],

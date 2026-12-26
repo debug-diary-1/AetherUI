@@ -656,10 +656,14 @@ Virtualized data grid for very large data sets. It is one custom element; rows a
 - Cell range selection, clipboard copy and paste, CSV and XLSX export
 - Row grouping with aggregates and a grand total, and tree data (the host is then a `treegrid`)
 - Cell editing with editors and validation as column JSON, bulk edits, undo and redo
+- Pivot tables over the filtered rows, a status bar with counts and sums of the selected cells
+- Server-side rows asked for in blocks, master/detail rows, rows pinned above and below the scrolling rows
+- Column groups (multi-row headers, also used for pivot keys), row numbers, row moves, conditional formats and cell tooltips as data
+- Touch range selection, and every visible or announced text as a message that can be replaced
 
 Features beyond the core are internal layers (`/packages/grid/src/internal/layers.ts`); their order decides which one gets a key.
 
-**Events**: `ae-grid-sort`, `ae-grid-filter`, `ae-grid-select`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `ae-grid-column-resize`, `ae-grid-column-move`, `ae-grid-column-visibility`, `ae-grid-column-pin`, `ae-grid-view-change`, `ae-grid-group`, `ae-grid-expand`, `ae-grid-range-change`, `ae-grid-copy`, `ae-grid-paste`, `ae-grid-export`, `ae-grid-export-progress`, `ae-grid-cell-edit`, `ae-grid-render`
+**Events**: `ae-grid-sort`, `ae-grid-filter`, `ae-grid-select`, `ae-grid-cell-focus`, `ae-grid-cell-click`, `ae-grid-column-resize`, `ae-grid-column-move`, `ae-grid-column-visibility`, `ae-grid-column-pin`, `ae-grid-view-change`, `ae-grid-group`, `ae-grid-expand`, `ae-grid-range-change`, `ae-grid-copy`, `ae-grid-paste`, `ae-grid-export`, `ae-grid-export-progress`, `ae-grid-cell-edit`, `ae-grid-cut`, `ae-grid-pivot`, `ae-grid-status-change`, `ae-grid-rows-request`, `ae-grid-filter-values-request`, `ae-grid-detail-toggle`, `ae-grid-column-group-toggle`, `ae-grid-row-move`, `ae-grid-tree-issues`, `ae-grid-render`
 
 **File**: `/packages/grid/src/ae-grid.ts:1`; module map and extension seams in `/packages/grid/INTERNALS.md`
 

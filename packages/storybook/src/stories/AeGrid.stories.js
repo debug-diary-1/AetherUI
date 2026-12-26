@@ -36,7 +36,9 @@ The grid needs a height: give the host one, or it is \`24rem\` tall (\`--ae-grid
 
 These stories cover windowed rendering of large data, multi-column sorting, column filters and the quick filter, the column menu, filter row and column chooser, pinned columns, grouping with aggregates and a grand total, tree data, cell editing with validation and undo/redo, cell ranges with copy and CSV/XLSX export, row selection, view state as JSON, the keyboard model, theming through tokens, and a grid described as an agent JSON document.
 
-**Not yet supported:** cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers.
+The grid also has pivot tables, a status bar, server-side rows, master/detail, pinned rows, column groups (multi-row headers), row numbers and row moves, conditional formats, cell tooltips, touch range selection and replaceable texts (\`messages\`). They have no stories yet; the package README describes each.
+
+**Not yet supported:** a fill handle for cell ranges, more than two conditions per column filter, text wrapping with automatic row heights, server-side grouping, pivoting and tree data, and custom cell renderers.
 
 For a small table with custom cell renderers, pagination and a toolbar, use \`<ae-datatable>\` from \`@aetherui-kit/datatable\`.
 
