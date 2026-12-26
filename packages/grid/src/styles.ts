@@ -1542,8 +1542,10 @@ export const gridStyles = css`
 
   /* ---- master/detail slice: the toggle column and the detail under a row's cells ---- */
 
-  /* The detail hangs out of the toggle cell, so that cell must not clip. */
+  /* The detail hangs out of the toggle cell, so that cell must not clip. The toggle fills the
+     cell: no padding. */
   .cell[data-column-id='ae-grid:detail'] {
+    padding: 0;
     overflow: visible;
   }
 
@@ -1552,11 +1554,15 @@ export const gridStyles = css`
     height: var(--_rh);
   }
 
+  /* The hit area is the whole cell of the row (the column's width by the row height, 40 by 32
+     pixels by default), whatever the pointer; the arrow is drawn in its middle. A box of its
+     own: the toggle is a span, and an inline box has no width or height. */
   .detail-toggle {
     position: relative;
-    flex: none;
-    width: 1.25rem;
-    height: 1.25rem;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: var(--_rh);
     border-radius: 0.25rem;
     cursor: pointer;
   }
