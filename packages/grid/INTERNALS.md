@@ -587,6 +587,7 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Undo and redo of a step with many cells dispatch one `ae-grid-cell-edit` per cell. A paste applied in `apply` mode validates and writes up to 200,000 cells in one task.
 - A copy or export with `groupRows` that runs in slices reads group rows live; expanding or collapsing while it runs changes what is written.
 - Cell spanning (`rowSpan`, `colSpanField`) is not implemented. Merging cells needs the renderer to size and recycle cells that cover several rows and the navigation, range and editing code to treat a span as one cell; none of that exists.
+- Every calculated column is held in full (8 bytes a row for numbers, dates and booleans; a string a row for text), so 64 of them, the cap, over a million rows is about half a gigabyte of numbers.
 - Formulas do not compute with integers beyond 2^53 (the column is rejected), have no locale-aware text comparison, and a calculated text column of a million rows comes back from the Worker as a million strings (posted in parts, but held twice until the parts are assembled).
 - While calculated columns of a large data set are being computed for the first time, rows are shown with empty calculated cells (and `aria-busy`); the cells fill in when the Worker answers.
 - The advanced filter builder edits one condition per row and cannot edit set lists or case-sensitive text conditions (it shows and keeps them). The typed expression has no syntax for set lists, case sensitivity or date ranges.

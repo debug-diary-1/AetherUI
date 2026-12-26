@@ -597,7 +597,7 @@ A calculated column is a column like any other: it sorts, filters (column filter
 
 - `[id]` refers to a column by its **id** (also a hidden one, and another calculated column; the order of the definitions does not matter).
 - `type` says what the result becomes and defaults to `'number'`. Use `type: 'text'`, `'boolean'` or `'date'` for formulas that give those. A result that does not fit the type is the error `#VALUE!`.
-- The column cannot be edited (`editable` is ignored, `applyEdits()` and paste reject its cells) and reads no field of `data` (`field` is ignored). `getRow().data` is your data and does not contain calculated values; read them from a copy, an export or the `value` of `ae-grid-cell-focus`.
+- The column cannot be edited (`editable` is ignored, and `applyEdits()` rejects its cells) and reads no field of `data` (`field` is ignored). `getRow().data` is your data and does not contain calculated values; read them from a copy, an export or the `value` of `ae-grid-cell-focus`.
 - Assigning `columns` again with the same formulas computes nothing.
 
 ### The formula language
@@ -643,13 +643,13 @@ An error in one part makes the whole row's result that error. In a number, date 
 - `ROUND(x, digits = 0)` rounds half away from zero, on the value as its first 15 significant digits show it: `ROUND(2.5)` is `3`, `ROUND(-2.5)` is `-3`, `ROUND(1.005, 2)` is `1.01`. Negative `digits` round to tens, hundreds, …. `FLOOR` and `CEIL` round to an integer towards minus and plus infinity.
 - `a % b` has the sign of `b` (`-7 % 3` is `2`), as `MOD` has in spreadsheets.
 - `LEFT`, `RIGHT` (`n` defaults to 1) and `MID` (`start` counts from 1) count UTF-16 code units, like `LEN`. `TRIM` removes spaces at both ends and reduces runs of spaces inside to one. `LOWER` and `UPPER` do not depend on the locale.
-- **Dates** are instants in milliseconds since 1970 (what a `type: 'date'` column gives a formula), so `[due] - [start]` is a number of milliseconds and `[start] + 86400000` is a day later. Date functions also take ISO 8601 text (`"2024-03-05"`, `"2024-03-05T10:30:00Z"`); a date without a time is midnight UTC. `YEAR`, `MONTH` and `DAY` are in UTC. `DATEDIFF(from, to, unit = "day")` gives whole units from `from` to `to`, negative when `to` is earlier: `"second"`, `"minute"`, `"hour"`, `"day"`, `"week"` are elapsed time; `"month"` and `"year"` are completed calendar months and years in UTC (`DATEDIFF("2024-01-31", "2024-03-01", "month")` is `1`).
+- **Dates** are instants in milliseconds since 1970 (what a `type: 'date'` column gives a formula), so `[due] - [start]` is a number of milliseconds and `[start] + 86400000` is a day later (a blank is 0 in arithmetic, also here: write `IF(ISBLANK([start]), "", [start] + 86400000)` to keep blanks blank). A `type: 'date'` calculated column shows, sorts, filters and exports its instants like a date column of the data. Date functions also take ISO 8601 text (`"2024-03-05"`, `"2024-03-05T10:30:00Z"`); a date without a time is midnight UTC. `YEAR`, `MONTH` and `DAY` are in UTC. `DATEDIFF(from, to, unit = "day")` gives whole units from `from` to `to`, negative when `to` is earlier: `"second"`, `"minute"`, `"hour"`, `"day"`, `"week"` are elapsed time; `"month"` and `"year"` are completed calendar months and years in UTC (`DATEDIFF("2024-01-31", "2024-03-01", "month")` is `1`).
 
 **Integers beyond 2^53 are rejected**, not computed approximately: a formula that reads a number column holding such integers (`BigInt` values, a `BigInt64Array`, decimal strings of 16 or more digits) is not computed at all. The column shows `#NUM!` and reports the issue `big-integer`, also when such a value is written into the column later; it then stays rejected until `data` is assigned again. Number literals in a formula are doubles.
 
 ### Limits and issues
 
-A formula has at most 1,000 characters and 500 parts (values, operators and calls), parentheses and calls nest at most 48 deep, a function takes at most 50 arguments, and at most 16 calculated columns may build on one another. A formula outside these limits, with a mistake, or that refers to itself (directly or through other columns) is not computed: every cell of the column shows a marker, and `grid.formulaIssues` lists the column.
+A formula has at most 1,000 characters and 500 parts (values, operators and calls), parentheses and calls nest at most 48 deep, a function takes at most 50 arguments, at most 16 calculated columns may build on one another, and a grid computes at most 64 calculated columns (the first 64 in `columns`). A formula outside these limits, with a mistake, or that refers to itself (directly or through other columns) is not computed: every cell of the column shows a marker, and `grid.formulaIssues` lists the column.
 
 | `code` | Marker | Meaning |
 | --- | --- | --- |
@@ -658,6 +658,7 @@ A formula has at most 1,000 characters and 500 parts (values, operators and call
 | `unknown-column` | `#REF!` | It refers to a column id that does not exist. |
 | `arguments` | `#ERROR` | A function has too few or too many arguments. |
 | `too-long`, `too-complex`, `too-deep` | `#ERROR` | Over one of the limits above. |
+| `too-many` | `#ERROR` | The grid already has 64 calculated columns before this one. |
 | `cycle` | `#CYCLE!` | Calculated columns refer to each other in a circle; every column of the circle is listed. |
 | `depends-on-error` | `#REF!` | It reads a calculated column that has an issue. |
 | `big-integer` | `#NUM!` | It reads a column with integers beyond 2^53. |
@@ -670,7 +671,7 @@ grid.addEventListener('ae-grid-formula-issues', (event) => show(event.detail.iss
 
 `ae-grid-formula-issues` fires whenever the list changes (also when it becomes empty), and the number of columns in it is announced. A `formula` that is not a non-empty string is ignored with a console warning and the column is an ordinary one.
 
-**Copying and exporting.** A numeric, date or boolean result is a number, a date or a boolean in copies and exports. A text result is text shaped by data: with `guardFormulas` (the default for CSV) a text result or an error marker that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`, in the plain-text and the HTML flavour of a copy and in CSV, like any text cell.
+**Copying and exporting.** A numeric, date or boolean result is a number, a date or a boolean in copies and exports, written as a data column of that type writes it. A text result is text shaped by data: with `guardFormulas` (the default for CSV) a text result or an error marker that starts with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`, in the plain-text and the HTML flavour of a copy and in CSV, like any text cell.
 
 ## Grouping and aggregation
 
@@ -1499,6 +1500,7 @@ grid.messages = {
 | `formulaTooComplex` | `The formula has too many parts or is nested too deep` |
 | `formulaCycle` | `The formula refers to itself, directly or through other columns` |
 | `formulaTooDeep` | `Too many calculated columns build on one another` |
+| `formulaTooMany` | `The grid computes at most 64 calculated columns` |
 | `formulaDependsOnError` | `The formula reads the column "{name}", which cannot be computed` |
 | `formulaBigInteger` | `The formula reads a column with integers beyond 2^53` |
 | `formulaDivisionByZero` | `Division by zero` |
