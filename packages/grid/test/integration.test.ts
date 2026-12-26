@@ -1,0 +1,1054 @@
+/**
+ * Cross-slice tests: what the feature slices of `<ae-grid>` do together. Each slice has its own
+ * test file for what it does alone; this file covers interactions no slice could test by itself.
+ * Public interface only: properties, methods, events, the shadow DOM through roles, ARIA and
+ * parts, and real key, pointer and clipboard events.
+ */
+import { expect } from '@open-wc/testing';
+import type {
+  AeGrid,
+  AeGridCopyResult,
+  AeGridRangeChangeEventDetail,
+  AeGridResolvedRange,
+  AeGridView,
+} from '../src/index';
+import {
+  cell,
+  cells,
+  columnar,
+  focused,
+  headerCells,
+  mount,
+  people,
+  peopleColumns,
+  press,
+  root,
+  row,
+  rows,
+  viewport,
+} from './helpers';
+import type { Person } from './helpers';
+
+const data = people(300);
+
+const popup = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[part~="popup"]');
+const isOpen = (grid: AeGrid) => popup(grid) !== null;
+const header = (grid: AeGrid, columnId: string) => grid.getCellElement(-1, columnId) as HTMLElement;
+const headerIds = (grid: AeGrid) =>
+  headerCells(grid).map((el) => el.getAttribute('data-column-id') as string);
+const headerLabels = (grid: AeGrid) =>
+  headerCells(grid).map((el) => el.querySelector('[part="header-label"]')?.textContent ?? '');
+const filterInput = (grid: AeGrid, columnId: string) =>
+  header(grid, columnId).querySelector('[part="filter-input"]') as HTMLInputElement;
+const rangeEls = (grid: AeGrid) => [...root(grid).querySelectorAll<HTMLElement>('[part="range"]')];
+const shownRanges = (grid: AeGrid) => rangeEls(grid).filter((el) => el.style.display !== 'none');
+const live = () => (document.querySelector('[data-ae-grid-announcer]') as HTMLElement).textContent;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const menuItem = (grid: AeGrid, label: string) =>
+  [...root(grid).querySelectorAll<HTMLElement>('[role="menuitem"],[role="menuitemcheckbox"]')].find(
+    (el) => el.textContent === label,
+  ) as HTMLElement;
+
+function collect<T>(grid: AeGrid, name: string): T[] {
+  const details: T[] = [];
+  grid.addEventListener(name, (event) => details.push((event as CustomEvent<T>).detail));
+  return details;
+}
+
+/** Open a column's menu from the keyboard and choose an item, as a user would. */
+async function choose(grid: AeGrid, columnId: string, label: string): Promise<void> {
+  grid.focusCell(-1, columnId);
+  press(grid, 'ArrowDown', { altKey: true });
+  await grid.whenIdle();
+  menuItem(grid, label).click();
+  await grid.whenIdle();
+}
+
+/** Type into a control and press Enter, which applies a filter at once. */
+async function typeAndEnter(grid: AeGrid, control: HTMLInputElement, value: string): Promise<void> {
+  control.focus();
+  control.value = value;
+  control.dispatchEvent(new Event('input', { bubbles: true }));
+  control.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true }),
+  );
+  await grid.whenIdle();
+}
+
+/** Dispatch a clipboard event the way the browser does for Ctrl/⌘+C and Ctrl/⌘+V. */
+function clipboardEvent(type: 'copy' | 'paste', target: Element, text?: string) {
+  const transfer = new DataTransfer();
+  if (text !== undefined) transfer.setData('text/plain', text);
+  const event = new ClipboardEvent(type, {
+    clipboardData: transfer,
+    bubbles: true,
+    composed: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+/** Ctrl+C on whatever has focus in the grid; the text the grid put on the clipboard, or null. */
+function copied(grid: AeGrid): string | null {
+  const event = clipboardEvent('copy', root(grid).activeElement as Element);
+  return event.defaultPrevented
+    ? (event.clipboardData as DataTransfer).getData('text/plain')
+    : null;
+}
+
+function pointer(
+  type: string,
+  target: EventTarget,
+  x: number,
+  y: number,
+  init: PointerEventInit = {},
+): void {
+  const options = {
+    bubbles: true,
+    composed: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+    button: 0,
+    buttons: type === 'pointerup' ? 0 : 1,
+    pointerType: 'mouse',
+    ...init,
+  };
+  target.dispatchEvent(new PointerEvent(type, options));
+  if (type === 'pointerdown') target.dispatchEvent(new MouseEvent('mousedown', options));
+}
+
+const center = (el: Element | null): [number, number] => {
+  const rect = (el as Element).getBoundingClientRect();
+  return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+};
+
+/** Reference: the cells a range covers, counted from the header order on screen. */
+function cellsIn(grid: AeGrid, range: AeGridResolvedRange): number {
+  const ids = headerIds(grid);
+  return (
+    (range.endRow - range.startRow + 1) *
+    (ids.indexOf(range.endColumn) - ids.indexOf(range.startColumn) + 1)
+  );
+}
+
+/** Reference: tab-separated text of view rows, read from the rendered cells of the given columns. */
+function renderedText(grid: AeGrid, startRow: number, endRow: number, ids: string[]): string {
+  const lines: string[] = [];
+  for (let r = startRow; r <= endRow; r++) {
+    const byId = new Map(
+      cells(row(grid, r) as Element).map((el) => [el.getAttribute('data-column-id'), el]),
+    );
+    lines.push(ids.map((id) => byId.get(id)?.textContent ?? '?').join('\t'));
+  }
+  return lines.join('\n');
+}
+
+const rawText = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+const field = (text: string) =>
+  /[",\r\n]|^ | $/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+
+/** Reference: CSV of the whole view for the given columns, from what `getRow` reports. */
+function referenceCsv(grid: AeGrid, ids: string[], labels: string[]): string {
+  const lines = [labels.map(field).join(',')];
+  for (let r = 0; r < grid.rowCount; r++) {
+    const record = grid.getRow(r)?.data as Record<string, unknown>;
+    lines.push(ids.map((id) => field(rawText(record[id]))).join(','));
+  }
+  return lines.map((line) => `${line}\r\n`).join('');
+}
+
+/** The rows of an uncompressed XLSX export, each as the texts and numbers of its cells. */
+async function sheetRows(blob: Blob): Promise<string[][]> {
+  const text = await blob.text();
+  const out: string[][] = [];
+  for (const match of text.matchAll(/<row r="\d+">(.*?)<\/row>/g)) {
+    out.push(
+      [...match[1].matchAll(/<c [^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>|<v>(.*?)<\/v>)<\/c>/g)].map(
+        (entry) => entry[1] ?? entry[2],
+      ),
+    );
+  }
+  return out;
+}
+
+/** Everything a stray key could change in the grid. */
+function snapshot(grid: AeGrid) {
+  return JSON.stringify({
+    ranges: grid.ranges,
+    selected: grid.selectedRowIds,
+    active: grid.activeCell,
+    view: grid.view,
+    rowCount: grid.rowCount,
+    scrollTop: viewport(grid).scrollTop,
+    scrollLeft: viewport(grid).scrollLeft,
+  });
+}
+
+/** Select rows 1..2 of Name..Amount from the keyboard; the active cell stays on (1, name). */
+function selectByKeyboard(grid: AeGrid): AeGridResolvedRange[] {
+  grid.focusCell(1, 'name');
+  press(grid, 'ArrowDown', { shiftKey: true });
+  press(grid, 'ArrowRight', { shiftKey: true });
+  return [{ startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'amount' }];
+}
+
+describe('ae-grid integration: ranges with column menus, filter panels and the column chooser', () => {
+  const openers: Array<{
+    name: string;
+    role: string;
+    open(grid: AeGrid): void;
+    /** [aria-rowindex, aria-colindex] of the cell focus returns to. */
+    back: [number, number];
+  }> = [
+    { name: 'column menu', role: 'menu', open: (g) => g.openColumnMenu('city'), back: [1, 6] },
+    { name: 'filter panel', role: 'dialog', open: (g) => g.openColumnFilter('city'), back: [1, 6] },
+    // The chooser belongs to no column: focus returns to the cell that was active, the anchor.
+    { name: 'column chooser', role: 'dialog', open: (g) => g.openColumnChooser(), back: [3, 2] },
+  ];
+
+  for (const opener of openers) {
+    it(`keeps the range while the ${opener.name} is open; Escape closes it first, then clears the range`, async () => {
+      const grid = await mount({
+        columns: peopleColumns,
+        data,
+        rowId: 'id',
+        selectionMode: 'multiple',
+      });
+      const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+      const range = selectByKeyboard(grid);
+      expect(grid.ranges).to.deep.equal(range);
+      const reported = changes.length;
+
+      opener.open(grid);
+      await grid.whenIdle();
+      const el = popup(grid) as HTMLElement;
+      expect(el.getAttribute('role')).to.equal(opener.role);
+      expect(el.contains(root(grid).activeElement)).to.equal(true);
+      // The range is still selected, drawn and exposed while the popup has focus.
+      expect(grid.ranges).to.deep.equal(range);
+      expect(shownRanges(grid).length).to.equal(1);
+      expect(cell(grid, 1, 2)?.getAttribute('aria-selected')).to.equal('true');
+      expect(cell(grid, 1, 4)?.getAttribute('aria-selected')).to.equal('false');
+
+      // Keys pressed in the popup are the popup's: no range, row selection or scrolling follows.
+      const keys: Array<[string, KeyboardEventInit]> = [
+        ['ArrowDown', {}],
+        ['ArrowDown', { shiftKey: true }],
+        ['ArrowRight', { shiftKey: true }],
+        ['End', {}],
+        ['Home', { shiftKey: true }],
+        ['PageDown', {}],
+        ['a', { ctrlKey: true }],
+        ['c', { ctrlKey: true }],
+      ];
+      for (const [key, init] of keys) press(grid, key, init);
+      expect(isOpen(grid), 'the popup stays open').to.equal(true);
+      expect(grid.ranges).to.deep.equal(range);
+      expect(grid.selectedCount).to.equal(0);
+      expect(viewport(grid).scrollTop).to.equal(0);
+      expect(changes.length).to.equal(reported);
+
+      // First Escape: the popup closes, focus is back on a cell, the range is untouched.
+      expect(press(grid, 'Escape')).to.equal(false);
+      expect(isOpen(grid)).to.equal(false);
+      expect(focused(grid)).to.deep.equal(opener.back);
+      expect(grid.ranges).to.deep.equal(range);
+      expect(changes.length).to.equal(reported);
+
+      // Second Escape: now it is the grid's, and it clears the range.
+      expect(press(grid, 'Escape')).to.equal(false);
+      expect(grid.ranges).to.deep.equal([]);
+      expect(changes[changes.length - 1]).to.deep.equal({
+        ranges: [],
+        cellCount: 0,
+        source: 'user',
+      });
+      await grid.whenIdle();
+      expect(shownRanges(grid).length).to.equal(0);
+      expect(cell(grid, 1, 2)?.hasAttribute('aria-selected')).to.equal(false);
+      // Third Escape: nothing is left to take it.
+      expect(press(grid, 'Escape')).to.equal(true);
+      expect(focused(grid)).to.deep.equal(opener.back);
+    });
+  }
+
+  it('copies the range from a header cell after a menu closed there, and leaves copy alone without a range', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    const copies = collect(grid, 'ae-grid-copy');
+    const pastes = collect(grid, 'ae-grid-paste');
+    selectByKeyboard(grid);
+    grid.focusCell(-1, 'city');
+    press(grid, 'ArrowDown', { altKey: true });
+    await grid.whenIdle();
+    // Inside the menu, copy and paste are not about cells.
+    expect(copied(grid)).to.equal(null);
+    expect(
+      clipboardEvent('paste', root(grid).activeElement as Element, 'x').defaultPrevented,
+    ).to.equal(false);
+    expect(copies.length + pastes.length).to.equal(0);
+
+    press(grid, 'Escape');
+    expect(focused(grid)).to.deep.equal([1, 6]);
+    // Focus is on the header now, and the range is still what is selected: Ctrl+C copies it.
+    expect(copied(grid)).to.equal(renderedText(grid, 1, 2, ['name', 'amount']));
+    expect(copies.length).to.equal(1);
+    expect(copies[0]).to.deep.include({ rowCount: 2, columnCount: 2, source: 'user' });
+
+    // Without a range a header has nothing to copy: the browser's own copy goes ahead.
+    press(grid, 'Escape');
+    expect(grid.ranges).to.deep.equal([]);
+    expect(copied(grid)).to.equal(null);
+    expect(copies.length).to.equal(1);
+  });
+
+  it('closes a popup on a press in the body, which then selects as usual', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    const range = selectByKeyboard(grid);
+    grid.openColumnMenu('city');
+    await grid.whenIdle();
+    expect(isOpen(grid)).to.equal(true);
+    expect(grid.ranges).to.deep.equal(range);
+
+    // A plain press: the menu closes, the range is cleared, the pressed cell is active.
+    pointer('pointerdown', cell(grid, 4, 3) as Element, ...center(cell(grid, 4, 3)));
+    pointer('pointerup', window, ...center(cell(grid, 4, 3)));
+    expect(isOpen(grid)).to.equal(false);
+    expect(grid.ranges).to.deep.equal([]);
+    expect(grid.activeCell).to.deep.include({ rowIndex: 4, columnId: 'amount' });
+    expect(focused(grid)).to.deep.equal([6, 3]);
+
+    // A drag that starts while a filter panel is open closes it and selects the dragged cells.
+    grid.openColumnFilter('name');
+    await grid.whenIdle();
+    expect(isOpen(grid)).to.equal(true);
+    pointer('pointerdown', cell(grid, 1, 2) as Element, ...center(cell(grid, 1, 2)));
+    pointer('pointermove', window, ...center(cell(grid, 3, 4)));
+    pointer('pointerup', window, ...center(cell(grid, 3, 4)));
+    await grid.whenIdle();
+    expect(isOpen(grid)).to.equal(false);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 3, startColumn: 'name', endColumn: 'joined' },
+    ]);
+    // Shift+press on a header does not extend the range: it adds a sort key, as headers do.
+    header(grid, 'city').dispatchEvent(
+      new MouseEvent('click', { bubbles: true, composed: true, shiftKey: true }),
+    );
+    await grid.whenIdle();
+    expect(grid.sort).to.deep.equal([{ column: 'city', direction: 'asc' }]);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 3, startColumn: 'name', endColumn: 'joined' },
+    ]);
+  });
+});
+
+describe('ae-grid integration: typing in filter inputs while cells are selected', () => {
+  const keys: Array<[string, KeyboardEventInit]> = [
+    ['a', {}],
+    ['A', { shiftKey: true }],
+    [' ', {}],
+    ['ArrowLeft', {}],
+    ['ArrowRight', {}],
+    ['ArrowUp', {}],
+    ['ArrowDown', {}],
+    ['ArrowLeft', { shiftKey: true }],
+    ['ArrowDown', { shiftKey: true }],
+    ['ArrowRight', { ctrlKey: true, shiftKey: true }],
+    ['Home', {}],
+    ['End', {}],
+    ['Home', { shiftKey: true }],
+    ['Home', { ctrlKey: true }],
+    ['End', { ctrlKey: true }],
+    ['PageDown', {}],
+    ['PageUp', {}],
+    ['a', { ctrlKey: true }],
+    ['a', { metaKey: true }],
+    ['c', { ctrlKey: true }],
+    ['v', { ctrlKey: true }],
+    ['x', { ctrlKey: true }],
+    ['Delete', {}],
+    ['Backspace', {}],
+    ['F2', {}],
+    ['F10', { shiftKey: true }],
+  ];
+
+  const places: Array<{ name: string; input(grid: AeGrid): Promise<HTMLInputElement> }> = [
+    {
+      name: 'a filter row input',
+      async input(grid) {
+        // F2 on a header moves into its filter.
+        grid.focusCell(-1, 'name');
+        expect(press(grid, 'F2')).to.equal(false);
+        return filterInput(grid, 'name');
+      },
+    },
+    {
+      name: 'the text field of a filter panel',
+      async input(grid) {
+        grid.openColumnFilter('name');
+        await grid.whenIdle();
+        const input = (popup(grid) as HTMLElement).querySelector(
+          'input[type="text"]',
+        ) as HTMLInputElement;
+        input.focus();
+        return input;
+      },
+    },
+    {
+      name: 'the search field of the column chooser',
+      async input(grid) {
+        grid.openColumnChooser();
+        await grid.whenIdle();
+        return (popup(grid) as HTMLElement).querySelector(
+          'input[type="search"]',
+        ) as HTMLInputElement;
+      },
+    },
+  ];
+
+  for (const place of places) {
+    it(`leaves every key, copy and paste in ${place.name} to the input`, async () => {
+      const grid = await mount({
+        columns: peopleColumns,
+        data,
+        rowId: 'id',
+        selectionMode: 'multiple',
+        filterRow: true,
+        selectedRowIds: ['p3'],
+      });
+      await grid.whenIdle();
+      const range = selectByKeyboard(grid);
+      const rangeChanges = collect(grid, 'ae-grid-range-change');
+      const copies = collect(grid, 'ae-grid-copy');
+      const pastes = collect(grid, 'ae-grid-paste');
+      const selects = collect(grid, 'ae-grid-select');
+      const moves = collect(grid, 'ae-grid-column-move');
+
+      const input = await place.input(grid);
+      expect(root(grid).activeElement === input, 'the input has focus').to.equal(true);
+      input.value = 'ad';
+      input.setSelectionRange(1, 1);
+      const before = snapshot(grid);
+
+      for (const [key, init] of keys) {
+        const label = `${Object.keys(init).join('+')} ${JSON.stringify(key)}`;
+        // Not cancelled: the browser's own action (typing, moving the caret, selecting all the
+        // text, copying it) goes ahead.
+        expect(press(grid, key, init), label).to.equal(true);
+        expect(root(grid).activeElement === input, `${label} keeps focus`).to.equal(true);
+      }
+      expect(input.value).to.equal('ad');
+      expect(snapshot(grid)).to.equal(before);
+      expect(grid.ranges).to.deep.equal(range);
+      expect(grid.selectedRowIds).to.deep.equal(['p3']);
+
+      // The clipboard events that follow Ctrl+C and Ctrl+V in a text field are the field's.
+      expect(clipboardEvent('copy', input).defaultPrevented).to.equal(false);
+      expect(clipboardEvent('paste', input, 'x\ty\nz\tw').defaultPrevented).to.equal(false);
+      expect(input.value).to.equal('ad');
+      expect(
+        rangeChanges.length + copies.length + pastes.length + selects.length + moves.length,
+        'no grid event',
+      ).to.equal(0);
+      expect(snapshot(grid)).to.equal(before);
+    });
+  }
+
+  it('applies what is typed in the filter row while a range exists, and Escape returns to the header first', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filterRow: true });
+    await grid.whenIdle();
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    grid.ranges = [{ startRow: 0, endRow: 250, startColumn: 'name', endColumn: 'amount' }];
+    await grid.whenIdle();
+    expect(changes.length).to.equal(1);
+
+    grid.focusCell(-1, 'city');
+    press(grid, 'F2');
+    const input = filterInput(grid, 'city');
+    await typeAndEnter(grid, input, 'oslo');
+    const expected = data.filter((entry) => entry.city === 'Oslo').map((entry) => entry.id);
+    expect(grid.getRowIds()).to.deep.equal(expected);
+    expect(root(grid).activeElement === input, 'typing can go on').to.equal(true);
+    // The range is a rectangle of positions: it was cut to the rows that are left, and said so.
+    expect(expected.length).to.be.lessThan(251);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: expected.length - 1, startColumn: 'name', endColumn: 'amount' },
+    ]);
+    expect(changes[changes.length - 1]).to.deep.equal({
+      ranges: grid.ranges,
+      cellCount: expected.length * 2,
+      source: 'api',
+    });
+
+    // Escape in the input goes back to the header and keeps the range; the next one clears it.
+    expect(press(grid, 'Escape')).to.equal(false);
+    expect(focused(grid)).to.deep.equal([1, 6]);
+    expect(grid.ranges.length).to.equal(1);
+    expect(press(grid, 'Escape')).to.equal(false);
+    expect(grid.ranges).to.deep.equal([]);
+    expect(grid.filters).to.deep.equal({ city: { kind: 'text', op: 'contains', value: 'oslo' } });
+  });
+});
+
+describe('ae-grid integration: header keys with a range selected', () => {
+  it('moves a column with Ctrl+Shift+Arrow on a header and extends the range only from body cells', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    const moves = collect<{ columnId: string }>(grid, 'ae-grid-column-move');
+    const range = selectByKeyboard(grid);
+    expect(changes.length).to.equal(2);
+
+    // On a header, Shift+Arrow is nobody's: no range from the header row, no move.
+    grid.focusCell(-1, 'amount');
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp']) {
+      expect(press(grid, key, { shiftKey: true }), `Shift+${key}`).to.equal(true);
+    }
+    expect(grid.ranges).to.deep.equal(range);
+    expect(moves.length).to.equal(0);
+    expect(focused(grid)).to.deep.equal([1, 3]);
+    expect(changes.length).to.equal(2);
+
+    // Ctrl+Shift+ArrowRight on the header moves the column; it is not a range extension.
+    expect(press(grid, 'ArrowRight', { ctrlKey: true, shiftKey: true })).to.equal(false);
+    await grid.whenIdle();
+    expect(headerIds(grid)).to.deep.equal(['id', 'name', 'joined', 'amount', 'active', 'city']);
+    expect(moves.map((move) => move.columnId)).to.deep.equal(['amount']);
+    expect(focused(grid)).to.deep.equal([1, 4]);
+    expect(live()).to.equal('Amount moved to position 4 of 6');
+    // The range still runs from Name to Amount, so Joined, now between them, is inside it.
+    expect(grid.ranges).to.deep.equal(range);
+    expect(changes.length).to.equal(3);
+    expect(changes[2]).to.deep.equal({ ranges: range, cellCount: 6, source: 'api' });
+    expect(cell(grid, 2, 3)?.getAttribute('data-column-id')).to.equal('joined');
+    expect(cell(grid, 2, 3)?.getAttribute('aria-selected')).to.equal('true');
+    expect(cell(grid, 2, 5)?.getAttribute('aria-selected')).to.equal('false');
+
+    // From a body cell the same chord extends the range to the last column instead.
+    grid.focusCell(1, 'name');
+    expect(press(grid, 'ArrowRight', { ctrlKey: true, shiftKey: true })).to.equal(false);
+    await grid.whenIdle();
+    expect(moves.length).to.equal(1);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 1, endRow: 2, startColumn: 'name', endColumn: 'city' },
+    ]);
+
+    // Arrow keys without Shift leave the header for the body and clear the range.
+    grid.focusCell(-1, 'city');
+    expect(grid.ranges.length).to.equal(1);
+    expect(press(grid, 'ArrowDown')).to.equal(false);
+    expect(focused(grid)).to.deep.equal([2, 6]);
+    expect(grid.ranges).to.deep.equal([]);
+  });
+
+  it('selects all cells with Ctrl+A from a header, but not while the header menu is open', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    grid.focusCell(-1, 'name');
+    press(grid, 'ArrowDown', { altKey: true });
+    await grid.whenIdle();
+    expect(press(grid, 'a', { ctrlKey: true })).to.equal(true);
+    expect(grid.ranges).to.deep.equal([]);
+    press(grid, 'Escape');
+    expect(press(grid, 'a', { ctrlKey: true })).to.equal(false);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: data.length - 1, startColumn: 'id', endColumn: 'city' },
+    ]);
+  });
+});
+
+describe('ae-grid integration: copy and export follow the columns and rows on screen', () => {
+  it('copies and exports in the column order, visibility and pinning set through the menu and the API', async () => {
+    const grid = await mount({ columns: peopleColumns, data: people(40), rowId: 'id' });
+    await choose(grid, 'city', 'Pin left');
+    await choose(grid, 'joined', 'Hide column');
+    grid.moveColumn('amount', 0);
+    grid.setColumnPin('id', 'right');
+    grid.setColumnVisible('active', false);
+    await grid.whenIdle();
+    const ids = ['city', 'amount', 'name', 'id'];
+    const labels = ['City', 'Amount', 'Name', 'ID'];
+    expect(headerIds(grid)).to.deep.equal(ids);
+    expect(headerLabels(grid)).to.deep.equal(labels);
+
+    // CSV: the displayed columns, pinned ones where they are shown, hidden ones left out.
+    const csv = await (await grid.exportCsv()).text();
+    expect(csv).to.equal(referenceCsv(grid, ids, labels));
+
+    // XLSX: the same cells.
+    const sheet = await sheetRows(await grid.exportXlsx({ compress: false }));
+    expect(sheet.length).to.equal(41);
+    expect(sheet[0]).to.deep.equal(labels);
+    const first = grid.getRow(0)?.data as unknown as Person;
+    expect(sheet[1][0]).to.equal(first.city);
+    expect(sheet[1][3]).to.equal(first.id);
+    expect(sheet.every((line) => line.length <= 4)).to.equal(true);
+
+    // Copy: a range from the first to the last displayed column crosses both pinned regions.
+    grid.ranges = [{ startRow: 2, endRow: 5, startColumn: 'city', endColumn: 'id' }];
+    grid.focusCell(2, 'name');
+    await grid.whenIdle();
+    expect(copied(grid)).to.equal(renderedText(grid, 2, 5, ids));
+    // With headers, the header line is in display order too.
+    const withHeaders = (await grid.copy({ headers: true })) as AeGridCopyResult;
+    expect(withHeaders.text.split('\n')[0]).to.equal(labels.join('\t'));
+    expect(withHeaders.text.split('\n').slice(1).join('\n')).to.equal(
+      renderedText(grid, 2, 5, ids),
+    );
+
+    // Showing a column again and resetting the columns is followed at once.
+    grid.resetColumns();
+    await grid.whenIdle();
+    const all = peopleColumns.map((column) => column.id);
+    expect(headerIds(grid)).to.deep.equal(all);
+    const reset = await (await grid.exportCsv()).text();
+    expect(reset).to.equal(
+      referenceCsv(
+        grid,
+        all,
+        peopleColumns.map((column) => column.header),
+      ),
+    );
+  });
+
+  it('copies and exports the rows left by filters set in the filter panel and the filter row', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filterRow: true });
+    await grid.whenIdle();
+    // Filter row: a number comparison typed into the Amount filter.
+    grid.focusCell(-1, 'amount');
+    press(grid, 'F2');
+    await typeAndEnter(grid, filterInput(grid, 'amount'), '>= 20');
+    // Filter panel: a text condition on Name, opened from the column menu.
+    await choose(grid, 'name', 'Filter…');
+    const text = (popup(grid) as HTMLElement).querySelector(
+      'input[type="text"]',
+    ) as HTMLInputElement;
+    await typeAndEnter(grid, text, 'a');
+    press(grid, 'Escape');
+    await grid.whenIdle();
+    // And a sort from the menu, so the order is not the data's.
+    await choose(grid, 'amount', 'Sort descending');
+
+    const expected = data
+      .filter(
+        (entry) =>
+          entry.amount !== null && entry.amount >= 20 && !!entry.name?.toLowerCase().includes('a'),
+      )
+      .sort((a, b) => (b.amount as number) - (a.amount as number))
+      .map((entry) => entry.id);
+    expect(expected.length).to.be.greaterThan(10);
+    expect(grid.getRowIds()).to.deep.equal(expected);
+
+    const csv = await (await grid.exportCsv({ columns: ['id'], headers: false })).text();
+    expect(csv).to.equal(expected.map((id) => `${id}\r\n`).join(''));
+    const sheet = await sheetRows(
+      await grid.exportXlsx({ columns: ['id'], headers: false, compress: false }),
+    );
+    expect(sheet.map((line) => line[0])).to.deep.equal(expected);
+
+    // Select everything and copy: the same rows, in the same order.
+    grid.focusCell(0, 'id');
+    press(grid, 'a', { ctrlKey: true });
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: expected.length - 1, startColumn: 'id', endColumn: 'city' },
+    ]);
+    const lines = (copied(grid) as string).split('\n');
+    expect(lines.map((line) => line.split('\t')[0])).to.deep.equal(expected);
+
+    // Clearing the filter from the menu brings every row back into the next export.
+    await choose(grid, 'name', 'Clear filter');
+    const wider = data.filter((entry) => entry.amount !== null && entry.amount >= 20).length;
+    expect(grid.rowCount).to.equal(wider);
+    const again = await (await grid.exportCsv({ columns: ['id'], headers: false })).text();
+    expect(again.split('\r\n').length - 1).to.equal(wider);
+  });
+});
+
+describe('ae-grid integration: ranges when columns or rows change under them', () => {
+  /** The range rectangle on screen against the cells at its corners. */
+  function expectOverlay(
+    grid: AeGrid,
+    topLeft: HTMLElement | null,
+    bottomRight: HTMLElement | null,
+  ) {
+    const shown = shownRanges(grid);
+    expect(shown.length).to.equal(1);
+    const rect = shown[0].getBoundingClientRect();
+    const a = (topLeft as HTMLElement).getBoundingClientRect();
+    const b = (bottomRight as HTMLElement).getBoundingClientRect();
+    expect(rect.left).to.be.closeTo(a.left, 1.5);
+    expect(rect.top).to.be.closeTo(a.top, 1.5);
+    expect(rect.right).to.be.closeTo(b.right, 1.5);
+    expect(rect.bottom).to.be.closeTo(b.bottom, 1.5);
+  }
+
+  it('re-resolves a range when a column is moved, hidden or pinned, and reports each change', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    grid.ranges = [{ startRow: 2, endRow: 5, startColumn: 'name', endColumn: 'joined' }];
+    await grid.whenIdle();
+    expect(changes.length).to.equal(1);
+    expect(changes[0].cellCount).to.equal(12);
+    expectOverlay(grid, cell(grid, 2, 2), cell(grid, 5, 4));
+
+    const check = async (expected: AeGridResolvedRange[], count: number) => {
+      await grid.whenIdle();
+      expect(grid.ranges).to.deep.equal(expected);
+      const cellCount = expected.reduce((sum, range) => sum + cellsIn(grid, range), 0);
+      expect(changes.length, 'one event per change').to.equal(count);
+      expect(changes[count - 1]).to.deep.equal({ ranges: expected, cellCount, source: 'api' });
+      // aria-selected on the rendered cells is exactly the range.
+      const order = headerIds(grid);
+      for (const el of root(grid).querySelectorAll('[part="body"] [role="gridcell"]')) {
+        const r = Number(el.parentElement?.getAttribute('aria-rowindex')) - 2;
+        const c = order.indexOf(el.getAttribute('data-column-id') as string);
+        const inside = expected.some(
+          (range) =>
+            r >= range.startRow &&
+            r <= range.endRow &&
+            c >= order.indexOf(range.startColumn) &&
+            c <= order.indexOf(range.endColumn),
+        );
+        const want = expected.length === 0 ? null : inside ? 'true' : 'false';
+        if (el.getAttribute('aria-selected') !== want) {
+          expect(`${r},${order[c]}: ${el.getAttribute('aria-selected')}`).to.equal(String(want));
+        }
+      }
+    };
+
+    // A column moved in between the corners is inside the range from then on.
+    grid.moveColumn('city', 2);
+    await grid.whenIdle();
+    expect(headerIds(grid)).to.deep.equal(['id', 'name', 'city', 'amount', 'joined', 'active']);
+    await check([{ startRow: 2, endRow: 5, startColumn: 'name', endColumn: 'joined' }], 2);
+    expect(changes[1].cellCount).to.equal(16);
+    expectOverlay(grid, cell(grid, 2, 2), cell(grid, 5, 5));
+
+    // A column hidden between the corners leaves it (through the menu this time).
+    await choose(grid, 'amount', 'Hide column');
+    await check([{ startRow: 2, endRow: 5, startColumn: 'name', endColumn: 'joined' }], 3);
+    expect(changes[2].cellCount).to.equal(12);
+
+    // Pinning a corner column moves that corner: the range runs between where its corners are.
+    await choose(grid, 'joined', 'Pin left');
+    expect(headerIds(grid)).to.deep.equal(['joined', 'id', 'name', 'city', 'active']);
+    await check([{ startRow: 2, endRow: 5, startColumn: 'joined', endColumn: 'name' }], 4);
+    expectOverlay(grid, cell(grid, 2, 1), cell(grid, 5, 3));
+    // Copy reads the columns the range covers now.
+    grid.focusCell(2, 'name');
+    expect(copied(grid)).to.equal(renderedText(grid, 2, 5, ['joined', 'id', 'name']));
+
+    // Hiding a corner column drops the range, with the event.
+    grid.setColumnVisible('name', false);
+    await check([], 5);
+    expect(shownRanges(grid).length).to.equal(0);
+    // Showing it again does not bring the range back.
+    grid.setColumnVisible('name', true);
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([]);
+    expect(changes.length).to.equal(5);
+  });
+
+  it('keeps a range in place when the rows are sorted or filtered, and cuts or drops it when they run out', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    const range = [{ startRow: 30, endRow: 33, startColumn: 'id', endColumn: 'name' }];
+    grid.ranges = range;
+    grid.focusCell(30, 'id');
+    await grid.whenIdle();
+    const before = copied(grid);
+    expect(before).to.equal(renderedText(grid, 30, 33, ['id', 'name']));
+
+    // Sorting from the menu: the same positions, other rows; nothing to report.
+    await choose(grid, 'amount', 'Sort descending');
+    expect(grid.ranges).to.deep.equal(range);
+    expect(changes.length).to.equal(1);
+    grid.focusCell(30, 'id');
+    await grid.whenIdle();
+    const sorted = copied(grid);
+    expect(sorted).to.equal(renderedText(grid, 30, 33, ['id', 'name']));
+    expect(sorted).to.not.equal(before);
+    expect((sorted as string).split('\n')[0].split('\t')[0]).to.equal(grid.getRow(30)?.rowId);
+
+    // A filter that leaves 32 rows cuts the range to rows 30 and 31.
+    const cities = data.filter((entry) => entry.city === 'Lima').slice(0, 32);
+    grid.openColumnFilter('id');
+    await grid.whenIdle();
+    grid.closePopups();
+    grid.filters = { id: { kind: 'set', values: cities.map((entry) => entry.id) } };
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(32);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 30, endRow: 31, startColumn: 'id', endColumn: 'name' },
+    ]);
+    expect(changes.length).to.equal(2);
+    expect(changes[1]).to.deep.include({ cellCount: 4, source: 'api' });
+
+    // A filter that leaves fewer rows than the range starts at drops it.
+    grid.filters = { id: { kind: 'set', values: cities.slice(0, 5).map((entry) => entry.id) } };
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(5);
+    expect(grid.ranges).to.deep.equal([]);
+    expect(changes.length).to.equal(3);
+    expect(changes[2]).to.deep.equal({ ranges: [], cellCount: 0, source: 'api' });
+    expect(shownRanges(grid).length).to.equal(0);
+    expect(root(grid).querySelectorAll('[role="gridcell"][aria-selected]').length).to.equal(0);
+  });
+});
+
+describe('ae-grid integration: one view for every slice', () => {
+  it('round-trips column order, hidden, pinned, widths, sort, filters and ranges through JSON into a fresh grid', async () => {
+    const grid = await mount({ columns: peopleColumns, data, rowId: 'id', filterRow: true });
+    await grid.whenIdle();
+    // Every part is set the way a user would, each through a different slice.
+    await choose(grid, 'city', 'Pin left');
+    await choose(grid, 'active', 'Hide column');
+    grid.focusCell(-1, 'joined');
+    press(grid, 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    press(grid, 'ArrowRight', { altKey: true });
+    grid.setColumnWidth('name', 201);
+    await choose(grid, 'amount', 'Sort descending');
+    grid.focusCell(-1, 'name');
+    press(grid, 'F2');
+    await typeAndEnter(grid, filterInput(grid, 'name'), 'a');
+    press(grid, 'Escape');
+    grid.focusCell(3, 'name');
+    press(grid, 'ArrowDown', { shiftKey: true });
+    press(grid, 'ArrowRight', { shiftKey: true });
+    await grid.whenIdle();
+
+    const saved = JSON.parse(JSON.stringify(grid.getView({ ranges: true }))) as AeGridView;
+    expect(saved).to.deep.equal({
+      sort: [{ column: 'amount', direction: 'desc' }],
+      filters: { name: { kind: 'text', op: 'contains', value: 'a' } },
+      quickFilter: '',
+      columnOrder: ['id', 'name', 'joined', 'amount', 'active', 'city'],
+      columnWidths: { id: 90, name: 201, amount: 110, joined: 146, active: 90, city: 110 },
+      pinned: { left: ['city'], right: [] },
+      hidden: ['active'],
+      ranges: [{ startRow: 3, endRow: 4, startColumn: 'name', endColumn: 'joined' }],
+    });
+    // `grid.view` itself is the same without the ranges: like the row selection, cell ranges
+    // are a selection, not view state, and are added on request.
+    const plain = JSON.parse(JSON.stringify(grid.view)) as AeGridView;
+    const { ranges: savedRanges, ...withoutRanges } = saved;
+    expect(savedRanges?.length).to.equal(1);
+    expect(plain).to.deep.equal(withoutRanges);
+
+    // A fresh grid given the view first, then columns and data, shows the same thing.
+    const fresh = await mount({ view: saved, columns: peopleColumns, data, rowId: 'id' });
+    await fresh.whenIdle();
+    expect(JSON.parse(JSON.stringify(fresh.getView({ ranges: true })))).to.deep.equal(saved);
+    expect(headerIds(fresh)).to.deep.equal(headerIds(grid));
+    expect(headerIds(fresh)).to.deep.equal(['city', 'id', 'name', 'joined', 'amount']);
+    expect(fresh.getRowIds()).to.deep.equal(grid.getRowIds());
+    expect(header(fresh, 'joined').getBoundingClientRect().width).to.be.closeTo(146, 0.5);
+    expect(header(fresh, 'amount').getAttribute('aria-sort')).to.equal('descending');
+    expect(header(fresh, 'name').hasAttribute('data-filtered')).to.equal(true);
+    expect(shownRanges(fresh).length).to.equal(1);
+    expect(fresh.getCellElement(3, 'joined')?.getAttribute('aria-selected')).to.equal('true');
+    expect(fresh.getCellElement(3, 'amount')?.getAttribute('aria-selected')).to.equal('false');
+    // Both grids copy and export the same cells.
+    grid.focusCell(3, 'name');
+    const original = copied(grid);
+    fresh.focusCell(3, 'name');
+    expect(copied(fresh)).to.equal(original);
+    expect(original).to.equal(renderedText(fresh, 3, 4, ['name', 'joined']));
+    expect(await (await fresh.exportCsv()).text()).to.equal(await (await grid.exportCsv()).text());
+
+    // The same view in the other order: columns and data first.
+    const late = await mount({ columns: peopleColumns, data, rowId: 'id' });
+    late.view = saved;
+    await late.whenIdle();
+    expect(JSON.parse(JSON.stringify(late.getView({ ranges: true })))).to.deep.equal(saved);
+    expect(late.getRowIds()).to.deep.equal(grid.getRowIds());
+
+    // A hostile view does not break either part.
+    late.view = {
+      columnOrder: ['nope', 'id', 'id'],
+      hidden: ['name', 'ghost', 7],
+      pinned: { left: ['city', 7], right: 'x' },
+      ranges: [{ startRow: -5, endRow: 1e9, startColumn: 'name', endColumn: 'ghost' }, null, 7],
+      filters: { name: { kind: 'text', op: 'explode', value: 'a' } },
+    } as unknown as AeGridView;
+    await late.whenIdle();
+    expect(headerIds(late)).to.deep.equal(['city', 'id', 'amount', 'joined', 'active']);
+    expect(late.ranges).to.deep.equal([]);
+    expect(late.rowCount).to.equal(data.length);
+
+    // A view may hide every column. Nothing can be selected, copied or opened then, nothing
+    // throws, and resetting the columns brings the grid back.
+    late.view = { hidden: peopleColumns.map((column) => column.id) };
+    late.ranges = [{ startRow: 0, endRow: 3, startColumn: 'id', endColumn: 'city' }];
+    await late.whenIdle();
+    expect(headerIds(late)).to.deep.equal([]);
+    expect(late.ranges).to.deep.equal([]);
+    late.openColumnChooser();
+    late.openColumnMenu('id');
+    expect(isOpen(late)).to.equal(false);
+    expect((await late.copy()).cellCount).to.equal(0);
+    expect(await (await late.exportCsv()).text()).to.equal('');
+    late.resetColumns();
+    await late.whenIdle();
+    expect(headerIds(late)).to.deep.equal(peopleColumns.map((column) => column.id));
+  });
+});
+
+describe('ae-grid integration: accessibility with several slices active', () => {
+  it('passes the accessibility audit with a range selected, the filter row on, and a popup open', async () => {
+    const grid = await mount({
+      columns: peopleColumns,
+      data,
+      rowId: 'id',
+      filterRow: true,
+      selectionMode: 'multiple',
+      checkboxSelection: true,
+      view: { pinned: { left: ['id'], right: ['city'] } },
+    });
+    await grid.whenIdle();
+    selectByKeyboard(grid);
+    await grid.whenIdle();
+    expect(grid.getAttribute('aria-multiselectable')).to.equal('true');
+    expect(shownRanges(grid).length).to.equal(1);
+    // The filter row takes space from the body; the range is still drawn over its cells.
+    const overlay = shownRanges(grid)[0].getBoundingClientRect();
+    const anchor = (cell(grid, 1, 3) as HTMLElement).getBoundingClientRect();
+    expect(overlay.top).to.be.closeTo(anchor.top, 1.5);
+    expect(overlay.left).to.be.closeTo(anchor.left, 1.5);
+    await expect(grid).to.be.accessible();
+
+    // With a filter applied from the filter row and its description on the header.
+    grid.focusCell(-1, 'name');
+    press(grid, 'F2');
+    await typeAndEnter(grid, filterInput(grid, 'name'), 'a');
+    await expect(grid).to.be.accessible();
+    press(grid, 'Escape');
+
+    for (const open of [
+      () => grid.openColumnMenu('amount'),
+      () => grid.openColumnFilter('amount'),
+      () => grid.openColumnChooser(),
+    ]) {
+      open();
+      await grid.whenIdle();
+      expect(isOpen(grid)).to.equal(true);
+      expect(grid.ranges.length).to.equal(1);
+      await expect(grid).to.be.accessible();
+      grid.closePopups();
+    }
+    // Every rendered data cell says whether it is selected; headers and the checkbox column do not.
+    const body = [...root(grid).querySelectorAll('[part="body"] [role="gridcell"]')];
+    const marked = body.filter((el) => el.hasAttribute('aria-selected'));
+    expect(marked.length).to.equal(
+      body.filter((el) => el.getAttribute('data-column-id') !== 'ae-grid:select').length,
+    );
+    expect(marked.filter((el) => el.getAttribute('aria-selected') === 'true').length).to.equal(4);
+    expect(root(grid).querySelectorAll('[role="columnheader"][aria-selected]').length).to.equal(0);
+  });
+});
+
+describe('ae-grid integration: one million rows', () => {
+  const ROWS = 1_000_000;
+  const big = columnar(ROWS, 8);
+  const c1 = big.data.columns.c1 as Float64Array;
+
+  it('selects, filters, sorts, rearranges columns, copies and exports with a bounded DOM', async function () {
+    this.timeout(150000);
+    const grid = await mount({ ...big, filterRow: true });
+    await grid.whenIdle();
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    const bounded = () => {
+      expect(rows(grid).length).to.be.lessThan(60);
+      expect(root(grid).querySelectorAll('[role="gridcell"]').length).to.be.lessThan(600);
+      expect(rangeEls(grid).length).to.be.lessThan(3);
+    };
+
+    // A range over every row of three columns, from the keyboard.
+    grid.focusCell(0, 'c1');
+    press(grid, 'ArrowRight', { shiftKey: true });
+    press(grid, 'ArrowRight', { shiftKey: true });
+    press(grid, 'ArrowDown', { ctrlKey: true, shiftKey: true });
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: ROWS - 1, startColumn: 'c1', endColumn: 'c3' },
+    ]);
+    expect(changes[changes.length - 1].cellCount).to.equal(3 * ROWS);
+    bounded();
+
+    // Column changes through the menu and the API while that range exists.
+    await choose(grid, 'c5', 'Pin left');
+    grid.moveColumn('c7', 2);
+    await choose(grid, 'c4', 'Hide column');
+    await grid.whenIdle();
+    expect(headerIds(grid)).to.deep.equal(['c5', 'c0', 'c1', 'c7', 'c2', 'c3', 'c6']);
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: ROWS - 1, startColumn: 'c1', endColumn: 'c3' },
+    ]);
+    expect(changes[changes.length - 1].cellCount).to.equal(4 * ROWS);
+    expect(shownRanges(grid).length).to.equal(1);
+    bounded();
+
+    // A filter typed into the filter row (runs in the Worker), then a sort from the menu.
+    grid.focusCell(-1, 'c1');
+    press(grid, 'F2');
+    await typeAndEnter(grid, filterInput(grid, 'c1'), '>= 50000');
+    let passing = 0;
+    let firstPassing = -1;
+    let lastPassing = -1;
+    for (let i = 0; i < ROWS; i++) {
+      if (c1[i] >= 50000) {
+        passing++;
+        if (firstPassing < 0) firstPassing = i;
+        lastPassing = i;
+      }
+    }
+    expect(grid.rowCount).to.equal(passing);
+    expect(grid.totalRowCount).to.equal(ROWS);
+    // The range was cut to the rows that are left.
+    expect(grid.ranges).to.deep.equal([
+      { startRow: 0, endRow: passing - 1, startColumn: 'c1', endColumn: 'c3' },
+    ]);
+    expect(changes[changes.length - 1]).to.deep.include({ cellCount: 4 * passing, source: 'api' });
+    press(grid, 'Escape');
+    await choose(grid, 'c0', 'Sort descending');
+    expect(grid.getRow(0)?.rowId).to.equal(lastPassing);
+    expect(grid.getRow(passing - 1)?.rowId).to.equal(firstPassing);
+    bounded();
+
+    // Copy a thousand rows from the far end of the view.
+    const top = passing - 1000;
+    grid.ranges = [{ startRow: top, endRow: passing - 1, startColumn: 'c5', endColumn: 'c1' }];
+    const result = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    expect(result).to.deep.include({ rowCount: 1000, columnCount: 3, cellCount: 3000 });
+    const lines = result.text.split('\n');
+    expect(lines.length).to.equal(1000);
+    const c5 = big.data.columns.c5 as Float64Array;
+    const want: string[] = [];
+    for (let i = ROWS - 1, seen = 0; i >= 0; i--) {
+      if (c1[i] < 50000) continue;
+      if (seen++ >= top) want.push(`${c5[i]}\t${i}\t${c1[i]}`);
+    }
+    expect(lines.join('\n')).to.equal(want.join('\n'));
+
+    // Export that range, and one column of the whole filtered view.
+    const part = await (await grid.exportCsv({ scope: 'range', headers: false })).text();
+    expect(part).to.equal(want.map((line) => `${line.replace(/\t/g, ',')}\r\n`).join(''));
+    const sheet = await grid.exportXlsx({ scope: 'range' });
+    expect(sheet.size).to.be.greaterThan(1000);
+    const whole = await (await grid.exportCsv({ columns: ['c0'], headers: false })).text();
+    expect(whole.length).to.be.greaterThan(passing * 2);
+    expect(whole.startsWith(`${lastPassing}\r\n`)).to.equal(true);
+    expect(whole.endsWith(`${firstPassing}\r\n`)).to.equal(true);
+    let newlines = 0;
+    for (let i = whole.indexOf('\n'); i >= 0; i = whole.indexOf('\n', i + 1)) newlines++;
+    expect(newlines).to.equal(passing);
+
+    // The grid still scrolls and paints only a window, with the range drawn where it is.
+    grid.scrollToRow(passing - 1);
+    await grid.whenIdle();
+    expect(shownRanges(grid).length).to.equal(1);
+    expect(grid.getCellElement(passing - 1, 'c1')?.getAttribute('aria-selected')).to.equal('true');
+    bounded();
+    await wait(0);
+    expect(isOpen(grid)).to.equal(false);
+  });
+});

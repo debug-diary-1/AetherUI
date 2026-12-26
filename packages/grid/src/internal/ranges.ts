@@ -179,7 +179,8 @@ export function rangesLayer(): GridLayer & RangesApi {
   let version = 0;
   let resolved: Bounds[] = [];
   let resolvedKey = '';
-  let emitted = '[]';
+  /** What was last reported: the ranges as JSON and their cell count. */
+  let emitted = '[]|0';
   let testOn = false;
   const overlays: Array<{ el: HTMLElement; style: string; cls: string }> = [];
   let copyAbort: AbortController | null = null;
@@ -288,10 +289,13 @@ export function rangesLayer(): GridLayer & RangesApi {
       testOn = on;
       host.setCellSelected(on ? isSelected : null);
     }
-    const json = JSON.stringify(ranges);
+    // The cell count is part of what is reported: moving, hiding or pinning a column between the
+    // corners of a range leaves its corners alone and still changes which cells are in it.
+    const cells = cellCount();
+    const json = `${JSON.stringify(ranges)}|${cells}`;
     if (json === emitted) return false;
     emitted = json;
-    const detail: AeGridRangeChangeEventDetail = { ranges, cellCount: cellCount(), source };
+    const detail: AeGridRangeChangeEventDetail = { ranges, cellCount: cells, source };
     host.emit('ae-grid-range-change', detail);
     return true;
   }
@@ -944,13 +948,27 @@ export function rangesLayer(): GridLayer & RangesApi {
     });
   }
 
-  function inBody(event: Event): boolean {
+  /**
+   * Whether a clipboard event is about the grid's cells: it comes from a body cell, or from a
+   * header cell while a range exists (focus is there after a column menu closes, and the range is
+   * still what the user sees selected). Never from a text field or from inside a popup, whose
+   * own text is what the user copies or pastes there.
+   */
+  function forCells(event: Event): boolean {
+    if (!host) return false;
     const path = event.composedPath();
-    return !!host && path.includes(host.body) && !isEditable(path[0]);
+    if (isEditable(path[0])) return false;
+    if (path.includes(host.body)) return true;
+    if (stored.length === 0 || !path.includes(host.overlay)) return false;
+    for (const target of path) {
+      if (target === host.overlay) break;
+      if (target instanceof Element && target.classList.contains('popup')) return false;
+    }
+    return true;
   }
 
   const onCopy = (event: ClipboardEvent): void => {
-    if (event.defaultPrevented || !inBody(event)) return;
+    if (event.defaultPrevented || !forCells(event)) return;
     // A rejected large copy has been announced; there is nobody to hand the error to.
     copyCells(undefined, 'user', event)?.catch(() => undefined);
   };
@@ -1094,7 +1112,7 @@ export function rangesLayer(): GridLayer & RangesApi {
   }
 
   const onPaste = (event: ClipboardEvent): void => {
-    if (event.defaultPrevented || !inBody(event) || !event.clipboardData) return;
+    if (event.defaultPrevented || !forCells(event) || !event.clipboardData) return;
     const text = event.clipboardData.getData('text/plain');
     if (!text) return;
     event.preventDefault();
