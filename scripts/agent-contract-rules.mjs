@@ -111,9 +111,14 @@ export function checkValueSchema(schema, where) {
     if (schema[keyword] !== undefined && !isCount(schema[keyword]))
       fail(`${keyword} must be a non-negative integer`);
   }
-  for (const keyword of ['x-keyPath', 'x-numeric', 'x-safePattern']) {
+  for (const keyword of ['x-keyPath', 'x-numeric']) {
     if (schema[keyword] !== undefined && schema[keyword] !== true) fail(`${keyword} must be true`);
   }
+  if (
+    schema['x-safePattern'] !== undefined &&
+    ![true, 'grid', 'input'].includes(schema['x-safePattern'])
+  )
+    fail('x-safePattern must be true, "grid" or "input"');
   const isPrefixList = (prefixes) =>
     Array.isArray(prefixes) && prefixes.every((prefix) => typeof prefix === 'string' && prefix);
   for (const keyword of ['x-reservedPrefixes', 'x-generatedPrefixes']) {

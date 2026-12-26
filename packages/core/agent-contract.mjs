@@ -30,7 +30,7 @@ export const limits = {
   /** Characters in a validation pattern. */
   maxPatternLength: 256,
   /** Characters in the `value` of a text input that also sets `pattern`. */
-  maxPatternSubjectLength: 1000,
+  maxPatternSubjectLength: 256,
 };
 
 const label = { type: 'string', maxLength: limits.maxOptionTextLength };
@@ -148,7 +148,7 @@ export default [
     tagName: 'ae-input',
     limits,
     properties: {
-      pattern: { type: 'string', maxLength: limits.maxPatternLength, 'x-safePattern': true },
+      pattern: { type: 'string', maxLength: limits.maxPatternLength, 'x-safePattern': 'input' },
     },
     /**
      * The browser checks `value` against `pattern` when the input is drawn. The pattern screen
@@ -156,7 +156,7 @@ export default [
      */
     textLimits: [{ property: 'value', when: 'pattern', maxLength: limits.maxPatternSubjectLength }],
     notes: [
-      `\`pattern\` is a regular expression the browser checks the text against. A document's pattern is screened first (\`unsafe-pattern\`): at most ${limits.maxPatternLength} characters, valid in unicode mode, no backreferences, lookarounds or named groups, and a bounded number of ways to match. With a \`pattern\`, a \`value\` in the document is at most ${limits.maxPatternSubjectLength.toLocaleString('en-US')} characters (\`limit-exceeded\`).`,
+      `\`pattern\` is a regular expression the browser checks the text against. A document's pattern is screened first (\`unsafe-pattern\`): at most ${limits.maxPatternLength} characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (\`(a+)+\`, \`(a|ab)*\`; \`[a-z0-9]+(-[a-z0-9]+)*\` is fine) and at most two open-ended repetitions that can trade characters with what follows them (\`[^@\\s]+@[^@\\s]+\\.[^@\\s]+\`, not \`.+@.+\\..+\`). Browsers compile the pattern with the \`v\` flag and ignore one that is not valid that way, so it must be: inside a character class write a hyphen as \`\\-\` (\`[\\w.\\-]+\`, not \`[\\w.-]+\`) and escape \`( ) [ ] { } / |\`. With a \`pattern\`, a \`value\` in the document is at most ${limits.maxPatternSubjectLength.toLocaleString('en-US')} characters (\`limit-exceeded\`).`,
     ],
   },
 ];

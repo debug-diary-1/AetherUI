@@ -56,9 +56,15 @@ An action maps a documented custom event to an application-owned identifier. The
 | Text child, text property | 20,000 characters |
 | All node text in a document | 200,000 characters |
 | Keys of one object | 1,000 |
+| Items of one list in a property without a schema | 10,000 |
+| Strings, numbers, booleans and nulls in all property values of a document | 250,000 (`maxValues` in the policy) |
 | Issues reported | 100 |
 
-Exceeding one gives `limit-exceeded` and nothing is rendered. Properties with a schema of their own, such as the data of a grid, have the limits listed [below](#data-grids) instead. If the document arrives as JSON text, `validateAgentUiJson(text, policy)` refuses a huge object or deep nesting before parsing it.
+Exceeding one gives `limit-exceeded` and nothing is rendered. Lengths count characters as JSON Schema does, in Unicode code points, so an emoji is one character. The limit on values holds for the whole document: two grids of 5,000 rows and 20 columns fit, a third does not, however the rows are spread over grids. Properties with a schema of their own, such as the data of a grid, have the limits listed [below](#data-grids) instead. If the document arrives as JSON text, `validateAgentUiJson(text, policy)` refuses a huge object or deep nesting before parsing it.
+
+Option lists are checked entry by entry: the `options` of `ae-select` and `ae-autocomplete`, the `items` of `ae-combo` and the `data` of `ae-treeview` hold at most 10,000 entries with the fields the component reads (text where text is shown), and a tree is at most 16 levels deep. A value of the wrong kind for a text property, such as an object as a label, is `invalid-property`.
+
+The schema file expresses most of these rules in standard keywords. The rules that only the validator checks (unique ids, references between ids, regular expressions, `Intl` names, totals over a whole value or document, URL protocols, the policy's allowed components) are listed in the file under `x-validatorOnly`.
 
 ## Ids
 
@@ -156,7 +162,8 @@ The validator rejects, with a code and a path such as `$.root.props.columns[2].w
 - wrong types, unknown column types, aggregates, editor kinds and filter operators, a column without an `id`, the grid's own `{ kind: "invalid" }` filter, and values that are not JSON data (`invalid-property`);
 - sizes and numbers outside the limits above (`limit-exceeded`);
 - the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`);
-- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` is refused; `\w+@\w+\.\w+` passes, because each `\w+` ends at a literal it cannot match) (`unsafe-pattern`);
+- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` and `.+@.+\..+` are refused; `\w+@\w+\.\w+` and `a*b*c*` pass, because each repetition ends at a character it cannot match) (`unsafe-pattern`);
+- a `pattern` of `ae-input` that could take long to match or that a browser would not apply. More passes here than in a grid editor: a repeated group when the next character says where a pass begins (`[a-z0-9]+(-[a-z0-9]+)*`) and lookaheads at the start (`(?=.*\d).{8,}`). Browsers compile an input's pattern with the `v` flag, so inside a character class write a hyphen as `\-` (`[\w.\-]+`) and escape `( ) [ ] { } / |`. Next to a `pattern`, a `value` in the document has at most 256 characters (`unsafe-pattern`, `limit-exceeded`);
 - two columns with the same id (`duplicate-id`), a column id that starts with `ae-grid:` or `pivot:`, which the grid keeps for columns of its own (`reserved-id`), and a sort, filter, group, range, aggregate, pivot field, column group or view that names a column the document does not declare (`unknown-reference`). Only `sort`, `ranges` and the column state of a view may also name the columns a pivot generates, whose ids start with `pivot:`;
 - the same thing set in `view` and as a separate property (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and likewise `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates` and `pinnedRows`, `view.selection` with `selectedRowIds`, and `view.ranges` with `ranges`. A separate property next to a `view` that does not carry that key is fine, even an empty `view`: it is applied after the view;
 - `pivot` or `view.pivot` together with `group`, `tree` or `columnGroups`, which a pivot is shown instead of, and `detail` together with `tree` (`conflicting-properties`);

@@ -475,7 +475,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -1143,7 +1143,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -2068,7 +2068,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 256,
-                      "x-safePattern": true
+                      "x-safePattern": "grid"
                     },
                     "patternMessage": {
                       "type": "string",
@@ -5154,7 +5154,7 @@
           "Cell ranges: `cellSelection: \"range\"` lets the user select rectangles of cells and copy them. `ranges` (at most 64) preselects `{ startRow, endRow?, startColumn, endColumn? }` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: `clipboardOptions.guardFormulas` is on for agent documents and cannot be set to false.",
           "Editing: `editable: true` on a column lets the user edit its cells; `editor` describes the control (`kind`: `text`, `textarea` with `rows` from 1 to 20, `number`, `date`, `boolean`, `select` with at most 200 `options`; `min`, `max`, `step`, `maxLength` up to 10,000, `required`, `pattern`, `patternMessage`). `min` and `max` are numbers, ISO dates for a date editor, or strings of digits for whole numbers beyond 2^53 (`\"9007199254740993\"`). `readOnlyField` names a boolean field that locks a row.",
           "With `editMode: \"request\"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: \"apply\"` is allowed: the grid then writes accepted edits into its own copy of the document's inline `data`, never anywhere else, and still fires the events. The objects passed to the renderer and the validated document stay as they were; the application reads the current rows from the element's `data`.",
-          "`editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it is not valid in unicode mode (the `u` flag: escape only syntax characters, write every `{` and `}` that is not a quantifier as `\\{` and `\\}`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than two open-ended repetitions (`+`, `*`, `{2,}`) that could trade characters with what follows them. A repetition of one character class followed by a required literal it cannot match does not count, so `\\w+@\\w+\\.\\w+` passes and `a*a*a*b` does not; four open-ended repetitions never pass. Example: `[A-Z]{2}-[0-9]{4}`.",
+          "`editor.pattern` is a regular expression of at most 256 characters, used for text editors only. It is rejected (`unsafe-pattern`) when it is not valid in unicode mode (the `u` flag: escape only syntax characters, write every `{` and `}` that is not a quantifier as `\\{` and `\\}`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (`(a+)+`, `(a|ab)*`), and no more than two open-ended repetitions (`+`, `*`, `{2,}`) that could trade characters with what follows them. A repetition that ends at a character it cannot match does not count, so `\\w+@\\w+\\.\\w+` and `a*b*c*` pass and `a*a*a*b` and `.+@.+\\..+` do not; four open-ended repetitions never pass. Example: `[A-Z]{2}-[0-9]{4}`.",
           "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, pivot, aggregates, detailExpanded, pinnedRows, collapsedColumnGroups, and selection and ranges when present). A separate `sort`, `filters`, `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `selectedRowIds` or `ranges` next to a `view` is applied after it and changes that one aspect. Only the same thing in both places is rejected (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and so on for `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates`, `pinnedRows`, `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`. A conflict is decided by the keys that are present, whatever their values.",
           "Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.",
           "`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second), `ae-grid-range-change` (once per cell a drag crosses) and `ae-grid-status-change` (on every change of the selection) cannot be mapped to actions, nor can `ae-grid-rows-request` and `ae-grid-filter-values-request`, which only the page can answer."
@@ -5403,7 +5403,7 @@
           "schema": {
             "type": "string",
             "maxLength": 256,
-            "x-safePattern": true
+            "x-safePattern": "input"
           }
         },
         {
@@ -5536,7 +5536,7 @@
           {
             "property": "value",
             "when": "pattern",
-            "maxLength": 1000
+            "maxLength": 256
           }
         ],
         "limits": {
@@ -5546,10 +5546,10 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
-          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookarounds or named groups, and a bounded number of ways to match. With a `pattern`, a `value` in the document is at most 1,000 characters (`limit-exceeded`)."
+          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way, so it must be: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`. With a `pattern`, a `value` in the document is at most 256 characters (`limit-exceeded`)."
         ],
         "example": null
       }
@@ -6473,7 +6473,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -8134,7 +8134,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",

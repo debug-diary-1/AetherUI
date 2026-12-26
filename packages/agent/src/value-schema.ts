@@ -1,5 +1,5 @@
 import { hasAtLeast, hasAtMost, LIMITS, UNSAFE_KEYS } from './limits.js';
-import { isSafePattern } from './pattern-screen.js';
+import { screenPattern } from './pattern-screen.js';
 import type { AgentUiSchemaType, AgentUiValidationIssue, AgentUiValueSchema } from './types.js';
 
 /** Issues reported for one property value; checking stops there. */
@@ -264,13 +264,26 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
     report(run, path, 'invalid-property', `Text must be a valid ${intlNames[schema['x-intl']]}.`);
   } else if (schema['x-numeric'] && !NUMERIC_TEXT.test(value)) {
     report(run, path, 'invalid-property', 'Text must be a decimal number such as "12.5".');
-  } else if (schema['x-safePattern'] && !isSafePattern(value)) {
-    report(
-      run,
-      path,
-      'unsafe-pattern',
-      'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that are not each followed by a literal they cannot match.',
-    );
+  } else if (schema['x-safePattern']) {
+    const use = schema['x-safePattern'];
+    const verdict = screenPattern(value, use === true ? 'any' : use);
+    if (verdict === 'browser') {
+      report(
+        run,
+        path,
+        'unsafe-pattern',
+        'Pattern must be valid with the "v" flag, which browsers use for the pattern of an input: inside a character class write a hyphen as \\- and escape ( ) [ ] { } / and |. A class must not contain && or --.',
+      );
+    } else if (verdict !== 'ok') {
+      report(
+        run,
+        path,
+        'unsafe-pattern',
+        use === 'grid'
+          ? 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that can trade characters with what follows them.'
+          : 'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookbehind or named groups, and one that cannot take long to match: no repeated group whose passes can share characters, as in (a+)+ or (a|ab)*, and at most two open-ended repetitions that can trade characters with what follows them.',
+      );
+    }
   } else if (run.names) {
     const defines = schema['x-defines'];
     if (defines !== undefined) {

@@ -346,10 +346,11 @@ describe('@aetherui-kit/agent document limits', () => {
     const input = (props: Record<string, unknown>) =>
       doc(node('ae-input', { props: { label: 'Code', ...props } }));
 
-    it('screens the pattern like a grid editor pattern', () => {
+    it('screens the pattern before a browser runs it', () => {
       expect(issuesOf(input({ pattern: '[A-Z]{2}\\d{4}' }))).to.deep.equal([]);
       expect(issuesOf(input({ pattern: '\\w+@\\w+\\.\\w+' }))).to.deep.equal([]);
-      for (const pattern of ['(a+)+$', '(a|aa)+$', '(?=a)a', '(\\w+)\\1', '(']) {
+      expect(issuesOf(input({ pattern: '[a-z0-9]+([.\\-][a-z0-9]+)*' }))).to.deep.equal([]);
+      for (const pattern of ['(a+)+$', '(a|aa)+$', 'a(?=b)', '(\\w+)\\1', '(', '[\\w.-]+']) {
         expect(rejection(input({ pattern })), pattern).to.equal(
           'unsafe-pattern $.root.props.pattern',
         );
@@ -362,11 +363,11 @@ describe('@aetherui-kit/agent document limits', () => {
 
     it('keeps the text a document supplies next to a pattern short', () => {
       const pattern = '\\d+';
-      expect(issuesOf(input({ pattern, value: '1'.repeat(1000) }))).to.deep.equal([]);
-      expect(rejection(input({ pattern, value: '1'.repeat(1001) }))).to.equal(
+      expect(issuesOf(input({ pattern, value: '1'.repeat(256) }))).to.deep.equal([]);
+      expect(rejection(input({ pattern, value: '1'.repeat(257) }))).to.equal(
         'limit-exceeded $.root.props.value',
       );
-      expect(rejection(input({ value: '1'.repeat(1001), pattern }))).to.equal(
+      expect(rejection(input({ value: '1'.repeat(257), pattern }))).to.equal(
         'limit-exceeded $.root.props.value',
       );
       // Without a pattern the text has the limit of any text.

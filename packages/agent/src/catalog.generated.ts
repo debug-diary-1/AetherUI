@@ -1252,7 +1252,7 @@ export const componentCatalog = [
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "x-safePattern": true
+                    "x-safePattern": "grid"
                   },
                   "patternMessage": {
                     "type": "string",
@@ -3637,7 +3637,7 @@ export const componentCatalog = [
         "schema": {
           "type": "string",
           "maxLength": 256,
-          "x-safePattern": true
+          "x-safePattern": "input"
         }
       },
       {
@@ -3697,7 +3697,7 @@ export const componentCatalog = [
       {
         "property": "value",
         "when": "pattern",
-        "maxLength": 1000
+        "maxLength": 256
       }
     ]
   },

@@ -205,14 +205,15 @@ test('core properties that take lists of entries or a pattern have a schema', as
   // The same limits in every core contract, and the text limit next to a pattern in the schema.
   const input = agentCatalog.components.find((component) => component.tagName === 'ae-input');
   assert.deepEqual(input.agent.textLimits, [
-    { property: 'value', when: 'pattern', maxLength: 1000 },
+    { property: 'value', when: 'pattern', maxLength: 256 },
   ]);
   assert.deepEqual(schema.$defs['ae-input.props'].allOf, [
-    { if: { required: ['pattern'] }, then: { properties: { value: { maxLength: 1000 } } } },
+    { if: { required: ['pattern'] }, then: { properties: { value: { maxLength: 256 } } } },
   ]);
+  // A browser compiles the pattern of an input: the screen for it also asks for the "v" flag.
   assert.equal(
     input.properties.find((property) => property.name === 'pattern').schema['x-safePattern'],
-    true,
+    'input',
   );
   const tree = agentCatalog.components.find((component) => component.tagName === 'ae-treeview');
   const data = tree.properties.find((property) => property.name === 'data').schema;
@@ -411,8 +412,77 @@ test('the validator screens regular expressions at least as strictly as the grid
   assert.equal(number(grid, 'MAX_PATTERN_WAYS'), 2 ** 20);
 
   const pattern = gridContract.properties.columns.items.properties.editor.properties.pattern;
-  assert.equal(pattern['x-safePattern'], true);
+  assert.equal(pattern['x-safePattern'], 'grid');
   assert.ok(pattern.maxLength <= number(grid, 'MAX_PATTERN'));
+
+  // For an editor the validator also runs the grid's screen itself (`gridKeeps`). Both are
+  // loaded from their sources here and must decide every pattern of a corpus the same way.
+  const { default: ts } = await import('typescript');
+  const load = (source) =>
+    import(
+      `data:text/javascript;base64,${Buffer.from(
+        ts.transpileModule(source, {
+          compilerOptions: { module: 'ESNext', target: 'ES2022' },
+        }).outputText,
+      ).toString('base64')}`
+    );
+  const constants = (text, names) =>
+    names.map((name) => text.match(new RegExp(`^const ${name} = .*$`, 'm'))[0]).join('\n');
+  const gridScreen = await load(
+    `${constants(grid, ['MAX_PATTERN', 'MAX_PATTERN_WAYS', 'WIDE_REPETITION'])}\n${grid.slice(
+      grid.indexOf('interface Quantifier'),
+      grid.indexOf('function compilePattern'),
+    )}`,
+  );
+  const start = agent.indexOf('interface GridQuantifier');
+  const end = agent.indexOf(
+    '// ---------------------------------------------------------------- the screen',
+  );
+  assert.ok(start > 0 && end > start, 'the copy of the grid screen has moved; update this test');
+  const copy = await load(
+    `${constants(agent, ['MAX_PATTERN', 'MAX_GRID_PATTERN_WAYS', 'WIDE_REPETITION'])}\n${agent
+      .slice(start, end)
+      .replace('function gridKeeps', 'export function gridKeeps')}`,
+  );
+  const parts = [
+    'a',
+    'a+',
+    'a*',
+    'a?',
+    '\\d{1,3}',
+    '(?:a|b)',
+    '(a+)',
+    '(?<n>a)',
+    '[ab]',
+    'b{2,}',
+    '.',
+    '-',
+  ];
+  const suffixes = ['', '+', '*', '?', '{2}', '{1,70}', '{0,1234567890}', '{,2}', '+?'];
+  const corpus = ['', '(a', 'a)', '[a-', 'a{', 'a}', ']', '(?=a)a', '(?<=a)b', '(a)\\1', '\\k<n>'];
+  corpus.push(
+    '\\u{1F600}+',
+    '\\u{1,}',
+    '\\p{L}+',
+    '\\p{1,}',
+    'a'.repeat(257),
+    '('.repeat(33) + ')'.repeat(33),
+  );
+  for (const first of parts) {
+    for (const second of parts) {
+      for (const suffix of suffixes) {
+        corpus.push(`(?:${first}${second})${suffix}`, `(${first}|${second})${suffix}${first}`);
+      }
+      corpus.push(`${first}${second}${first}${second}${first}`);
+    }
+  }
+  let kept = 0;
+  for (const source of corpus) {
+    const expected = gridScreen.isSafePattern(source);
+    assert.equal(copy.gridKeeps(source), expected, source.slice(0, 60));
+    if (expected) kept += 1;
+  }
+  assert.ok(kept > 200 && kept < corpus.length - 200, `${kept} of ${corpus.length} kept`);
 });
 
 test('the grid contract screens every new kind of input and keeps noisy events out of actions', async () => {
@@ -695,7 +765,10 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
       /propertyNames/,
     ],
     [{ type: 'string', maxLength: 5, pattern: '^a' }, /unsupported schema keyword "pattern"/],
-    [{ type: 'string', maxLength: 5, 'x-safePattern': 'yes' }, /x-safePattern must be true/],
+    [
+      { type: 'string', maxLength: 5, 'x-safePattern': 'yes' },
+      /x-safePattern must be true, "grid" or "input"/,
+    ],
     [{ type: 'string', maxLength: 5, 'x-ref': 'Column Id' }, /x-ref must name a kind of id/],
     [{ type: 'string', maxLength: 5, 'x-intl': 'calendar' }, /x-intl must be/],
     [

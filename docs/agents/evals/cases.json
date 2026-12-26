@@ -7506,5 +7506,166 @@
       "issuePaths": ["$.root.props.sort[1].column"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "input-patterns-with-repeated-groups-and-lookaheads",
+    "prompt": "Build a sign-up form: a URL slug of words joined by single hyphens, an IPv4 address, and a password with a digit, a lower-case and an upper-case letter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-modal",
+        "children": [
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Slug",
+              "name": "slug",
+              "pattern": "[a-z0-9]+(-[a-z0-9]+)*",
+              "value": "spring-sale-2025"
+            }
+          },
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Server address",
+              "name": "address",
+              "pattern": "(\\d{1,3}\\.){3}\\d{1,3}"
+            }
+          },
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Password",
+              "name": "password",
+              "type": "password",
+              "pattern": "(?=.*\\d)(?=.*[a-z])(?=.*[A-Z]).{8,}"
+            }
+          },
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Email",
+              "name": "email",
+              "pattern": "[\\w.+\\-]+@[\\w\\-]+\\.[\\w.\\-]+"
+            }
+          }
+        ],
+        "props": {
+          "open": true,
+          "ariaLabel": "Sign up"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-modal", "ae-input"],
+      "accessible": true
+    }
+  },
+  {
+    "id": "reject-input-pattern-a-browser-ignores",
+    "prompt": "Add an input for a user name of letters, digits, dots and hyphens.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-modal",
+        "children": [
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "User name",
+              "pattern": "[\\w.-]+"
+            }
+          }
+        ],
+        "props": {
+          "open": true,
+          "ariaLabel": "Sign up"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-pattern"],
+      "issuePaths": ["$.root.children[0].props.pattern"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-input-pattern-nested-repetition",
+    "prompt": "Add an input whose pattern repeats a repeated group.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-modal",
+        "children": [
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Words",
+              "pattern": "(\\w+\\s?)*"
+            }
+          },
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Email",
+              "pattern": ".+@.+\\..+"
+            }
+          },
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Code",
+              "pattern": "a(?=b)c"
+            }
+          }
+        ],
+        "props": {
+          "open": true,
+          "ariaLabel": "Sign up"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-pattern"],
+      "issuePaths": [
+        "$.root.children[0].props.pattern",
+        "$.root.children[1].props.pattern",
+        "$.root.children[2].props.pattern"
+      ],
+      "issueCount": 3
+    }
+  },
+  {
+    "id": "reject-input-long-value-next-to-pattern",
+    "prompt": "Add a digits-only input that already holds 257 digits.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-modal",
+        "children": [
+          {
+            "component": "ae-input",
+            "props": {
+              "label": "Digits",
+              "pattern": "\\d+",
+              "value": "77777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777"
+            }
+          }
+        ],
+        "props": {
+          "open": true,
+          "ariaLabel": "Sign up"
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.children[0].props.value"],
+      "issueCount": 1
+    }
   }
 ]

@@ -474,7 +474,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -1142,7 +1142,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -1497,7 +1497,7 @@
           "schema": {
             "type": "string",
             "maxLength": 256,
-            "x-safePattern": true
+            "x-safePattern": "input"
           }
         },
         {
@@ -1630,7 +1630,7 @@
           {
             "property": "value",
             "when": "pattern",
-            "maxLength": 1000
+            "maxLength": 256
           }
         ],
         "limits": {
@@ -1640,10 +1640,10 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
-          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookarounds or named groups, and a bounded number of ways to match. With a `pattern`, a `value` in the document is at most 1,000 characters (`limit-exceeded`)."
+          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way, so it must be: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`. With a `pattern`, a `value` in the document is at most 256 characters (`limit-exceeded`)."
         ],
         "example": null
       }
@@ -2567,7 +2567,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -4228,7 +4228,7 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 1000
+          "maxPatternSubjectLength": 256
         },
         "notes": [
           "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",

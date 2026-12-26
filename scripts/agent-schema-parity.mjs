@@ -28,7 +28,7 @@ const randomOf = (seed) => {
 const ASTRAL = '\u{1F600}';
 const WORDS = ['North', 'a', 'Total', 'x1', 'été', 'region', '2024-01-02', ''];
 const SAFE_PATTERNS = ['[A-Z]{2}\\d{4}', '\\w+@\\w+\\.\\w+', '\\d{1,3}'];
-const UNSAFE_PATTERNS = ['(a+)+$', '(?=a)a', 'a{1,', '(\\w+\\s?)*$'];
+const UNSAFE_PATTERNS = ['(a+)+$', 'a(?=b)', 'a{1,', '(\\w+\\s?)*$'];
 const INTL = {
   locale: { good: ['en-US', 'de'], bad: ['not a locale', 'xx-'] },
   currency: { good: ['USD', 'EUR'], bad: ['US', 'DOLLARS'] },

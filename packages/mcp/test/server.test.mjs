@@ -130,6 +130,47 @@ test('counts text nodes and rejects unknown fields through MCP validation', asyn
   });
 });
 
+test('screens the pattern of a text input through MCP validation', async () => {
+  await withClient(async (client) => {
+    const input = (props) => ({
+      version: '1',
+      root: { component: 'ae-input', props: { label: 'Code', ...props } },
+    });
+    const check = async (props) =>
+      (await client.callTool({ name: 'validate_agent_ui', arguments: { document: input(props) } }))
+        .structuredContent;
+    // More passes for an input than for a grid editor: repeated groups and lookaheads at the start.
+    for (const pattern of [
+      '[a-z0-9]+(-[a-z0-9]+)*',
+      '(\\d{1,3}\\.){3}\\d{1,3}',
+      '(?=.*\\d)(?=.*[a-z]).{8,}',
+      '[\\w.\\-]+@[\\w\\-]+\\.[a-z]{2,}',
+    ]) {
+      assert.deepEqual(await check({ pattern }), { ok: true, nodeCount: 1 }, pattern);
+    }
+    // A browser ignores a pattern that is not valid with the "v" flag; the validator says so.
+    const ignored = await check({ pattern: '[\\w.-]+' });
+    assert.equal(ignored.issues.length, 1);
+    assert.equal(ignored.issues[0].code, 'unsafe-pattern');
+    assert.match(ignored.issues[0].message, /"v" flag.*hyphen/);
+    for (const pattern of ['(a+)+', '(\\w+\\s?)*', '.+@.+\\..+', 'a(?=b)', '[a&&b]']) {
+      const refused = await check({ pattern });
+      assert.deepEqual(
+        refused.issues.map((issue) => `${issue.code} ${issue.path}`),
+        ['unsafe-pattern $.root.props.pattern'],
+        pattern,
+      );
+    }
+    assert.equal((await check({ pattern: '\\d+', value: '1'.repeat(256) })).ok, true);
+    assert.deepEqual(
+      (await check({ pattern: '\\d+', value: '1'.repeat(257) })).issues.map(
+        (issue) => `${issue.code} ${issue.path}`,
+      ),
+      ['limit-exceeded $.root.props.value'],
+    );
+  });
+});
+
 test('returns the grid contract with schemas, limits and a valid example document', async () => {
   await withClient(async (client) => {
     const result = await client.callTool({
@@ -234,7 +275,7 @@ test('returns the grid contract with schemas, limits and a valid example documen
     ]);
     assert.match(component.agent.notes.join('\n'), /Only the host application can set `remote`/);
     const column = property('columns').schema.items.properties;
-    assert.equal(column.editor.properties.pattern['x-safePattern'], true);
+    assert.equal(column.editor.properties.pattern['x-safePattern'], 'grid');
     assert.equal(column.editor.properties.options.maxItems, 200);
     assert.equal(property('group').schema.maxItems, 8);
     assert.equal(property('ranges').schema.maxItems, 64);

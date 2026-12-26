@@ -14,7 +14,7 @@
     },
     {
       "id": "safe-patterns",
-      "rule": "Text marked \"x-safePattern\" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookarounds or named groups, and a bounded number of ways to match."
+      "rule": "Text marked \"x-safePattern\" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With \"grid\" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with \"input\" it is also valid with the `v` flag, as a browser compiles the pattern of an input."
     },
     {
       "id": "intl",
@@ -2378,7 +2378,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "x-safePattern": true
+                    "x-safePattern": "grid"
                   },
                   "patternMessage": {
                     "type": "string",
@@ -4984,7 +4984,7 @@
         "pattern": {
           "type": "string",
           "maxLength": 256,
-          "x-safePattern": true
+          "x-safePattern": "input"
         },
         "placeholder": {
           "type": "string",
@@ -5012,7 +5012,7 @@
         {
           "property": "value",
           "when": "pattern",
-          "maxLength": 1000
+          "maxLength": 256
         }
       ],
       "allOf": [
@@ -5025,7 +5025,7 @@
           "then": {
             "properties": {
               "value": {
-                "maxLength": 1000
+                "maxLength": 256
               }
             }
           }
