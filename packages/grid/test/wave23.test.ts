@@ -2232,4 +2232,269 @@ describe('ae-grid second and third wave together', () => {
       expect(toned(0)).to.equal(true);
     });
   });
+
+  describe('the last fixes of the second wave with the third wave', () => {
+    const over = (target: Element) =>
+      target.dispatchEvent(
+        new PointerEvent('pointerover', {
+          bubbles: true,
+          composed: true,
+          pointerType: 'mouse',
+          relatedTarget: null,
+        }),
+      );
+    const tooltip = (grid: AeGrid) =>
+      root(grid).querySelector<HTMLElement>('[role="tooltip"][part="tooltip"]');
+
+    it('has no top N in the advanced filter: the typed expression and the builder say so', async () => {
+      const data = orders(30);
+      const grid = await mount(
+        { columns: columns(), data, rowId: 'id', advancedFilterBar: true },
+        { width: 1100, height: 420 },
+      );
+      const input = root(grid).querySelector('[part~="advanced-filter-input"]') as HTMLInputElement;
+      input.focus();
+      input.value = '[Price] top 3';
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      await grid.whenIdle();
+      // Not an operator of the expression language: the field is invalid, says where, and no
+      // filter is set.
+      expect(input.getAttribute('aria-invalid')).to.equal('true');
+      const described = (input.getAttribute('aria-describedby') ?? '')
+        .split(/\s+/)
+        .map((id) => root(grid).getElementById(id)?.textContent ?? '')
+        .join(' ');
+      expect(described).to.contain('Expected =, !=, <, <=, >, >=');
+      expect(described).to.contain('at character 9');
+      expect(grid.advancedFilter).to.equal(null);
+      expect(grid.rowCount).to.equal(30);
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      // The builder offers the comparisons of a number column, without the two ranks.
+      grid.openAdvancedFilter();
+      await grid.whenIdle();
+      const popup = root(grid).querySelector('[part~="advanced-filter-popup"]') as HTMLElement;
+      const selects = () => [...popup.querySelectorAll('select')];
+      const column = selects()[1];
+      column.value = 'price';
+      column.dispatchEvent(new Event('change', { bubbles: true }));
+      await grid.whenIdle();
+      const ops = [...selects()[2].options].map((option) => option.textContent);
+      expect(ops).to.include.members(['Equals', 'Greater than', 'Between']);
+      expect(ops.some((text) => /top|bottom|largest|smallest/i.test(text ?? ''))).to.equal(false);
+      grid.closeAdvancedFilter();
+      // The column's own filter panel is where top N lives, beside an advanced filter.
+      grid.advancedFilter = {
+        op: 'and',
+        conditions: [{ column: 'status', kind: 'text', op: 'equals', value: 'open' }],
+      } as never;
+      grid.filters = { price: { kind: 'number', op: 'bottom', value: 2 } };
+      await grid.whenIdle();
+      const open = data.filter((row) => row.status === 'open');
+      const cut = open.map((row) => row.price).sort((a, b) => a - b)[1];
+      expect(grid.rowCount).to.equal(open.filter((row) => row.price <= cut).length);
+      expect(grid.getView().filters).to.deep.equal({
+        price: { kind: 'number', op: 'bottom', value: 2 },
+      });
+    });
+
+    it('shows header tooltips beside the side bar, and lets a menu close them', async () => {
+      const long = 'Total of the quantities and the prices';
+      const defs = columns().map((column) =>
+        column.id === 'total' ? { ...column, header: long, width: 90 } : column,
+      );
+      const grid = await mount(
+        { columns: defs, data: orders(30), rowId: 'id', sideBar: { open: 'columns' } },
+        { width: 1000, height: 420 },
+      );
+      const label = (grid.getCellElement(-1, 'total') as HTMLElement).querySelector(
+        '[part="header-label"]',
+      ) as HTMLElement;
+      over(label);
+      await wait(650);
+      const tip = tooltip(grid) as HTMLElement;
+      expect(tip.textContent).to.equal(long);
+      // Whole, and clear of the side bar.
+      const side = (
+        root(grid).querySelector('[part~="side-bar"]') as HTMLElement
+      ).getBoundingClientRect();
+      const box = tip.getBoundingClientRect();
+      expect(box.right).to.be.at.most(side.left);
+      expect(box.left).to.be.at.least(grid.getBoundingClientRect().left);
+      // The row of the Columns panel for that column has the whole name, too.
+      const item = [...root(grid).querySelectorAll('[role="treeitem"] .option-label')].find(
+        (el) => el.textContent === long,
+      );
+      expect(item !== undefined).to.equal(true);
+      // Opening the cell menu takes the tooltip away: the menu is what is looked at now.
+      await openMenu(grid, 2, 'price');
+      expect(tooltip(grid) === null).to.equal(true);
+      // A tooltip the pointer brings up while the menu is open belongs to the pointer: the
+      // Escape that closes the menu closes it as well.
+      over(label);
+      await wait(650);
+      expect(tooltip(grid)?.textContent).to.equal(long);
+      expect(contextMenu(grid) !== null).to.equal(true);
+      press(grid, 'Escape');
+      await grid.whenIdle();
+      expect(tooltip(grid) === null).to.equal(true);
+      expect(contextMenu(grid) === null).to.equal(true);
+      // Focus is back on the cell.
+      expect(root(grid).activeElement === grid.getCellElement(2, 'price')).to.equal(true);
+    });
+
+    it('counts a cell of overlapping ranges once, also with pending values and after a fill', async () => {
+      const data = orders(30);
+      const grid = await mount(
+        { columns: columns(), data, ...EVERYTHING },
+        { width: 1100, height: 420 },
+      );
+      const statuses = collect<{
+        range: { cellCount: number; count: number; sum: number } | null;
+      }>(grid, 'ae-grid-status-change');
+      const fills = collect<{ target: unknown; changes: unknown[] }>(grid, 'ae-grid-fill');
+      const overlapping = [
+        { startRow: 0, endRow: 2, startColumn: 'price', endColumn: 'qty' },
+        { startRow: 1, endRow: 3, startColumn: 'qty', endColumn: 'qty' },
+      ];
+      grid.focusCell(0, 'qty');
+      grid.paste('7');
+      grid.ranges = overlapping as never;
+      await grid.whenIdle();
+      await wait(100);
+      const sumOf = (qty: number[]) =>
+        data[0].price + data[1].price + data[2].price + qty.reduce((a, b) => a + b, 0);
+      // 6 cells and 3 cells that share 2: 7 cells, the pending 7 among them.
+      expect(statuses[statuses.length - 1].range).to.include({
+        cellCount: 7,
+        count: 7,
+        sum: sumOf([7, data[1].qty, data[2].qty, data[3].qty]),
+      });
+      // Ctrl+D fills the last range from its first row: two cells, each once.
+      grid.focusCell(1, 'qty');
+      grid.ranges = overlapping as never;
+      press(grid, 'd', { ctrlKey: true });
+      await grid.whenIdle();
+      await wait(100);
+      expect(fills.length).to.equal(1);
+      expect(fills[0].target).to.deep.equal({
+        startRow: 2,
+        endRow: 3,
+        startColumn: 'qty',
+        endColumn: 'qty',
+      });
+      expect(fills[0].changes.length).to.equal(2);
+      expect(grid.pendingCount).to.equal(3);
+      expect(statuses[statuses.length - 1].range).to.include({
+        cellCount: 7,
+        sum: sumOf([7, data[1].qty, data[1].qty, data[1].qty]),
+      });
+      // A copy of the two ranges writes each cell once as well, with the pending values.
+      const copied = await grid.copy();
+      expect(copied.cellCount).to.equal(7);
+    });
+
+    it('keeps one sort list for the table and the pivot, with a calculated column in it', async () => {
+      const data = orders(60);
+      const grid = await mount(
+        { columns: columns(), data, rowId: 'id' },
+        { width: 1100, height: 420 },
+      );
+      const sort = [
+        { column: 'total', direction: 'desc' },
+        { column: 'pivot:[]:total:sum', direction: 'asc' },
+      ];
+      const said = await warnings(async () => {
+        grid.sort = sort as never;
+        await grid.whenIdle();
+        // The table: by the calculated column; the entry of the pivot waits.
+        const totals = [0, 1, 2, 3].map((rowIndex) => Number(textAt(grid, rowIndex, 'total')));
+        expect(totals).to.deep.equal(
+          data
+            .map(total)
+            .sort((a, b) => b - a)
+            .slice(0, 4),
+        );
+        expect(grid.getCellElement(-1, 'total')?.getAttribute('aria-sort')).to.equal('descending');
+        grid.pivot = {
+          rows: [{ column: 'status' }],
+          values: [{ column: 'total', aggregate: 'sum' }],
+        };
+        await grid.whenIdle();
+        // The pivot: by its generated column; the entry of the calculated column waits.
+        const sums = [0, 1, 2].map((rowIndex) =>
+          Number(textAt(grid, rowIndex, 'pivot:[]:total:sum').replace(/\D/g, '')),
+        );
+        expect(sums).to.deep.equal(sums.slice().sort((a, b) => a - b));
+        expect(grid.getCellElement(-1, 'pivot:[]:total:sum')?.getAttribute('aria-sort')).to.equal(
+          'ascending',
+        );
+        expect(grid.sort).to.deep.equal(sort);
+        expect(grid.getView().sort).to.deep.equal(sort);
+        grid.pivot = null;
+        await grid.whenIdle();
+        expect(Number(textAt(grid, 0, 'total'))).to.equal(Math.max(...data.map(total)));
+      });
+      expect(said).to.deep.equal([]);
+      expect(grid.sort).to.deep.equal(sort);
+    });
+
+    it('applies a rule against another column to renderer cells and calculated cells', async () => {
+      const data = orders(30);
+      const defs = columns().map((column) => {
+        // A renderer cell (a badge would do the same): quantity above a tenth of the price.
+        if (column.id === 'qty') {
+          return {
+            ...column,
+            cell: { kind: 'progress', max: 5 },
+            conditional: [{ when: { op: 'gt', value: 0.1 }, of: 'price', tone: 'positive' }],
+          };
+        }
+        // A calculated cell against a column of the data: a total of at least three prices.
+        if (column.id === 'total') {
+          return {
+            ...column,
+            conditional: [
+              { when: { op: 'gte', value: 3 }, of: 'price', tone: 'warning', bold: true },
+            ],
+          };
+        }
+        return column;
+      });
+      const grid = await mount(
+        { columns: defs as never, data, rowId: 'id' },
+        { width: 1100, height: 420 },
+      );
+      const tone = (rowIndex: number, id: string) =>
+        grid.getCellElement(rowIndex, id)?.getAttribute('data-tone') ?? null;
+      let positive = 0;
+      let warning = 0;
+      for (let rowIndex = 0; rowIndex < 12; rowIndex++) {
+        const row = data[rowIndex];
+        const wantQty = row.qty > 0.1 * row.price ? 'positive' : null;
+        const wantTotal = total(row) >= 3 * row.price ? 'warning' : null;
+        expect(tone(rowIndex, 'qty'), `qty ${rowIndex}`).to.equal(wantQty);
+        expect(tone(rowIndex, 'total'), `total ${rowIndex}`).to.equal(wantTotal);
+        if (wantQty) positive++;
+        if (wantTotal) warning++;
+      }
+      expect(positive).to.be.greaterThan(0).and.lessThan(12);
+      expect(warning).to.be.greaterThan(0).and.lessThan(12);
+      // The renderer still draws its widget, and the tone is described, not colour alone.
+      const cell = grid.getCellElement(0, 'qty') as HTMLElement;
+      expect(
+        cell.querySelector('[part~="cell-progress"], [role="progressbar"], progress, .progress') !==
+          null,
+      ).to.equal(true);
+      await expect(grid).to.be.accessible();
+    });
+  });
 });
