@@ -10,6 +10,7 @@ import type {
   AeGridRowsCancelEventDetail,
   AeGridRowsRequestEventDetail,
 } from '../src/index';
+import { accessibleNode } from './accessibility';
 import { mount, root, rows } from './helpers';
 import {
   saleColumns,
@@ -854,6 +855,156 @@ describe('ae-grid fourth-round fixes', () => {
         `Rows: 5,000 | Filtered: ${grid.filteredRowCount.toLocaleString('en-US')}`,
       );
       expect(grid.filteredRowCount).to.be.lessThan(5000);
+    });
+  });
+
+  describe('the pager in a narrow grid', () => {
+    const LONG = {
+      pagerPageSize: 'Anzahl der Zeilen pro Seite',
+      pagerPage: 'Seitennummer',
+      pagerOf: 'von insgesamt {pages} Seiten',
+      pagerRows: 'Zeilen {first} bis {last} von insgesamt {total}',
+    };
+    const rowsOf = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ id: i, city: i % 2 ? 'Oslo' : 'Bergen' }));
+    const pagerColumns = [
+      { id: 'id', type: 'number' as const, width: 120 },
+      { id: 'city', width: 140 },
+    ];
+
+    async function frames(grid: AeGrid): Promise<void> {
+      for (let i = 0; i < 3; i++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await grid.whenIdle();
+      }
+    }
+
+    /**
+     * Where the controls of the pager are. `outside`: controls that reach past the pager or past
+     * the cell that holds it; `covered`: controls whose centre another element is drawn over.
+     */
+    function laidOut(grid: AeGrid): { outside: string[]; covered: string[]; gap: number } {
+      const shadow = root(grid);
+      const pager = shadow.querySelector('[part="pager"]') as HTMLElement;
+      const foot = pager.parentElement as HTMLElement;
+      const box = pager.getBoundingClientRect();
+      const cell = foot.getBoundingClientRect();
+      const outside: string[] = [];
+      const covered: string[] = [];
+      const controls = pager.querySelectorAll<HTMLElement>('select, input, button');
+      for (const control of controls) {
+        const name = control.getAttribute('data-go') ?? control.getAttribute('part') ?? '';
+        const r = control.getBoundingClientRect();
+        const inside = (edge: DOMRect) =>
+          r.left >= edge.left - 0.5 &&
+          r.right <= edge.right + 0.5 &&
+          r.top >= edge.top - 0.5 &&
+          r.bottom <= edge.bottom + 0.5;
+        if (r.width === 0 || !inside(box) || !inside(cell)) outside.push(name);
+        const hit = shadow.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!hit || !(hit === control || control.contains(hit))) covered.push(name);
+      }
+      // The rows end where the pager starts.
+      const body = (
+        shadow.querySelector('[part="viewport"]') as HTMLElement
+      ).getBoundingClientRect();
+      return { outside, covered, gap: Math.round(cell.top - body.bottom) };
+    }
+
+    for (const dir of ['ltr', 'rtl'] as const) {
+      for (const width of [320, 390]) {
+        it(`keeps every control inside it and in reach at ${width} px, ${dir}`, async () => {
+          const grid = await mount(
+            {
+              columns: pagerColumns,
+              data: rowsOf(1_000_000),
+              locale: 'en-US',
+              pagination: { pageSize: 50, pageSizes: [50, 100, 1000] },
+            },
+            { width, height: 420 },
+          );
+          grid.dir = dir;
+          grid.goToPage(20000);
+          await frames(grid);
+          expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
+          // The list of sizes works where it is.
+          const size = root(grid).querySelector('[part="pager-size"]') as HTMLSelectElement;
+          size.value = '100';
+          size.dispatchEvent(new Event('change', { bubbles: true }));
+          await frames(grid);
+          expect(grid.getPage()?.pageSize).to.equal(100);
+          expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
+          // The words that are out of sight here still name the two fields.
+          expect((await accessibleNode(size)).name).to.equal('Rows per page');
+          const page = root(grid).querySelector('[part="pager-page"]') as HTMLElement;
+          expect((await accessibleNode(page)).name).to.equal('Page');
+        });
+
+        it(`does so with long translations at ${width} px, ${dir}`, async () => {
+          const grid = await mount(
+            {
+              columns: pagerColumns,
+              data: rowsOf(1_000_000),
+              locale: 'de-DE',
+              messages: LONG,
+              pagination: { pageSize: 50, pageSizes: [50, 100, 1000] },
+            },
+            { width, height: 420 },
+          );
+          grid.dir = dir;
+          grid.goToPage(20000);
+          await frames(grid);
+          expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
+        });
+      }
+    }
+
+    it('is one line of its usual height in a wide grid, and goes back to it', async () => {
+      const grid = await mount(
+        {
+          columns: pagerColumns,
+          data: rowsOf(5000),
+          locale: 'en-US',
+          pagination: { pageSize: 50, pageSizes: [50, 100] },
+        },
+        // Inside the 800 px of the test page: a point outside it hits nothing.
+        { width: 760, height: 420 },
+      );
+      await frames(grid);
+      const foot = () =>
+        (root(grid).querySelector('[part="pager"]') as HTMLElement).parentElement as HTMLElement;
+      expect(foot().getBoundingClientRect().height).to.equal(40);
+      grid.style.width = '320px';
+      await frames(grid);
+      expect(foot().getBoundingClientRect().height).to.be.greaterThan(60);
+      expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
+      grid.style.width = '760px';
+      await frames(grid);
+      expect(foot().getBoundingClientRect().height).to.equal(40);
+      expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
+    });
+
+    it('a page size that fits the height settles with a pager of two lines', async () => {
+      const grid = await mount(
+        {
+          columns: pagerColumns,
+          data: rowsOf(5000),
+          locale: 'en-US',
+          pagination: { pageSize: 'auto' },
+        },
+        { width: 320, height: 420 },
+      );
+      await frames(grid);
+      await frames(grid);
+      const page = grid.getPage();
+      const shadow = root(grid);
+      const body = (shadow.querySelector('[part="viewport"]') as HTMLElement).clientHeight;
+      const header = (shadow.querySelector('[part="header"]') as HTMLElement).offsetHeight;
+      // As many rows as fit between the header and the pager, all of them in view.
+      expect(page?.pageSize).to.equal(Math.floor((body - header) / 32));
+      expect(laidOut(grid)).to.deep.equal({ outside: [], covered: [], gap: 0 });
+      await frames(grid);
+      expect(grid.getPage()?.pageSize).to.equal(page?.pageSize);
     });
   });
 });

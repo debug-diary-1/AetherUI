@@ -215,6 +215,10 @@ export function paginationLayer(): PaginationLayer {
   let source: AeGridChangeSource = 'api';
   let bar: PagerBar | null = null;
   let barFor = '';
+  /** Height the foot was given; follows the lines of the pager (`fitFoot`). */
+  let footHeight = '';
+  let footObserver: ResizeObserver | null = null;
+  let footFrame = 0;
   /** The setting as it was last assigned, to tell an equal one. */
   let assigned = 'false';
   /** The page the setting named, one-based, or 0. */
@@ -365,6 +369,33 @@ export function paginationLayer(): PaginationLayer {
    * Build, rebuild or remove the pager. The foot is reserved as soon as the setting is known, so
    * the rows are measured without it only until the grid sees its own new height.
    */
+  /**
+   * Give the foot the height of the pager's lines (and of the border above them). In a grid too
+   * narrow for its parts side by side the pager wraps instead of pushing them out of the grid.
+   */
+  function fitFoot(): void {
+    if (!host || !bar) return;
+    const lines = bar.el.getBoundingClientRect().height;
+    // Not rendered (the grid is hidden): the height it had stays.
+    if (lines <= 0) return;
+    const height = `${Math.ceil(lines) + 1}px`;
+    if (height === footHeight) return;
+    footHeight = height;
+    chromeOf(host).setFoot(height);
+  }
+
+  function watchFoot(el: HTMLElement): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    // In the next frame, not inside the observer: the new height of the foot moves the rows,
+    // whose own observer would otherwise be left with an undelivered notification.
+    footObserver ??= new ResizeObserver(() => {
+      cancelAnimationFrame(footFrame);
+      footFrame = requestAnimationFrame(fitFoot);
+    });
+    footObserver.disconnect();
+    footObserver.observe(el);
+  }
+
   function syncBar(): void {
     const h = host;
     if (!h) return;
@@ -373,6 +404,9 @@ export function paginationLayer(): PaginationLayer {
         bar.el.remove();
         bar = null;
         barFor = '';
+        footHeight = '';
+        footObserver?.disconnect();
+        cancelAnimationFrame(footFrame);
         chromeOf(h).setFoot(null);
       }
       return;
@@ -391,7 +425,14 @@ export function paginationLayer(): PaginationLayer {
     barFor = key;
     chrome.foot.setAttribute('aria-label', h.msg('pagerLabel'));
     chrome.foot.replaceChildren(bar.el);
-    chrome.setFoot(PAGER_HEIGHT);
+    // One line until the pager is measured (`fitFoot`); a pager that was rebuilt keeps the
+    // height it had, so nothing moves when only its texts changed.
+    if (footHeight === '') {
+      footHeight = PAGER_HEIGHT;
+      chrome.setFoot(PAGER_HEIGHT);
+    }
+    watchFoot(bar.el);
+    fitFoot();
     // A pager that was rebuilt under the focus gives it to the same control.
     if (part) {
       const again = part.id
@@ -613,6 +654,12 @@ export function paginationLayer(): PaginationLayer {
 
     afterPaint() {
       report();
+    },
+
+    disconnect() {
+      // Out of the document: nothing is measured there. The observer stays and reports the
+      // pager again when the grid is back.
+      cancelAnimationFrame(footFrame);
     },
   };
 
