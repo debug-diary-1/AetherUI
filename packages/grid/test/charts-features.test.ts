@@ -654,7 +654,7 @@ describe('ae-grid charts: looks, files and other features', () => {
         { width: 1100, height: 640 },
       );
       const id = grid.createChart({ type: 'column' }) as string;
-      expect(grid.charts).to.deep.equal([{ id, type: 'column', source: 'pivot' }]);
+      expect(grid.charts).to.deep.equal([{ id, source: 'pivot' }]);
       const data = await dataOf(grid, id);
       expect(data.categories).to.deep.equal([...REGIONS].sort());
       const generated = grid.getPivotColumns().filter((col) => col.id !== 'pivot:rows');

@@ -46,6 +46,21 @@ function realInputPlugin() {
           states,
         };
       }
+      if (input.type === 'heap') {
+        // What is alive after a collection (test/input.ts `heap()`): DOM nodes and listeners of
+        // the page, attached or not, and the JavaScript heap. A leak is a count that grows with
+        // every round of the same work.
+        const client = await cdp(page);
+        await client.send('Performance.enable');
+        for (let round = 0; round < 3; round++) await client.send('HeapProfiler.collectGarbage');
+        const { metrics } = await client.send('Performance.getMetrics');
+        const read = (name) => metrics.find((metric) => metric.name === name)?.value ?? -1;
+        return {
+          nodes: read('Nodes'),
+          listeners: read('JSEventListeners'),
+          used: read('JSHeapUsedSize'),
+        };
+      }
       if (input.type === 'wheel') {
         await page.mouse.move(input.x, input.y);
         await page.mouse.wheel(input.deltaX ?? 0, input.deltaY ?? 0);
