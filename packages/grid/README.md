@@ -2541,7 +2541,6 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-filter-values-request` | `{ requestId, columnId, field, limit, filters, quickFilter, advancedFilter?, rowFilter?, search? }` | Server-side rows: a filter panel needs the distinct values of a column. Answer with `provideFilterValues()`. |
 | `ae-grid-detail-toggle` | `{ rowId, rowIndex, expanded, source }` | The detail of a row was opened or closed. `rowIndex` is the row's display position, `-1` when it is not on display. |
 
-`ae-grid-view-change` also has the reasons `'detail'` (a detail was opened or closed) and `'pinned-rows'`.
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
 | `ae-grid-editor-options-request` | `{ requestId, columnId, rowId, query }` | A `richSelect` editor with `asyncOptions` needs its choices. Answer with `grid.provideEditorOptions(requestId, options)`. |
 | `ae-grid-pending-change` | `{ count, reason }` | The staged edits of [batch editing](#batch-editing) changed. |
@@ -2555,6 +2554,8 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-context-menu-action` | `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }` | An item of the cell context menu was chosen. **Cancelable** (for a built-in item, the grid then does nothing). |
 | `ae-grid-find` | `{ query, matchCount, capped, searching, current, partial? }` | The find changed: a new query, a finished or restarted count, another current match. `current` is `{ rowIndex, columnId }` or `null`; `partial: true` with server-side rows (the count is that of the loaded rows). See [Find in grid](#find-in-grid). |
 | `ae-grid-note-change` | `{ rowId, columnId, rowIndex, text, previous }` | The user added, changed or deleted a note. **Cancelable.** With `editMode="apply"` the grid then updates `notes`. See [Cell notes](#cell-notes). |
+
+`ae-grid-view-change` also has the reasons `'detail'` (a detail was opened or closed) and `'pinned-rows'`.
 
 Advanced filter: `ae-grid-filter` also fires when `advancedFilter` or `rowFilter` changes, and its detail then carries `advancedFilter` (the validated filter) and `rowFilter` (`{ mode, count }`) while they are set; both keys are left out while there is none. The builder and the bar report `source: 'user'`.
 

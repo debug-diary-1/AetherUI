@@ -66,6 +66,13 @@ export interface AeGridEditorOption {
   value: string | number | boolean | null;
   /** Text shown for the choice. Defaults to the value as text. */
   label?: string;
+  // `richSelect` choices:
+  /** A second line of text shown next to the label. */
+  description?: string;
+  /** Heading the choice is listed under; choices of one group should follow each other. */
+  group?: string;
+  /** A tone mark, in the colors of conditional formatting. */
+  tone?: AeGridConditionalTone;
 }
 
 /** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
@@ -106,6 +113,29 @@ export interface AeGridEditor {
   pattern?: string;
   /** Message shown and announced when `pattern` does not match. */
   patternMessage?: string;
+  // Richer editors:
+  /** `number`: ArrowUp/ArrowDown and two buttons step the value by `step` (default 1; 0.01 in a percent column). */
+  spinner?: boolean;
+  /** `number`: fraction digits the stored number is rounded to (0–15). */
+  precision?: number;
+  /** `richSelect`: accept text that is not one of the choices. */
+  allowCustom?: boolean;
+  /** `richSelect`: several choices; the cell holds an array of their values (at most 200). */
+  multiple?: boolean;
+  /**
+   * `richSelect`: the choices come from the page: the editor fires
+   * `ae-grid-editor-options-request` and shows what `grid.provideEditorOptions()` is given.
+   */
+  asyncOptions?: boolean;
+  /**
+   * `select` and `richSelect`: the choices depend on another field of the row. `map` has one
+   * list per value of `field` (at most 1,000 values and 100,000 choices in all); rows whose value
+   * has no list use `options`.
+   */
+  optionsFrom?: {
+    field: string;
+    map: Record<string, Array<AeGridEditorOption | string | number | boolean | null>>;
+  };
 }
 
 /** One column. Every member is JSON; unknown members are ignored. */
@@ -180,6 +210,8 @@ export interface AeGridColumn {
    * At most 1,000 characters.
    */
   formula?: string;
+  /** How the column shows its values. Default: text. */
+  cell?: AeGridCell;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -1429,42 +1461,6 @@ export interface AeGridNoteChangeEventDetail {
  */
 export type AeGridRichEditorKind = 'richSelect' | 'datetime' | 'time' | 'checkbox';
 
-/** Further keys of a choice (`richSelect`). */
-export interface AeGridEditorOption {
-  /** A second line of text shown next to the label. */
-  description?: string;
-  /** Heading the choice is listed under; choices of one group should follow each other. */
-  group?: string;
-  /** A tone mark, in the colors of conditional formatting. */
-  tone?: AeGridConditionalTone;
-}
-
-/** Further keys of `column.editor`. */
-export interface AeGridEditor {
-  /** `number`: ArrowUp/ArrowDown and two buttons step the value by `step` (default 1; 0.01 in a percent column). */
-  spinner?: boolean;
-  /** `number`: fraction digits the stored number is rounded to (0–15). */
-  precision?: number;
-  /** `richSelect`: accept text that is not one of the choices. */
-  allowCustom?: boolean;
-  /** `richSelect`: several choices; the cell holds an array of their values (at most 200). */
-  multiple?: boolean;
-  /**
-   * `richSelect`: the choices come from the page: the editor fires
-   * `ae-grid-editor-options-request` and shows what `grid.provideEditorOptions()` is given.
-   */
-  asyncOptions?: boolean;
-  /**
-   * `select` and `richSelect`: the choices depend on another field of the row. `map` has one
-   * list per value of `field` (at most 1,000 values and 100,000 choices in all); rows whose value
-   * has no list use `options`.
-   */
-  optionsFrom?: {
-    field: string;
-    map: Record<string, Array<AeGridEditorOption | string | number | boolean | null>>;
-  };
-}
-
 /** Detail of `ae-grid-editor-options-request`. */
 export interface AeGridEditorOptionsRequestEventDetail {
   /** Pass it to `grid.provideEditorOptions(requestId, options)`. */
@@ -1551,11 +1547,6 @@ export type AeGridCell =
       kind: 'custom';
       name: string;
     };
-
-export interface AeGridColumn {
-  /** How the column shows its values. Default: text. */
-  cell?: AeGridCell;
-}
 
 /** Detail of `ae-grid-cell-action`. */
 export interface AeGridCellActionEventDetail {
