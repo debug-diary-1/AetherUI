@@ -181,22 +181,39 @@ describe('ae-grid evaluation fixes: the searchable dropdown', () => {
       { width: 700, height: 420 },
     );
     grid.startEditing(0, 'pick');
-    // A clock that says every look at it is 5 ms later: each stretch of the pass ends at its
-    // first look, as it would on a list that is too large for one stretch.
+    type(grid, 'marker29');
+    // Marker29X, Marker290X to Marker299X and Marker2900X to Marker2999X.
+    const before = labels(grid);
+    expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('111');
+    expect(activeLabel(grid)).to.equal(long(29).slice(0, 200));
+    expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
+    // A clock that says every look at it is 20 ms later: each stretch of the pass ends at its
+    // first look, as it does on a list that is too large for one stretch.
     const real = performance.now;
     let clock = 0;
-    performance.now = () => (clock += 5);
+    performance.now = () => (clock += 20);
     try {
-      type(grid, 'marker29');
-      // Not done: no choices, no count, no active choice; the list says it is working.
-      expect(options(grid).length).to.equal(0);
-      expect(input(grid).hasAttribute('aria-activedescendant')).to.equal(false);
-      expect(status(grid).hidden).to.equal(false);
-      expect(status(grid).textContent).to.equal('Loading…');
+      type(grid, 'marker12');
+      // Not done. The list is the one it was, says that it is working, and has no active
+      // choice: nothing of the new pass shows before all of it does.
+      expect(listbox(grid).getAttribute('aria-busy')).to.equal('true');
+      expect(labels(grid)).to.deep.equal(before);
+      expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('111');
+      expect(activeOption(grid)).to.equal(null);
+      expect(status(grid).hidden).to.equal(true);
+      // The arrow keys wait for the choices.
+      press(grid, 'ArrowDown');
+      expect(activeOption(grid)).to.equal(null);
       // Text typed meanwhile ends that pass: its matches are never shown.
       type(grid, 'Marker123');
-      expect(options(grid).length).to.equal(0);
-      for (let i = 0; i < 200 && options(grid).length === 0; i++) await wait(5);
+      expect(labels(grid)).to.deep.equal(before);
+      const shown = new Set<string>();
+      for (let i = 0; i < 400 && listbox(grid).hasAttribute('aria-busy'); i++) {
+        shown.add(options(grid)[0]?.getAttribute('aria-setsize') ?? 'none');
+        await wait(2);
+      }
+      // 111 choices until all 11 are there, and never a number in between.
+      expect([...shown]).to.deep.equal(['111']);
     } finally {
       performance.now = real;
     }
@@ -205,12 +222,71 @@ describe('ae-grid evaluation fixes: the searchable dropdown', () => {
       .map((choice) => choice.label.slice(0, 200));
     // Marker123X and Marker1230X to Marker1239X.
     expect(expected.length).to.equal(11);
+    expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
     expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('11');
     expect(labels(grid)).to.deep.equal(expected);
     expect(status(grid).hidden).to.equal(true);
     expect(activeLabel(grid)).to.equal(expected[0]);
     press(grid, 'Enter');
     expect(data[0].pick).to.equal(123);
+  });
+
+  it('says that it is working when a pass takes long, and "No matches" only when it is over', async () => {
+    const choices: Array<{ value: number; label: string }> = [];
+    for (let i = 0; i < 2000; i++) choices.push({ value: i, label: long(i) });
+    const grid = await mount(
+      {
+        columns: [
+          { id: 'id', header: 'ID', width: 60 },
+          {
+            id: 'pick',
+            header: 'Pick',
+            width: 300,
+            editable: true,
+            editor: { kind: 'richSelect', options: choices as never },
+          },
+        ] as AeGridColumn[],
+        data: [{ id: 'a', pick: null }],
+        rowId: 'id',
+        editMode: 'apply',
+      },
+      { width: 700, height: 420 },
+    );
+    grid.startEditing(0, 'pick');
+    type(grid, 'nothing has this');
+    expect(options(grid).length).to.equal(0);
+    expect(status(grid).textContent).to.equal('No matches');
+    // Stand-ins for the clock and for the timer of the note: the pass pauses at every look,
+    // and the note's delay is over when the test says so.
+    const real = performance.now;
+    const realTimeout = window.setTimeout;
+    let clock = 0;
+    let note: (() => void) | null = null;
+    performance.now = () => (clock += 20);
+    window.setTimeout = ((handler: () => void, delay?: number, ...rest: unknown[]) => {
+      if (delay === 150) {
+        note = handler;
+        return -1;
+      }
+      return realTimeout(handler, delay, ...rest);
+    }) as typeof window.setTimeout;
+    try {
+      type(grid, 'also not there');
+      // Still looking: not "No matches" yet, though the list is empty.
+      expect(listbox(grid).getAttribute('aria-busy')).to.equal('true');
+      expect(status(grid).hidden).to.equal(true);
+      expect(typeof note).to.equal('function');
+      (note as unknown as () => void)();
+      expect(status(grid).hidden).to.equal(false);
+      expect(status(grid).textContent).to.equal('Loading…');
+      for (let i = 0; i < 400 && listbox(grid).hasAttribute('aria-busy'); i++) await wait(2);
+    } finally {
+      performance.now = real;
+      window.setTimeout = realTimeout;
+    }
+    expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
+    expect(status(grid).hidden).to.equal(false);
+    expect(status(grid).textContent).to.equal('No matches');
   });
 
   it('names a choice by the text it shows, with its group as the description', async () => {
@@ -304,6 +380,50 @@ describe('ae-grid evaluation fixes: the searchable dropdown', () => {
     expect(input(grid).getAttribute('aria-expanded')).to.equal('true');
     expect(activeOption(grid)).to.equal(null);
     expect(await selectedLabels(grid)).to.deep.equal([]);
+  });
+
+  it('opens on a choice when the choices come from the page', async () => {
+    const grid = await mount(
+      {
+        columns: [
+          { id: 'id', header: 'ID', width: 60 },
+          {
+            id: 'country',
+            header: 'Country',
+            width: 160,
+            editable: true,
+            editor: { kind: 'richSelect', asyncOptions: true },
+          },
+        ] as AeGridColumn[],
+        data: [{ id: 'a', country: null }],
+        rowId: 'id',
+        editMode: 'apply',
+      },
+      { width: 700, height: 420 },
+    );
+    const request = () =>
+      new Promise<string>((resolve) =>
+        grid.addEventListener(
+          'ae-grid-editor-options-request',
+          (event) => resolve((event as CustomEvent<{ requestId: string }>).detail.requestId),
+          { once: true },
+        ),
+      );
+    grid.startEditing(0, 'country');
+    let asked = request();
+    press(grid, 'ArrowDown');
+    // Nothing to be on yet.
+    expect(activeOption(grid)).to.equal(null);
+    expect(grid.provideEditorOptions(await asked, COUNTRIES as never)).to.equal(true);
+    expect(activeLabel(grid)).to.equal('Norway');
+    expect(await selectedLabels(grid)).to.deep.equal(['Norway']);
+    press(grid, 'Escape');
+    asked = request();
+    press(grid, 'ArrowUp');
+    expect(grid.provideEditorOptions(await asked, COUNTRIES as never)).to.equal(true);
+    expect(activeLabel(grid)).to.equal('Eswatini');
+    expect(await selectedLabels(grid)).to.deep.equal(['Eswatini']);
+    await scanEverywhere(grid, 'choices from the page');
   });
 
   it('opens a list of several values on a choice; the chosen ones are the selected ones', async () => {

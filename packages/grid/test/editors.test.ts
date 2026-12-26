@@ -371,9 +371,18 @@ describe('ae-grid richer editors', () => {
         {},
         { qty: { editor: { kind: 'richSelect', options: many } } },
       );
+      // A pass over so many choices may take more than one stretch on a busy machine: the
+      // list says so with `aria-busy` until it holds the result.
+      const settled = async () => {
+        for (let i = 0; i < 400 && listbox(grid).hasAttribute('aria-busy'); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
+      };
       grid.startEditing(0, 'qty');
       expect(input(grid).value).to.equal('Item 5');
       press(grid, 'ArrowDown');
+      await settled();
       expect(options(grid).length).to.be.lessThan(16);
       expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('100000');
       expect(activeLabel(grid)).to.equal('Item 5');
@@ -389,10 +398,12 @@ describe('ae-grid richer editors', () => {
       expect(root(grid).querySelectorAll('[part~="editor-popup"] *').length).to.be.lessThan(60);
       // Filtering 100,000 labels.
       type(grid, 'item 9999');
+      await settled();
       const expected = many.filter((o) => o.label.toLowerCase().includes('item 9999')).length;
       expect(expected).to.equal(11);
       expect(options(grid)[0].getAttribute('aria-setsize')).to.equal(String(expected));
       type(grid, 'Item 77777');
+      await settled();
       expect(labels(grid)).to.deep.equal(['Item 77777']);
       press(grid, 'Enter');
       expect(data[0].qty).to.equal(77777);

@@ -29,7 +29,9 @@ const OPTION_HEIGHT = 28;
 const LIST_ROWS = 8;
 const REQUEST_DELAY = 150;
 /** Milliseconds one stretch of filtering the choices may take before other tasks get a turn. */
-const FILTER_SLICE_MS = 8;
+const FILTER_SLICE_MS = 16;
+/** Milliseconds a filter pass runs before the list says that it is working. */
+const FILTER_NOTE_DELAY = 150;
 const DAY = 86_400_000;
 const GAP = 2;
 const MARGIN = 8;
@@ -628,6 +630,11 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   let active = -1;
   /** The filter pass that has not reached the last choice yet. */
   let search: object | null = null;
+  /** The choices `rows` points into. */
+  let listed: readonly RichOption[] = options;
+  /** A pass has been running for `FILTER_NOTE_DELAY`: the list says so. */
+  let slow = false;
+  let slowTimer = 0;
   /** The arrow key that opened the list (1 down, -1 up): its first or last choice is active. */
   let arrow = 0;
   /** Single: the chosen option, or null while the text is free. */
@@ -738,26 +745,44 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     if (active < 0 && arrow !== 0) active = edgeRow(arrow);
   }
 
+  /** Put new rows into the list: nothing of the old ones stays. */
+  function setRows(next: Int32Array, from: readonly RichOption[], count: number): void {
+    rows = next;
+    listed = from;
+    matches = count;
+    active = -1;
+    sizer.style.height = `${rows.length * OPTION_HEIGHT}px`;
+    listbox.scrollTop = 0;
+    clearRendered();
+  }
+
+  /** A pass is over, finished or given up: the list is not working any more. */
+  function endSearch(): void {
+    search = null;
+    slow = false;
+    clearTimeout(slowTimer);
+    slowTimer = 0;
+    listbox.removeAttribute('aria-busy');
+  }
+
   /**
    * Fill `rows` with the choices whose label contains the text, the whole label: also what
    * stands behind the part of a long label that the list shows.
    *
    * The pass runs in stretches of `FILTER_SLICE_MS`. A list that is done within the first one,
-   * which is every list but a very large one with long labels, is filtered before this
-   * returns. Otherwise the list is empty and says "Loading…" until the pass has reached the
-   * last choice, so a count or an active choice is never one of half the choices; `then` runs
-   * when the rows are there, and a newer call ends an older pass.
+   * which is every list but a very large one or one with very long labels, is filtered before
+   * this returns. Otherwise the list keeps the choices it had, marked `aria-busy` and without an
+   * active choice (the arrow keys wait), until the pass has reached the last choice: a count or
+   * an active choice is never one of half the choices. After `FILTER_NOTE_DELAY` it says
+   * "Loading…". `then` runs when the rows are there, and a newer call ends an older pass.
    */
   function filter(query: string, then?: () => void): void {
     const needle = query.trim().toLowerCase();
     const job = {};
     search = job;
-    rows = new Int32Array(0);
-    matches = 0;
     active = -1;
-    sizer.style.height = '0px';
-    listbox.scrollTop = 0;
-    clearRendered();
+    // Rows of other choices (an answer of the page replaced them) cannot stay.
+    if (listed !== options) setRows(new Int32Array(0), options, 0);
     void fillRows(job, needle, then);
   }
 
@@ -774,6 +799,11 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     for (let i = 0; i < from.length; i++) {
       if ((i & 127) === 127 && slicer.due) {
         waited = true;
+        listbox.setAttribute('aria-busy', 'true');
+        slowTimer ||= window.setTimeout(() => {
+          slow = true;
+          if (list.isOpen) draw();
+        }, FILTER_NOTE_DELAY);
         await slicer.pause();
         if (search !== job) return;
       }
@@ -793,19 +823,16 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
       out.push(i);
       found++;
     }
-    search = null;
-    rows = Int32Array.from(out);
-    matches = found;
-    active = -1;
+    endSearch();
+    setRows(Int32Array.from(out), from, found);
     if (needle !== '' && found > 0) {
       // The first match is active, so Enter takes it; an exact label wins.
       active = exact >= 0 ? rows.indexOf(exact) : edgeRow(1);
       if (extra.allowCustom && exact < 0) active = -1;
     }
-    sizer.style.height = `${rows.length * OPTION_HEIGHT}px`;
     if (then) then();
     if (waited && list.isOpen) {
-      // The callers drew an empty list; this is the one they asked for.
+      // The callers drew the list as it was; this is the one they asked for.
       reveal();
       draw();
     }
@@ -820,10 +847,11 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   /** Bring the rendered options in line with the scroll position: a dozen elements at most. */
   function draw(): void {
     const empty = rows.length === 0;
-    const busy = loading || search !== null;
+    // "No matches" is said of a pass that is over, never of one that is still looking.
+    const note =
+      loading || slow ? msg('editorLoading') : empty && !search ? msg('editorNoMatches') : '';
     listbox.hidden = empty;
-    status.hidden = !empty && !busy;
-    const note = busy ? msg('editorLoading') : empty ? msg('editorNoMatches') : '';
+    status.hidden = note === '';
     if (status.textContent !== note) {
       status.textContent = note;
       if (note) announce(note);
@@ -954,7 +982,8 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   }
 
   function step(delta: number): void {
-    if (rows.length === 0) return;
+    // Not on choices that are about to be replaced.
+    if (rows.length === 0 || search) return;
     const last = rows.length - 1;
     const dir = delta > 0 ? 1 : -1;
     const from = active < 0 ? (dir > 0 ? 0 : last) : Math.max(0, Math.min(last, active + delta));
@@ -1183,7 +1212,7 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     },
     close(): void {
       clearTimeout(requestTimer);
-      search = null;
+      endSearch();
       if (waiting.get(h.element)?.id.startsWith(`${id}-`)) waiting.delete(h.element);
       box.removeEventListener('keydown', onKey, true);
       input.removeEventListener('input', onInput);
