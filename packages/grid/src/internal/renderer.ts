@@ -467,6 +467,8 @@ export class Renderer {
       row.el.removeAttribute('aria-selected');
       row.el.classList.remove('selected');
       row.selected = null;
+      // The id of the data row this element showed before is not this row's.
+      row.el.removeAttribute('data-row-id');
       this.setBusy(row, false);
       row.kind = kind;
       row.viewIndex = viewIndex;
