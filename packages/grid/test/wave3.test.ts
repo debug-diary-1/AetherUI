@@ -1336,6 +1336,21 @@ describe('ae-grid third wave together', () => {
         await expect(grid, state).to.be.accessible();
       };
 
+      /** The same state in light, in dark and in forced colours. */
+      const inEveryScheme = async (state: string) => {
+        await check(state);
+        await media({ colorScheme: 'dark' });
+        grid.style.colorScheme = 'dark';
+        await pause(50);
+        await check(`${state}, dark`);
+        grid.style.colorScheme = '';
+        await media({ forcedColors: 'active' });
+        await pause(50);
+        await check(`${state}, forced colours`);
+        await media({});
+        await pause(50);
+      };
+
       grid.focusCell(0, 'id');
       await check('side bar');
       grid.openFind();
@@ -1362,7 +1377,8 @@ describe('ae-grid third wave together', () => {
       expect(menu.getBoundingClientRect().right).to.be.at.most(
         document.documentElement.clientWidth,
       );
-      await check('context menu');
+      await inEveryScheme('context menu');
+      expect(contextMenu(grid)).to.not.equal(null);
       expect(findBar(grid)).to.not.equal(null);
       press(grid, 'Escape');
       // An editor, in the narrow viewport that is left.
@@ -1370,17 +1386,8 @@ describe('ae-grid third wave together', () => {
       press(grid, 'F2');
       await grid.whenIdle();
       expect(root(grid).activeElement === editorInput(grid)).to.equal(true);
-      await check('editor');
-      // The same in dark and in forced colours.
-      await media({ colorScheme: 'dark' });
-      grid.style.colorScheme = 'dark';
-      await pause(50);
-      await check('dark');
-      grid.style.colorScheme = '';
-      await media({ forcedColors: 'active' });
-      await pause(50);
-      await check('forced colours');
-      await media({});
+      await inEveryScheme('editor');
+      expect(root(grid).activeElement === editorInput(grid)).to.equal(true);
       press(grid, 'Escape');
       // The builder at this width.
       grid.closeFind();
@@ -1390,7 +1397,7 @@ describe('ae-grid third wave together', () => {
       expect(dialog.getBoundingClientRect().right).to.be.at.most(
         document.documentElement.clientWidth,
       );
-      await check('builder');
+      await inEveryScheme('builder');
       // A real press in the builder is the builder's: it does not fall through to the rows.
       const selects = () => dialog.querySelectorAll('select').length;
       const before = selects();
@@ -1829,6 +1836,14 @@ describe('ae-grid third wave together', () => {
     it('keeps main-thread tasks short while it finds, filters and calculates', async function () {
       this.timeout(300000);
       const { data, columns: defs, notes, c } = big();
+      // Everything the test itself computes is ready before the observer starts.
+      let expected = 0;
+      for (let i = 0; i < n; i++) {
+        if (c.c3[i] >= 50000 && (c.c1[i] * 2 + c.c2[i] > 250000 || c.c1[i] < 1000)) expected++;
+      }
+      const ids = new Int32Array(n / 2);
+      for (let i = 0; i < ids.length; i++) ids[i] = i * 2;
+      const next = columnar(n, 5).data;
       const grid = await mount({ columns: defs, data, notes }, { width: 900, height: 400 });
       await pause(400);
       const tasks: number[] = [];
@@ -1862,6 +1877,11 @@ describe('ae-grid third wave together', () => {
         grid.find = { query: '77' };
         return done;
       });
+      await inTask('find "78" in every column', () => {
+        const done = found();
+        grid.find = { query: '78' };
+        return done;
+      });
       for (let i = 0; i < 3; i++) await inTask('next match', () => void grid.findNext());
       await inTask('find in a calculated column', () => {
         const done = found();
@@ -1892,10 +1912,6 @@ describe('ae-grid third wave together', () => {
           ],
         };
       });
-      let expected = 0;
-      for (let i = 0; i < n; i++) {
-        if (c.c3[i] >= 50000 && (c.c1[i] * 2 + c.c2[i] > 250000 || c.c1[i] < 1000)) expected++;
-      }
       expect(grid.rowCount).to.equal(expected);
       await inTask('sort by a calculated column', () => {
         grid.sort = [{ column: 'sum', direction: 'desc' }];
@@ -1910,15 +1926,12 @@ describe('ae-grid third wave together', () => {
         grid.sort = [];
         grid.advancedFilter = null;
       });
-      const ids = new Int32Array(n / 2);
-      for (let i = 0; i < ids.length; i++) ids[i] = i * 2;
       await inTask('row filter with 500,000 ids', () => {
         grid.rowFilter = { ids };
       });
       expect(grid.rowCount).to.equal(n / 2);
       await inTask('clear the row filter', () => void (grid.rowFilter = null));
       // New data: the three calculated columns are computed again.
-      const next = columnar(n, 5).data;
       await inTask('new data, three calculated columns', () => {
         grid.data = next;
       });
