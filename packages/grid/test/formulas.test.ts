@@ -1210,6 +1210,165 @@ describe('ae-grid calculated columns', () => {
     });
   });
 
+  describe('with the other features of this slice', () => {
+    it('is listed, hidden, moved and filtered from the side bar, and read by the advanced filter', async () => {
+      const data = orders(200);
+      const net = (row: Order) => n0(row.price) * n0(row.qty);
+      const grid = await mount({
+        columns: [
+          ...base,
+          { id: 'net', header: 'Net', formula: '[price] * [qty]' },
+          {
+            id: 'size',
+            header: 'Size',
+            type: 'text',
+            formula: 'IF([net] >= 500, "large", "small")',
+          },
+        ],
+        data,
+        rowId: 'id',
+        sideBar: { open: 'columns' },
+        advancedFilterBar: true,
+      });
+      const tree = root(grid).querySelector('[role="tree"]') as HTMLElement;
+      const key = (name: string, init: KeyboardEventInit = {}) =>
+        tree.dispatchEvent(
+          new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }),
+        );
+      const labels = () =>
+        [...root(grid).querySelectorAll('[role="treeitem"] .option-label')].map(
+          (el) => el.textContent,
+        );
+      expect(labels().slice(-2)).to.deep.equal(['Net', 'Size']);
+      // Hide the column the other one reads: it is still computed.
+      tree.focus();
+      key('End');
+      key('ArrowUp');
+      key(' ');
+      await grid.whenIdle();
+      expect(grid.view.hidden).to.deep.equal(['net']);
+      expect((await exported(grid, ['size'])).map((line) => line[0])).to.deep.equal(
+        data.map((row) => (net(row) >= 500 ? 'large' : 'small')),
+      );
+      // Move the calculated column with the keyboard.
+      key('ArrowDown');
+      key('ArrowUp', { altKey: true });
+      await grid.whenIdle();
+      expect(grid.view.columnOrder?.slice(-2)).to.deep.equal(['size', 'net']);
+      // A typed advanced filter over both.
+      const input = root(grid).querySelector('[part~="advanced-filter-input"]') as HTMLInputElement;
+      input.focus();
+      input.value = '[Size] = "large" AND [Net] < 800';
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => net(row) >= 500 && net(row) < 800).map((row) => row.id),
+      );
+      // The Filters panel has a section for it, with the filter panel of a text column.
+      const tabs = [...root(grid).querySelectorAll<HTMLElement>('[role="tab"]')];
+      tabs[1].click();
+      await grid.whenIdle();
+      const head = [...root(grid).querySelectorAll<HTMLElement>('[part="side-section-head"]')].find(
+        (el) => el.textContent === 'Size',
+      ) as HTMLElement;
+      head.click();
+      await wait(50);
+      const body = root(grid).querySelector(
+        `#${head.getAttribute('aria-controls')}`,
+      ) as HTMLElement;
+      expect(body.querySelector('[part="filter-panel"]') !== null).to.equal(true);
+      await expect(grid).to.be.accessible();
+    });
+
+    it('reads hidden columns and allows one comparison per expression', async () => {
+      const data = orders(10);
+      const grid = await mount({
+        columns: [
+          { id: 'price', type: 'number', hidden: true },
+          { id: 'twice', formula: '[price] * 2' },
+          { id: 'chain', type: 'boolean', formula: '1 < 2 < 3' },
+          { id: 'grouped', type: 'boolean', formula: '(1 < 2) = TRUE' },
+        ],
+        data,
+      });
+      expect(
+        grid.formulaIssues.map((issue) => [issue.columnId, issue.code, issue.position]),
+      ).to.deep.equal([['chain', 'syntax', 7]]);
+      expect(await exported(grid, ['twice', 'grouped'])).to.deep.equal(
+        data.map((row) => [String(n0(row.price) * 2), 'true']),
+      );
+    });
+  });
+
+  describe('rules the README states', () => {
+    it('treats error rows as blanks when sorting, filtering and aggregating', async () => {
+      const data = [
+        { id: 'a', n: 4, d: 2 },
+        { id: 'b', n: 9, d: 0 },
+        { id: 'c', n: 1, d: 1 },
+        { id: 'd', n: 3, d: null },
+        { id: 'e', n: 8, d: 4 },
+      ];
+      const grid = await mount({
+        columns: [
+          { id: 'id' },
+          { id: 'n', type: 'number' },
+          { id: 'd', type: 'number' },
+          { id: 'q', formula: '[n] / [d]', aggregate: 'sum' },
+        ],
+        data,
+        rowId: 'id',
+        grandTotal: true,
+        sort: [{ column: 'q', direction: 'asc' }],
+      });
+      // Blanks sort last in either direction, like in a data column.
+      expect(rowIds(grid, 0, 3)).to.deep.equal(['c', 'a', 'e']);
+      expect((rowIds(grid, 3, 5) as string[]).sort()).to.deep.equal(['b', 'd']);
+      const total = grid.getRow(grid.rowCount - 1) as unknown as { aggregates: { q: number } };
+      expect(total.aggregates.q).to.equal(5);
+      grid.grandTotal = false;
+      grid.filters = { q: { kind: 'number', op: 'blank' } };
+      await grid.whenIdle();
+      expect((rowIds(grid) as string[]).sort()).to.deep.equal(['b', 'd']);
+      // In a text column the marker is the cell's text.
+      grid.filters = {};
+      grid.columns = [
+        { id: 'id' },
+        { id: 'n', type: 'number' },
+        { id: 'd', type: 'number' },
+        { id: 'q', type: 'text', formula: 'CONCAT("q", [n] / [d])' },
+      ];
+      grid.quickFilter = '#div';
+      await grid.whenIdle();
+      expect((rowIds(grid) as string[]).sort()).to.deep.equal(['b', 'd']);
+    });
+
+    it('reads doubled quotes, caps long text and reports the value of the active cell', async () => {
+      const long = 'x'.repeat(20_000);
+      const grid = await mount({
+        columns: [
+          { id: 't' },
+          { id: 'quoted', type: 'text', formula: '"say ""hi"""' },
+          { id: 'single', type: 'text', formula: "'it''s'" },
+          { id: 'twice', type: 'text', formula: 'CONCAT([t], [t])' },
+          { id: 'length', formula: 'LEN([t]) * 2' },
+        ],
+        data: [{ t: 'ab' }, { t: long }],
+      });
+      expect(await exported(grid, ['quoted', 'single', 'twice', 'length'])).to.deep.equal([
+        ['say "hi"', "it's", 'abab', '4'],
+        ['say "hi"', "it's", '#VALUE!', '40000'],
+      ]);
+      const focused = nextEvent<{ value: unknown; columnId: string }>(grid, 'ae-grid-cell-focus');
+      grid.focusCell(0, 'length');
+      const detail = (await focused).detail;
+      expect([detail.columnId, detail.value]).to.deep.equal(['length', 4]);
+      expect(Object.keys(grid.getRow(0)?.data as object)).to.deep.equal(['t']);
+    });
+  });
+
   it('describes an error cell and forgets it when the cell is reused', async () => {
     const data = orders(200);
     const grid = await mount({
