@@ -172,6 +172,8 @@ export interface AeGridView {
   hidden?: string[];
   /** Selected row ids. Only present when requested with `getView({ selection: true })`. */
   selection?: AeGridRowId[];
+  /** Cell ranges. Only present when requested with `getView({ ranges: true })`. */
+  ranges?: AeGridRange[];
 }
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
@@ -247,4 +249,148 @@ export interface AeGridRenderEventDetail {
 
 export interface AeGridCellClickEventDetail extends AeGridCellPosition {
   value: unknown;
+}
+
+// ---------------------------------------------------------------- range selection, clipboard, export
+
+/**
+ * A rectangle of cells: rows by their index in the current view, columns by id. Both ends are
+ * inclusive. As reported by the grid, `startRow <= endRow` and `startColumn` is displayed before
+ * (or is) `endColumn`.
+ */
+export interface AeGridRange {
+  startRow: number;
+  /** Defaults to `startRow`. */
+  endRow?: number;
+  startColumn: string;
+  /** Defaults to `startColumn`. */
+  endColumn?: string;
+}
+
+/** A range as the grid reports it: every member present and in order. */
+export type AeGridResolvedRange = Required<AeGridRange>;
+
+export interface AeGridRangeChangeEventDetail {
+  ranges: AeGridResolvedRange[];
+  /** Cells in all ranges (cells covered twice count twice). */
+  cellCount: number;
+  source: AeGridChangeSource;
+}
+
+/** How `copy()` and Ctrl/⌘+C write cells. Plain data. */
+export interface AeGridCopyOptions {
+  /** `"formatted"` (default): the text shown in the cells. `"raw"`: unformatted values (numbers as digits, dates as ISO 8601). */
+  values?: 'formatted' | 'raw';
+  /** Put the column headers in the first line. Default `false`. */
+  headers?: boolean;
+  /** Also write a `text/html` table for spreadsheets. Default `true`; left out above 200,000 cells. */
+  html?: boolean;
+  /** Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. Default `false`. */
+  guardFormulas?: boolean;
+}
+
+export interface AeGridCopyResult {
+  /** The tab-separated text. */
+  text: string;
+  rowCount: number;
+  columnCount: number;
+  cellCount: number;
+  /** Whether the text reached the clipboard. `false` when the browser refused; `text` is still complete. */
+  written: boolean;
+  /** Whether rows were left out because the copy was larger than the limit. */
+  truncated: boolean;
+}
+
+export interface AeGridCopyEventDetail {
+  rowCount: number;
+  columnCount: number;
+  cellCount: number;
+  written: boolean;
+  truncated: boolean;
+  source: AeGridChangeSource;
+}
+
+/** One cell a paste wants to change. Same member names as an edit: `rowId`, `columnId`, `value`. */
+export interface AeGridPasteChange {
+  rowId: AeGridRowId;
+  /** Index of the row in the current view. */
+  rowIndex: number;
+  columnId: string;
+  /** The pasted text parsed for the column's type with the grid's locale; `null` clears the cell. */
+  value: unknown;
+  /** The pasted text. */
+  text: string;
+}
+
+/** A pasted cell whose text is not a value of the column's type. */
+export interface AeGridPasteRejection {
+  rowId: AeGridRowId;
+  rowIndex: number;
+  columnId: string;
+  text: string;
+  reason: 'not-a-number' | 'not-a-date' | 'not-a-boolean';
+}
+
+export interface AeGridPasteEventDetail {
+  changes: AeGridPasteChange[];
+  rejected: AeGridPasteRejection[];
+  /** The rectangle the paste covers. */
+  range: AeGridResolvedRange;
+  /** Whether cells were left out because the paste was larger than the limit. */
+  truncated: boolean;
+  source: AeGridChangeSource;
+}
+
+export interface AeGridPasteOptions {
+  /** Field separator. `"auto"` (default): tab, or comma when the text has no tab and uses quoted fields. */
+  delimiter?: 'auto' | '\t' | ',' | ';';
+}
+
+/** What `exportCsv()` and `exportXlsx()` write. Plain data apart from `signal`. */
+export interface AeGridExportOptions {
+  /** `"view"` (default): every row of the current view. `"range"`: the selected cell ranges. */
+  scope?: 'view' | 'range';
+  /** Ids of the columns to write, in this order. Default: the visible columns in display order. */
+  columns?: string[];
+  /** Write the column headers first. Default `true`. */
+  headers?: boolean;
+  /** `"raw"` (default): values (typed cells in XLSX). `"formatted"`: the text shown in the grid. */
+  values?: 'raw' | 'formatted';
+  /** When set, the browser also saves the file under this name (the extension is added if missing). */
+  downloadFileName?: string;
+  /** Aborts the export; the returned promise rejects with an `AbortError`. */
+  signal?: AbortSignal;
+}
+
+export interface AeGridCsvExportOptions extends AeGridExportOptions {
+  /** Default `","`. */
+  delimiter?: ',' | ';' | '\t';
+  /** Start the file with a UTF-8 byte order mark (Excel needs it to read non-ASCII text). Default `false`. */
+  bom?: boolean;
+  /** Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. Default `true`. */
+  guardFormulas?: boolean;
+}
+
+export interface AeGridXlsxExportOptions extends AeGridExportOptions {
+  /** Default `"Sheet1"`. Characters a sheet name cannot contain are removed; at most 31 are used. */
+  sheetName?: string;
+  /** Deflate the file when the browser has `CompressionStream`. Default `true`. */
+  compress?: boolean;
+}
+
+export interface AeGridExportEventDetail {
+  format: 'csv' | 'xlsx';
+  /** Data rows written (the header row is not counted). */
+  rowCount: number;
+  columnCount: number;
+  /** Size of the file in bytes. */
+  size: number;
+  /** Whether rows were left out because a limit of the format or of the grid was reached. */
+  truncated: boolean;
+}
+
+export interface AeGridExportProgressEventDetail {
+  operation: 'copy' | 'csv' | 'xlsx';
+  rowsDone: number;
+  rowCount: number;
 }

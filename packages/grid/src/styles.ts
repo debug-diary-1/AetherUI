@@ -270,10 +270,40 @@ export const gridStyles = css`
     background: var(--ae-grid-loading-bg, color-mix(in srgb, var(--_bg) 70%, transparent));
   }
 
+  /* Range selection slice: one rectangle per range, drawn over the rows. */
+  .body.range-select {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .range {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+    pointer-events: none;
+    background: var(--ae-grid-range-bg, color-mix(in srgb, var(--_accent) 14%, transparent));
+    border: var(--ae-grid-range-border-width, 1px) solid
+      var(--ae-grid-range-border-color, var(--_accent));
+  }
+
+  /* The range goes on under a pinned column: that side is not an edge. */
+  .range.cut-start {
+    border-inline-start-color: transparent;
+  }
+
+  .range.cut-end {
+    border-inline-end-color: transparent;
+  }
+
   @media (forced-colors: active) {
     .row.selected {
       outline: 1px solid Highlight;
       outline-offset: -1px;
+    }
+
+    .range {
+      background: transparent;
+      border-color: Highlight;
     }
   }
 `;
