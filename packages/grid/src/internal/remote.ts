@@ -97,7 +97,7 @@ const MAX_VALUE_REQUESTS = 16;
 const MAX_LABELS = 50_000;
 /** Pagination: rows of a page, and how many page sizes the pager offers. */
 export const DEFAULT_PAGE_SIZE = 100;
-export const MAX_PAGE_SIZE = 10_000;
+export const MAX_PAGE_SIZE = 1000;
 export const MAX_PAGE_SIZES = 12;
 /** Most open rows whose state differs from the default that are remembered (and stored in a view). */
 export const MAX_SERVER_TOGGLED = 2000;
@@ -187,6 +187,8 @@ export interface ServerPivotResult {
   /** Columns the server's pivot has before any cap; at least `columns.length`. */
   total: number;
   source: RowSource;
+  /** False while the server has not named the columns yet. */
+  ready: boolean;
 }
 
 /** What the layer reads on the element besides `remote`. */
@@ -592,6 +594,10 @@ export function remoteLayer(): RemoteLayer {
   let pager: Pager | null = null;
   let pageSource: AeGridChangeSource = 'api';
   let pageReported = '';
+  /** A view was assigned: its page is not reset by the query it also sets. */
+  let pageFromView = false;
+  /** The page of a view that was assigned while rows were not paged. */
+  let heldPage: { page?: number; pageSize?: number } | null = null;
 
   // Pivot
   let applyPivot: ((result: ServerPivotResult | null) => string[]) | null = null;
@@ -669,7 +675,12 @@ export function remoteLayer(): RemoteLayer {
       }
       const rows = cols(extras.pivot.rows);
       return {
-        shape: { kind: 'pivot', depth: rows.length, childField: '', total: false },
+        shape: {
+          kind: 'pivot',
+          depth: rows.length,
+          childField: '',
+          total: extras.pivot.grandTotal === true,
+        },
         levelCols: rows,
         aggregates: [],
         pivot: { columns: cols(extras.pivot.columns), values, config: extras.pivot },
@@ -754,9 +765,25 @@ export function remoteLayer(): RemoteLayer {
     }
   }
 
+  /** Another server view (or none) is what the grid shows from now on. */
+  function setCurrent(next: ServerView | null): void {
+    // Rows this layer marked as rows of levels are plain rows again, before the next paint.
+    if (current && current.store.view.serverLevels && !(next && next.store.view.serverLevels)) {
+      ui?.clear();
+    }
+    current = next;
+  }
+
   function createView(idField: string, state: QueryState, json: string, plan: Plan): ServerView {
     const c = config as Config;
-    const store = new ServerStore(c, idField, plan.shape, labels, wantsOpen);
+    // Pages are what is asked for: with pagination a block is a page.
+    const store = new ServerStore(
+      c.pagination ? { ...c, blockSize: pageSize } : c,
+      idField,
+      plan.shape,
+      labels,
+      wantsOpen,
+    );
     store.distinct = requestValues;
     for (const [id, entry] of pending) cancel(id, entry.at, stale ? 'refresh' : 'view');
     pending.clear();
@@ -772,6 +799,7 @@ export function remoteLayer(): RemoteLayer {
     if (plan.shape.kind === 'pivot') {
       store.labelColumn = 'pivot:rows';
       store.labelOf = (level, meta) => keyText(plan.levelCols[level.depth], meta.key);
+      store.totalLabel = () => (host ? host.msg('total') : '');
     }
     return { store, source: new ServerSource(store), state, json, plan, config: c };
   }
@@ -1177,7 +1205,12 @@ export function remoteLayer(): RemoteLayer {
       key: null,
       count: countOf(input.count) ?? -1,
       kids: 0,
-      aggregates: isObject(input.aggregates) ? input.aggregates : null,
+      // The total row of a pivot has `values`, like its row groups.
+      aggregates: isObject(input.aggregates)
+        ? input.aggregates
+        : isObject(input.values)
+          ? input.values
+          : null,
     };
   }
 
@@ -1234,7 +1267,7 @@ export function remoteLayer(): RemoteLayer {
     if (pivotFor === s && json === pivotJson) return false;
     pivotFor = s;
     pivotJson = json;
-    const ids = applyPivot({ columns, total, source: view.source });
+    const ids = applyPivot({ columns, total, source: view.source, ready: true });
     const map = new Map<string, string>();
     for (let i = 0; i < ids.length && i < fields.length; i++) {
       if (ids[i]) map.set(ids[i], fields[i]);
@@ -1265,7 +1298,7 @@ export function remoteLayer(): RemoteLayer {
       const columns = kept[0] as ServerPivotResult['columns'];
       const fields = kept[1] as string[];
       const total = typeof kept[2] === 'number' ? kept[2] : columns.length;
-      const ids = applyPivot({ columns, total, source: view.source });
+      const ids = applyPivot({ columns, total, source: view.source, ready: true });
       const map = new Map<string, string>();
       for (let i = 0; i < ids.length && i < fields.length; i++) {
         if (ids[i]) map.set(ids[i], fields[i]);
@@ -1274,7 +1307,7 @@ export function remoteLayer(): RemoteLayer {
       return;
     }
     pivotJson = '';
-    applyPivot({ columns: [], total: 0, source: view.source });
+    applyPivot({ columns: [], total: 0, source: view.source, ready: false });
   }
 
   function provideBlock(
@@ -1557,7 +1590,7 @@ export function remoteLayer(): RemoteLayer {
     return root.known ? Math.max(1, Math.ceil(root.count / pageSize)) : null;
   }
 
-  /** Keep the page inside the result once its size is known. */
+  /** Keep the page inside the result once its size is known, and the window on the page. */
   function clampPage(view: ServerView): void {
     if (!view.config.pagination) return;
     const count = pageCount(view);
@@ -1565,6 +1598,8 @@ export function remoteLayer(): RemoteLayer {
     const s = view.store;
     s.winStart = page * pageSize;
     s.winEnd = s.winStart + pageSize;
+    // A result of unknown length reaches at least to the page that is asked for.
+    if (!s.root.known) s.root.count = Math.max(s.root.count, s.winStart + 1);
     s.invalidate();
   }
 
@@ -1629,17 +1664,16 @@ export function remoteLayer(): RemoteLayer {
   }
 
   /** Show another page of the same server view. */
-  function turnPage(view: ServerView, source: AeGridChangeSource): void {
+  function turnPage(view: ServerView, source: AeGridChangeSource, was?: ServerSource): void {
     const h = host;
-    const s = view.store;
     pageSource = source;
-    s.winStart = page * pageSize;
-    s.winEnd = s.winStart + pageSize;
-    s.invalidate();
+    clampPage(view);
     previous = null;
-    if (!h || h.dataSource !== view.source) return;
+    if (!h || h.dataSource !== (was ?? view.source)) return;
     const active = h.active;
-    h.refreshView();
+    // Another page size is another store: its blocks are the pages.
+    if (was) h.replaceSource(view.source, view.store.view);
+    else h.refreshView();
     // A page starts at its top: the rows are others.
     h.scrollBy(0, -h.virtualTop);
     if (active && active.row >= 0 && h.view.rowCount > 0) {
@@ -1878,13 +1912,22 @@ export function remoteLayer(): RemoteLayer {
         const sizeChanged =
           !was?.pagination || was.pagination.pageSize !== config.pagination.pageSize;
         if (sizeChanged) pageSize = config.pagination.pageSize;
-        if (!was?.pagination) page = 0;
+        if (!was?.pagination) {
+          page = 0;
+          // A view that was assigned before rows were paged said where to be.
+          if (heldPage) {
+            if (heldPage.pageSize !== undefined) pageSize = heldPage.pageSize;
+            if (heldPage.page !== undefined) page = heldPage.page;
+            pageFromView = true;
+          }
+        }
+        heldPage = null;
       } else {
         page = 0;
       }
       if (!config) {
         for (const [id, entry] of pending) cancel(id, entry.at, 'view');
-        current = null;
+        setCurrent(null);
         pending.clear();
         outbox = outbox.filter((id) => side.has(id));
         syncPivot(null);
@@ -1898,10 +1941,10 @@ export function remoteLayer(): RemoteLayer {
         const state = current ? current.state : queryState(null);
         const next = createView(idField, state, JSON.stringify(state), plan);
         stale = false;
-        current = next;
+        setCurrent(next);
         syncPivot(next);
       }
-      return current.source;
+      return (current as ServerView).source;
     },
 
     get view() {
@@ -1930,8 +1973,10 @@ export function remoteLayer(): RemoteLayer {
       const json = JSON.stringify(state);
       const old = current;
       if (!old || stale || old.store.idField !== idField || old.json !== json) {
-        // Another result starts at its first page; the same one read again stays where it is.
-        if (old && !stale && old.json !== json) page = 0;
+        // Another result starts at its first page; the same one read again stays where it is,
+        // and a view that was just assigned says where it is.
+        if (old && !stale && old.json !== json && !pageFromView) page = 0;
+        pageFromView = false;
         const next = createView(idField, state, json, plan);
         // The same rows in another order, or read again: their number is the best guess there
         // is. Other filters: back to what was declared, until the server says.
@@ -1961,7 +2006,7 @@ export function remoteLayer(): RemoteLayer {
           next.store.root.seenEnd = old.store.root.seenEnd;
         }
         stale = false;
-        current = next;
+        setCurrent(next);
         clampPage(next);
         syncPivot(next);
       }
@@ -2171,6 +2216,9 @@ export function remoteLayer(): RemoteLayer {
       const view = live();
       if (!view || view.plan.shape.kind !== 'pivot') return null;
       const s = view.store;
+      if (s.total && rowIndex === s.totalIndex) {
+        return { path: [], level: 0, count: Math.max(0, s.total.count), total: true };
+      }
       const at = s.at(rowIndex);
       const meta = at ? s.metaAt(at.level, at.index) : null;
       if (!at || !meta) return null;
@@ -2217,8 +2265,14 @@ export function remoteLayer(): RemoteLayer {
       const first = page * pageSize;
       pageSize = next;
       page = Math.floor(first / next);
-      clampPage(view);
-      turnPage(view, source);
+      const old = view.store.root;
+      const fresh = createView(view.store.idField, view.state, view.json, view.plan);
+      fresh.store.root.count = old.count;
+      fresh.store.root.known = old.known;
+      fresh.store.root.seenEnd = old.seenEnd;
+      setCurrent(fresh);
+      syncPivot(fresh);
+      turnPage(fresh, source, view.source);
       return true;
     },
 
@@ -2282,26 +2336,36 @@ export function remoteLayer(): RemoteLayer {
           }
         }
       }
+      const sizeOf = (value: unknown): number | undefined =>
+        typeof value === 'number' && Number.isFinite(value)
+          ? Math.max(1, Math.min(MAX_PAGE_SIZE, Math.round(value)))
+          : undefined;
+      const pageOf = (value: unknown): number | undefined =>
+        typeof value === 'number' && Number.isFinite(value)
+          ? Math.min(MAX_REMOTE_ROWS, Math.max(0, Math.floor(value)))
+          : undefined;
+      if (view.page !== undefined && typeof view.page !== 'number') {
+        warn('view.page must be a number and was ignored');
+      }
+      if (view.pageSize !== undefined && typeof view.pageSize !== 'number') {
+        warn('view.pageSize must be a number and was ignored');
+      }
+      if (!c || !c.pagination) {
+        // Kept for when rows are paged: `view` may be assigned before `remote`.
+        const held = { page: pageOf(view.page), pageSize: sizeOf(view.pageSize) };
+        heldPage = held.page === undefined && held.pageSize === undefined ? null : held;
+      }
       if (!c) return false;
       let moved = false;
       if (c.pagination) {
-        const size =
-          typeof view.pageSize === 'number' && Number.isFinite(view.pageSize)
-            ? Math.max(1, Math.min(MAX_PAGE_SIZE, Math.round(view.pageSize)))
-            : c.pagination.pageSize;
-        const to =
-          typeof view.page === 'number' && Number.isFinite(view.page)
-            ? Math.max(0, Math.floor(view.page))
-            : 0;
-        if (view.page !== undefined && typeof view.page !== 'number') {
-          warn('view.page must be a number and was ignored');
-        }
-        if (view.pageSize !== undefined && typeof view.pageSize !== 'number') {
-          warn('view.pageSize must be a number and was ignored');
-        }
+        const size = sizeOf(view.pageSize) ?? c.pagination.pageSize;
+        const to = pageOf(view.page) ?? 0;
         moved = size !== pageSize || to !== page;
+        // Another page size is another store: its blocks are the pages.
+        if (size !== pageSize) stale = true;
         pageSize = size;
         page = Math.min(to, Math.floor((MAX_REMOTE_ROWS - 1) / size));
+        pageFromView = true;
       }
       // The open rows of the levels on display follow the view at once.
       if (current) {

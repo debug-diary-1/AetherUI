@@ -58,6 +58,8 @@ export interface LevelsUi {
   /** `rowIndex`: the view row the press was on, for rows the grid does not hit-test. */
   pointerdown(event: PointerEvent, hit: CellRef | null, rowIndex: number): boolean;
   describeRow(rowIndex: number, format: (value: unknown, col: Col) => string): AeGridRowInfo | null;
+  /** Take back everything `decorate` wrote: the rows are plain rows from now on. */
+  clear(): void;
 }
 
 export function createLevelsUi(ctx: LevelsContext): LevelsUi {
@@ -274,12 +276,8 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
   function decorate(): void {
     const s = ctx.store();
     if (!s || !s.view.serverLevels) {
-      // The rows are local, or a flat result: whatever this module marked is cleared once.
-      if (decorated.size > 0) {
-        for (const row of decorated) undecorate(row);
-        decorated.clear();
-      }
-      if (treeCells.size > 0) clearTreeCells(null);
+      // The rows are local, or a flat result. What this module marked was cleared when that
+      // began (`clear`), before the layer that marks local groups painted.
       syncBand(-1);
       return;
     }
@@ -565,5 +563,13 @@ export function createLevelsUi(ctx: LevelsContext): LevelsUi {
     };
   }
 
-  return { paintGroup, paintTotal, decorate, keydown, pointerdown, describeRow };
+  function clear(): void {
+    for (const row of decorated) undecorate(row);
+    decorated.clear();
+    clearTreeCells(null);
+    const role = h.element.getAttribute('role');
+    if (role === 'treegrid') h.element.setAttribute('role', 'grid');
+  }
+
+  return { paintGroup, paintTotal, decorate, keydown, pointerdown, describeRow, clear };
 }

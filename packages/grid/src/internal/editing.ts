@@ -849,7 +849,9 @@ export function editingLayer(): EditingLayer {
     try {
       for (const change of ordered) {
         const col = h.column(change.colId);
-        if (!col || col.field !== change.field || change.source >= h.source.rowCount) continue;
+        // Server slice: the rows of a server's levels have source indices beyond `rowCount`.
+        const space = h.source.indexSpace ?? h.source.rowCount;
+        if (!col || col.field !== change.field || change.source >= space) continue;
         const target = kind === 'undo' ? change.before : change.after;
         const current = h.value(change.source, col);
         if (sameValue(current, target)) continue;

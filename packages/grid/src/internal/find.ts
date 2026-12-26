@@ -508,7 +508,8 @@ export function findPart(): FindPart {
       const keep =
         currentData === h.source &&
         col !== undefined &&
-        current.source < h.source.rowCount &&
+        // Server slice: the rows of a server's levels have source indices beyond `rowCount`.
+        current.source < (h.source.indexSpace ?? h.source.rowCount) &&
         s.view.viewIndexOf(current.source) >= 0 &&
         matcher.test(h.displayText(current.source, col));
       if (!keep) current = null;

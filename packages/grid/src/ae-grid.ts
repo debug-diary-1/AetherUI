@@ -226,7 +226,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
  * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce, timeout }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
  * @property {number} page - Server slice: with `remote.pagination`, the page on display (zero-based)
- * @property {number} pageSize - Server slice: with `remote.pagination`, the rows per page (1 to 10000)
+ * @property {number} pageSize - Server slice: with `remote.pagination`, the rows per page (1 to 1000)
  * @property {AeGridColumnGroup[]} columnGroups - Column groups as JSON: spanning header cells above the columns, nested up to 5 levels
  * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
@@ -512,6 +512,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-note-border-color - Border of the note popover
  * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
+ * @cssproperty --ae-grid-pager-height - Server slice: height of the pager (default 2.5rem)
+ * @cssproperty --ae-grid-pager-bg - Background of the pager
+ * @cssproperty --ae-grid-pager-fg - Text color of the pager
+ * @cssproperty --ae-grid-pager-font-size - Font size of the pager
  * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
  * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
  * @cssproperty --ae-grid-formula-error-color - Text color of a calculated cell that shows an error marker
@@ -1482,7 +1486,7 @@ export class AeGrid extends LitElement {
     this._remote.setPage(value, 'api');
   }
 
-  /** Server slice: with `remote.pagination`, the rows per page (1 to 10000). 0 while rows are not paged. */
+  /** Server slice: with `remote.pagination`, the rows per page (1 to 1000). 0 while rows are not paged. */
   get pageSize(): number {
     return this._remote.pageInfo?.pageSize ?? 0;
   }

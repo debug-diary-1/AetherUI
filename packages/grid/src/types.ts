@@ -1193,7 +1193,7 @@ export interface AeGridRemote {
   tree?: boolean | { childCountField?: string };
   /**
    * Show the result in pages: only the rows of `grid.page` are displayed, with a pager under the
-   * rows. `pageSize` 1 to 10000 (default 100); `pageSizes` are the sizes the pager offers (at
+   * rows. `pageSize` 1 to 1000 (default 100); `pageSizes` are the sizes the pager offers (at
    * most 12, default 25, 50, 100, 250). `true` is `{}`. Default `false`.
    */
   pagination?: boolean | { pageSize?: number; pageSizes?: number[] };
@@ -1253,7 +1253,10 @@ export interface AeGridRowsRequestEventDetail {
   pivot?: AeGridPivot;
   /** `remote.pivot`: the entries of `sort` that name generated columns, read back. */
   pivotSort?: AeGridRowsPivotSort[];
-  /** `remote.pagination`: the page on display (zero-based) and its size. The rows asked for are inside it. */
+  /**
+   * `remote.pagination`: the page on display (zero-based) and its size. A request for rows of the
+   * top level then asks for exactly that page: `startRow` is `page * pageSize`.
+   */
   page?: number;
   pageSize?: number;
   /**
@@ -1306,8 +1309,16 @@ export interface AeGridRowsResponse {
   // ---- server slice
   /** A level of groups (`remote.group`) or of pivot row groups (`remote.pivot`), from `startRow` on. */
   groups?: readonly AeGridRowsGroup[];
-  /** `grandTotal`: the count and aggregates of the grand-total row. */
-  total?: { count?: number; aggregates?: Record<string, unknown> };
+  /**
+   * `grandTotal` (of the grid with `remote.group`, of the pivot with `remote.pivot`): the
+   * grand-total row, with the answer for the top level. `aggregates` by column id for groups,
+   * `values` by pivot column `field` for a pivot.
+   */
+  total?: {
+    count?: number;
+    aggregates?: Record<string, unknown>;
+    values?: Record<string, unknown>;
+  };
   /** `remote.pivot`: the generated columns in display order (at most `pivot.maxColumns`). */
   pivotColumns?: readonly AeGridRowsPivotColumn[];
   /** `remote.pivot`: how many columns the pivot has in all, when `pivotColumns` was cut. */

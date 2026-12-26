@@ -157,6 +157,8 @@ export interface ExternalPivot {
   /** Value columns the whole pivot has; more than `columns.length` when it was cut. */
   total: number;
   source: RowSource;
+  /** False while the columns are not known yet (nothing is reported about the pivot then). */
+  ready: boolean;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -670,6 +672,7 @@ export function pivotLayer(): PivotLayer {
     refs: Map<string, Ref>;
     headers: Map<string, readonly ColumnGroupRef[]>;
     total: number;
+    ready: boolean;
   } | null = null;
   let reportedExternal = '';
 
@@ -712,6 +715,7 @@ export function pivotLayer(): PivotLayer {
     const h = host;
     // Server slice: a pivot computed elsewhere is reported when its columns change.
     if (h && external) {
+      if (!external.ready) return;
       const config = resolved?.config ?? null;
       const columnCount = external.cols.length - 1;
       const key = `${JSON.stringify(config)}|${columnCount}|${external.total}`;
@@ -1070,7 +1074,13 @@ export function pivotLayer(): PivotLayer {
         ids.push(made ? id : '');
       }
       table = null;
-      external = { cols, refs, headers, total: Math.max(result.total, cols.length - 1) };
+      external = {
+        cols,
+        refs,
+        headers,
+        total: Math.max(result.total, cols.length - 1),
+        ready: result.ready,
+      };
       model.setGenerated(cols);
       applyHeld();
       presentation = { columns: model, source: result.source };

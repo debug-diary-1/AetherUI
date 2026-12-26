@@ -21,7 +21,14 @@ import type {
 import { announce } from './announce.js';
 import { autoSizeColumns, setColumnPinned, setColumnsHidden } from './column-ops.js';
 import type { CellRef, Col, GridHost, LaidCol, RenderWindow } from './contracts.js';
-import { ROW_DATA, ROW_GROUP, ROW_TOTAL, dataRowAt } from './contracts.js';
+import {
+  ROW_DATA,
+  ROW_GROUP,
+  ROW_SERVER_GROUP,
+  ROW_SERVER_TOTAL,
+  ROW_TOTAL,
+  dataRowAt,
+} from './contracts.js';
 import { buildMenu } from './menu.js';
 import type { MenuEntry, MenuItems } from './menu.js';
 import { openPopup } from './popup.js';
@@ -412,8 +419,9 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     const pivot = h.source.derived === true;
     const source = dataRowAt(h, row);
     let rowKind: Target['rowKind'];
-    if (kind === ROW_GROUP) rowKind = 'group';
-    else if (kind === ROW_TOTAL) rowKind = 'total';
+    // Server slice: the groups and the total row of a server are groups and a total row here too.
+    if (kind === ROW_GROUP || kind === ROW_SERVER_GROUP) rowKind = 'group';
+    else if (kind === ROW_TOTAL || kind === ROW_SERVER_TOTAL) rowKind = 'total';
     else if (kind !== ROW_DATA) return null;
     else if (pivot) rowKind = 'pivot';
     else if (source < 0) return null;

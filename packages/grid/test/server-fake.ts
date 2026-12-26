@@ -288,6 +288,8 @@ export function groupsOf(
 export interface PivotResult {
   /** The generated value columns in display order. */
   columns: Array<AeGridRowsPivotColumn & { field: string }>;
+  /** The cells of the grand-total row, by column field. */
+  total: Record<string, unknown>;
   /** The row groups of one level. */
   groups(
     keys: readonly AeGridGroupKey[],
@@ -356,6 +358,7 @@ export function pivotOf(list: readonly Row[], pivot: AeGridPivot): PivotResult {
   };
   return {
     columns,
+    total: cells(list),
     groups(keys, sort = []) {
       const levels = rowFields.length ? rowFields : ['\u0000all'];
       const nodes = groupsOf(list, levels, keys).map((node) => ({
@@ -474,6 +477,9 @@ export class FakeServer {
         pivotColumns: result.columns.slice(0, max),
       };
       if (result.columns.length > max) out.pivotColumnCount = result.columns.length;
+      if (request.pivot.grandTotal && (request.groupKeys ?? []).length === 0) {
+        out.total = { count: list.length, values: result.total };
+      }
       return out;
     }
     if (request.group && (request.group.length > 0 || request.grandTotal)) {
@@ -482,18 +488,16 @@ export class FakeServer {
       const out: AeGridRowsResponse = {};
       if (keys.length < levels.length) {
         const nodes = groupsOf(list, levels, keys, request.aggregates ?? [], request.sort);
-        out.groups = nodes
-          .slice(startRow, endRow)
-          .map((node) =>
-            this.options.silentGroups
-              ? { key: node.key, aggregates: node.aggregates }
-              : {
-                  key: node.key,
-                  count: node.count,
-                  childCount: node.childCount,
-                  aggregates: node.aggregates,
-                },
-          );
+        out.groups = nodes.slice(startRow, endRow).map((node) =>
+          this.options.silentGroups
+            ? { key: node.key, aggregates: node.aggregates }
+            : {
+                key: node.key,
+                count: node.count,
+                childCount: node.childCount,
+                aggregates: node.aggregates,
+              },
+        );
         out.rowCount = nodes.length;
       } else {
         const rows = sorted(inside(list, levels, keys), request.sort);

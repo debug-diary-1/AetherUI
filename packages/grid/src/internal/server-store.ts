@@ -32,6 +32,8 @@ export const MAX_LEVEL_SLOTS = 2 ** 19;
  * answers, so the filter panel can format a label through `host.text()` like any cell.
  */
 export const LABEL_BASE = 2 ** 52;
+/** Source index of the grand-total row of a server's pivot (a row with cells, not of any level). */
+export const TOTAL_SOURCE = LABEL_BASE - 1;
 /** Most rows that can be open at once (each open row is a level that is laid out). */
 export const MAX_OPEN_LEVELS = 2000;
 /** Deepest level of a server tree. */
@@ -176,6 +178,8 @@ export class ServerStore {
   labelOf: ((level: Level, meta: RowMeta) => string) | null = null;
   /** Pivot: id of the generated column that shows the row groups. */
   labelColumn = '';
+  /** Pivot: what the row-label cell of the grand-total row says. */
+  totalLabel: (() => string) | null = null;
 
   private readonly idIndex = new Map<AeGridRowId, number>();
   private readonly bySlot = new Map<number, Level>();
@@ -314,8 +318,24 @@ export class ServerStore {
     return this.shape.kind === 'pivot';
   }
 
+  /** Pivot: the cell of a row group (or of the grand total) under a generated column. */
+  private pivotCell(row: Row | null, col: Col): unknown {
+    const field = this.pivotFields?.get(col.id);
+    return field === undefined || !row ? null : (row[field] ?? null);
+  }
+
+  private get pivotTotal(): RowMeta | null {
+    return this.shape.kind === 'pivot' ? this.total : null;
+  }
+
   value(source: number, col: Col): unknown {
     if (source >= LABEL_BASE) return this.labels[source - LABEL_BASE];
+    if (source === TOTAL_SOURCE) {
+      const total = this.pivotTotal;
+      if (!total) return undefined;
+      if (col.id === this.labelColumn) return this.totalLabel ? this.totalLabel() : '';
+      return this.pivotCell(total.aggregates, col);
+    }
     const at = this.decode(source);
     if (!at) return undefined;
     const row = this.rowAt(at.level, at.index);
@@ -325,13 +345,13 @@ export class ServerStore {
         const meta = this.metaAt(at.level, at.index);
         return meta && this.labelOf ? this.labelOf(at.level, meta) : '';
       }
-      const field = this.pivotFields?.get(col.id);
-      return field === undefined ? null : (row[field] ?? null);
+      return this.pivotCell(row, col);
     }
     return col.path ? readPath(row, col.path) : row[col.field];
   }
 
   rowId(source: number): AeGridRowId {
+    if (source === TOTAL_SOURCE && this.pivotTotal) return 'total';
     const at = this.decode(source);
     if (at) {
       if (this.shape.kind === 'pivot') {
@@ -349,6 +369,7 @@ export class ServerStore {
   /** Source index of a row id among the loaded rows, or -1: a row that is not here cannot be named. */
   indexOfId(id: AeGridRowId): number {
     if (this.shape.kind === 'pivot') {
+      if (id === 'total') return this.total ? TOTAL_SOURCE : -1;
       if (typeof id !== 'string' || id.length > 20_000 || id[0] !== '[') return -1;
       try {
         const path: unknown = JSON.parse(id);
@@ -373,11 +394,32 @@ export class ServerStore {
   }
 
   isLoaded(source: number): boolean {
+    if (source === TOTAL_SOURCE) return this.pivotTotal !== null;
     const at = this.decode(source);
     return at !== null && this.stateAt(at.level, at.index) === LOADED;
   }
 
   row(source: number): Row | null {
+    if (this.shape.kind === 'pivot') {
+      // As for a pivot computed here: the cells by generated column id.
+      const total = source === TOTAL_SOURCE ? this.pivotTotal : null;
+      const at = total ? null : this.decode(source);
+      const values = total ? total.aggregates : at ? this.rowAt(at.level, at.index) : null;
+      const meta = total ?? (at ? this.metaAt(at.level, at.index) : null);
+      if (!values || !meta) return null;
+      const out: Row = {};
+      out[this.labelColumn] = total
+        ? this.totalLabel
+          ? this.totalLabel()
+          : ''
+        : at && this.labelOf
+          ? this.labelOf(at.level, meta)
+          : '';
+      if (this.pivotFields) {
+        for (const [id, field] of this.pivotFields) out[id] = values[field] ?? null;
+      }
+      return out;
+    }
     const at = this.decode(source);
     return at ? this.rowAt(at.level, at.index) : null;
   }
@@ -790,7 +832,10 @@ export class ServerStore {
 
   private kindAt(viewIndex: number): number {
     if (!this.locate(viewIndex)) {
-      return this.total && viewIndex === this.root.size ? ROW_SERVER_TOTAL : ROW_DATA;
+      // The total row of a pivot has cells like its other rows.
+      return this.total && viewIndex === this.root.size && this.shape.kind !== 'pivot'
+        ? ROW_SERVER_TOTAL
+        : ROW_DATA;
     }
     const state = this.stateAt(this.locLevel, this.locIndex);
     if (state === FAILED) return ROW_REMOTE_ERROR;
@@ -798,7 +843,9 @@ export class ServerStore {
   }
 
   private sourceAt(viewIndex: number): number {
-    if (!this.locate(viewIndex)) return -1;
+    if (!this.locate(viewIndex)) {
+      return this.pivotTotal && viewIndex === this.root.size ? TOTAL_SOURCE : -1;
+    }
     const level = this.locLevel;
     const state = this.stateAt(level, this.locIndex);
     if (state === FAILED || (state === LOADED && this.groupLevel(level))) return -1;
@@ -806,6 +853,7 @@ export class ServerStore {
   }
 
   private viewIndexOf(source: number): number {
+    if (source === TOTAL_SOURCE) return this.pivotTotal ? this.totalIndex : -1;
     const at = this.decode(source);
     return at ? this.viewIndexAt(at.level, at.index) : -1;
   }
@@ -845,6 +893,7 @@ export class ServerStore {
       }
     };
     visit(this.root, 0);
+    if (this.pivotTotal) raw.push([this.root.size, this.root.size]);
     raw.sort((a, b) => a[0] - b[0]);
     const spans: Array<[number, number]> = [];
     for (const span of raw) {

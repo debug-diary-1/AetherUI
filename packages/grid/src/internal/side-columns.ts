@@ -737,7 +737,11 @@ export function buildColumnsPanel(host: GridHost, prefix: string): ToolPanel {
         remove: removePivot,
         move: (id, delta) => setPivot({ columns: reorder(pivotColumns(), id, delta) }),
         // A pivot is computed from all rows, which the grid does not have with server-side rows.
-        note: grid.remote ? msg('sideNoPivotRemote') : undefined,
+        // Server slice: unless the server pivots (`remote.pivot`).
+        note:
+          grid.remote && !(grid.remote as { pivot?: boolean }).pivot
+            ? msg('sideNoPivotRemote')
+            : undefined,
       },
     ];
     zones.replaceChildren(...list.map(renderZone));
