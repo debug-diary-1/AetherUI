@@ -79,6 +79,17 @@ const CONTAINED = [
   'ae-grid-filter-values-request',
   'ae-grid-pivot',
   'ae-grid-status-change',
+  'ae-grid-context-menu',
+  'ae-grid-context-menu-action',
+  'ae-grid-find',
+  'ae-grid-note-change',
+  'ae-grid-editor-options-request',
+  'ae-grid-pending-change',
+  'ae-grid-edits-commit',
+  'ae-grid-cell-action',
+  'ae-grid-fill',
+  'ae-grid-aggregate-change',
+  'ae-grid-formula-issues',
 ];
 
 interface Config {
@@ -458,11 +469,21 @@ export function detailLayer(): DetailLayer {
       nested.setAttribute('part', 'detail-grid');
       nested.setAttribute('aria-label', h.msg('detailLabel'));
       const rows = row?.[c.field];
-      const locale = (h.element as HTMLElement & { locale?: unknown }).locale;
+      const outer = h.element as HTMLElement & Record<string, unknown>;
+      const locale = outer.locale;
       if (typeof locale === 'string' && locale) nested.locale = locale;
       // The nested grid speaks with the same messages.
-      const messages = (h.element as HTMLElement & { messages?: unknown }).messages;
+      const messages = outer.messages;
       if (messages && typeof messages === 'object') nested.messages = messages;
+      // It also follows the outer grid in what leaves it and in who writes: the clipboard options
+      // (the formula guard among them), what counts as empty, the edit mode, and whether custom
+      // cell renderers may run. Taken when the detail is built; the element is the page's to
+      // change afterwards (`getDetailElement()`).
+      const options = outer.clipboardOptions;
+      if (options && typeof options === 'object') nested.clipboardOptions = options;
+      if (outer.emptyValues === 'sql') nested.emptyValues = 'sql';
+      if (outer.editMode === 'apply') nested.editMode = 'apply';
+      if (outer.allowCustomCells === true) nested.allowCustomCells = true;
       nested.columns = c.columns;
       if (c.rowId) nested.rowId = c.rowId;
       nested.data = Array.isArray(rows) ? rows : [];

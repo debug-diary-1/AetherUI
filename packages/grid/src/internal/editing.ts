@@ -170,6 +170,7 @@ export function editingLayer(): EditingLayer {
 
   // "Is any visible column editable", cached per layout, and the value rows were last painted with.
   let editableVersion = -1;
+  let editableLayout: unknown = null;
   let editable = false;
   let paintedEditable: boolean | null = null;
 
@@ -242,7 +243,10 @@ export function editingLayer(): EditingLayer {
   }
 
   function gridEditable(h: GridHost): boolean {
-    if (h.layout.version !== editableVersion) {
+    // The columns on display can be another set altogether (the generated columns of a pivot),
+    // whose layout counts its versions on its own.
+    if (h.layout !== editableLayout || h.layout.version !== editableVersion) {
+      editableLayout = h.layout;
       editableVersion = h.layout.version;
       editable = h.layout.cols.some((laid) => laid.col.editable && !laid.col.special);
     }

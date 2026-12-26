@@ -43,6 +43,7 @@ interface Entry {
 interface GridProps {
   editMode?: unknown;
   rowId?: unknown;
+  remote?: unknown;
   stopEditing?: (cancel?: boolean) => boolean;
 }
 
@@ -68,8 +69,17 @@ export function createBatch(): BatchPart {
   /** Staged cells by source index, then by column id. */
   let store = new Map<number, Map<string, Entry>>();
   let count = 0;
-  /** The rows the staged cells belong to. */
+  /**
+   * The rows the staged cells belong to: the rows of the data (`GridHost.dataSource`), which are
+   * not what is on display while a pivot is.
+   */
   let data: RowSource | null = null;
+  /**
+   * Server-side rows: staged cells whose rows are not loaded in the current server view (the
+   * sort or a filter changed, the rows were read again). They stay pending by row id, are part
+   * of `pendingEdits` and of the commit event, and return to their cells when their rows load.
+   */
+  let orphans: Entry[] = [];
   /** True while the batch is written into the data: nothing is staged then. */
   let committing = false;
   let marked = new Set<HTMLElement>();
@@ -88,7 +98,40 @@ export function createBatch(): BatchPart {
 
   function clear(): void {
     store = new Map();
+    orphans = [];
     count = 0;
+  }
+
+  /** A column of the data by id, also while the generated columns of a pivot are on display. */
+  const columnOf = (h: GridHost, id: string): Col | undefined =>
+    h.column(id) ?? h.dataColumns().find((col) => col.id === id);
+
+  function put(index: number, entry: Entry): void {
+    let row = store.get(index);
+    if (!row) store.set(index, (row = new Map()));
+    if (!row.has(entry.colId)) count++;
+    row.set(entry.colId, entry);
+  }
+
+  /** Server-side rows: give the staged cells whose rows have loaded back to their rows. */
+  function adopt(h: GridHost): boolean {
+    if (orphans.length === 0) return false;
+    const source = h.dataSource;
+    const waiting: Entry[] = [];
+    let adopted = false;
+    for (const entry of orphans) {
+      const index = source.indexOfId(entry.rowId);
+      if (index < 0 || !source.isLoaded(index)) {
+        waiting.push(entry);
+        continue;
+      }
+      // `count` counted the cell while it waited.
+      count--;
+      put(index, entry);
+      adopted = true;
+    }
+    orphans = waiting;
+    return adopted;
   }
 
   /**
@@ -97,22 +140,26 @@ export function createBatch(): BatchPart {
    * another row.
    */
   function rebase(h: GridHost): void {
-    if (data === h.source) return;
+    if (data === h.dataSource) return;
     const had = count;
     const old = store;
-    data = h.source;
+    const waiting = orphans;
+    data = h.dataSource;
     clear();
     if (had === 0) return;
     const byId = typeof props(h).rowId === 'string' && props(h).rowId !== '';
     if (byId) {
-      for (const entries of old.values()) {
-        for (const entry of entries.values()) {
-          const index = h.source.indexOfId(entry.rowId);
-          const col = h.column(entry.colId);
-          if (index < 0 || !col || col.field !== entry.field) continue;
-          let row = store.get(index);
-          if (!row) store.set(index, (row = new Map()));
-          row.set(entry.colId, entry);
+      // With server-side rows a row that is not here may still exist: its staged cells wait.
+      const remote = props(h).remote !== null && props(h).remote !== undefined;
+      const entries: Entry[] = [...waiting];
+      for (const row of old.values()) entries.push(...row.values());
+      for (const entry of entries) {
+        const index = data.indexOfId(entry.rowId);
+        const col = columnOf(h, entry.colId);
+        if (!col || col.field !== entry.field) continue;
+        if (index >= 0 && data.isLoaded(index)) put(index, entry);
+        else if (remote) {
+          orphans.push(entry);
           count++;
         }
       }
@@ -137,7 +184,7 @@ export function createBatch(): BatchPart {
     const h = host;
     if (!on || !h || committing) return null;
     rebase(h);
-    const source = h.source;
+    const source = h.dataSource;
     const done: StagedChange[] = [];
     let refused = 0;
     for (const item of items) {
@@ -192,14 +239,23 @@ export function createBatch(): BatchPart {
     rebase(h);
     for (const [index, row] of store) {
       for (const entry of row.values()) {
-        const col = h.column(entry.colId);
+        const col = columnOf(h, entry.colId);
         out.push({
           rowId: entry.rowId,
           columnId: entry.colId,
-          oldValue: col ? h.source.value(index, col) : undefined,
+          oldValue: col ? h.dataSource.value(index, col) : undefined,
           value: entry.value,
         });
       }
+    }
+    // Server-side rows: cells whose rows are not loaded; what they hold now is not known here.
+    for (const entry of orphans) {
+      out.push({
+        rowId: entry.rowId,
+        columnId: entry.colId,
+        oldValue: undefined,
+        value: entry.value,
+      });
     }
     return out;
   }
@@ -224,9 +280,16 @@ export function createBatch(): BatchPart {
     }
     rebase(h);
     if (count === 0) return result;
+    if (h.source !== h.dataSource) {
+      // A pivot is on display: its rows are aggregates, and the edits are for rows of the data.
+      warn('commitEdits() does nothing while a pivot is on display; the edits stay pending');
+      announce(h.msg('batchPivot'));
+      result.canceled = true;
+      return result;
+    }
     const edits = pending();
     const detail: AeGridEditsCommitEventDetail = { edits, count: edits.length };
-    if (!h.emit('ae-grid-edits-commit', detail, true) || h.source !== data) {
+    if (!h.emit('ae-grid-edits-commit', detail, true) || h.dataSource !== data) {
       result.canceled = true;
       return result;
     }
@@ -243,6 +306,7 @@ export function createBatch(): BatchPart {
       }
       // The values lose their staged state first, so the write compares against stored values.
       const staged = store;
+      const waiting = orphans;
       clear();
       committing = true;
       let written: ReturnType<GridHost['applyUserEdits']> = null;
@@ -258,16 +322,26 @@ export function createBatch(): BatchPart {
         const colId = refusal.edit.col.id;
         const entry = staged.get(index)?.get(colId);
         if (!entry) continue;
-        let row = store.get(index);
-        if (!row) store.set(index, (row = new Map()));
-        row.set(colId, entry);
-        count++;
+        put(index, entry);
         result.rejected.push({
           rowId: entry.rowId,
           columnId: colId,
           value: entry.value,
           reason: refusal.reason,
           message: refusal.message,
+        });
+      }
+      // Server-side rows: the grid writes into the rows it has. The event carried every edit;
+      // the cells of rows that are not loaded stay pending until their rows are here.
+      for (const entry of waiting) {
+        orphans.push(entry);
+        count++;
+        result.rejected.push({
+          rowId: entry.rowId,
+          columnId: entry.colId,
+          value: entry.value,
+          reason: 'not-loaded',
+          message: h.msg('batchNotLoaded'),
         });
       }
     } else {
@@ -330,6 +404,7 @@ export function createBatch(): BatchPart {
   function sweep(h: GridHost, window: RenderWindow): void {
     if (count === 0 && marked.size === 0) return;
     const next = new Set<HTMLElement>();
+    // Nothing is marked while a pivot is on display: its cells are not the staged ones.
     if (count > 0 && data === h.source) {
       describe(h);
       const view = h.view;
@@ -373,7 +448,7 @@ export function createBatch(): BatchPart {
 
     connect(h: GridHost): void {
       host = h;
-      data = h.source;
+      data = h.dataSource;
     },
 
     disconnect(): void {
@@ -395,8 +470,10 @@ export function createBatch(): BatchPart {
     afterPaint(window: RenderWindow): void {
       const h = host;
       if (!h) return;
-      if (count > 0 && data !== h.source) rebase(h);
-      else if (count === 0) data = h.source;
+      if (count > 0 && data !== h.dataSource) rebase(h);
+      else if (count === 0) data = h.dataSource;
+      // Server-side rows: rows that have loaded take their staged cells back.
+      if (adopt(h)) h.repaint(true);
       sweep(h, window);
     },
   };

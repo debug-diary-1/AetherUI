@@ -11,6 +11,7 @@ import type { AeGridNote, AeGridNoteChangeEventDetail, AeGridRowId } from '../ty
 import { announce } from './announce.js';
 import { setCellDescription } from './cell-attrs.js';
 import type { CellRef, Col, GridHost } from './contracts.js';
+import { dataRowAt } from './contracts.js';
 import type { MenuNotes } from './context-menu.js';
 import { h as make, openPopup } from './popup.js';
 import type { Popup } from './popup.js';
@@ -156,6 +157,9 @@ export function notesPart(): NotesPart {
   function noteOf(sourceIndex: number, columnId: string): Note | null {
     const h = host;
     if (!h || count === 0 || sourceIndex < 0) return null;
+    // Notes belong to rows of the data by id: the rows of a pivot have none, and a row that is
+    // not loaded has no id yet.
+    if (h.source.derived || !h.source.isLoaded(sourceIndex)) return null;
     return byRow.get(String(h.source.rowId(sourceIndex)))?.get(columnId) ?? null;
   }
 
@@ -220,9 +224,8 @@ export function notesPart(): NotesPart {
     if (!h || typeof row !== 'number' || !Number.isInteger(row) || typeof columnId !== 'string') {
       return null;
     }
-    if (row < 0 || row >= h.view.rowCount) return null;
     const laid = h.layout.byId.get(columnId);
-    const source = h.view.sourceAt(row);
+    const source = dataRowAt(h, row);
     if (!laid || laid.col.special || source < 0) return null;
     return { row, col: laid.col, source, rowId: h.source.rowId(source) };
   }

@@ -29,9 +29,12 @@ import { readPath, writeRowField } from './row-source.js';
 import { SelectionModel } from './selection.js';
 import { warn } from './warn.js';
 import type {
+  AeGridAdvancedFilter,
   AeGridFilterValuesRequestEventDetail,
   AeGridFilters,
   AeGridRemote,
+  AeGridRowFilter,
+  AeGridRowFilterInfo,
   AeGridRowId,
   AeGridRowsRequestEventDetail,
   AeGridSortItem,
@@ -88,6 +91,35 @@ interface QueryState {
   sort: AeGridSortItem[];
   filters: AeGridFilters;
   quickFilter: string;
+  /** The advanced filter, when one is set: the server applies it like the column filters. */
+  advancedFilter?: AeGridAdvancedFilter;
+  /** The row filter, when one is set: its mode and size (the page has the ids). */
+  rowFilter?: AeGridRowFilterInfo;
+  /** Changes with every assignment of `rowFilter`, so another list is another server view. */
+  rowFilterSerial?: number;
+}
+
+/** What the layer reads on the element besides `remote`. */
+interface RemoteGrid {
+  advancedFilter?: AeGridAdvancedFilter | null;
+  rowFilter?: AeGridRowFilter | null;
+}
+
+/** The filters of a server view, as the two request events carry them. */
+function requestFilters(state: QueryState): {
+  filters: AeGridFilters;
+  quickFilter: string;
+  advancedFilter?: AeGridAdvancedFilter;
+  rowFilter?: AeGridRowFilterInfo;
+} {
+  const out: ReturnType<typeof requestFilters> = {
+    filters: copy(state.filters),
+    quickFilter: state.quickFilter,
+  };
+  // Left out when unset, as in `ae-grid-filter`.
+  if (state.advancedFilter) out.advancedFilter = copy(state.advancedFilter);
+  if (state.rowFilter) out.rowFilter = { ...state.rowFilter };
+  return out;
 }
 
 const NO_ROWS: Array<Row | null> = [];
@@ -465,6 +497,34 @@ export function remoteLayer(): RemoteLayer {
   let store: RemoteStore | null = null;
   /** A new store is due although the query did not change (`refreshRows()`, new settings). */
   let stale = false;
+  /** The `rowFilter` last seen, to tell a new list from the same one. */
+  let rowFilterSeen: AeGridRowFilter | null = null;
+  let rowFilterSerial = 0;
+
+  /**
+   * The server view a query stands for: sort, column filters and quick filter, and the
+   * grid-level filters (the advanced filter and the row filter), which the server applies too
+   * because the grid does not have the rows.
+   */
+  function serverState(query: PipelineQuery): QueryState {
+    const state = queryState(query);
+    const element = host ? (host.element as unknown as RemoteGrid) : null;
+    const advanced = element?.advancedFilter;
+    if (advanced) state.advancedFilter = copy(advanced);
+    const rows = element?.rowFilter ?? null;
+    if (rows !== rowFilterSeen) {
+      rowFilterSeen = rows;
+      rowFilterSerial++;
+    }
+    if (rows) {
+      state.rowFilter = {
+        mode: rows.mode === 'exclude' ? 'exclude' : 'include',
+        count: rows.ids.length,
+      };
+      state.rowFilterSerial = rowFilterSerial;
+    }
+    return state;
+  }
   let nextId = 1;
   /** Open requests. `at` is when the event went out (0 while it is still queued). */
   const pending = new Map<number, { store: RemoteStore; block: number; at: number }>();
@@ -518,8 +578,7 @@ export function remoteLayer(): RemoteLayer {
         startRow: start,
         endRow: s.known ? Math.min(start + s.size, s.count) : start + s.size,
         sort: copy(s.state.sort),
-        filters: copy(s.state.filters),
-        quickFilter: s.state.quickFilter,
+        ...requestFilters(s.state),
       };
       entry.at = performance.now();
       h.emit('ae-grid-rows-request', detail);
@@ -679,8 +738,7 @@ export function remoteLayer(): RemoteLayer {
         columnId: col.id,
         field: col.field,
         limit,
-        filters: copy(s.state.filters),
-        quickFilter: s.state.quickFilter,
+        ...requestFilters(s.state),
       };
       // A search over all values of a list that was cut: the server has them, the grid does not.
       const search = options?.search;
@@ -795,7 +853,7 @@ export function remoteLayer(): RemoteLayer {
 
     run(query, idField) {
       if (!config) return null;
-      const state = queryState(query);
+      const state = serverState(query);
       const json = JSON.stringify(state);
       const old = store;
       if (!old || stale || old.idField !== idField || old.stateJson !== json) {
@@ -805,8 +863,18 @@ export function remoteLayer(): RemoteLayer {
         const sameRows =
           !!old &&
           old.config === config &&
-          JSON.stringify([state.filters, state.quickFilter]) ===
-            JSON.stringify([old.state.filters, old.state.quickFilter]);
+          JSON.stringify([
+            state.filters,
+            state.quickFilter,
+            state.advancedFilter,
+            state.rowFilterSerial,
+          ]) ===
+            JSON.stringify([
+              old.state.filters,
+              old.state.quickFilter,
+              old.state.advancedFilter,
+              old.state.rowFilterSerial,
+            ]);
         if (old && sameRows) {
           next.count = old.count;
           next.known = old.known;

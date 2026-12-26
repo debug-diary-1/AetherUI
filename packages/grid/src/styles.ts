@@ -1722,8 +1722,10 @@ export const gridStyles = css`
 
   /* --------------------------------------------------------------- batch editing slice */
 
-  /* A staged cell: a corner mark and slanted text, so the cue is shape as well as colour. */
-  .cell[data-pending] {
+  /* A staged cell: a corner mark and slanted text, so the cue is shape as well as colour.
+     The cell of a pinned row that shows the same row is marked the same way. */
+  .cell[data-pending],
+  .band-cell[data-pending] {
     font-style: italic;
     background-color: color-mix(
       in srgb,
@@ -1733,7 +1735,8 @@ export const gridStyles = css`
     );
   }
 
-  .cell[data-pending]::after {
+  .cell[data-pending]::after,
+  .band-cell[data-pending]::after {
     content: '';
     position: absolute;
     top: 0;
@@ -1745,11 +1748,13 @@ export const gridStyles = css`
   }
 
   @media (forced-colors: active) {
-    .cell[data-pending] {
+    .cell[data-pending],
+    .band-cell[data-pending] {
       background-color: transparent;
     }
 
-    .cell[data-pending]::after {
+    .cell[data-pending]::after,
+    .band-cell[data-pending]::after {
       forced-color-adjust: none;
       border-block-start-color: Highlight;
       border-inline-end-color: Highlight;

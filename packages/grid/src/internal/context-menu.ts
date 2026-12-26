@@ -21,7 +21,7 @@ import type {
 import { announce } from './announce.js';
 import { autoSizeColumns, setColumnPinned, setColumnsHidden } from './column-ops.js';
 import type { CellRef, Col, GridHost, LaidCol, RenderWindow } from './contracts.js';
-import { ROW_DATA, ROW_GROUP } from './contracts.js';
+import { ROW_DATA, ROW_GROUP, ROW_TOTAL, dataRowAt } from './contracts.js';
 import { buildMenu } from './menu.js';
 import type { MenuEntry, MenuItems } from './menu.js';
 import { openPopup } from './popup.js';
@@ -260,7 +260,8 @@ interface GridElement extends HTMLElement {
   copy(options?: { headers?: boolean }): Promise<unknown>;
   paste?(text: string): unknown;
   /** Arrives with another branch; used when present. */
-  cut?(): unknown;
+  cut(): unknown;
+  remote: unknown;
   exportCsv(options?: Record<string, unknown>): Promise<Blob>;
   exportXlsx(options?: Record<string, unknown>): Promise<Blob>;
   startEditing(rowIndex: number, columnId: string): boolean;
@@ -292,7 +293,8 @@ interface Target {
   row: number;
   laid: LaidCol;
   col: Col;
-  rowKind: 'data' | 'group' | 'total';
+  rowKind: AeGridContextMenuEventDetail['rowKind'];
+  /** Source index of the row of data, or -1 (group, total and pivot rows). */
   source: number;
   cell: HTMLElement;
   detail: AeGridContextMenuTarget;
@@ -399,24 +401,40 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     return false;
   }
 
-  function describeTarget(row: number, laid: LaidCol, cell: HTMLElement): Target {
+  /**
+   * What a menu at this cell is about; null where there is nothing to act on: a row that is
+   * still loading or failed to load (server-side rows) has no values and no id.
+   */
+  function describeTarget(row: number, laid: LaidCol, cell: HTMLElement): Target | null {
     const h = host as GridHost;
     const kind = h.view.kindAt(row);
-    const source = kind === ROW_DATA ? h.view.sourceAt(row) : -1;
+    // The rows of a pivot are aggregates: they can be copied, sorted and expanded, not changed.
+    const pivot = h.source.derived === true;
+    const source = dataRowAt(h, row);
+    let rowKind: Target['rowKind'];
+    if (kind === ROW_GROUP) rowKind = 'group';
+    else if (kind === ROW_TOTAL) rowKind = 'total';
+    else if (kind !== ROW_DATA) return null;
+    else if (pivot) rowKind = 'pivot';
+    else if (source < 0) return null;
+    else rowKind = 'data';
     const col = laid.col;
+    const info = grid().getRow(row);
+    const shown = rowKind === 'pivot' ? h.view.sourceAt(row) : source;
     return {
       row,
       laid,
       col,
-      rowKind: kind === ROW_DATA ? 'data' : kind === ROW_GROUP ? 'group' : 'total',
+      rowKind,
       source,
       cell,
-      info: grid().getRow(row),
+      info,
       detail: {
         rowIndex: row,
-        rowId: source >= 0 ? h.source.rowId(source) : null,
+        rowId:
+          source >= 0 ? h.source.rowId(source) : rowKind === 'pivot' ? (info?.rowId ?? null) : null,
         columnId: col.id,
-        value: source >= 0 && !col.special ? eventValue(h.value(source, col)) : null,
+        value: shown >= 0 && !col.special ? eventValue(h.value(shown, col)) : null,
         ranges: grid().ranges,
       },
     };
@@ -430,17 +448,27 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     const g = grid();
     const msg = h.msg;
     const data = t.rowKind === 'data' && t.source >= 0;
+    const pivot = t.rowKind === 'pivot';
+    /** A cell of a row of data: what editing, notes, fill and filtering by value act on. */
     const cell = data && !t.col.special;
     const ranged = t.detail.ranges.length > 0;
-    const column = data && !t.col.special;
+    /** A cell that shows a value of a column (a pivot cell too): what is copied; its column. */
+    const column = (data || pivot) && !t.col.special;
+    /**
+     * Whether Cut, Clear and Fill could change anything: in a range, when any column can be
+     * edited; on one cell, when that cell can (not a calculated or read-only one).
+     */
+    const changeable = ranged
+      ? !pivot && anyEditable()
+      : cell && t.col.editable && t.cell.getAttribute('aria-readonly') !== 'true';
     switch (id) {
       case 'copy':
-        return { label: msg('contextCopy'), disabled: !cell && !ranged };
+        return { label: msg('contextCopy'), disabled: !column && !ranged };
       case 'copyWithHeaders':
-        return { label: msg('contextCopyWithHeaders'), disabled: !cell && !ranged };
+        return { label: msg('contextCopyWithHeaders'), disabled: !column && !ranged };
       case 'cut':
-        if ((!data && !ranged) || typeof g.cut !== 'function') return null;
-        return { label: msg('contextCut'), disabled: !(cell || ranged) || !anyEditable() };
+        if (pivot || (!data && !ranged)) return null;
+        return { label: msg('contextCut'), disabled: !changeable };
       case 'paste':
         if (!data || typeof g.paste !== 'function' || !canReadClipboard()) return null;
         return { label: msg('contextPaste'), disabled: !cell };
@@ -457,10 +485,10 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
           disabled: !cell || !t.col.editable || t.cell.getAttribute('aria-readonly') === 'true',
         };
       case 'clearCells':
-        if (!data && !ranged) return null;
+        if (pivot || (!data && !ranged)) return null;
         return {
           label: msg(ranged ? 'contextClearCells' : 'contextClearCell'),
-          disabled: !(cell || ranged) || !anyEditable(),
+          disabled: !changeable,
         };
       case 'fillDown':
       case 'fillRight':
@@ -468,7 +496,7 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         if (!data || !g.fillHandle) return null;
         return {
           label: msg(id === 'fillDown' ? 'contextFillDown' : 'contextFillRight'),
-          disabled: !cell || !anyEditable(),
+          disabled: !cell || !changeable,
         };
       case 'commitEdits':
       case 'discardEdits':
@@ -476,7 +504,9 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         if (!g.editBatch) return null;
         return {
           label: msg(id === 'commitEdits' ? 'contextCommitEdits' : 'contextDiscardEdits'),
-          disabled: g.pendingCount === 0,
+          // Edits are written into rows of the data, which a pivot does not show: discard works
+          // there, commit waits until the rows are back.
+          disabled: g.pendingCount === 0 || (pivot && id === 'commitEdits'),
         };
       case 'selectAll':
         return {
@@ -553,20 +583,23 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
           disabled: !g.sort.some((item) => item.column === t.col.id),
         };
       case 'filterByValue':
-        return column ? { label: msg('contextFilterByValue'), disabled: !t.col.filterable } : null;
+        // The generated columns of a pivot cannot be filtered or grouped.
+        return cell ? { label: msg('contextFilterByValue'), disabled: !t.col.filterable } : null;
       case 'clearColumnFilter':
-        return column
+        return cell
           ? { label: msg('contextClearColumnFilter'), disabled: !g.filters[t.col.id] }
           : null;
       case 'groupByColumn': {
-        if (!column || g.tree) return null;
+        // Rows from a server are not grouped by the grid.
+        if (!cell || g.tree || g.remote) return null;
         const on = g.group.some((item) => item.column === t.col.id);
         return { label: msg(on ? 'menuUngroup' : 'menuGroup') };
       }
     }
   }
 
-  const grouped = () => grid().group.length > 0 || grid().tree !== null;
+  const grouped = () =>
+    grid().group.length > 0 || grid().tree !== null || (host as GridHost).source.derived === true;
   const hasNote = (t: Target) => t.source >= 0 && notes.has(t.source, t.col.id);
   const anyEditable = () =>
     (host as GridHost).layout.cols.some((laid) => laid.col.editable && !laid.col.special);
@@ -727,7 +760,7 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
         void g.copy({ headers: true });
         break;
       case 'cut':
-        g.cut?.();
+        void g.cut();
         break;
       case 'paste': {
         const source = h.source;
@@ -913,6 +946,7 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     const cell = h.cellElement(row, columnId);
     if (!cell) return false;
     const target = describeTarget(row, laid, cell);
+    if (!target) return false;
     const request: AeGridContextMenuEventDetail = {
       ...target.detail,
       rowKind: target.rowKind,

@@ -328,7 +328,11 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
       popup?.close(false);
       const chrome = chromeOf(grid);
       chrome.setDialogs(true);
-      const order = grid.columnState().columnOrder.filter((id) => grid.column(id)?.filterable);
+      // The columns of the data: a pivot is filtered before it is computed.
+      const order = grid
+        .dataColumns()
+        .filter((col) => col.filterable)
+        .map((col) => col.id);
       const builder = buildAdvancedBuilder({
         columns,
         order,

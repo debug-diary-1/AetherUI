@@ -2224,6 +2224,7 @@ grid.messages = {
 | `findPosition` | `{current} of {count}` |
 | `findPositionCapped` | `{current} of {count}+` |
 | `findSearching` | `Searching…` |
+| `findPartial` | `{text}, in the loaded rows` |
 | **Notes** | |
 | `noteDescription` | `Note: {text}` |
 | `noteEditorLabel` | `Note for {column}` |
@@ -2246,6 +2247,8 @@ grid.messages = {
 | `batchCommitted` | `{cells} committed` |
 | `batchCommittedRefused` | `{cells} committed; {count} could not be written and are still pending` |
 | `batchDiscarded` | `Pending changes discarded: {cells}` |
+| `batchPivot` | `Pending changes cannot be committed while a pivot is shown` |
+| `batchNotLoaded` | `The row is not loaded` |
 | **Cell renderers** | |
 | `cellRating` | `{value} of {max}` |
 | `cellYes` | `Yes` |

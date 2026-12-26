@@ -1881,7 +1881,7 @@ export class AeGrid extends LitElement {
    * entries; `null` (default) removes it. Reading returns the validated filter.
    */
   get advancedFilter(): AeGridAdvancedFilter | null {
-    return this._advanced.get(this._columns);
+    return this._advanced.get(this._userColumns);
   }
 
   set advancedFilter(value: AeGridAdvancedFilter | null) {
@@ -2661,6 +2661,11 @@ export class AeGrid extends LitElement {
           'pivot, group, tree, grandTotal and aggregates are computed from all rows; they are not applied while rows are remote',
         );
       }
+      if (this._userColumns.all.some((col) => col.formula !== undefined)) {
+        warn(
+          'calculated columns (column.formula) are computed from the rows of data; while rows are remote their cells are empty (send the values with the rows instead)',
+        );
+      }
       this._source = remote.source;
       this._pending = null;
       this._adoptView(remote.view);
@@ -2766,7 +2771,8 @@ export class AeGrid extends LitElement {
     const layerDetail: Pick<AeGridFilterEventDetail, 'advancedFilter' | 'rowFilter'> = {};
     let layerKey = '';
     for (const layer of this._layers) {
-      const state = layer.filterState?.(this._columns);
+      // The filters are about the columns of the data, also while a pivot is on display.
+      const state = layer.filterState?.(this._userColumns);
       if (!state) continue;
       layerKey += state.key;
       Object.assign(layerDetail, state.detail);
@@ -3618,6 +3624,9 @@ export class AeGrid extends LitElement {
             source,
           });
         }
+      },
+      get dataSource() {
+        return grid._source;
       },
       setPivot: (pivot, source) => grid._setPivot(pivot, source),
       dataColumns: () => {

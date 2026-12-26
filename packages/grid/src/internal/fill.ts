@@ -71,6 +71,7 @@ export function createFill(): FillPart {
   let coarse = false;
   let running = false;
   let editableVersion = -1;
+  let editableLayout: unknown = null;
   let editable = false;
   let drag: {
     source: Bounds;
@@ -86,11 +87,15 @@ export function createFill(): FillPart {
   const cells = (h: GridHost, value: number) => h.msg('nCells', { count: count(h, value) }, value);
 
   function anyEditable(h: GridHost): boolean {
-    if (h.layout.version !== editableVersion) {
+    // The columns on display can be another set altogether (the generated columns of a pivot),
+    // whose layout counts its versions on its own.
+    if (h.layout !== editableLayout || h.layout.version !== editableVersion) {
+      editableLayout = h.layout;
       editableVersion = h.layout.version;
       editable = h.layout.cols.some((laid) => laid.col.editable && !laid.col.special);
     }
-    return editable;
+    // The rows of a pivot are aggregates: there is nothing to fill.
+    return editable && !h.source.derived;
   }
 
   // ---------------------------------------------------------------- geometry

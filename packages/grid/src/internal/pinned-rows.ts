@@ -171,7 +171,9 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
   function textOf(h: GridHost, row: RowRec, col: Col): string {
     // The grid's own columns (checkbox, detail toggle) have nothing to show in a pinned row.
     if (col.special) return '';
-    if (row.entry.row === null) return row.index >= 0 ? h.text(row.index, col) : '';
+    // A row of the data shows what its cell among the scrolling rows shows, as text: the label
+    // of a renderer cell, a calculated value, a value that is pending (batch editing).
+    if (row.entry.row === null) return row.index >= 0 ? h.displayText(row.index, col) : '';
     const value = col.path ? readPath(row.entry.row, col.path) : row.entry.row[col.field];
     return value === null || value === undefined ? '' : h.format(value, col);
   }
@@ -215,7 +217,26 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
         rec.text.data = text;
         rec.shown = text;
       }
+      markPending(h, row, rec);
     }
+  }
+
+  /**
+   * Batch editing: a cell of a row of the data that holds a pending value is marked like its
+   * cell among the scrolling rows (`cell-pending` beside `pinned-cell`, `data-pending`).
+   */
+  function markPending(h: GridHost, row: RowRec, rec: CellRec): void {
+    const col = rec.laid.col;
+    const pending =
+      h.staging &&
+      row.entry.row === null &&
+      row.index >= 0 &&
+      !col.special &&
+      h.source === h.dataSource &&
+      !Object.is(h.value(row.index, col), h.dataSource.value(row.index, col));
+    if (pending === rec.el.hasAttribute('data-pending')) return;
+    rec.el.toggleAttribute('data-pending', pending);
+    rec.el.setAttribute('part', pending ? 'pinned-cell cell-pending' : 'pinned-cell');
   }
 
   function focusedCell(h: GridHost): HTMLElement | null {

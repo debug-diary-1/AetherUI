@@ -295,9 +295,18 @@ export function findPart(): FindPart {
     return low;
   }
 
+  /** Server-side rows: some rows of the view are not here, so a count is that of the loaded rows. */
+  const partial = (h: GridHost): boolean => typeof h.view.loadedSpans === 'function';
+
   function statusText(): string {
     const h = host;
     if (!h || !spec || !matcher) return '';
+    const text = countText(h);
+    // The bar and the announcement say what was searched when that is not every row.
+    return partial(h) && scan && scan.done ? h.msg('findPartial', { text }) : text;
+  }
+
+  function countText(h: GridHost): string {
     const s = scan;
     if (!s) return h.msg('findSearching');
     const count = Math.min(s.rows.length, MAX_FIND_MATCHES);
@@ -339,6 +348,8 @@ export function findPart(): FindPart {
       searching: !!matcher && (!s || !s.done),
       current: position,
     };
+    // Server-side rows: the count is that of the loaded rows.
+    if (partial(h)) detail.partial = true;
     if (text && !(recount && text === lastSaid)) announce(text);
     lastSaid = text;
     h.emit('ae-grid-find', detail);
@@ -507,6 +518,10 @@ export function findPart(): FindPart {
     const width = s.cols.length;
     let row = 0;
     let cells = 0;
+    // Server-side rows: only the loaded rows can be searched, and only they are walked, so the
+    // work is bounded by what is here and not by the number of rows the server has.
+    const spans = s.view.loadedSpans ? s.view.loadedSpans(0, count - 1) : null;
+    let span = 0;
     const slicer = new Slicer(s.abort.signal, SLICE_MS);
     const finish = () => {
       s.done = true;
@@ -520,6 +535,11 @@ export function findPart(): FindPart {
         return;
       }
       for (; row < count; row++) {
+        if (spans) {
+          while (span < spans.length && spans[span][1] < row) span++;
+          if (span >= spans.length) break;
+          if (row < spans[span][0]) row = spans[span][0];
+        }
         const source = s.view.sourceAt(row);
         if (source >= 0) {
           for (let ord = 0; ord < width; ord++) {
@@ -695,7 +715,9 @@ export function findPart(): FindPart {
       // The start row is visited twice: first the cells after the start, last the ones before.
       for (; visited <= count; visited++) {
         const source = s.view.sourceAt(row);
-        if (source >= 0) {
+        // A row that is not loaded has nothing to match; it still counts towards the slice.
+        if (source >= 0 && !h.source.isLoaded(source)) cells++;
+        else if (source >= 0) {
           let low = 0;
           let high = width - 1;
           if (visited === 0) {

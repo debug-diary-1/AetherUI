@@ -57,12 +57,9 @@ export function buildFiltersPanel(host: GridHost, prefix: string): ToolPanel {
 
   /** The filterable columns in display order. */
   const filterable = () => {
-    const out: Col[] = [];
-    for (const id of host.columnState().columnOrder) {
-      const col = host.column(id);
-      if (col && !col.special && col.filterable) out.push(col);
-    }
-    return out;
+    // The columns of the data, also while a pivot is on display: it is filtered before it is
+    // computed, and its generated columns cannot be filtered.
+    return host.dataColumns().filter((col) => col.filterable);
   };
   const signature = (columns: readonly Col[]) =>
     columns.map((col) => `${col.id}\u0001${col.header}\u0001${col.type}`).join('\u0002');

@@ -360,6 +360,21 @@ export interface GroupData {
   };
 }
 
+/**
+ * The source index of the row of data shown at a view row, or -1. THE test for "a cell that the
+ * features working on data may act on" (notes, fill, staged edits, cell widgets, the cell items
+ * of the context menu): not a group or total row, not a row of a pivot (its cells are aggregates
+ * and its row ids are key paths), not a row that failed to load, and not a row that is not
+ * loaded (its id is not known: `rowId()` answers with the index there).
+ */
+export function dataRowAt(h: { view: RowView; source: RowSource }, viewIndex: number): number {
+  const view = h.view;
+  if (h.source.derived || !(viewIndex >= 0) || viewIndex >= view.rowCount) return -1;
+  if (view.kindAt(viewIndex) !== ROW_DATA) return -1;
+  const source = view.sourceAt(viewIndex);
+  return source >= 0 && h.source.isLoaded(source) ? source : -1;
+}
+
 // ---------------------------------------------------------------- pivot slice
 
 export interface PivotValueSpec {
@@ -606,6 +621,12 @@ export interface GridHost {
    * user that changes something fires `ae-grid-aggregate-change`; the caller announces it.
    */
   setAggregate(columnId: string, fn: AeGridAggregate | null, source: AeGridChangeSource): void;
+  /**
+   * The rows of the data (`data`, or the rows a server supplies), also while a pivot is on
+   * display; `source` is then the pivot's rows. State that belongs to rows of the data (staged
+   * edits) is kept against this.
+   */
+  readonly dataSource: RowSource;
   /** Set or leave (`null`) pivot mode, as `grid.pivot` does, with the source of the change. */
   setPivot(pivot: AeGridPivot | null, source: AeGridChangeSource): void;
   /**

@@ -358,6 +358,7 @@ export const DEFAULT_MESSAGES = {
   findPosition: '{current} of {count}',
   findPositionCapped: '{current} of {count}+',
   findSearching: 'Searching…',
+  findPartial: '{text}, in the loaded rows',
   /** What assistive technology reads after a cell that has a note. */
   noteDescription: 'Note: {text}',
   noteEditorLabel: 'Note for {column}',
@@ -399,6 +400,8 @@ export const DEFAULT_MESSAGES = {
   batchCommitted: '{cells} committed',
   batchCommittedRefused: '{cells} committed; {count} could not be written and are still pending',
   batchDiscarded: 'Pending changes discarded: {cells}',
+  batchPivot: 'Pending changes cannot be committed while a pivot is shown',
+  batchNotLoaded: 'The row is not loaded',
   // ---- advanced filter
   advTitle: 'Advanced filter',
   advBarLabel: 'Advanced filter',

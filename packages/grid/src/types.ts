@@ -1118,6 +1118,14 @@ export interface AeGridRowsRequestEventDetail {
   filters: AeGridFilters;
   /** The quick filter the rows must pass (`''` for none). */
   quickFilter: string;
+  /** The advanced filter the rows must pass too; absent when none is set. */
+  advancedFilter?: AeGridAdvancedFilter;
+  /**
+   * `grid.rowFilter` is set: the rows must be in (`include`) or outside (`exclude`) the list of
+   * ids the page assigned. The ids are not repeated here, only the mode and their number. Absent
+   * when no row filter is set.
+   */
+  rowFilter?: AeGridRowFilterInfo;
 }
 
 /** What `provideRows()` takes. */
@@ -1142,6 +1150,9 @@ export interface AeGridFilterValuesRequestEventDetail {
   limit: number;
   filters: AeGridFilters;
   quickFilter: string;
+  /** As in `ae-grid-rows-request`: present while set. */
+  advancedFilter?: AeGridAdvancedFilter;
+  rowFilter?: AeGridRowFilterInfo;
   /**
    * Present while the user searches a value list that was cut (`truncated`): answer with the
    * values whose text contains this, case-insensitively, among all values of the column.
@@ -1302,7 +1313,12 @@ export interface AeGridContextMenuTarget {
 
 /** The context menu is about to open. Cancelable: the grid then opens nothing. */
 export interface AeGridContextMenuEventDetail extends AeGridContextMenuTarget {
-  rowKind: 'data' | 'group' | 'total';
+  /**
+   * `data`: a row of the data. `group` and `total`: a group row, the grand-total row. `pivot`: a
+   * row of a pivot (its `rowId` is the pivot row's id; its cells are aggregates, so the items
+   * that change data are left out). Rows that are loading or failed to load have no menu.
+   */
+  rowKind: 'data' | 'group' | 'total' | 'pivot';
   /** What asked for the menu. */
   trigger: 'pointer' | 'keyboard' | 'touch' | 'api';
 }
@@ -1343,6 +1359,11 @@ export interface AeGridFindEventDetail {
   searching: boolean;
   /** The match that is the active cell, or `null`. */
   current: { rowIndex: number; columnId: string } | null;
+  /**
+   * Present (`true`) with server-side rows: only the rows that are loaded were searched, so
+   * `matchCount` is theirs. The grid never asks the server for rows in order to search them.
+   */
+  partial?: boolean;
 }
 
 /** A note (comment) on a cell. The application owns the list. */
@@ -1562,14 +1583,21 @@ export interface AeGridRejectedPending {
   rowId: AeGridRowId;
   columnId: string;
   value: unknown;
-  reason: 'read-only' | 'invalid';
+  /**
+   * `read-only` / `invalid`: the cell became read-only or its value invalid after it was staged.
+   * `not-loaded`: server-side rows, and the row is not loaded, so the grid has nowhere to write.
+   */
+  reason: 'read-only' | 'invalid' | 'not-loaded';
   message: string;
 }
 
 export interface AeGridCommitResult {
   /** `editMode="apply"`: cells written into `data`. `"request"`: staged cells handed to the event. */
   committed: number;
-  /** Cells that became read-only or invalid after they were staged (`editMode="apply"`). */
+  /**
+   * Cells that were not written and are still pending (`editMode="apply"`): they became
+   * read-only or invalid after they were staged, or their rows are not loaded.
+   */
   rejected: AeGridRejectedPending[];
   /** The commit did not happen: the event was canceled, or an open editor holds an invalid value. */
   canceled: boolean;
