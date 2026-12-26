@@ -5,8 +5,8 @@ import { mount } from './helpers';
 /**
  * Calculated columns never keep the page busy: rows are painted before the columns are complete,
  * what would cost too much is refused before anything is computed, and what is accepted is
- * computed between pauses. Sizes here are what a test run can afford; the same shapes at a
- * million rows are measured by hand (see "Calculated columns" in INTERNALS.md).
+ * computed between pauses. Sizes here are small; formula-cost-shapes.ts holds the cases of
+ * 250,000 and 1,000,000 rows.
  */
 
 const list = <T>(n: number, item: (i: number) => T) => Array.from({ length: n }, (_, i) => item(i));
@@ -349,21 +349,22 @@ describe('fixes: calculated columns and the page', () => {
   describe('text that would fill the memory', () => {
     it('refuses a column whose text would be too much over the rows, by estimate', async function () {
       this.timeout(60000);
-      // 87 characters joined 50 times is 4,350 a row: more than the bound from 30,855 rows.
-      const text = 'k'.repeat(87);
+      // 650 characters joined 50 times are 32,500 a row, and 16 bytes for the cell: more than
+      // the 1,073,741,824 bytes the text of calculated columns may take from 33,022 rows on.
+      const text = 'k'.repeat(650);
       const columns = [
         { id: 't', width: 120 },
         { id: 'j', type: 'text' as const, formula: `CONCAT(${list(50, () => '[t]').join(',')})` },
         { id: 'n', formula: 'LEN([t]) * 2' },
         { id: 'length', formula: 'LEN([j])' },
       ];
-      const grid = await mount({ columns, data: list(30_000, () => ({ t: text })) } as never);
-      // Below the bound it is computed.
+      const grid = await mount({ columns, data: list(500, () => ({ t: text })) } as never);
+      // Far below the bound it is computed.
       expect(grid.formulaIssues).to.deep.equal([]);
-      expect(shown(grid, 0, 'length')).to.equal('4350');
+      expect(shown(grid, 0, 'length')).to.equal('32500');
       // Rows assigned later are held against the bound again.
       const busy = watch();
-      grid.data = list(31_000, () => ({ t: text }));
+      grid.data = list(34_000, () => ({ t: text }));
       await grid.whenIdle();
       const blocked = await busy.stop();
       expect(codes(grid.formulaIssues)).to.deep.equal([
@@ -373,44 +374,43 @@ describe('fixes: calculated columns and the page', () => {
       expect(shown(grid, 0, 'j')).to.equal('#ERROR');
       expect(shown(grid, 0, 'length')).to.equal('#REF!');
       // The other columns are computed.
-      expect(shown(grid, 0, 'n')).to.equal('174');
+      expect(shown(grid, 0, 'n')).to.equal('1300');
       expect(blocked.task, 'longest task').to.be.lessThan(BLOCK_MS);
       // And fewer rows bring it back.
       grid.data = list(500, () => ({ t: text }));
       await grid.whenIdle();
       expect(grid.formulaIssues).to.deep.equal([]);
       expect(shown(grid, 0, 'j')).to.match(/^k{100}/);
-      expect(shown(grid, 0, 'length')).to.equal('4350');
+      expect(shown(grid, 0, 'length')).to.equal('32500');
     });
 
-    it('stops a chain of columns that double their text where the bound is reached', async function () {
+    it('stops a chain of columns that multiply their text where the bound is reached', async function () {
       this.timeout(60000);
+      const join = (count: number, from: string) =>
+        `CONCAT(${list(count, () => `[${from}]`).join(',')})`;
       const columns = [
         { id: 't', width: 100 },
-        ...list(16, (i) => {
-          const from = i === 0 ? 't' : `d${i}`;
-          return {
-            id: `d${i + 1}`,
-            type: 'text' as const,
-            formula: `CONCAT([${from}],[${from}])`,
-            width: 60,
-          };
-        }),
-        { id: 'length', formula: 'LEN([d8])', width: 60 },
+        { id: 'd1', type: 'text' as const, formula: join(2, 't'), width: 60 },
+        { id: 'd2', type: 'text' as const, formula: join(16, 'd1'), width: 60 },
+        { id: 'd3', type: 'text' as const, formula: join(4, 'd2'), width: 60 },
+        { id: 'd4', type: 'text' as const, formula: join(25, 'd3'), width: 60 },
+        { id: 'd5', type: 'text' as const, formula: join(2, 'd4'), width: 60 },
+        { id: 'length', formula: 'LEN([d3])', width: 60 },
       ];
       const grid = await mount(
-        { columns, data: list(20_000, () => ({ t: 'abcdefghij' })) } as never,
+        { columns, data: list(33_000, () => ({ t: 'abcdefghij' })) } as never,
         { width: 1500, height: 300 },
       );
-      // 20 + 40 + … + 2,560 characters a row fit the bound at 20,000 rows; 5,120 more do not.
+      // 20, 320 and 1,280 characters a row are 53 million over 33,000 rows; 32,000 more a row
+      // would be a gigabyte.
       expect(codes(grid.formulaIssues)).to.deep.equal([
-        'd9: too-expensive',
-        ...list(7, (i) => `d${i + 10}: depends-on-error`),
+        'd4: too-expensive',
+        'd5: depends-on-error',
       ]);
-      expect(shown(grid, 0, 'd8')).to.match(/^(abcdefghij){10}/);
-      expect(shown(grid, 0, 'length')).to.equal('2560');
-      expect(shown(grid, 0, 'd9')).to.equal('#ERROR');
-      expect(shown(grid, 0, 'd10')).to.equal('#REF!');
+      expect(shown(grid, 0, 'd3')).to.match(/^(abcdefghij){10}/);
+      expect(shown(grid, 0, 'length')).to.equal('1280');
+      expect(shown(grid, 0, 'd4')).to.equal('#ERROR');
+      expect(shown(grid, 0, 'd5')).to.equal('#REF!');
     });
 
     it('holds the plan against the bounds again when text a formula reads is written', async function () {
@@ -426,7 +426,7 @@ describe('fixes: calculated columns and the page', () => {
       } as never);
       expect(shown(grid, 4, 'u')).to.equal('5');
       // Text so long that one row of the column would take more than a row may.
-      const long = 'y'.repeat(140_000);
+      const long = 'y'.repeat(2_100_000);
       const busy = watch();
       grid.applyEdits([{ rowId: 4, columnId: 't', value: long }]);
       await grid.whenIdle();
@@ -441,6 +441,111 @@ describe('fixes: calculated columns and the page', () => {
       expect(grid.formulaIssues).to.deep.equal([]);
       expect(shown(grid, 4, 'u')).to.equal('6');
       expect(shown(grid, 0, 'u')).to.equal('5');
+    });
+  });
+
+  describe('calculated columns of the size an agent document may have', () => {
+    // 5,000 rows are what a document may carry, and its validator accepts calculated columns
+    // of up to 500,000,000 steps by the estimate of `formula-cost.ts` (`DOCUMENT_FORMULA_STEPS`).
+    const ROWS = 5000;
+
+    it('computes capitals of long notes in a moment', async function () {
+      this.timeout(60000);
+      // Three columns of UPPER over notes of 400 characters: 102,030,000 steps by the estimate.
+      const note = (row: number) =>
+        `${'a note of some length. '.repeat(18).slice(0, 394)}${100000 + row}`;
+      const grid = await mount({}, { width: 1000, height: 400 });
+      const started = performance.now();
+      grid.columns = [
+        { id: 'note', width: 200 },
+        ...list(3, (i) => ({
+          id: `shout${i}`,
+          type: 'text',
+          formula: 'UPPER([note])',
+          width: 200,
+        })),
+        { id: 'length', formula: 'LEN([shout2])', width: 90 },
+      ] as never;
+      grid.data = list(ROWS, (row) => ({ note: note(row) })) as never;
+      await grid.whenIdle();
+      const idle = performance.now() - started;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[fixes formulas] three columns of capitals, 5,000 notes: idle after ${Math.round(idle)} ms`,
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      expect(shown(grid, 0, 'shout0')).to.match(/^A NOTE OF SOME LENGTH\. A NOTE/);
+      expect(shown(grid, 3, 'length')).to.equal('400');
+      grid.sort = [{ column: 'shout2', direction: 'desc' }];
+      await grid.whenIdle();
+      expect(shown(grid, 0, 'note')).to.match(/104999$/);
+    });
+
+    it('paints the rows first and computes a document of the slowest formulas between pauses', async function () {
+      this.timeout(120000);
+      // Arithmetic on columns without a type, whose numbers are read as text, is what a step is
+      // slowest for: 120 values and their operators in each of 46 columns are 494,730,000 steps
+      // by the estimate, and a second or more of work.
+      const formula = list(60, () => '[p] * [n]').join(' + ');
+      const grid = await mount({}, { width: 1000, height: 400 });
+      const busy = watch();
+      const started = performance.now();
+      grid.columns = [
+        { id: 'p', width: 90 },
+        { id: 'n', width: 90 },
+        ...list(46, (i) => ({ id: `c${i}`, formula, width: 110 })),
+      ] as never;
+      grid.data = list(ROWS, (row) => ({ p: row % 90, n: 1234.5 + row })) as never;
+      await grid.updateComplete;
+      await frame();
+      // The rows are there at once, and the cells in view long before the columns are complete.
+      expect(shown(grid, 4, 'p')).to.equal('4');
+      await filled(grid, 4, 'c0');
+      expect(grid.getAttribute('aria-busy')).to.equal('true');
+      expect(shown(grid, 4, 'c0')).to.equal(String(60 * 4 * 1238.5));
+      await grid.whenIdle();
+      const idle = performance.now() - started;
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[fixes formulas] a document of arithmetic at its budget: idle after ${Math.round(idle)} ms, longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      expect(blocked.task, 'longest task').to.be.lessThan(BLOCK_MS);
+      expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(BLOCK_MS);
+      // The last of the columns is complete too: sorted by, not looked at.
+      grid.sort = [{ column: 'c45', direction: 'desc' }];
+      await grid.whenIdle();
+      expect(shown(grid, 0, 'p')).to.equal('89');
+    });
+
+    it('joins many small pieces of text without a pause for the memory they leave', async function () {
+      this.timeout(120000);
+      // Fifty numbers written out and joined, in each of 11 columns: 5,500,000 pieces. A
+      // result is one piece of text, so the pieces are gone as soon as it is made.
+      const grid = await mount({}, { width: 1000, height: 400 });
+      const busy = watch();
+      grid.columns = [
+        { id: 'n', type: 'number', width: 90 },
+        { id: 'length', formula: 'LEN([c10])', width: 90 },
+        ...list(11, (i) => ({
+          id: `c${i}`,
+          type: 'text',
+          formula: `CONCAT(${list(50, () => '[n] / 3').join(',')})`,
+          width: 110,
+        })),
+      ] as never;
+      grid.data = list(ROWS, (row) => ({ n: row + 1 })) as never;
+      await grid.whenIdle();
+      const blocked = await busy.stop();
+      // eslint-disable-next-line no-console
+      console.log(
+        `[fixes formulas] numbers joined as text: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      expect(shown(grid, 0, 'length')).to.equal(String(50 * String(1 / 3).length));
+      expect(shown(grid, 2, 'length')).to.equal('50');
+      expect(blocked.task, 'longest task').to.be.lessThan(BLOCK_MS);
     });
   });
 });

@@ -991,7 +991,9 @@ describe('fourth wave together', () => {
       Array.from({ length: count }, (_, i) => make(i));
 
     it('a column that is refused as too expensive shows its marker in a chart, a PDF, a workbook and a CSV file, and nothing hangs', async () => {
-      const long = 'y'.repeat(140_000);
+      // (A change of case counts four steps a character in text like this, and a row may
+      // take 2,097,152.)
+      const long = 'ж'.repeat(530_000);
       const grid = await mount(
         {
           columns: [
