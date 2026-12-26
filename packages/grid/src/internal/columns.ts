@@ -248,6 +248,28 @@ export class ColumnModel {
     this.invalidate();
   }
 
+  /**
+   * Pivot slice: replace the definitions with columns the grid generated itself (already valid
+   * `Col`s, so their ids are not cut to the length of a hand-written id). State for ids that
+   * still exist is kept, as in `setDefs`.
+   */
+  setGenerated(cols: readonly Col[]): void {
+    const defs: Col[] = [];
+    const byId = new Map<string, Col>();
+    for (const col of cols.slice(0, MAX_COLUMNS)) {
+      if (byId.has(col.id)) continue;
+      byId.set(col.id, col);
+      defs.push(col);
+    }
+    this.defs = defs;
+    this.defsById = byId;
+    for (const map of [this.widths, this.pins, this.hiddenState]) {
+      for (const id of map.keys()) if (!byId.has(id)) map.delete(id);
+    }
+    if (this.order) this.order = this.order.filter((id) => byId.has(id));
+    this.invalidate();
+  }
+
   setSelectColumn(on: boolean): void {
     if (this.selectColumn === on) return;
     this.selectColumn = on;

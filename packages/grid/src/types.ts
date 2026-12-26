@@ -310,8 +310,10 @@ export interface AeGridDataRowInfo {
   kind?: undefined;
   rowId: AeGridRowId;
   data: Record<string, unknown> | null;
-  /** Present while `tree` is set. */
+  /** Present while `tree` is set, and in pivot mode (the row groups are a tree). */
   tree?: AeGridTreeInfo;
+  /** Pivot slice: present in pivot mode. `data` then holds the row's cells by generated column id. */
+  pivot?: AeGridPivotRowInfo;
 }
 
 /** What `getRow()` returns for a group row. */
@@ -354,6 +356,90 @@ export interface AeGridExpandEventDetail {
 
 // ---------------------------------------------------------------- end grouping slice
 
+// ---------------------------------------------------------------- pivot slice
+
+/** A column used as a pivot dimension. */
+export interface AeGridPivotField {
+  /** Column id. */
+  column: string;
+}
+
+/** A value of a pivot: one aggregate of one column, computed for every cell. */
+export interface AeGridPivotValue {
+  /** Column id. */
+  column: string;
+  /** Default: the column's `aggregate`, else `"count"`. `sum` and `avg` need a number or boolean column. */
+  aggregate?: AeGridAggregate;
+}
+
+/**
+ * Pivot mode as data. The rows that pass the filters are grouped by `rows` (down the side,
+ * expandable when there are several levels); every combination of the values of `columns` becomes
+ * one generated column per entry of `values`.
+ */
+export interface AeGridPivot {
+  /** Row groups, outermost first (at most 8). Without any, the pivot has one total row. */
+  rows?: AeGridPivotField[];
+  /** Pivot columns, outermost first (at most 8). Without any, there is one column per value. */
+  columns?: AeGridPivotField[];
+  /** What every cell shows (at most 20). */
+  values?: AeGridPivotValue[];
+  /** Add one column per value with the aggregate over all pivot-column keys. Default `false`. */
+  rowTotals?: boolean;
+  /** Add a last row with the aggregates over all rows, pinned to the bottom. Default `false`. */
+  grandTotal?: boolean;
+  /**
+   * Most generated value columns (key combinations x values). Default 1000, at most 1900. When the
+   * data has more, the first combinations in key order are shown, and the grid says so.
+   */
+  maxColumns?: number;
+}
+
+/** A column the grid generated for a pivot, as reported by `getPivotColumns()`. */
+export interface AeGridPivotColumn {
+  /**
+   * `pivot:rows` for the row labels, `pivot:<JSON array of keys>:<value column>:<aggregate>` for
+   * a value column, `pivot:total:<value column>:<aggregate>` for a row-total column.
+   */
+  id: string;
+  kind: 'rows' | 'value' | 'total';
+  /** Keys of a value column, one per pivot column; `null` for the other kinds. */
+  keys: AeGridGroupKey[] | null;
+  /** Id of the aggregated column; `null` for the row labels. */
+  column: string | null;
+  aggregate: AeGridAggregate | null;
+  /** The column's full name: its keys as displayed and the value, joined by " / ". */
+  header: string;
+}
+
+/** Where a row of a pivot is among the row groups, as reported by `getRow()` in pivot mode. */
+export interface AeGridPivotRowInfo {
+  /** Keys from the outermost row group down to this one; empty for the grand-total row. */
+  path: AeGridGroupKey[];
+  /** Zero-based depth. */
+  level: number;
+  /** Data rows (after filtering) the row summarizes. */
+  count: number;
+  /** Whether this is the grand-total row. */
+  total: boolean;
+}
+
+export interface AeGridPivotEventDetail {
+  /** The pivot on display, or `null` when pivot mode ended. */
+  pivot: AeGridPivot | null;
+  /** Rows displayed. */
+  rowCount: number;
+  /** Generated value and row-total columns. */
+  columnCount: number;
+  /** Value columns the data would need without `maxColumns`. */
+  totalColumnCount: number;
+  /** Whether key combinations were left out because of `maxColumns`. */
+  truncated: boolean;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end pivot slice
+
 /**
  * The complete, serializable view of a grid. Reading `grid.view` and assigning it back, to the same
  * grid or another with the same columns, restores the view exactly.
@@ -379,6 +465,11 @@ export interface AeGridView {
   expansion?: AeGridExpansion;
   /** Grouping slice: show the grand-total row. Present only when `true`. */
   grandTotal?: boolean;
+  /**
+   * Pivot slice: the pivot. Present only in pivot mode, and then `sort`, `columnOrder`,
+   * `columnWidths`, `pinned` and `hidden` name the generated columns.
+   */
+  pivot?: AeGridPivot;
 }
 
 /** Columnar data: one array or typed array per field, all rows at the same index. */
@@ -444,7 +535,16 @@ export interface AeGridColumnResizeEventDetail {
 
 export interface AeGridViewChangeEventDetail {
   view: AeGridView;
-  reason: 'sort' | 'filter' | 'column-resize' | 'column-state' | 'view' | 'group' | 'expand';
+  reason:
+    | 'sort'
+    | 'filter'
+    | 'column-resize'
+    | 'column-state'
+    | 'view'
+    | 'group'
+    | 'expand'
+    | 'pivot'
+    | 'aggregate';
   source: AeGridChangeSource;
 }
 

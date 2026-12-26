@@ -58,6 +58,8 @@ interface GridElement extends HTMLElement {
   filters: AeGridFilters;
   group: AeGridGroupItem[];
   tree: AeGridTree | null;
+  /** Pivot slice */
+  pivot: object | null;
   readonly scrollElement: HTMLElement | null;
 }
 
@@ -229,8 +231,9 @@ export function columnMenuLayer(): GridLayer {
       { id: 'unpin', label: 'Unpin', disabled: !pin },
       null,
     );
-    // Grouping: tree data has its own hierarchy, so the item is left out there.
-    if (!grid.tree) {
+    // Grouping: tree data has its own hierarchy, so the item is left out there. Pivot slice: so
+    // do the rows of a pivot.
+    if (!grid.tree && !grid.pivot) {
       const grouped = grid.group.some((item) => item.column === col.id);
       items.push({ id: 'group', label: grouped ? 'Ungroup' : 'Group by this column' }, null);
     }

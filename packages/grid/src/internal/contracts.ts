@@ -10,6 +10,7 @@ import type {
   AeGridChangeSource,
   AeGridFilters,
   AeGridGroupItem,
+  AeGridGroupKey,
   AeGridViewChangeEventDetail,
   AeGridSortItem,
   AeGridColumnType,
@@ -48,6 +49,12 @@ export interface Col {
   readonly editor: EditorSpec;
   /** Field whose truthy value makes this column's cell read-only in that row. */
   readonly readOnlyField: string | null;
+  /**
+   * Pivot slice: text shown in the column's header cell when it is shorter than `header` (the
+   * leaf of a multi-row header). `header` stays the column's full name: the accessible name of
+   * the header cell and the header written by copy and export.
+   */
+  readonly headerLabel?: string;
 }
 
 export const REGION_LEFT = 0;
@@ -105,6 +112,8 @@ export interface RowSource {
    * the editing layer, and only for writes the application asked for.
    */
   set?(sourceIndex: number, col: Col, value: unknown): boolean;
+  /** Pivot slice: the rows are computed from other rows; nothing can be written or pasted. */
+  readonly derived?: boolean;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -129,6 +138,8 @@ export interface RowView {
   payloadAt?(viewIndex: number): unknown;
   /** Grouping slice: the group structure the pipeline computed for this view, if it grouped. */
   readonly groups?: GroupData;
+  /** Pivot slice: the pivot the pipeline computed for this view, if it pivoted. */
+  readonly pivot?: PivotData;
 }
 
 /** One applied column filter, resolved against the column model. */
@@ -154,6 +165,8 @@ export interface PipelineQuery {
   group?: GroupQuery;
   /** Grouping slice: tree data, the field holding each row's parent id. Takes precedence over `group`. */
   tree?: { parentField: string };
+  /** Pivot slice: set by the pivot layer in `extendQuery`. Takes precedence over `tree` and `group`. */
+  pivot?: PivotQuery;
 }
 
 // ---------------------------------------------------------------- grouping slice
@@ -225,7 +238,79 @@ export interface GroupData {
   readonly pos: Uint32Array;
   /** One entry per `query.aggregates`. */
   readonly aggs: readonly AggregateValues[];
+  /**
+   * Pivot slice: tree nodes that are named by a key path instead of a row id (the row groups of a
+   * pivot). The grouping layer then remembers and finds open nodes through these.
+   */
+  readonly paths?: {
+    pathOf(node: number): AeGridGroupKey[];
+    /** The node with this key path, or -1. */
+    find(path: readonly AeGridGroupKey[]): number;
+  };
+  /** Pivot slice: a tree node that is a total row (marked `total-row`, pinned to the bottom), or -1. */
+  readonly totalNode?: number;
 }
+
+// ---------------------------------------------------------------- pivot slice
+
+export interface PivotValueSpec {
+  col: Col;
+  fn: AeGridAggregate;
+}
+
+/** One sort key over the rows of a pivot, resolved from a sort entry on a generated column. */
+export interface PivotSortSpec {
+  /** `rows`: the row-label column. `cell`: a generated value column. `total`: a row-total column. */
+  by: 'rows' | 'cell' | 'total';
+  direction: 'asc' | 'desc';
+  nulls: 'first' | 'last';
+  /** For `cell`: the column's keys, one per pivot column. */
+  keys?: readonly AeGridGroupKey[];
+  /** Index into `PivotQuery.values`. */
+  value?: number;
+}
+
+/** What the pipeline's pivot stage is asked to do. */
+export interface PivotQuery {
+  rows: readonly Col[];
+  columns: readonly Col[];
+  values: readonly PivotValueSpec[];
+  sort: readonly PivotSortSpec[];
+  rowTotals: boolean;
+  grandTotal: boolean;
+  /** Most generated value columns (key combinations x values). */
+  maxColumns: number;
+}
+
+/**
+ * Result of the pivot stage (see `CorePivot` for the layout of the arrays), with the query it
+ * answers and the source its row indices refer to.
+ */
+export interface PivotData {
+  readonly query: PivotQuery;
+  readonly source: RowSource;
+  readonly depth: number;
+  readonly nodeCount: number;
+  readonly topCount: number;
+  readonly totalNode: number;
+  readonly rowCount: number;
+  readonly level: Uint8Array;
+  readonly count: Uint32Array;
+  readonly firstRow: Uint32Array;
+  readonly parent: Int32Array;
+  readonly size: Uint32Array;
+  readonly childCount: Uint32Array;
+  readonly pos: Uint32Array;
+  readonly comboCount: number;
+  readonly comboTotal: number;
+  readonly comboRow: Uint32Array;
+  readonly cellStart: Uint32Array;
+  readonly cellCombo: Uint32Array;
+  readonly cells: readonly AggregateValues[];
+  readonly totals: readonly AggregateValues[];
+}
+
+// ---------------------------------------------------------------- end pivot slice
 
 /** Read access to all column definitions (visible or not), for layers that validate against them. */
 export interface ColumnLookup {
@@ -275,6 +360,11 @@ export interface RenderState {
   readonly cellSelected?: CellSelectedTest | undefined;
   /** Cell editing: whether a data cell carries `aria-readonly="true"`; null when no layer set it. */
   readonly cellReadOnly: ((sourceIndex: number, col: Col) => boolean) | null;
+  /**
+   * Aggregates slice: view index of a row that stays rendered wherever the window is (the total
+   * row pinned to the bottom of the viewport), or -1.
+   */
+  readonly pinnedRow?: number;
 }
 
 /** Range selection slice: membership test for `aria-selected` on cells. */
@@ -402,6 +492,29 @@ export interface GridHost {
    * `repaint()` afterwards (and whenever the answer of the test changes).
    */
   setCellSelected(test: CellSelectedTest | null): void;
+
+  // ---- pivot slice
+  /** The header row group: parent of header rows a layer adds above the column headers. */
+  readonly header: HTMLElement;
+  /**
+   * Number of ARIA header rows: 1, or more while a layer shows header rows above the column
+   * headers. The view row with index i has `aria-rowindex` i + headerRows + 1.
+   */
+  readonly headerRows: number;
+  /**
+   * Make room for `count - 1` header rows (each as tall as the header) above the column headers
+   * and shift the row indices of everything below. The layer creates those rows itself as
+   * children of `header`, before the row of column headers.
+   */
+  setHeaderRows(count: number): void;
+
+  // ---- aggregates slice
+  /**
+   * Keep the row at this view index rendered wherever the window is, and keep the rows the grid
+   * reveals clear of the bottom `inset` pixels of the viewport, which that row covers. Pass -1 and
+   * 0 to stop. The layer positions the row itself.
+   */
+  setPinnedRow(viewIndex: number, inset: number): void;
 
   // ---- grouping slice
   /** A layer's part of the view changed; `ae-grid-view-change` follows. */

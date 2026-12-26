@@ -85,6 +85,20 @@ export class Renderer {
     headerEl.appendChild(this.header.el);
   }
 
+  // ---- pivot slice
+  /** Number of ARIA header rows; body rows are numbered after them. */
+  private headerRows = 1;
+
+  /** The row of column headers is the last of `count` header rows. */
+  setHeaderRows(count: number): void {
+    if (count === this.headerRows) return;
+    this.headerRows = count;
+    this.header.el.setAttribute('aria-rowindex', String(count));
+    for (const [viewIndex, row] of this.rows) {
+      row.el.setAttribute('aria-rowindex', String(viewIndex + 1 + count));
+    }
+  }
+
   /** Register the painter for a non-data row kind (group rows, detail rows, ...). */
   setRowPainter(kind: number, painter: RowPainter): void {
     this.painters.set(kind, painter);
@@ -314,7 +328,7 @@ export class Renderer {
     const kind = state.view.kindAt(viewIndex);
     const moved = row.viewIndex !== viewIndex;
     if (moved) {
-      row.el.setAttribute('aria-rowindex', String(viewIndex + 2));
+      row.el.setAttribute('aria-rowindex', String(viewIndex + 1 + this.headerRows));
       row.el.classList.toggle('alt', (viewIndex & 1) === 1);
     }
     if (kind !== ROW_DATA) {
@@ -392,9 +406,11 @@ export class Renderer {
         rec.el.setAttribute('aria-label', 'Row selection');
         continue;
       }
-      if (rec.shown !== col.header) {
-        rec.text.data = col.header;
-        rec.shown = col.header;
+      // Pivot slice: the leaf of a multi-row header shows a shorter text than the column's name.
+      const label = col.headerLabel ?? col.header;
+      if (rec.shown !== label) {
+        rec.text.data = label;
+        rec.shown = label;
       }
       const sort = state.sortStateOf(col.id);
       if (col.sortable) {
@@ -443,9 +459,11 @@ export class Renderer {
       );
     }
     const active = state.activeRow;
+    // Aggregates slice: a row pinned to the bottom of the viewport is rendered wherever the window is.
+    const pinned = state.pinnedRow ?? -1;
     for (const [viewIndex, row] of this.rows) {
       const inWindow = viewIndex >= first && viewIndex <= last;
-      if (viewIndex >= count || (!inWindow && viewIndex !== active)) {
+      if (viewIndex >= count || (!inWindow && viewIndex !== active && viewIndex !== pinned)) {
         this.rows.delete(viewIndex);
         row.viewIndex = -2;
         this.freeRows.push(row);
@@ -457,6 +475,9 @@ export class Renderer {
     // The active row stays rendered outside the window so DOM focus survives scrolling.
     if (active >= 0 && active < count && (active < first || active > last)) {
       this.bindRow(active, state, c0, c1);
+    }
+    if (pinned >= 0 && pinned < count && pinned !== active && (pinned < first || pinned > last)) {
+      this.bindRow(pinned, state, c0, c1);
     }
     for (const row of this.freeRows) {
       if (row.el.parentNode) row.el.remove();

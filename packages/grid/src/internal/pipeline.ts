@@ -4,6 +4,7 @@ import type {
   DistinctValues,
   GroupQuery,
   PipelineQuery,
+  PivotQuery,
   RowSource,
   RowView,
 } from './contracts.js';
@@ -13,6 +14,8 @@ import type {
   CoreFilter,
   CoreGroupRequest,
   CoreGroups,
+  CorePivot,
+  CorePivotRequest,
   CoreRequest,
   KeyColumn,
   PipelineCore,
@@ -249,6 +252,7 @@ export class Pipeline {
     request: CoreRequest;
     needed: Map<string, Col>;
     group: GroupQuery | undefined;
+    pivot: PivotQuery | undefined;
   } | null = null;
   // Column menus slice: distinct-value requests waiting for the Worker, by their own ids.
   private distinctSeq = 0;
@@ -708,13 +712,80 @@ export class Pipeline {
     return { parent: keyId(parent), id: keyId(id) };
   }
 
+  // ---------------------------------------------------------------- pivot slice
+
+  /** Translate the pivot part of a query and list the key columns it needs. */
+  private buildPivot(pivot: PivotQuery, needed: Map<string, Col>): CorePivotRequest {
+    const level = (col: Col) => {
+      const id = this.isBig(col) ? exactKeyId(col) : keyId(col);
+      needed.set(id, col);
+      const item: CorePivotRequest['rows'][number] = {
+        col: id,
+        dir: 1,
+        nullsFirst: false,
+        collation: col.collation,
+        order: 'key',
+        agg: -1,
+      };
+      return item;
+    };
+    const rows = pivot.rows.map(level);
+    const cols = pivot.columns.map(level);
+    // The row keys in descending order when the row-label column is sorted that way.
+    const byRows = pivot.sort.find((item) => item.by === 'rows');
+    if (byRows) {
+      for (const row of rows) {
+        row.dir = byRows.direction === 'desc' ? -1 : 1;
+        row.nullsFirst = byRows.nulls === 'first';
+      }
+    }
+    const values = this.buildGroup(
+      { levels: [], aggregates: pivot.values, items: [] },
+      needed,
+    ).aggs.map((agg) => ({ ...agg, blank: true }));
+    const sort = pivot.sort.map((item) => ({
+      by: item.by,
+      dir: item.direction === 'desc' ? (-1 as const) : (1 as const),
+      nullsFirst: item.nulls === 'first',
+      value: item.value,
+      // A key as the key column of its pivot column holds it.
+      keys: item.keys?.map((key, p) => {
+        const col = pivot.columns[p];
+        if (!col) return undefined;
+        if (key === null) return null;
+        if (col.type === 'text') return typeof key === 'string' ? key : String(key);
+        // Exact ranks (integers beyond 2^53) cannot be named from here.
+        if (col.type === 'number' && this.isBig(col)) return undefined;
+        if (typeof key === 'boolean') return key ? 1 : 0;
+        const number = Number(key);
+        return number === number ? number : undefined;
+      }),
+    }));
+    return {
+      rows,
+      cols,
+      values,
+      sort,
+      total: pivot.grandTotal || rows.length === 0,
+      rowTotals: pivot.rowTotals,
+      maxCombos: Math.max(1, Math.floor(pivot.maxColumns / Math.max(1, values.length))),
+    };
+  }
+
+  // ---------------------------------------------------------------- end pivot slice
+
   private wrap(
-    result: { index?: Uint32Array | null; groups?: CoreGroups },
+    result: { index?: Uint32Array | null; groups?: CoreGroups; pivot?: CorePivot },
     rowCount: number,
     group: GroupQuery | undefined,
+    pivot?: PivotQuery,
   ): RowView {
     const index = result.index ?? null;
     const view = new IndexView(index, rowCount);
+    // Pivot slice
+    if (result.pivot && pivot && this.source) {
+      view.pivot = { ...result.pivot, query: pivot, source: this.source };
+    }
     if (result.groups && group && this.source) {
       view.groups = {
         ...result.groups,
@@ -792,8 +863,10 @@ export class Pipeline {
       sort,
       locale: query.locale,
     };
+    // Pivot slice: pivoting takes precedence over tree data and grouping.
+    if (query.pivot) request.pivot = this.buildPivot(query.pivot, needed);
     // Grouping slice
-    if (query.tree) request.tree = this.buildTree(query.tree.parentField, needed);
+    else if (query.tree) request.tree = this.buildTree(query.tree.parentField, needed);
     else if (query.group) request.group = this.buildGroup(query.group, needed);
     return { request, needed, none };
   }
@@ -802,13 +875,14 @@ export class Pipeline {
     request: CoreRequest,
     needed: Map<string, Col>,
     group: GroupQuery | undefined,
+    pivot?: PivotQuery,
   ): RowView {
     for (const [id, col] of needed) {
       if (this.localCols.has(id)) continue;
       this.local.setColumn(id, this.columnFor(id, col));
       this.localCols.add(id);
     }
-    return this.wrap(this.local.run(request), request.rowCount, group);
+    return this.wrap(this.local.run(request), request.rowCount, group, pivot);
   }
 
   private ensureWorker(): Worker | null {
@@ -840,6 +914,7 @@ export class Pipeline {
     id: number;
     index?: Uint32Array | null;
     groups?: CoreGroups;
+    pivot?: CorePivot;
     error?: string;
     d?: number;
     res?: DistinctValues;
@@ -861,7 +936,7 @@ export class Pipeline {
     this.inFlight = null;
     const settle = this.settle;
     this.settle = null;
-    settle?.(this.wrap(message, flight.request.rowCount, flight.group));
+    settle?.(this.wrap(message, flight.request.rowCount, flight.group, flight.pivot));
   }
 
   /** The Worker is unusable (blocked by CSP, crashed, ...): finish the pending request here. */
@@ -877,7 +952,9 @@ export class Pipeline {
     this.inFlight = null;
     const settle = this.settle;
     this.settle = null;
-    if (flight && settle) settle(this.runLocal(flight.request, flight.needed, flight.group));
+    if (flight && settle) {
+      settle(this.runLocal(flight.request, flight.needed, flight.group, flight.pivot));
+    }
     const waiting = [...this.distinctWaiting.values()];
     this.distinctWaiting.clear();
     for (const entry of waiting) entry.resolve(this.distinctLocal(entry.col, entry.limit));
@@ -1048,11 +1125,12 @@ export class Pipeline {
     const { request, needed, none } = this.build(query);
     this.lastNeeded = new Set(needed.keys());
     // Grouping slice: what the result's group structure answers (a tree has no levels).
-    const group = query.tree ? NO_GROUPS : query.group;
+    const group = query.pivot ? undefined : query.tree ? NO_GROUPS : query.group;
+    const pivot = query.pivot;
     if (none) {
       // A filter that cannot be evaluated matches nothing. Grouped and tree views still get
       // their (empty) structure from the core, so the layers above see what they always see.
-      if (!request.group && !request.tree) {
+      if (!request.group && !request.tree && !request.pivot) {
         return new IndexView(new Uint32Array(0), source.rowCount);
       }
       request.none = true;
@@ -1063,12 +1141,13 @@ export class Pipeline {
       request.sort.length === 0 &&
       !request.group &&
       !request.tree &&
+      !request.pivot &&
       !request.none;
     if (trivial) return new IndexView(null, source.rowCount);
     const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
-    if (!worker) return this.runLocal(request, needed, group);
+    if (!worker) return this.runLocal(request, needed, group, pivot);
     const id = this.seq;
-    this.inFlight = { id, request, needed, group };
+    this.inFlight = { id, request, needed, group, pivot };
     const result = new Promise<RowView | null>((resolve) => {
       this.settle = resolve;
     });

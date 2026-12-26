@@ -93,7 +93,8 @@ export const gridStyles = css`
 
   .header-row {
     position: relative;
-    height: 100%;
+    /* Pivot slice: header rows above this one take --_hl of the header's height. */
+    height: calc(100% - var(--_hl, 0px));
     font-weight: var(--ae-grid-header-font-weight, 600);
     color: var(--ae-grid-header-fg, var(--_fg));
     background: var(
@@ -474,6 +475,45 @@ export const gridStyles = css`
   }
 
   /* ---- end grouping slice ---- */
+
+  /* ---- aggregates slice: the total row stays at the bottom edge of the viewport. It is the one
+     row in the flow, after a spacer as tall as the rows before it, and sticky from there. ---- */
+
+  .pin-spacer {
+    pointer-events: none;
+  }
+
+  .row.pinned-total {
+    position: sticky;
+    top: auto;
+    bottom: 0;
+    inset-inline-start: auto;
+    z-index: 3;
+    transform: none !important;
+    box-shadow: 0 -1px 0 var(--ae-grid-row-border-color, var(--_border));
+  }
+
+  /* ---- pivot slice: header rows above the column headers, one per pivot column ---- */
+
+  .cell.header-group-cell {
+    display: flex;
+    align-items: center;
+    line-height: normal;
+    user-select: none;
+    /* Not a scroll container, so the label can stick to the viewport's edge inside the cell. */
+    overflow: clip;
+    border-inline-end: 1px solid
+      var(--ae-grid-header-group-border-color, var(--ae-grid-header-border-color, var(--_border)));
+  }
+
+  .header-group-label {
+    position: sticky;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---- end pivot slice ---- */
 
   /* --- cell editing: one editor element, placed inside the cell being edited */
 

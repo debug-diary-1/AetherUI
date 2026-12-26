@@ -1050,6 +1050,8 @@ export function rangesLayer(): GridLayer & RangesApi {
     const rows = h.view.rowCount;
     const [first, last] = dataColumns(layout);
     if (rows === 0 || last < first) return null;
+    // Pivot slice: the rows of a pivot are aggregates, not data that could take a value.
+    if (h.source.derived) return null;
     // Where the paste starts: the top left of the current range, else the active cell.
     const bounds = resolve();
     const target = bounds[bounds.length - 1];
