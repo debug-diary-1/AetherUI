@@ -272,3 +272,321 @@ describe('ae-grid fixes: formula guard behind any character a spreadsheet may dr
     }
   });
 });
+
+describe('ae-grid fixes: the id index is built in slices, not inside the first lookup', () => {
+  const columns = [
+    { id: 'name', header: 'Name', editable: true },
+    { id: 'qty', header: 'Qty', type: 'number' as const, editable: true },
+  ];
+
+  interface Row {
+    id?: unknown;
+    name: string;
+    qty: number;
+  }
+
+  /**
+   * Row objects whose id is read through a getter that counts the reads and takes a moment (at
+   * least `cost` ms each), so that reading every id is work that takes several slices, and the
+   * test can tell reading ids from doing nothing.
+   */
+  function counted(count: number, cost: number, idOf: (index: number) => unknown) {
+    const state = { reads: 0 };
+    const rows: Row[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const row: Row = { name: `n${i}`, qty: i };
+      Object.defineProperty(row, 'id', {
+        enumerable: true,
+        get() {
+          state.reads += 1;
+          if (cost > 0) {
+            const end = performance.now() + cost;
+            while (performance.now() < end);
+          }
+          return idOf(i);
+        },
+      });
+      rows.push(row);
+    }
+    return { rows, state };
+  }
+
+  /** Call `seen` in every task until `done()` or the time is up; resolves to whether it was done. */
+  function everyTask(seen: () => void, done: () => boolean, limit = 10000): Promise<boolean> {
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      const start = performance.now();
+      channel.port1.onmessage = () => {
+        seen();
+        if (done() || performance.now() - start > limit) {
+          channel.port1.close();
+          resolve(done());
+        } else channel.port2.postMessage(0);
+      };
+      channel.port2.postMessage(0);
+    });
+  }
+
+  const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('the first applyEdits() by row id reads no more ids than it needs; the rest is read in later tasks', async () => {
+    const count = 1500;
+    const { rows, state } = counted(count, 0.02, (i) => `r${i}`);
+    const grid = await mount({ columns, data: rows, rowId: 'id', editMode: 'apply' });
+    const before = state.reads;
+    const result = grid.applyEdits([{ rowId: 'r0', columnId: 'qty', value: 99 }]);
+    const inCall = state.reads - before;
+    expect(result).to.deep.equal({ applied: 1, rejected: [] });
+    expect(rows[0].qty).to.equal(99);
+    // Before, the call read the id of every row to build the index.
+    expect(inCall).to.be.below(count / 10);
+
+    // The index is then built without being asked again, a slice per task: other tasks run in
+    // between and see it part done.
+    const partial = new Set<number>();
+    const complete = await everyTask(
+      () => {
+        const read = state.reads - before;
+        if (read > inCall && read < count) partial.add(read);
+      },
+      () => state.reads - before >= count,
+    );
+    expect(complete, 'every id was read in the end').to.equal(true);
+    expect(partial.size, 'tasks that ran while the index was part done').to.be.at.least(2);
+
+    // With the index complete, a lookup reads next to nothing, also for an id no row has.
+    await grid.whenIdle();
+    const settled = state.reads;
+    const later = grid.applyEdits([
+      { rowId: `r${count - 1}`, columnId: 'qty', value: 7 },
+      { rowId: 'nobody', columnId: 'qty', value: 7 },
+    ]);
+    expect(later.applied).to.equal(1);
+    expect(later.rejected).to.deep.equal([
+      { rowId: 'nobody', columnId: 'qty', reason: 'unknown-row' },
+    ]);
+    expect(rows[count - 1].qty).to.equal(7);
+    expect(state.reads - settled).to.be.below(count / 10);
+  });
+
+  it('indexes the ids of a large source ahead of the first lookup, when the page is idle', async () => {
+    const count = 24000;
+    const { rows, state } = counted(count, 0, (i) => `r${i}`);
+    const grid = await mount({ columns, data: rows, rowId: 'id', editMode: 'apply' });
+    const before = state.reads;
+    // Nothing asks for a row by its id, and still every id is read, in tasks of its own.
+    const prepared = await everyTask(
+      () => {},
+      () => state.reads - before >= count,
+      5000,
+    );
+    expect(prepared, 'every id was read without a lookup').to.equal(true);
+    await nextTask();
+    const settled = state.reads;
+    const result = grid.applyEdits([
+      { rowId: `r${count - 1}`, columnId: 'qty', value: -1 },
+      { rowId: 'r12000', columnId: 'qty', value: -2 },
+      { rowId: 'nobody', columnId: 'qty', value: -3 },
+    ]);
+    expect(result.applied).to.equal(2);
+    expect(result.rejected.map((entry) => entry.rowId)).to.deep.equal(['nobody']);
+    expect([rows[count - 1].qty, rows[12000].qty]).to.deep.equal([-1, -2]);
+    // The first lookup finds the index complete and reads next to no ids.
+    expect(state.reads - settled).to.be.below(100);
+  });
+
+  it('finds the same rows at every stage of the build: first row with an id, ids that are indices, unknown ids', async () => {
+    const count = 1200;
+    // Duplicated ids (the first row with an id has it), rows without a usable id (their id is
+    // their index), a number and a text that read the same, and ordinary ids.
+    const idOf = (i: number): unknown => {
+      if (i === 10 || i === count - 5) return 'dup';
+      if (i === 7 || i === 900) return null;
+      if (i === 100) return 3;
+      if (i === 101) return '3';
+      if (i === 400 || i === 20) return 12.5;
+      return `r${i}`;
+    };
+    const { rows, state } = counted(count, 0.02, idOf);
+    const grid = await mount({ columns, data: rows, rowId: 'id', editMode: 'apply' });
+    // The reference: the first row whose id (or, without one, whose index) is the id asked for.
+    const idAt = (i: number) => {
+      const id = idOf(i);
+      return typeof id === 'string' || typeof id === 'number' ? id : i;
+    };
+    const expected = (id: unknown) => {
+      if (typeof id !== 'string' && typeof id !== 'number') return -1;
+      for (let i = 0; i < count; i += 1) if (idAt(i) === id) return i;
+      return -1;
+    };
+    const asked: unknown[] = [
+      'dup',
+      7,
+      900,
+      3,
+      '3',
+      12.5,
+      'r0',
+      `r${count - 1}`,
+      'r600',
+      'r601',
+      'nobody',
+      -1,
+      count,
+      null,
+      Number.NaN,
+      { id: 'r1' },
+      'r10',
+      `r${count - 5}`,
+    ];
+    // Values no row starts with.
+    let value = 1_000_000;
+    let rounds = 0;
+    const check = (ids: unknown[]) => {
+      value += 1;
+      const result = grid.applyEdits(ids.map((rowId) => ({ rowId, columnId: 'qty', value })));
+      const rejected: unknown[] = [];
+      const written = new Set<number>();
+      for (const id of ids) {
+        const index = expected(id);
+        if (index < 0) rejected.push(id);
+        else written.add(index);
+      }
+      expect(
+        result.rejected.map((entry) => entry.rowId),
+        `rejected, round ${rounds}`,
+      ).to.deep.equal(rejected);
+      expect(result.applied, `applied, round ${rounds}`).to.equal(written.size);
+      for (let i = 0; i < count; i += 1) {
+        if (written.has(i) !== (rows[i].qty === value)) {
+          expect.fail(`round ${rounds}: row ${i} ${written.has(i) ? 'was not' : 'was'} written`);
+        }
+      }
+      rounds += 1;
+    };
+    const before = state.reads;
+    // In the task of the first lookup, where nothing is indexed: many ids at once, one, a few.
+    check(asked);
+    check(['dup']);
+    check([`r${count - 1}`, 'nobody', 7]);
+    // While the build goes on, and after it. The reads show how far it is.
+    const partial = new Set<number>();
+    for (let turn = 0; turn < 400 && state.reads - before < count * 4; turn += 1) {
+      await nextTask();
+      partial.add(state.reads);
+      check(turn % 2 === 0 ? asked : [asked[turn % asked.length]]);
+    }
+    await grid.whenIdle();
+    await nextTask();
+    check(asked);
+    for (const id of asked) check([id]);
+    expect(rounds).to.be.greaterThan(20);
+  });
+
+  it('selects rows and pins rows by id while the index is being built', async () => {
+    const count = 1200;
+    const { rows } = counted(count, 0.02, (i) => (i === 30 || i === 1100 ? 'twice' : `r${i}`));
+    const grid = await mount({
+      columns,
+      rowId: 'id',
+      selectionMode: 'multiple',
+    });
+    // Together with the data: the selection is the first use of the ids.
+    grid.data = rows;
+    grid.selectedRowIds = ['r5', 'twice', 'nobody', `r${count - 1}`, 'r700', 'r701', 'r5'];
+    grid.pinnedRows = { top: ['r900', 'twice', 'gone', 'r2'] };
+    await grid.whenIdle();
+    expect([...grid.selectedRowIds].sort()).to.deep.equal(
+      ['r5', 'twice', `r${count - 1}`, 'r700', 'r701'].sort(),
+    );
+    const pinned = [...root(grid).querySelectorAll('[part="pinned-top"] [role="row"]')].map(
+      (row) => row.querySelector('[role="gridcell"]')?.textContent,
+    );
+    expect(pinned).to.deep.equal(['n900', 'n30', 'n2']);
+    // Selected is the first row with the id, not the second.
+    grid.scrollToRow(28);
+    await grid.whenIdle();
+    const twice = root(grid).querySelector('[part="body"] [role="row"][data-row-id="twice"]');
+    expect(twice?.querySelector('[role="gridcell"]')?.textContent).to.equal('n30');
+    expect(twice?.getAttribute('aria-selected')).to.equal('true');
+    grid.selectedRowIds = [];
+    expect(grid.selectedRowIds).to.deep.equal([]);
+  });
+
+  it('stops reading the rows of data that was replaced, and of a grid that left the document', async () => {
+    const count = 1500;
+    const first = counted(count, 0.02, (i) => `r${i}`);
+    const grid = await mount({ columns, data: first.rows, rowId: 'id', editMode: 'apply' });
+    const before = first.state.reads;
+    expect(grid.applyEdits([{ rowId: 'r1', columnId: 'qty', value: 5 }]).applied).to.equal(1);
+    const second = counted(count, 0.02, (i) => `s${i}`);
+    grid.data = second.rows;
+    await grid.whenIdle();
+    const afterReplace = first.state.reads;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(first.state.reads, 'the replaced rows are left alone').to.equal(afterReplace);
+    expect(afterReplace - before, 'their index was never completed').to.be.below(count);
+
+    // The new data: a lookup starts its build, leaving the document pauses it, and a lookup
+    // after that still answers and starts it again.
+    expect(grid.applyEdits([{ rowId: 's2', columnId: 'qty', value: 6 }]).applied).to.equal(1);
+    const parent = grid.parentElement as HTMLElement;
+    grid.remove();
+    const afterRemove = second.state.reads;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(second.state.reads, 'no reading while out of the document').to.equal(afterRemove);
+    parent.append(grid);
+    await grid.whenIdle();
+    const base = second.state.reads;
+    const result = grid.applyEdits([{ rowId: `s${count - 1}`, columnId: 'qty', value: 8 }]);
+    expect(result.applied).to.equal(1);
+    expect(second.rows[count - 1].qty).to.equal(8);
+    const complete = await everyTask(
+      () => {},
+      () => second.state.reads - base >= count,
+    );
+    expect(complete, 'the build went on after the lookup').to.equal(true);
+  });
+
+  it('keeps finding rows when many ids share one hash', async () => {
+    // Number ids that are not whole numbers are hashed from the two halves of their bits; these
+    // are made so that the halves cancel out and all of them land in one chain of the table.
+    const bits = new Uint32Array(2);
+    const float = new Float64Array(bits.buffer);
+    const ids: number[] = [];
+    for (let j = 0; ids.length < 300; j += 1) {
+      bits[1] = 0x40000000 + j * 977;
+      bits[0] = (0x1234567 ^ Math.imul(bits[1], 0x9e3779b1)) >>> 0;
+      const id = float[0];
+      if (Number.isFinite(id) && !Number.isInteger(id)) ids.push(id);
+    }
+    expect(new Set(ids).size).to.equal(300);
+    const count = 2000;
+    // Every sixth row has one of them, the others ordinary ids.
+    const idOf = (i: number) => (i % 6 === 0 && i / 6 < ids.length ? ids[i / 6] : `r${i}`);
+    const rows = Array.from({ length: count }, (_, i) => ({ id: idOf(i), name: `n${i}`, qty: i }));
+    const grid = await mount({ columns, data: rows, rowId: 'id', editMode: 'apply' });
+    const rowOf = (id: number) => ids.indexOf(id) * 6;
+    // One by one, then all at once, before the build has had a task; then again after it.
+    for (const stage of ['before', 'after'] as const) {
+      const single = grid.applyEdits([
+        { rowId: ids[299], columnId: 'name', value: `one ${stage}` },
+      ]);
+      expect(single.applied, stage).to.equal(1);
+      expect(rows[rowOf(ids[299])].name).to.equal(`one ${stage}`);
+      const all = grid.applyEdits([
+        ...ids.map((rowId) => ({ rowId, columnId: 'name', value: `all ${stage}` })),
+        { rowId: 12.25, columnId: 'name', value: 'x' },
+        { rowId: 'r1', columnId: 'name', value: `all ${stage}` },
+      ]);
+      expect(all.applied, stage).to.equal(ids.length + 1);
+      expect(all.rejected.map((entry) => entry.rowId)).to.deep.equal([12.25]);
+      for (const id of ids) {
+        if (rows[rowOf(id)].name !== `all ${stage}`) expect.fail(`${stage}: row of ${id}`);
+      }
+      expect(rows.filter((row) => row.name === `all ${stage}`).length).to.equal(ids.length + 1);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await grid.whenIdle();
+    }
+  });
+});

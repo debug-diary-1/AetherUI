@@ -1,5 +1,6 @@
 import type { AeGridRowId } from '../types.js';
 import type { RowSource, RowView } from './contracts.js';
+import { indicesOfIds } from './row-source.js';
 
 /**
  * Selected rows as a bitset over source indices: a million selected rows cost 125 kB, selection
@@ -110,9 +111,7 @@ export class SelectionModel {
   setIds(source: RowSource, ids: readonly unknown[]): void {
     this.bits.fill(0);
     this.count = 0;
-    for (const id of ids) {
-      if (typeof id !== 'string' && typeof id !== 'number') continue;
-      this.set(source.indexOfId(id), true);
-    }
+    // Together, so that a source whose id index is still being built reads its rows once.
+    for (const index of indicesOfIds(source, ids)) this.set(index, true);
   }
 }
