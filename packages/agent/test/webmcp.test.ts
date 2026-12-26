@@ -98,8 +98,18 @@ describe('@aetherui-kit/agent/webmcp', () => {
     type Schema = { $defs: Record<string, unknown> & { node: { allOf?: unknown[] } } };
     await registerAgentUiTools(surface, { allowedComponents: ['ae-button'] });
     const plain = modelContext.tools.get('aetherui_render_ui')!.inputSchema as Schema;
-    expect(plain.$defs.node).to.not.have.property('allOf');
-    expect(plain.$defs).to.not.have.property('ae-grid.props');
+    expect(plain.$defs.node.allOf).to.have.length(1);
+    expect(Object.keys(plain.$defs).sort()).to.deep.equal([
+      'ae-button.actions',
+      'ae-button.props',
+      'jsonValue',
+      'node',
+    ]);
+    expect(plain.$defs['ae-button.props']).to.have.property('additionalProperties', false);
+    expect(plain.$defs['ae-button.actions']).to.have.nested.property(
+      'properties.ae-button-click.maxLength',
+      200,
+    );
 
     await registerAgentUiTools(surface, { allowedComponents: ['ae-grid'], toolPrefix: 'grid' });
     const withGrid = modelContext.tools.get('grid_render_ui')!.inputSchema as Schema;
@@ -124,6 +134,49 @@ describe('@aetherui-kit/agent/webmcp', () => {
     ]);
     expect(grid.events).to.include('ae-grid-select').and.not.include('ae-grid-render');
     expect(grid.notes.join(' ')).to.match(/5,000 rows/);
+  });
+
+  it('applies the document limits and reports ids as the agent wrote them', async () => {
+    await registerAgentUiTools(surface, {
+      allowedComponents: ['ae-tabs', 'ae-tab', 'ae-tab-panel', 'ae-alert'],
+      shareState: true,
+      maxDepth: Number.NaN,
+      maxNodes: Infinity,
+    });
+    type Result = { ok: boolean; nodeCount?: number; issues: Array<{ code: string }> };
+    const render = async (root: unknown) =>
+      (await modelContext.call('aetherui_render_ui', { version: '1', root })) as Result;
+
+    let deep: Record<string, unknown> = { component: 'ae-alert' };
+    for (let index = 0; index < 20_000; index += 1) {
+      deep = { component: 'ae-alert', children: [deep] };
+    }
+    const tooDeep = await render(deep);
+    expect(tooDeep.ok).to.equal(false);
+    expect(tooDeep.issues).to.have.length(1);
+    expect(tooDeep.issues[0].code).to.equal('limit-exceeded');
+
+    const tooLong = await render({ component: 'ae-alert', id: 'x'.repeat(201) });
+    expect(tooLong.issues.map((issue) => issue.code)).to.deep.equal(['limit-exceeded']);
+    expect(surface.children).to.have.length(0);
+
+    const rendered = await render({
+      component: 'ae-tabs',
+      id: 'settings',
+      props: { value: 'profile' },
+      children: [{ component: 'ae-tab', props: { id: 'profile' }, children: ['Profile'] }],
+    });
+    expect(rendered).to.deep.equal({ ok: true, nodeCount: 3 });
+    expect(surface.firstElementChild!.id).to.match(/^aeui-\d+-settings$/);
+    expect((surface.firstElementChild as HTMLElement & { value: string }).value).to.match(
+      /^aeui-\d+-profile$/,
+    );
+    const state = (await modelContext.call('aetherui_get_ui_state', {})) as {
+      components: unknown;
+    };
+    expect(state.components).to.deep.equal({
+      settings: { component: 'ae-tabs', state: { value: 'profile' } },
+    });
   });
 
   it('applies grid limits to documents an in-browser agent renders', async () => {
@@ -401,8 +454,8 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
     });
 
     await modelContext.call('aetherui_render_ui', formDocument);
-    Object.assign(surface.querySelector('#email')!, { value: 'ada@example.com' });
-    Object.assign(surface.querySelector('#terms')!, { checked: true });
+    Object.assign(surface.querySelector('[id$="-email"]')!, { value: 'ada@example.com' });
+    Object.assign(surface.querySelector('[id$="-terms"]')!, { checked: true });
 
     expect(await modelContext.call('aetherui_get_ui_state', {})).to.deep.equal({
       ok: true,
@@ -473,7 +526,7 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
     });
     await modelContext.call('aetherui_render_ui', formDocument);
 
-    surface.querySelector('#submit')!.dispatchEvent(
+    surface.querySelector('[id$="-submit"]')!.dispatchEvent(
       new CustomEvent('ae-button-click', {
         detail: { sourceEvent: new Event('click'), count: 1 },
       }),
@@ -501,8 +554,8 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
     await modelContext.call('aetherui_render_ui', formDocument);
 
     const pending = modelContext.call('aetherui_wait_for_action', {});
-    Object.assign(surface.querySelector('#email')!, { value: 'grace@example.com' });
-    surface.querySelector('#submit')!.dispatchEvent(new CustomEvent('ae-button-click'));
+    Object.assign(surface.querySelector('[id$="-email"]')!, { value: 'grace@example.com' });
+    surface.querySelector('[id$="-submit"]')!.dispatchEvent(new CustomEvent('ae-button-click'));
 
     const result = (await pending) as {
       action: { actionId: string };
@@ -515,7 +568,7 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
   it('delivers each action once, in order', async () => {
     await registerAgentUiTools(surface, { allowedComponents, shareActions: true });
     await modelContext.call('aetherui_render_ui', formDocument);
-    const submit = surface.querySelector('#submit')!;
+    const submit = surface.querySelector('[id$="-submit"]')!;
     submit.dispatchEvent(new CustomEvent('ae-button-click', { detail: { count: 1 } }));
     submit.dispatchEvent(new CustomEvent('ae-button-click', { detail: { count: 2 } }));
 
@@ -549,7 +602,7 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
   it('ends a pending wait and drops queued actions when the surface is replaced', async () => {
     await registerAgentUiTools(surface, { allowedComponents, shareActions: true });
     await modelContext.call('aetherui_render_ui', formDocument);
-    surface.querySelector('#submit')!.dispatchEvent(new CustomEvent('ae-button-click'));
+    surface.querySelector('[id$="-submit"]')!.dispatchEvent(new CustomEvent('ae-button-click'));
     await modelContext.call('aetherui_render_ui', formDocument);
 
     const pending = modelContext.call('aetherui_wait_for_action', { timeoutSeconds: 5 });
@@ -664,7 +717,7 @@ describe('@aetherui-kit/agent/webmcp in Chromium', () => {
     const pending = modelContext().executeTool((await tool('native_two_way_wait_for_action'))!, {
       timeoutSeconds: 5,
     });
-    surface.querySelector('#confirm')!.dispatchEvent(new CustomEvent('ae-button-click'));
+    surface.querySelector('[id$="-confirm"]')!.dispatchEvent(new CustomEvent('ae-button-click'));
 
     const result = JSON.parse(await pending);
     expect(result.action.actionId).to.equal('confirm');

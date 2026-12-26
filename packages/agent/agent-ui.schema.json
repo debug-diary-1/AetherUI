@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://debug-diary-1.github.io/AetherUI/docs/agent-ui.schema.json",
   "title": "AetherUI Agent Document",
-  "description": "A constrained, validated document for rendering AetherUI custom elements.",
+  "description": "A constrained, validated document for rendering AetherUI custom elements. Keywords beyond standard JSON Schema, enforced by validateAgentUi and the MCP server and read as annotations by other validators: \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; \"x-numeric\" marks text that must be a decimal number; \"x-safePattern\" marks a regular expression that must compile in unicode mode and be free of backreferences, lookarounds and nested repetition; \"x-defines\" declares an id and \"x-ref\" must name a declared id of the same kind; \"x-reservedPrefixes\" lists prefixes an id must not start with; \"x-intl\" marks a language tag, currency code or time zone that Intl must accept. Not expressible here and enforced by the validator only: ids are unique within a document, the text of a document is at most 200,000 characters in all, URL properties allow only safe protocols, and the policy limits on depth and node count.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,8 @@
     "jsonValue": {
       "anyOf": [
         {
-          "type": "string"
+          "type": "string",
+          "maxLength": 20000
         },
         {
           "type": "number"
@@ -34,12 +35,24 @@
         },
         {
           "type": "array",
+          "maxItems": 10000,
           "items": {
             "$ref": "#/$defs/jsonValue"
           }
         },
         {
           "type": "object",
+          "maxProperties": 1000,
+          "propertyNames": {
+            "maxLength": 200,
+            "not": {
+              "enum": [
+                "__proto__",
+                "constructor",
+                "prototype"
+              ]
+            }
+          },
           "additionalProperties": {
             "$ref": "#/$defs/jsonValue"
           }
@@ -95,30 +108,28 @@
           ]
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
         },
         "slot": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 200
         },
         "props": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/jsonValue"
-          }
+          "type": "object"
         },
         "actions": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string",
-            "minLength": 1
-          }
+          "type": "object"
         },
         "children": {
           "type": "array",
           "items": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 20000
               },
               {
                 "$ref": "#/$defs/node"
@@ -135,6 +146,292 @@
             ],
             "properties": {
               "component": {
+                "const": "ae-accordion"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-accordion.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-accordion.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-accordion-item"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-accordion-item.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-accordion-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-alert"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-alert.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-alert.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-autocomplete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-autocomplete.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-autocomplete.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-badge"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-badge.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-badge.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-breadcrumb"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-breadcrumb.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-breadcrumb.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-breadcrumb-item"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-breadcrumb-item.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-breadcrumb-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-button"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-button.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-button.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-checkbox"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-checkbox.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-checkbox.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-combo"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-combo.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-combo.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-drawer"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-drawer.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-drawer.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-dropdown"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-dropdown.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-dropdown.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-dropdown-item"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-dropdown-item.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-dropdown-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
                 "const": "ae-grid"
               }
             }
@@ -143,15 +440,1112 @@
             "properties": {
               "props": {
                 "$ref": "#/$defs/ae-grid.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-grid.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-input"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-input.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-input.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-menu"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-menu.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-menu.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-menu-divider"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-menu-divider.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-menu-divider.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-menu-item"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-menu-item.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-menu-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-menu-section"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-menu-section.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-menu-section.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-menu-separator"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-menu-separator.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-menu-separator.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-modal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-modal.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-modal.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-pagination"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-pagination.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-pagination.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-popover"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-popover.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-popover.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-progress"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-progress.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-progress.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-radio"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-radio.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-radio.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-radio-group"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-radio-group.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-radio-group.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-select"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-select.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-select.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-spinner"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-spinner.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-spinner.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-switch"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-switch.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-switch.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-tab"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-tab.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-tab.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-tab-panel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-tab-panel.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-tab-panel.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-tabs"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-tabs.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-tabs.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-textarea"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-textarea.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-textarea.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-toast"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-toast.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-toast.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-tooltip"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-tooltip.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-tooltip.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-tree-item"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-tree-item.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-tree-item.actions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "component"
+            ],
+            "properties": {
+              "component": {
+                "const": "ae-treeview"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/ae-treeview.props"
+              },
+              "actions": {
+                "$ref": "#/$defs/ae-treeview.actions"
               }
             }
           }
         }
       ]
     },
-    "ae-grid.props": {
-      "description": "Structured properties of <ae-grid>. Keywords beyond standard JSON Schema: \"x-maxValues\" caps the number of strings, numbers, booleans and nulls inside a value; \"x-keyPath\" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; \"x-numeric\" marks text that must be a decimal number; \"x-safePattern\" marks a regular expression that must compile and be free of backreferences, lookarounds and nested repetition; \"x-defines\" declares an id and \"x-ref\" must name a declared id of the same kind.",
+    "ae-accordion.props": {
+      "description": "Properties a document may set on <ae-accordion>.",
       "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultValue": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "expanded": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "multiselectable": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      }
+    },
+    "ae-accordion.actions": {
+      "description": "Events of <ae-accordion> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-accordion-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-expand-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-accordion-item.props": {
+      "description": "Properties a document may set on <ae-accordion-item>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "headerId": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "open": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-accordion-item.actions": {
+      "description": "Events of <ae-accordion-item> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-accordion-item-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-panel-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-alert.props": {
+      "description": "Properties a document may set on <ae-alert>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "closable": {
+          "type": "boolean"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ]
+        },
+        "variant": {
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error"
+          ]
+        }
+      }
+    },
+    "ae-alert.actions": {
+      "description": "Events of <ae-alert> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-close": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-autocomplete.props": {
+      "description": "Properties a document may set on <ae-autocomplete>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "maxItems": {
+          "type": "number"
+        },
+        "minChars": {
+          "type": "number"
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-autocomplete.actions": {
+      "description": "Events of <ae-autocomplete> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-autocomplete-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-autocomplete-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-badge.props": {
+      "description": "Properties a document may set on <ae-badge>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "closable": {
+          "type": "boolean"
+        },
+        "dot": {
+          "type": "boolean"
+        },
+        "outline": {
+          "type": "boolean"
+        },
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ]
+        },
+        "variant": {
+          "enum": [
+            "primary",
+            "secondary",
+            "success",
+            "warning",
+            "error",
+            "info"
+          ]
+        }
+      }
+    },
+    "ae-badge.actions": {
+      "description": "Events of <ae-badge> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-badge-close": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-breadcrumb.props": {
+      "description": "Properties a document may set on <ae-breadcrumb>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "separator": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-breadcrumb.actions": {
+      "description": "Events of <ae-breadcrumb> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-breadcrumb-item.props": {
+      "description": "Properties a document may set on <ae-breadcrumb-item>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "current": {
+          "type": "boolean"
+        },
+        "href": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-breadcrumb-item.actions": {
+      "description": "Events of <ae-breadcrumb-item> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-button.props": {
+      "description": "Properties a document may set on <ae-button>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaExpanded": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ariaHasPopup": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ariaLabel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ariaLabelledBy": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "iconOnly": {
+          "type": "boolean"
+        },
+        "iconPosition": {
+          "enum": [
+            "start",
+            "end"
+          ]
+        },
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ]
+        },
+        "unstyled": {
+          "type": "boolean"
+        },
+        "variant": {
+          "enum": [
+            "primary",
+            "secondary",
+            "ghost"
+          ]
+        }
+      }
+    },
+    "ae-button.actions": {
+      "description": "Events of <ae-button> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-button-click": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-checkbox.props": {
+      "description": "Properties a document may set on <ae-checkbox>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "type": "boolean"
+        },
+        "defaultChecked": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "indeterminate": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-checkbox.actions": {
+      "description": "Events of <ae-checkbox> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-checkbox-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-combo.props": {
+      "description": "Properties a document may set on <ae-combo>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "freeInput": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-combo.actions": {
+      "description": "Events of <ae-combo> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-combo-input": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-combo-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-drawer.props": {
+      "description": "Properties a document may set on <ae-drawer>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backdrop": {
+          "type": "boolean"
+        },
+        "closable": {
+          "type": "boolean"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "placement": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-drawer.actions": {
+      "description": "Events of <ae-drawer> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-drawer-close": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-drawer-open": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-dropdown.props": {
+      "description": "Properties a document may set on <ae-dropdown>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultOpen": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "header": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "placement": {
+          "enum": [
+            "top",
+            "top-start",
+            "top-end",
+            "bottom",
+            "bottom-start",
+            "bottom-end",
+            "left",
+            "left-start",
+            "left-end",
+            "right",
+            "right-start",
+            "right-end"
+          ]
+        },
+        "strategy": {
+          "enum": [
+            "absolute",
+            "fixed"
+          ]
+        },
+        "theme": {
+          "enum": [
+            "light",
+            "dark"
+          ]
+        }
+      }
+    },
+    "ae-dropdown.actions": {
+      "description": "Events of <ae-dropdown> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-open-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-dropdown-item.props": {
+      "description": "Properties a document may set on <ae-dropdown-item>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "hasSubmenu": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-dropdown-item.actions": {
+      "description": "Events of <ae-dropdown-item> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-grid.props": {
+      "description": "Properties a document may set on <ae-grid>.",
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
         "ariaLabel": {
           "type": "string",
@@ -163,6 +1557,9 @@
             "range",
             "none"
           ]
+        },
+        "checkboxSelection": {
+          "type": "boolean"
         },
         "clipboardOptions": {
           "type": "object",
@@ -204,7 +1601,14 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "x-keyPath": true,
-                "x-defines": "column"
+                "x-defines": "column",
+                "x-reservedPrefixes": [
+                  "ae-grid:",
+                  "pivot:"
+                ],
+                "not": {
+                  "pattern": "^(?:ae-grid:|pivot:)"
+                }
               },
               "field": {
                 "type": "string",
@@ -313,7 +1717,8 @@
                       "currency": {
                         "type": "string",
                         "minLength": 3,
-                        "maxLength": 3
+                        "maxLength": 3,
+                        "x-intl": "currency"
                       },
                       "currencyDisplay": {
                         "enum": [
@@ -385,7 +1790,9 @@
                       },
                       "timeZone": {
                         "type": "string",
-                        "maxLength": 64
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "x-intl": "timeZone"
                       }
                     }
                   },
@@ -583,6 +1990,9 @@
             "apply"
           ]
         },
+        "filterRow": {
+          "type": "boolean"
+        },
         "filters": {
           "type": "object",
           "maxProperties": 200,
@@ -738,6 +2148,9 @@
             }
           }
         },
+        "grandTotal": {
+          "type": "boolean"
+        },
         "group": {
           "type": "array",
           "maxItems": 8,
@@ -781,9 +2194,13 @@
           "minimum": 16,
           "maximum": 400
         },
+        "loading": {
+          "type": "boolean"
+        },
         "locale": {
           "type": "string",
-          "maxLength": 35
+          "maxLength": 35,
+          "x-intl": "locale"
         },
         "quickFilter": {
           "type": "string",
@@ -852,6 +2269,13 @@
             ],
             "maxLength": 200
           }
+        },
+        "selectionMode": {
+          "enum": [
+            "none",
+            "single",
+            "multiple"
+          ]
         },
         "sort": {
           "type": "array",
@@ -1276,6 +2700,1171 @@
               "type": "boolean"
             }
           }
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "view",
+              "sort"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "filters"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "quickFilter"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "group"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "grandTotal"
+            ]
+          },
+          {
+            "required": [
+              "view",
+              "selectedRowIds"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "selection"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "view",
+              "ranges"
+            ],
+            "properties": {
+              "view": {
+                "required": [
+                  "ranges"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "ae-grid.actions": {
+      "description": "Events of <ae-grid> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-grid-cell-click": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-cell-edit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-cell-focus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-column-move": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-column-pin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-column-resize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-column-visibility": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-copy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-expand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-export": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-filter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-paste": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-sort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-grid-view-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-input.props": {
+      "description": "Properties a document may set on <ae-input>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "autocomplete": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "clearable": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "helpText": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "max": {
+          "type": "number"
+        },
+        "maxlength": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "minlength": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "pattern": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "readonly": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "step": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-input.actions": {
+      "description": "Events of <ae-input> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-input-blur": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-input-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-input-clear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-input-focus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-input-input": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-menu.props": {
+      "description": "Properties a document may set on <ae-menu>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-menu.actions": {
+      "description": "Events of <ae-menu> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-menu-divider.props": {
+      "description": "Properties a document may set on <ae-menu-divider>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-menu-divider.actions": {
+      "description": "Events of <ae-menu-divider> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-menu-item.props": {
+      "description": "Properties a document may set on <ae-menu-item>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-menu-item.actions": {
+      "description": "Events of <ae-menu-item> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-menu-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-menu-section.props": {
+      "description": "Properties a document may set on <ae-menu-section>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-menu-section.actions": {
+      "description": "Events of <ae-menu-section> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-menu-separator.props": {
+      "description": "Properties a document may set on <ae-menu-separator>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-menu-separator.actions": {
+      "description": "Events of <ae-menu-separator> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-modal.props": {
+      "description": "Properties a document may set on <ae-modal>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backdrop": {
+          "type": "boolean"
+        },
+        "closable": {
+          "type": "boolean"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "size": {
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ]
+        }
+      }
+    },
+    "ae-modal.actions": {
+      "description": "Events of <ae-modal> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-modal-close": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-modal-open": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-pagination.props": {
+      "description": "Properties a document may set on <ae-pagination>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "currentPage": {
+          "type": "number"
+        },
+        "showFirstLast": {
+          "type": "boolean"
+        },
+        "showPrevNext": {
+          "type": "boolean"
+        },
+        "siblingCount": {
+          "type": "number"
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      }
+    },
+    "ae-pagination.actions": {
+      "description": "Events of <ae-pagination> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-page-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-popover.props": {
+      "description": "Properties a document may set on <ae-popover>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "arrow": {
+          "type": "boolean"
+        },
+        "closeOnClickOutside": {
+          "type": "boolean"
+        },
+        "offset": {
+          "type": "number"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "placement": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "trigger": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-popover.actions": {
+      "description": "Events of <ae-popover> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-popover-close": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-popover-open": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-progress.props": {
+      "description": "Properties a document may set on <ae-progress>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "animated": {
+          "type": "boolean"
+        },
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "indeterminate": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "max": {
+          "type": "number"
+        },
+        "showLabel": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "striped": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "number"
+        },
+        "variant": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-progress.actions": {
+      "description": "Events of <ae-progress> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-radio.props": {
+      "description": "Properties a document may set on <ae-radio>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-radio.actions": {
+      "description": "Events of <ae-radio> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-radio-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-radio-group.props": {
+      "description": "Properties a document may set on <ae-radio-group>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-radio-group.actions": {
+      "description": "Events of <ae-radio-group> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-radio-group-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-select.props": {
+      "description": "Properties a document may set on <ae-select>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "helpText": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "values": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      }
+    },
+    "ae-select.actions": {
+      "description": "Events of <ae-select> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-select-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-spinner.props": {
+      "description": "Properties a document may set on <ae-spinner>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "variant": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-spinner.actions": {
+      "description": "Events of <ae-spinner> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-switch.props": {
+      "description": "Properties a document may set on <ae-switch>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "defaultChecked": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-switch.actions": {
+      "description": "Events of <ae-switch> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-switch-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-tab.props": {
+      "description": "Properties a document may set on <ae-tab>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaControls": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "ariaSelected": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        }
+      }
+    },
+    "ae-tab.actions": {
+      "description": "Events of <ae-tab> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-tab-panel.props": {
+      "description": "Properties a document may set on <ae-tab-panel>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabelledby": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        }
+      }
+    },
+    "ae-tab-panel.actions": {
+      "description": "Events of <ae-tab-panel> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ae-tabs.props": {
+      "description": "Properties a document may set on <ae-tabs>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "activation": {
+          "enum": [
+            "auto",
+            "manual"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "orientation": {
+          "enum": [
+            "horizontal",
+            "vertical"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-tabs.actions": {
+      "description": "Events of <ae-tabs> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-tab-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-textarea.props": {
+      "description": "Properties a document may set on <ae-textarea>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ariaLabel": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "autoResize": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "helpText": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "maxlength": {
+          "type": "number"
+        },
+        "minlength": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "readonly": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "resize": {
+          "enum": [
+            "none",
+            "vertical",
+            "horizontal",
+            "both"
+          ]
+        },
+        "rows": {
+          "type": "number"
+        },
+        "showCount": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-textarea.actions": {
+      "description": "Events of <ae-textarea> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-textarea-blur": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-textarea-change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-textarea-focus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-textarea-input": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-toast.props": {
+      "description": "Properties a document may set on <ae-toast>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "pauseOnHover": {
+          "type": "boolean"
+        },
+        "placement": {
+          "enum": [
+            "top-right",
+            "bottom-right",
+            "top-left",
+            "bottom-left"
+          ]
+        },
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ]
+        },
+        "variant": {
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error"
+          ]
+        }
+      }
+    },
+    "ae-toast.actions": {
+      "description": "Events of <ae-toast> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-click": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-close": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-tooltip.props": {
+      "description": "Properties a document may set on <ae-tooltip>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "animation": {
+          "enum": [
+            "fade",
+            "scale"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "hideDelay": {
+          "type": "number"
+        },
+        "hoverDelay": {
+          "type": "number"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "placement": {
+          "enum": [
+            "top",
+            "top-start",
+            "top-end",
+            "bottom",
+            "bottom-start",
+            "bottom-end",
+            "left",
+            "left-start",
+            "left-end",
+            "right",
+            "right-start",
+            "right-end"
+          ]
+        },
+        "showArrow": {
+          "type": "boolean"
+        },
+        "strategy": {
+          "enum": [
+            "absolute",
+            "fixed"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "ae-tooltip.actions": {
+      "description": "Events of <ae-tooltip> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-tooltip-hide": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-tooltip-show": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-tree-item.props": {
+      "description": "Properties a document may set on <ae-tree-item>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "lazy": {
+          "type": "boolean"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ae-tree-item.actions": {
+      "description": "Events of <ae-tree-item> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-tree-item-collapse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-tree-item-expand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-tree-item-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "ae-treeview.props": {
+      "description": "Properties a document may set on <ae-treeview>.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "emptyMessage": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "expanded": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "indentSize": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "loading": {
+          "type": "boolean"
+        },
+        "selected": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "selectionMode": {
+          "enum": [
+            "single",
+            "multiple",
+            "none"
+          ]
+        }
+      }
+    },
+    "ae-treeview.actions": {
+      "description": "Events of <ae-treeview> a document may map to an action identifier.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ae-treeview-expand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ae-treeview-select": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     }

@@ -1,10 +1,11 @@
+import { LIMITS, UNSAFE_KEYS } from './limits.js';
 import { isSafePattern } from './pattern-screen.js';
 import type { AgentUiSchemaType, AgentUiValidationIssue, AgentUiValueSchema } from './types.js';
 
 /** Issues reported for one property value; checking stops there. */
 const MAX_ISSUES_PER_VALUE = 20;
-/** Keys that reach an object's prototype when a consumer copies or merges the value. */
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/** Returned by a check whose value is not usable; `undefined` is never a valid JSON value. */
+const INVALID = undefined;
 const SIMPLE_KEY = /^[A-Za-z_$][\w$]*$/;
 const MAX_KEY_IN_PATH = 40;
 /** A decimal number as text, in the form `<ae-grid>` reads number filter operands. */
@@ -113,16 +114,38 @@ function hasUnsafePart(name: string): boolean {
   return name.split('.').some((part) => UNSAFE_KEYS.has(part));
 }
 
-function checkOneOf(value: unknown, schema: AgentUiValueSchema, path: string, run: Run): void {
+/**
+ * The own enumerable properties of an object, each read exactly once, so everything after this
+ * works on values that cannot change or throw. Null when the object has too many keys: they are
+ * listed once (JavaScript offers no cheaper count) and then left alone.
+ */
+function readObject(
+  value: object,
+  schema: AgentUiValueSchema,
+  path: string,
+  run: Run,
+): Record<string, unknown> | null {
+  const keys = Object.keys(value);
+  const max = Math.min(schema.maxProperties ?? LIMITS.maxObjectKeys, LIMITS.maxObjectKeys);
+  if (keys.length > max) {
+    report(run, path, 'limit-exceeded', `Object must have at most ${max} keys.`);
+    return null;
+  }
+  // No prototype: a "__proto__" key stays an ordinary key until it is reported.
+  const own = Object.create(null) as Record<string, unknown>;
+  for (const key of keys) own[key] = (value as Record<string, unknown>)[key];
+  return own;
+}
+
+function checkOneOf(
+  own: Record<string, unknown>,
+  schema: AgentUiValueSchema,
+  path: string,
+  run: Run,
+): unknown {
   const tag = schema.discriminator?.propertyName ?? 'kind';
   const variants = schema.oneOf ?? [];
-  if (kindOf(value) !== 'object') {
-    report(run, path, 'invalid-property', `Value must be an object with a "${tag}" key.`);
-    return;
-  }
-  const actual = Object.hasOwn(value as object, tag)
-    ? (value as Record<string, unknown>)[tag]
-    : undefined;
+  const actual = own[tag];
   const variant =
     typeof actual === 'string'
       ? variants.find((candidate) => candidate.properties?.[tag]?.const === actual)
@@ -135,9 +158,28 @@ function checkOneOf(value: unknown, schema: AgentUiValueSchema, path: string, ru
       'invalid-property',
       `"${tag}" must be one of ${describeValues(allowed)}.`,
     );
-    return;
+    return INVALID;
   }
-  check(value, variant, path, run);
+  return checkObject(own, variant, path, run);
+}
+
+const intlProbes = {
+  locale: (value: string) => Intl.getCanonicalLocales(value).length === 1,
+  currency: (value: string) =>
+    new Intl.NumberFormat('en', { style: 'currency', currency: value }).resolvedOptions()
+      .currency !== undefined,
+  timeZone: (value: string) =>
+    new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone !== undefined,
+};
+const intlNames = { locale: 'language tag', currency: 'currency code', timeZone: 'time zone' };
+
+/** Whether `Intl` accepts the text; malformed tags, codes and unknown zones make it throw. */
+function intlAccepts(kind: keyof typeof intlProbes, value: string): boolean {
+  try {
+    return intlProbes[kind](value);
+  } catch {
+    return false;
+  }
 }
 
 function checkString(value: string, schema: AgentUiValueSchema, path: string, run: Run): void {
@@ -164,6 +206,15 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
       'unsafe-key',
       'A field name must not contain __proto__, constructor or prototype.',
     );
+  } else if (schema['x-reservedPrefixes']?.some((prefix) => value.startsWith(prefix))) {
+    report(
+      run,
+      path,
+      'reserved-id',
+      `Ids that start with ${describeValues(schema['x-reservedPrefixes'] ?? [])} are reserved.`,
+    );
+  } else if (schema['x-intl'] && !intlAccepts(schema['x-intl'], value)) {
+    report(run, path, 'invalid-property', `Text must be a valid ${intlNames[schema['x-intl']]}.`);
   } else if (schema['x-numeric'] && !NUMERIC_TEXT.test(value)) {
     report(run, path, 'invalid-property', 'Text must be a decimal number such as "12.5".');
   } else if (schema['x-safePattern'] && !isSafePattern(value)) {
@@ -171,7 +222,7 @@ function checkString(value: string, schema: AgentUiValueSchema, path: string, ru
       run,
       path,
       'unsafe-pattern',
-      'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than three open-ended repetitions.',
+      'Pattern must be a regular expression that is valid in unicode mode, without backreferences, lookarounds, named groups, repeated groups that contain a repetition or an alternation, or more than two open-ended repetitions that are not each followed by a literal they cannot match.',
     );
   } else if (run.names) {
     const defines = schema['x-defines'];
@@ -208,33 +259,34 @@ function checkArray(
   schema: AgentUiValueSchema,
   path: string,
   run: Run,
-): void {
+): unknown {
   // Lengths are checked before any item is visited, so an oversized list costs nothing.
-  if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+  const length = value.length;
+  if (schema.maxItems !== undefined && length > schema.maxItems) {
     report(run, path, 'limit-exceeded', `List must have at most ${schema.maxItems} items.`);
-    return;
+    return INVALID;
   }
-  if (schema.minItems !== undefined && value.length < schema.minItems) {
+  if (schema.minItems !== undefined && length < schema.minItems) {
     report(run, path, 'invalid-property', `List must have at least ${schema.minItems} items.`);
-    return;
+    return INVALID;
   }
   const items = schema.items ?? PRIMITIVE;
-  for (let index = 0; index < value.length && !stopped(run); index += 1) {
-    check(value[index], items, `${path}[${index}]`, run);
+  const copy: unknown[] = [];
+  for (let index = 0; index < length && !stopped(run); index += 1) {
+    copy.push(check(value[index], items, `${path}[${index}]`, run));
   }
+  return Object.freeze(copy);
 }
 
+/** Checks an object already read by `readObject` and returns a frozen plain copy. */
 function checkObject(
   value: Record<string, unknown>,
   schema: AgentUiValueSchema,
   path: string,
   run: Run,
-): void {
+): unknown {
   const keys = Object.keys(value);
-  if (schema.maxProperties !== undefined && keys.length > schema.maxProperties) {
-    report(run, path, 'limit-exceeded', `Object must have at most ${schema.maxProperties} keys.`);
-    return;
-  }
+  const copy: Record<string, unknown> = {};
   for (const name of schema.required ?? []) {
     if (!Object.hasOwn(value, name)) {
       report(run, childPath(path, name), 'invalid-property', `"${name}" is required.`);
@@ -245,12 +297,12 @@ function checkObject(
   const maxKeyLength = schema.propertyNames?.maxLength;
   const keyRef = schema.propertyNames?.['x-ref'];
   for (const key of keys) {
-    if (stopped(run)) return;
+    if (stopped(run)) return INVALID;
     const keyPath = childPath(path, key);
     if (UNSAFE_KEYS.has(key)) {
       report(run, keyPath, 'unsafe-key', `The key "${key}" is not allowed.`);
     } else if (Object.hasOwn(properties, key)) {
-      check(value[key], properties[key], keyPath, run);
+      copy[key] = check(value[key], properties[key], keyPath, run);
     } else if (additional === false) {
       report(run, keyPath, 'unknown-property', `Unknown key "${key.slice(0, MAX_KEY_IN_PATH)}".`);
     } else if (maxKeyLength !== undefined && key.length > maxKeyLength) {
@@ -258,19 +310,28 @@ function checkObject(
     } else if (additional !== true) {
       if (keyRef !== undefined)
         run.names?.references.push({ kind: keyRef, name: key, path: keyPath });
-      check(value[key], additional, keyPath, run);
+      copy[key] = check(value[key], additional, keyPath, run);
+    } else {
+      copy[key] = value[key];
     }
   }
+  return Object.freeze(copy);
 }
 
-function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Run): void {
-  if (stopped(run)) return;
+/** Checks a value and returns a frozen plain copy of it; the copy is only used when no issue was reported. */
+function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Run): unknown {
+  if (stopped(run)) return INVALID;
+  const kind = kindOf(value);
   if (schema.oneOf) {
-    checkOneOf(value, schema, path, run);
-    return;
+    if (kind !== 'object') {
+      const tag = schema.discriminator?.propertyName ?? 'kind';
+      report(run, path, 'invalid-property', `Value must be an object with a "${tag}" key.`);
+      return INVALID;
+    }
+    const own = readObject(value as object, schema, path, run);
+    return own ? checkOneOf(own, schema, path, run) : INVALID;
   }
 
-  const kind = kindOf(value);
   if (kind === 'other') {
     report(
       run,
@@ -278,31 +339,34 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
       'invalid-property',
       'Value must be JSON data: text, a finite number, a boolean, null, a list or a plain object.',
     );
-    return;
+    return INVALID;
   }
   if (schema.type !== undefined) {
     const types = typeof schema.type === 'string' ? [schema.type] : schema.type;
     if (!types.some((type) => typeMatches(kind, value, type))) {
       report(run, path, 'invalid-property', `Value must be of type ${types.join(' or ')}.`);
-      return;
+      return INVALID;
     }
   }
   if (schema.const !== undefined && value !== schema.const) {
     report(run, path, 'invalid-property', `Value must be ${JSON.stringify(schema.const)}.`);
-    return;
+    return INVALID;
   }
   if (schema.enum && !(schema.enum as readonly unknown[]).includes(value)) {
     report(run, path, 'invalid-property', `Value must be one of ${describeValues(schema.enum)}.`);
-    return;
+    return INVALID;
   }
 
   const max = schema['x-maxValues'];
   const budget = max === undefined ? undefined : { remaining: max, max, path };
   if (budget) run.budgets.push(budget);
 
-  if (kind === 'array') checkArray(value as readonly unknown[], schema, path, run);
-  else if (kind === 'object') checkObject(value as Record<string, unknown>, schema, path, run);
-  else {
+  let copy: unknown = value;
+  if (kind === 'array') copy = checkArray(value as readonly unknown[], schema, path, run);
+  else if (kind === 'object') {
+    const own = readObject(value as object, schema, path, run);
+    copy = own ? checkObject(own, schema, path, run) : INVALID;
+  } else {
     countValue(run);
     if (kind === 'string') checkString(value as string, schema, path, run);
     else if (kind === 'number') checkNumber(value as number, schema, path, run);
@@ -312,15 +376,18 @@ function check(value: unknown, schema: AgentUiValueSchema, path: string, run: Ru
     run.budgets.pop();
     if (run.spent === budget) run.spent = undefined;
   }
+  return copy;
 }
 
 /**
- * Checks one property value against its schema and appends what is wrong to `issues`.
+ * Checks one property value against its schema, appends what is wrong to `issues` (up to
+ * `issueLimit` in all) and returns a frozen plain copy of the value.
  *
  * The walk is driven by the schema, never by the value: lists and objects over their size limit
  * are not entered, unknown keys are not descended into, and at most 20 issues are reported, so
- * the work is bounded by the limits the schema declares. A value that passes is JSON data all
- * the way down.
+ * the work is bounded by the limits the schema declares. Every property is read once, into the
+ * copy, so a value that passes is JSON data all the way down and the copy is what was checked.
+ * The copy is meaningful only when no issue was added.
  */
 export function checkValueAgainstSchema(
   value: unknown,
@@ -328,10 +395,11 @@ export function checkValueAgainstSchema(
   path: string,
   issues: AgentUiValidationIssue[],
   names?: NameRegistry,
-): void {
-  check(value, schema, path, {
+  issueLimit = Infinity,
+): unknown {
+  return check(value, schema, path, {
     issues,
-    issueLimit: issues.length + MAX_ISSUES_PER_VALUE,
+    issueLimit: Math.min(issues.length + MAX_ISSUES_PER_VALUE, issueLimit),
     budgets: [],
     spent: undefined,
     names,
@@ -343,8 +411,12 @@ export function checkValueAgainstSchema(
  * checked when the component's properties declared at least one, so a document that leaves the
  * declaring property (a grid's `columns`) to the host is not second-guessed.
  */
-export function checkNames(names: NameRegistry, issues: AgentUiValidationIssue[]): void {
-  const limit = issues.length + MAX_NAME_ISSUES;
+export function checkNames(
+  names: NameRegistry,
+  issues: AgentUiValidationIssue[],
+  issueLimit = Infinity,
+): void {
+  const limit = Math.min(issues.length + MAX_NAME_ISSUES, issueLimit);
   const shown = (name: string) => JSON.stringify(name.slice(0, MAX_KEY_IN_PATH));
   for (const { kind, name, path } of names.duplicates) {
     if (issues.length >= limit) return;

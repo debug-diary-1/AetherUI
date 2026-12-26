@@ -57,8 +57,17 @@ const fieldName = {
   maxLength: limits.maxNameLength,
   'x-keyPath': true,
 };
-/** The id a column declares. Ids are unique within a grid. */
-const declaredColumnId = { ...fieldName, 'x-defines': 'column' };
+/**
+ * Prefixes of the ids the grid gives its own columns: `ae-grid:select` is the checkbox column,
+ * and the grid silently drops a column that uses its id. Pivot result columns will use `pivot:`.
+ */
+export const reservedColumnIdPrefixes = ['ae-grid:', 'pivot:'];
+/** The id a column declares. Ids are unique within a grid and never start with a reserved prefix. */
+const declaredColumnId = {
+  ...fieldName,
+  'x-defines': 'column',
+  'x-reservedPrefixes': reservedColumnIdPrefixes,
+};
 /** A reference to a column id. When the document has `columns`, it must name one of them. */
 const columnId = {
   type: 'string',
@@ -93,7 +102,7 @@ const format = oneOfKind(
     notation: { enum: ['standard', 'compact'] },
   }),
   variant('currency', ['currency'], {
-    currency: { type: 'string', minLength: 3, maxLength: 3 },
+    currency: { type: 'string', minLength: 3, maxLength: 3, 'x-intl': 'currency' },
     currencyDisplay: { enum: ['symbol', 'narrowSymbol', 'code', 'name'] },
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
@@ -102,7 +111,11 @@ const format = oneOfKind(
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   }),
-  variant('date', [], { dateStyle, timeStyle: dateStyle, timeZone: text(64) }),
+  variant('date', [], {
+    dateStyle,
+    timeStyle: dateStyle,
+    timeZone: { type: 'string', minLength: 1, maxLength: 64, 'x-intl': 'timeZone' },
+  }),
   variant('boolean', [], {
     trueText: text(limits.maxNameLength),
     falseText: text(limits.maxNameLength),
@@ -437,21 +450,21 @@ export default {
   notes: [
     'Register the element in the host page with `import "@aetherui-kit/grid/define"`; `@aetherui-kit/agent` does not load it.',
     'Always set `ariaLabel`: a grid needs an accessible name.',
-    'Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).',
+    'Every column needs a unique `id` (a repeated id is rejected as `duplicate-id`). Ids that start with `ae-grid:` or `pivot:` belong to the grid and are rejected (`reserved-id`). `field` (default: the id) names the key read from each row. When the document has `columns`, every column id used in `sort`, `filters`, `group`, `ranges` and `view` (`sort`, `filters`, `columnOrder`, `columnWidths`, `pinned`, `hidden`, `group`, `ranges`) must be one of them (`unknown-reference`).',
     `Inline at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} rows and ${count(limits.maxCells)} cell values. For more rows, the host application assigns \`data\` itself.`,
     `Cell values are strings (at most ${count(limits.maxCellTextLength)} characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.`,
     `Column widths are ${limits.minColumnWidth}–${limits.maxColumnWidth} CSS pixels; \`rowHeight\` and \`headerHeight\` are ${limits.minRowHeight}–${limits.maxRowHeight}.`,
     `At most ${limits.maxSortKeys} sort keys, one filter per column, and ${count(limits.maxSetFilterValues)} values in a set filter. Filter text is at most ${count(limits.maxFilterTextLength)} characters. Filter kinds are \`text\`, \`number\`, \`date\` and \`set\`; \`{ kind: "invalid" }\` is what the grid reports for a filter it could not read and is rejected in a document.`,
     `A number filter's \`value\` and \`valueTo\` are numbers, or decimal strings of at most ${limits.maxNumberTextLength} characters for integers beyond 2^53 (\`"1234567890123456789"\`). Every operator except \`blank\` and \`notBlank\` needs \`value\`, and \`between\` needs \`valueTo\` too: a filter without its operand shows no rows.`,
     'Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype` and field names (`field`, `rowId`, `readOnlyField`, `tree.parentField`) that contain them.',
-    'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`.',
+    'Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`. `locale` must be a valid language tag (`en-US`, not `en_US`), `currency` a valid currency code and `timeZone` a time zone the runtime knows; anything else is rejected instead of falling back.',
     `Grouping: \`group: [{ column }]\` (at most ${limits.maxGroupLevels} levels) groups rows by the column's values; a column's \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`countDistinct\`, \`first\`, \`last\`) is shown in its cell of every group row, and \`grandTotal: true\` adds a total row. \`sum\` and \`avg\` need a number or boolean column. Groups start collapsed; \`view.expansion: { default: "expanded" }\` opens them, and \`toggled\` lists at most ${count(limits.maxToggledGroups)} key paths that differ from the default.`,
     "Tree data: `tree: { parentField }` names the field that holds the `rowId` value of each row's parent. It needs `rowId`; while it is set, `group`, aggregates and `grandTotal` are not applied.",
     `Cell ranges: \`cellSelection: "range"\` lets the user select rectangles of cells and copy them. \`ranges\` (at most ${limits.maxRanges}) preselects \`{ startRow, endRow?, startColumn, endColumn? }\` by view row index and column id. Copied text that a spreadsheet would read as a formula is always prefixed with an apostrophe: \`clipboardOptions.guardFormulas\` is on for agent documents and cannot be set to false.`,
     `Editing: \`editable: true\` on a column lets the user edit its cells; \`editor\` describes the control (\`kind\`: \`text\`, \`number\`, \`date\`, \`boolean\`, \`select\` with at most ${limits.maxEditorOptions} \`options\`; \`min\`, \`max\`, \`step\`, \`maxLength\` up to ${count(limits.maxEditorTextLength)}, \`required\`, \`pattern\`, \`patternMessage\`). \`readOnlyField\` names a boolean field that locks a row.`,
     'With `editMode: "request"` (the default) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide. `editMode: "apply"` is allowed: the grid then writes accepted edits into the document\'s own inline `data` (the objects passed to the renderer), never anywhere else, and still fires the events.',
-    `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it is not valid in unicode mode (the \`u\` flag: escape only syntax characters, write every \`{\` and \`}\` that is not a quantifier as \`\\{\` and \`\\}\`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than three open-ended repetitions (\`+\`, \`*\`, \`{2,}\`). Example: \`[A-Z]{2}-[0-9]{4}\`.`,
-    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties.',
+    `\`editor.pattern\` is a regular expression of at most ${limits.maxPatternLength} characters, used for text editors only. It is rejected (\`unsafe-pattern\`) when it is not valid in unicode mode (the \`u\` flag: escape only syntax characters, write every \`{\` and \`}\` that is not a quantifier as \`\\{\` and \`\\}\`) or could take long to match: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation (\`(a+)+\`, \`(a|ab)*\`), and no more than two open-ended repetitions (\`+\`, \`*\`, \`{2,}\`) that could trade characters with what follows them. A repetition of one character class followed by a required literal it cannot match does not count, so \`\\w+@\\w+\\.\\w+\` passes and \`a*a*a*b\` does not; four open-ended repetitions never pass. Example: \`[A-Z]{2}-[0-9]{4}\`.`,
+    '`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden, group, expansion, grandTotal, and selection and ranges when present). Set either `view` or the separate `sort`, `filters`, `quickFilter`, `group` and `grandTotal` properties, never both: a document with `view` and one of them is rejected (`conflicting-properties`), as is `view.selection` with `selectedRowIds` and `view.ranges` with `ranges`.',
     'Event details delivered to actions are size-limited JSON copies (at most 5,000 values, 10,000 characters per string); an action whose detail was cut carries `detailTruncated: true`. A paste action lists each changed cell (`changes`) and each refused one (`rejected`); a paste of more than about 1,000 cells is cut at whole entries.',
     '`ae-grid-render` (fires while scrolling), `ae-grid-export-progress` (several times a second) and `ae-grid-range-change` (once per cell a drag crosses) cannot be mapped to actions.',
   ],
@@ -483,9 +496,10 @@ export default {
     data,
     editMode: { enum: ['request', 'apply'] },
     filters,
+    grandTotal: boolean,
     group,
     headerHeight: size,
-    locale: text(35),
+    locale: { type: 'string', maxLength: 35, 'x-intl': 'locale' },
     quickFilter,
     ranges,
     readOnlyField: { ...fieldName, minLength: 0 },
@@ -496,6 +510,23 @@ export default {
     tree,
     view,
   },
+
+  /**
+   * The renderer assigns properties in catalog order and these last. A view needs the columns
+   * and the data it refers to, a selection needs `rowId`, `selectionMode` and the rows, and
+   * ranges need both columns and rows; set earlier, the grid would drop or defer them.
+   */
+  assignLast: ['view', 'selectedRowIds', 'ranges'],
+
+  /**
+   * `view` replaces the whole view, so a separate property it also carries would win or lose
+   * depending on which is assigned first. A document sets one or the other.
+   */
+  conflicts: [
+    { property: 'view', with: ['sort', 'filters', 'quickFilter', 'group', 'grandTotal'] },
+    { property: 'view', key: 'selection', with: ['selectedRowIds'] },
+    { property: 'view', key: 'ranges', with: ['ranges'] },
+  ],
 
   /**
    * Values the renderer assigns when a document is silent (an object is merged under the

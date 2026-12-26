@@ -133,6 +133,8 @@ const collectComponents = async (source) => {
                   register: source.register ?? null,
                   eventDetail: contract.eventDetail ?? null,
                   defaults: contract.defaults ?? {},
+                  conflicts: contract.conflicts ?? [],
+                  assignLast: contract.assignLast ?? [],
                   limits: contract.limits ?? {},
                   notes: contract.notes ?? [],
                   example: contract.example ?? null,
@@ -170,21 +172,152 @@ const coreCatalog = catalogOf([sources[0]], [...componentsBySource[0]].sort(byTa
 /** Shipped with the agent, MCP and docs packages: every element a document may use. */
 const catalog = catalogOf(sources, components);
 
-/** Property schemas by component, for the components that declare any. */
-const propertySchemas = components
-  .map(({ tagName, properties }) => ({
+/**
+ * Limits every document shares, whatever its components. `packages/agent/src/limits.ts` holds
+ * the same numbers for the validator; `scripts/agent-artifacts.test.mjs` compares the two.
+ */
+const documentLimits = {
+  maxNameLength: 200,
+  maxTextLength: 20_000,
+  maxTotalTextLength: 200_000,
+  maxObjectKeys: 1000,
+  maxListItems: 10_000,
+};
+const ID_PATTERN = '^[A-Za-z][A-Za-z0-9_-]*$';
+
+/**
+ * Properties whose value is an element id (`id`) or refers to element ids (`idrefs`). The
+ * renderer puts its id prefix in front of both, so a document's ids stay its own.
+ */
+const idReferences = { 'ae-tabs': ['value'] };
+const ARIA_IDREFS =
+  /^aria(?:Controls|Labelled[Bb]y|Described[Bb]y|Owns|Details|Flow[Tt]o|Active[Dd]escendant|Error[Mm]essage)$/;
+const idRoleOf = (tagName, { name, type }) => {
+  if (!/\bstring\b/.test(type)) return undefined;
+  if (name === 'id') return 'id';
+  if (ARIA_IDREFS.test(name) || idReferences[tagName]?.includes(name)) return 'idrefs';
+  return undefined;
+};
+
+const jsonValueRef = { $ref: '#/$defs/jsonValue' };
+const boundedText = { type: 'string', maxLength: documentLimits.maxTextLength };
+/** An object inside a property that has no schema: bounded keys, none of them a prototype key. */
+const jsonObject = {
+  type: 'object',
+  maxProperties: documentLimits.maxObjectKeys,
+  propertyNames: {
+    maxLength: documentLimits.maxNameLength,
+    not: { enum: ['__proto__', 'constructor', 'prototype'] },
+  },
+  additionalProperties: jsonValueRef,
+};
+/**
+ * A JSON Schema for a property that has only catalog type text, accepting what the validator's
+ * type check accepts: literal unions as `enum`, otherwise the kinds of value the text names.
+ */
+const schemaOfTypeText = (type) => {
+  if (/\b(?:any|unknown|AgentUiJsonValue)\b/.test(type)) return jsonValueRef;
+  const parts = type
+    .trim()
+    .replace(/^\((.*)\)$/, '$1')
+    .split('|')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const literal = (part) => {
+    if (/^(['"]).*\1$/.test(part)) return [part.slice(1, -1)];
+    if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(part)) return [Number(part)];
+    if (part === 'true' || part === 'false') return [part === 'true'];
+    if (part === 'null') return [null];
+    return undefined;
+  };
+  const literals = parts.map(literal);
+  if (literals.every(Boolean)) return { enum: literals.flat() };
+  const kinds = [];
+  const add = (schema) => {
+    if (!kinds.some((kind) => JSON.stringify(kind) === JSON.stringify(schema))) kinds.push(schema);
+  };
+  for (const part of parts) {
+    if (/\[\]$|^(?:Readonly)?Array\s*</.test(part) || /^readonly\s+\[|^\[/.test(part)) {
+      add({ type: 'array', maxItems: documentLimits.maxListItems, items: jsonValueRef });
+    } else if (/^string$|^`|^['"]/.test(part)) add(boundedText);
+    else if (/^number$/.test(part)) add({ type: 'number' });
+    else if (/^boolean$|^(?:true|false)$/.test(part)) add({ type: 'boolean' });
+    else if (/^null$/.test(part)) add({ type: 'null' });
+    else if (/^(?:object|Record\s*<|\{)/.test(part)) add(jsonObject);
+  }
+  // Type text the validator cannot read matches no value.
+  if (kinds.length === 0) return { not: {} };
+  return kinds.length === 1 ? kinds[0] : { anyOf: kinds };
+};
+
+const escapeRegExp = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A contract schema as published: reserved id prefixes also as a standard `not`/`pattern`. */
+const published = (schema) => {
+  if (Array.isArray(schema)) return schema.map(published);
+  if (schema === null || typeof schema !== 'object') return schema;
+  const copy = Object.fromEntries(
+    Object.entries(schema).map(([key, value]) => [key, published(value)]),
+  );
+  const prefixes = schema['x-reservedPrefixes'];
+  if (prefixes) copy.not = { pattern: `^(?:${prefixes.map(escapeRegExp).join('|')})` };
+  return copy;
+};
+
+const actionId = { type: 'string', minLength: 1, maxLength: documentLimits.maxNameLength };
+const elementId = {
+  type: 'string',
+  minLength: 1,
+  maxLength: documentLimits.maxNameLength,
+  pattern: ID_PATTERN,
+};
+const idReference = { type: 'string', maxLength: documentLimits.maxNameLength };
+/** What a document may put in `props` and `actions` of each component: nothing else passes. */
+const componentSchemas = components.map(({ tagName, properties, events, agent }) => {
+  const conflicts = (agent?.conflicts ?? []).flatMap(({ property, key, with: others }) =>
+    others.map((other) => ({
+      required: [property, other],
+      ...(key ? { properties: { [property]: { required: [key] } } } : {}),
+    })),
+  );
+  return {
     tagName,
-    properties: Object.fromEntries(
-      properties.filter(({ schema }) => schema).map(({ name, schema }) => [name, schema]),
-    ),
-  }))
-  .filter(({ properties }) => Object.keys(properties).length > 0);
+    props: {
+      description: `Properties a document may set on <${tagName}>.`,
+      type: 'object',
+      additionalProperties: false,
+      properties: Object.fromEntries(
+        properties.map((property) => {
+          const role = idRoleOf(tagName, property);
+          if (property.schema) return [property.name, published(property.schema)];
+          const schema = schemaOfTypeText(property.type);
+          // An id or a reference to ids is text like any other, with the limits of an id.
+          const text = role === 'id' ? elementId : role === 'idrefs' ? idReference : boundedText;
+          const narrowed = (entry) => (entry === boundedText ? text : entry);
+          return [
+            property.name,
+            schema.anyOf ? { anyOf: schema.anyOf.map(narrowed) } : narrowed(schema),
+          ];
+        }),
+      ),
+      ...(conflicts.length > 0 ? { not: { anyOf: conflicts } } : {}),
+    },
+    actions: {
+      description: `Events of <${tagName}> a document may map to an action identifier.`,
+      type: 'object',
+      additionalProperties: false,
+      properties: Object.fromEntries(
+        events.filter((event) => event.action !== false).map((event) => [event.name, actionId]),
+      ),
+    },
+  };
+});
 
 const agentUiSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: 'https://debug-diary-1.github.io/AetherUI/docs/agent-ui.schema.json',
   title: 'AetherUI Agent Document',
-  description: 'A constrained, validated document for rendering AetherUI custom elements.',
+  description:
+    'A constrained, validated document for rendering AetherUI custom elements. Keywords beyond standard JSON Schema, enforced by validateAgentUi and the MCP server and read as annotations by other validators: "x-maxValues" caps the number of strings, numbers, booleans and nulls inside a value; "x-keyPath" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; "x-numeric" marks text that must be a decimal number; "x-safePattern" marks a regular expression that must compile in unicode mode and be free of backreferences, lookarounds and nested repetition; "x-defines" declares an id and "x-ref" must name a declared id of the same kind; "x-reservedPrefixes" lists prefixes an id must not start with; "x-intl" marks a language tag, currency code or time zone that Intl must accept. Not expressible here and enforced by the validator only: ids are unique within a document, the text of a document is at most 200,000 characters in all, URL properties allow only safe protocols, and the policy limits on depth and node count.',
   type: 'object',
   additionalProperties: false,
   required: ['version', 'root'],
@@ -195,12 +328,12 @@ const agentUiSchema = {
   $defs: {
     jsonValue: {
       anyOf: [
-        { type: 'string' },
+        boundedText,
         { type: 'number' },
         { type: 'boolean' },
         { type: 'null' },
-        { type: 'array', items: { $ref: '#/$defs/jsonValue' } },
-        { type: 'object', additionalProperties: { $ref: '#/$defs/jsonValue' } },
+        { type: 'array', maxItems: documentLimits.maxListItems, items: jsonValueRef },
+        jsonObject,
       ],
     },
     node: {
@@ -209,33 +342,30 @@ const agentUiSchema = {
       required: ['component'],
       properties: {
         component: { enum: components.map((component) => component.tagName) },
-        id: { type: 'string' },
-        slot: { type: 'string' },
-        props: { type: 'object', additionalProperties: { $ref: '#/$defs/jsonValue' } },
-        actions: { type: 'object', additionalProperties: { type: 'string', minLength: 1 } },
+        id: elementId,
+        slot: { type: 'string', maxLength: documentLimits.maxNameLength },
+        props: { type: 'object' },
+        actions: { type: 'object' },
         children: {
           type: 'array',
-          items: { anyOf: [{ type: 'string' }, { $ref: '#/$defs/node' }] },
+          items: { anyOf: [boundedText, { $ref: '#/$defs/node' }] },
         },
       },
-      // Structured properties of the components that declare schemas for them.
-      ...(propertySchemas.length > 0
-        ? {
-            allOf: propertySchemas.map(({ tagName }) => ({
-              if: { required: ['component'], properties: { component: { const: tagName } } },
-              then: { properties: { props: { $ref: `#/$defs/${tagName}.props` } } },
-            })),
-          }
-        : {}),
+      // The properties and events of each component; a component not listed here is not allowed.
+      allOf: componentSchemas.map(({ tagName }) => ({
+        if: { required: ['component'], properties: { component: { const: tagName } } },
+        then: {
+          properties: {
+            props: { $ref: `#/$defs/${tagName}.props` },
+            actions: { $ref: `#/$defs/${tagName}.actions` },
+          },
+        },
+      })),
     },
     ...Object.fromEntries(
-      propertySchemas.map(({ tagName, properties }) => [
-        `${tagName}.props`,
-        {
-          description: `Structured properties of <${tagName}>. Keywords beyond standard JSON Schema: "x-maxValues" caps the number of strings, numbers, booleans and nulls inside a value; "x-keyPath" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype; "x-numeric" marks text that must be a decimal number; "x-safePattern" marks a regular expression that must compile and be free of backreferences, lookarounds and nested repetition; "x-defines" declares an id and "x-ref" must name a declared id of the same kind.`,
-          type: 'object',
-          properties,
-        },
+      componentSchemas.flatMap(({ tagName, props, actions }) => [
+        [`${tagName}.props`, props],
+        [`${tagName}.actions`, actions],
       ]),
     ),
   },
@@ -244,12 +374,17 @@ const agentUiSchema = {
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const compactContracts = components.map(({ tagName, properties, events, agent }) => ({
   tagName,
-  properties: properties.map(({ name, attribute, type, schema }) => ({
-    name,
-    attribute,
-    type,
-    ...(schema ? { schema } : {}),
-  })),
+  properties: properties.map((property) => {
+    const { name, attribute, type, schema } = property;
+    const idRole = idRoleOf(tagName, property);
+    return {
+      name,
+      attribute,
+      type,
+      ...(schema ? { schema } : {}),
+      ...(idRole ? { idRole } : {}),
+    };
+  }),
   // Events a document may map to an action identifier.
   events: events
     .filter((event) => event.action !== false)
@@ -259,6 +394,8 @@ const compactContracts = components.map(({ tagName, properties, events, agent })
       ...(agent?.eventDetail ? { detail: agent.eventDetail } : {}),
     })),
   ...(agent && Object.keys(agent.defaults).length > 0 ? { defaults: agent.defaults } : {}),
+  ...(agent && agent.conflicts.length > 0 ? { conflicts: agent.conflicts } : {}),
+  ...(agent && agent.assignLast.length > 0 ? { assignLast: agent.assignLast } : {}),
 }));
 const generatedTypeScript = `/* AUTO-GENERATED by scripts/generate-agent-artifacts.mjs. */
 import type { AgentUiComponentContract } from './types.js';
@@ -350,6 +487,9 @@ const llms = `# AetherUI
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
+- In a model-generated document, an \`id\`, a \`slot\`, an action identifier and a key inside a JSON property have at most ${count(documentLimits.maxNameLength)} characters; a text child or text property at most ${count(documentLimits.maxTextLength)} characters; all node text together at most ${count(documentLimits.maxTotalTextLength)} characters; an object at most ${count(documentLimits.maxObjectKeys)} keys. Properties with a schema of their own (the data of \`<ae-grid>\`) have their own limits.
+- An \`id\` starts with a letter, continues with letters, digits, \`_\` or \`-\`, and is unique within the document. The renderer puts a prefix in front of it in the page, and rewrites id references between elements of the document to match.
+- Set only the properties and events the catalog lists for a component; anything else is rejected, by the validator and by the JSON schema alone.
 ${packageRules.join('\n')}${packageRules.length ? '\n' : ''}`;
 
 const llmsFull = `${llms}\n# Complete component catalog\n\n${components.map(renderComponent).join('\n')}`;

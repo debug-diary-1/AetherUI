@@ -136,7 +136,10 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       const { element } = await render(salesDocument);
 
       expect(element.columns).to.deep.equal(columns);
-      expect(element.data).to.equal(data);
+      // The element gets data of its own: a copy of what was validated, not the caller's rows.
+      expect(element.data).to.deep.equal(data);
+      expect(element.data).to.not.equal(data);
+      expect(Object.isFrozen(element.data)).to.equal(false);
       expect(element.rowId).to.equal('order');
       expect(element.view.sort).to.deep.equal([{ column: 'amount', direction: 'desc' }]);
       expect(element.view.pinned).to.deep.equal({ left: ['order'], right: ['amount'] });
@@ -179,29 +182,33 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       expect((window as unknown as { pwned?: boolean }).pwned).to.equal(undefined);
     });
 
-    it('renders with a locale the browser does not know', async () => {
-      // Models often write en_US for en-US; the grid falls back instead of failing.
+    it('rejects locale, currency and time-zone text that Intl does not accept', () => {
+      // The grid would fall back to its defaults without a word; a document is told instead.
       for (const locale of ['en_US', 'not a locale', 'x'.repeat(35)]) {
-        const { element, rendered } = await render(
-          grid({
-            ariaLabel: 'Amounts',
-            locale,
-            columns: [
-              { id: 'amount', type: 'number', format: { kind: 'currency', currency: 'USD' } },
-              { id: 'day', type: 'date', format: { kind: 'date', dateStyle: 'short' } },
-              { id: 'name' },
-            ],
-            data: [
-              { amount: 2, day: '2025-01-02', name: 'b' },
-              { amount: 1, day: '2025-01-01', name: 'a' },
-            ],
-            sort: [{ column: 'name', direction: 'asc' }],
-          }),
+        expect(rejection(grid({ locale })), locale).to.equal(
+          'invalid-property $.root.props.locale',
         );
-        expect(element.getAttribute('aria-rowcount'), locale).to.equal('3');
-        expect(cellTexts(bodyRows(element)[0])[2], locale).to.equal('a');
-        rendered.dispose();
       }
+      const format = (value: Record<string, unknown>) =>
+        grid({ columns: [{ id: 'a', format: value }] });
+      expect(rejection(format({ kind: 'currency', currency: 'U$D' }))).to.equal(
+        'invalid-property $.root.props.columns[0].format.currency',
+      );
+      expect(rejection(format({ kind: 'date', timeZone: 'Mars/Olympus_Mons' }))).to.equal(
+        'invalid-property $.root.props.columns[0].format.timeZone',
+      );
+      expect(
+        issuesOf(
+          grid({
+            locale: 'de-CH',
+            columns: [
+              { id: 'a', format: { kind: 'currency', currency: 'chf' } },
+              { id: 'b', format: { kind: 'date', timeZone: 'Europe/Zurich' } },
+              { id: 'c', format: { kind: 'date', timeZone: 'UTC' } },
+            ],
+          }),
+        ),
+      ).to.deep.equal([]);
     });
 
     it('accepts a grid at the documented limits', () => {
@@ -669,7 +676,9 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
 
       const [edit] = actions.filter((action) => action.actionId === 'cell-edited');
       expect(edit.detail).to.include({ rowId: 1001, columnId: 'amount', newValue: 250.5 });
-      expect((input.root.props.data as Array<{ amount: number }>)[0].amount).to.equal(250.5);
+      // The grid wrote into its own copy; the document the host passed in is untouched.
+      expect((element.data as Array<{ amount: number }>)[0].amount).to.equal(250.5);
+      expect((input.root.props.data as Array<{ amount: number }>)[0].amount).to.equal(18400);
       expect(Object.keys(Object.prototype)).to.deep.equal([]);
     });
 
@@ -783,6 +792,58 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       expect(rejection(withPattern(''))).to.equal(
         'invalid-property $.root.props.columns[0].editor.pattern',
       );
+    });
+
+    it('allows two repetitions that can trade characters, and any number whose end is forced', () => {
+      // Three such repetitions took 20 to 120 ms to fail on 256 characters.
+      const slow = [
+        'a*a*a*b',
+        'a*a*a*a?a?b',
+        '.*.*.*.?.?x',
+        '[\\s\\S]*[\\s\\S]*[\\s\\S]*(?:a|b)(?:a|b)x',
+        'a+a+a+a?b',
+        '\\w{0,}\\w+\\w{1,}x',
+        '.*a.*b.*c',
+        'a*b*c*',
+        'a*a*a?a?a?a?b',
+        // A literal the repetition can match itself forces nothing.
+        '\\w+a\\w+b\\w+c',
+        '.+@.+\\..+',
+        '\u{1F600}+\u{1F600}\u{1F600}+\u{1F600}\u{1F600}+\u{1F600}',
+        // Four open-ended repetitions are more than the grid itself keeps, forced or not.
+        '\\d+\\.\\d+\\.\\d+\\.\\d+',
+        // Nor does an optional literal, or one inside a group.
+        '\\d+-?\\d+-?\\d+',
+        '(?:\\d+-)\\d+\\d+\\d+',
+      ];
+      for (const pattern of slow) {
+        expect(rejection(withPattern(pattern)), pattern).to.equal(
+          'unsafe-pattern $.root.props.columns[0].editor.pattern',
+        );
+      }
+      const fine = [
+        '\\w+@\\w+\\.\\w+',
+        '[^@\\s]+@[^@\\s]+\\.[^@\\s]+',
+        '\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}',
+        '[A-Z]+-\\d+-[a-z]+',
+        '\\d+\\.?\\d*',
+        'a*a*b',
+        '.*foo.*',
+        '[A-Z]{2}-[0-9]{4}',
+        'a?b?c?d?e?f?',
+        '\\+?\\d[\\d -]{7,}\\d',
+        'https?://\\S+',
+      ];
+      const texts = ['a', 'ab', '1', '1.', 'a@', 'a.', 'A-1-', ' '].map(
+        (unit) => `${unit.repeat(256).slice(0, 255)}!`,
+      );
+      for (const pattern of fine) {
+        expect(rejection(withPattern(pattern)), pattern).to.equal('');
+        const compiled = new RegExp(`^(?:${pattern})$`, 'u');
+        const started = performance.now();
+        for (const text of texts) compiled.test(text);
+        expect(performance.now() - started, pattern).to.be.lessThan(250);
+      }
     });
 
     it('accepts no pattern that the grid itself would ignore', async () => {
@@ -1309,7 +1370,7 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
           grid({
             ariaLabel: 'Sales',
             sort: [{ column: 'amount', direction: 'desc' }],
-            view: { hidden: ['rep'] },
+            ranges: [{ startRow: 0, startColumn: 'rep' }],
           }),
         ),
       ).to.deep.equal([]);
