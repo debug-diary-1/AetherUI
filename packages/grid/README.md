@@ -7,7 +7,7 @@
 - **The whole description is JSON.** Columns, formats, filters, sort and the complete view state are plain data with no callbacks, so a view can be saved, restored, diffed, or written by an AI. Everything assigned is validated; bad input is ignored or clamped with a console warning.
 - **ARIA grid keyboard model that survives recycling.** One tab stop, full arrow/Home/End/Page navigation including the header row, and the focused cell stays focused while its row is scrolled out of view, sorted or filtered.
 
-This is the foundation release. Cell editing, range selection and clipboard, row grouping and aggregation, export, column menus, server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
+This is the foundation release. Cell editing, range selection and clipboard, row grouping and aggregation, export, server-side rows and master/detail are not in it yet (see [Not yet supported](#not-yet-supported)).
 
 ## Install and register
 
@@ -116,6 +116,7 @@ await grid.whenIdle();
 | `checkboxSelection` | `checkbox-selection` | `boolean` | `false` | Adds a pinned checkbox column (when `selectionMode` is not `none`). |
 | `selectedRowIds` | – | `(string \| number)[]` | `[]` | Reading lists the ids in `data` order; assigning replaces the selection. |
 | `loading` | `loading` | `boolean` | `false` | Shows the loading state and sets `aria-busy="true"`. |
+| `filterRow` | `filter-row` | `boolean` | `false` | Shows a compact filter under every column header. See [Filter row](#filter-row). |
 
 Read-only properties: `rowCount`, `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
@@ -138,6 +139,15 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `focus(options?)` | `void` | Scrolls the active cell into view and focuses it. |
 | `getCellElement(rowIndex, columnId)` | `HTMLElement \| null` | The rendered cell, or `null` when it is outside the rendered window. |
 | `setColumnWidth(columnId, width)` | `void` | Sets a width in CSS pixels, clamped to the column's limits. |
+| `moveColumn(columnId, toIndex)` | `void` | Moves a column to the zero-based index `toIndex` of `view.columnOrder` (all columns, hidden ones included; pinned regions are applied on top of that order). The index is clamped. |
+| `setColumnVisible(columnId, visible)` | `void` | Shows or hides a column. The last visible column cannot be hidden. |
+| `setColumnPin(columnId, pin)` | `void` | `'left'`, `'right'` or `null` (unpin). |
+| `autoSizeColumns(columnIds?)` | `void` | Fits widths to the header text and the rows that are rendered right now, within each column's `minWidth`/`maxWidth` and at most 800 px. Without ids: every visible, resizable column. Needs a rendered grid. |
+| `resetColumns()` | `void` | Returns column order, widths, pins and visibility to the column definitions. |
+| `openColumnMenu(columnId)` | `void` | Opens the column's menu at its header and moves focus into it. Needs a rendered grid, like the next three. |
+| `openColumnFilter(columnId)` | `void` | Opens the column's filter panel. |
+| `openColumnChooser()` | `void` | Opens the column chooser. |
+| `closePopups()` | `void` | Closes the open menu, filter panel or chooser. |
 | `selectAll()` | `void` | Selects every row of the current view (`selectionMode="multiple"`). |
 | `clearSelection()` | `void` | Deselects every row. |
 
@@ -245,6 +255,69 @@ Empty cells fail every comparison except `blank`, `notEquals` and `notContains`.
 
 The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps rows where both words occur somewhere in the row.
 
+## Column menu, filter UI and column chooser
+
+Every column header has a menu button (`::part(header-menu-button)`) and, while the column is filtered, a filter mark (`::part(filter-indicator)`). Everything these do goes through the same state as the properties and methods: the result is in `grid.sort`, `grid.filters` and `grid.view`, the usual events fire with `source: 'user'`, and nothing is stored anywhere else.
+
+### Column menu
+
+Open it with the button, a right click on the header, or from the keyboard on a header cell: Alt+ArrowDown, Shift+F10 or the ContextMenu key. Code can call `grid.openColumnMenu(columnId)`.
+
+| Item | Effect |
+| --- | --- |
+| Sort ascending / Sort descending | Sorts by this column alone; if the column is already one of several sort keys, only its direction changes. Choosing the checked direction again clears it. |
+| Clear sort | Removes the column from the sort. |
+| Filter… | Opens the [filter panel](#filter-panel). |
+| Clear filter | Removes the column's filter. |
+| Pin left / Pin right / Unpin | Freezes the column at the inline-start or inline-end edge. |
+| Auto-size this column / Auto-size all columns | Like `autoSizeColumns()`. |
+| Hide column | Hides it (not offered for the last visible column). |
+| Choose columns… | Opens the [column chooser](#column-chooser). |
+| Reset columns | Like `resetColumns()`. |
+
+Sort items are missing for columns with `sortable: false`, filter items for `filterable: false`. The menu follows the WAI-ARIA menu pattern: `role="menu"` with `menuitem` and `menuitemcheckbox` children, ArrowUp/ArrowDown (wrapping), Home/End, type-ahead by first letters, Enter or Space to activate, Escape or Tab to close. Closing returns focus to the header cell; after "Hide column" focus goes to the header that took its place. To remove the button but keep the keyboard menu, hide the part: `ae-grid::part(header-menu-button) { display: none; }`.
+
+### Filter panel
+
+"Filter…" in the menu, a click on the filter mark, F2 on a header cell (without the filter row), or `grid.openColumnFilter(columnId)`. The panel edits exactly the [filter JSON](#filtering) of that column, in one of two ways:
+
+- **Condition**, by column type: a text condition (contains, does not contain, equals, does not equal, starts with, ends with, is blank, is not blank, and "Match case"), a number condition (equals, does not equal, less/greater than, …or equal, between, blank), or a date condition (on, not on, before, after, between, blank). A `between` filter is applied once both bounds are filled in.
+- **Values**: a searchable list of the column's distinct values with their row counts, producing `{ kind: 'set', values }`. Counts are over all rows of `data`. Boolean columns only have this mode.
+
+Changes apply as you make them (text fields after a 250 ms pause, or at once on Enter). "Clear" removes the filter.
+
+The values list is counted where sorting and filtering run, so from 50,000 rows on it is counted in the Worker and the page stays responsive. It shows at most the 1,000 most frequent values (ties in ascending value order) and renders only the options in view.
+
+- When all values are listed, every value starts checked, unchecking excludes a value, and checking everything again removes the filter. Unchecking everything keeps no rows.
+- When the column has more than 1,000 distinct values, the list says so ("Too many values: the 1,000 most frequent of 250,000 are listed. Only checked values are kept."). Because a set filter can only list what to keep, the list then starts unchecked and the filter keeps exactly the checked values; unchecking everything removes the filter. Values of an existing filter that are not among the listed ones are kept.
+
+Empty cells are listed as "(Blanks)" (`null` in the filter). Dates are listed as formatted text and filtered by their exact instant (epoch milliseconds in the filter).
+
+A filtered column's header has the filter mark, the attribute `data-filtered`, and an accessible description such as "Filtered: contains "ada"".
+
+### Filter row
+
+`grid.filterRow = true` (attribute `filter-row`) adds one compact control under every header label. The controls are inside the column header cells, so the header is still one ARIA row; the header grows by the header height (at least 28, at most 40 px).
+
+| Column type | Control | Filter it writes |
+| --- | --- | --- |
+| text | text field | `{ kind: 'text', op: 'contains', value }` |
+| number | text field with a small syntax: `5`, `= 5`, `!= 5`, `< 5`, `<= 5`, `> 5`, `>= 5`, `1..5` | the matching number filter (`1..5` is `between`); other text is marked `aria-invalid` and changes nothing |
+| date | date field | `{ kind: 'date', op: 'equals', value: 'YYYY-MM-DD' }` |
+| boolean | All / true / false / (Blanks) | `{ kind: 'set', values: [true] }`, `[false]` or `[null]` |
+
+An empty control means no filter. A control shows the column's current filter, also one set from code, and keeps its operator when you edit the value (a `startsWith` filter stays `startsWith`). A filter the control cannot express (a set of values on a text column, a blank check, …) is shown as a summary button that opens the filter panel.
+
+The controls are not tab stops (the grid stays one tab stop). F2 on a header cell moves into its control; Enter applies at once; Escape discards unapplied typing and returns to the header cell; Alt+ArrowDown opens the filter panel. A press on a control makes its header the active cell.
+
+### Reordering columns
+
+Drag a header to move its column; a line shows where it will be placed and the unpinned columns scroll when the pointer nears their edge. From the keyboard, Ctrl+Shift+ArrowLeft/ArrowRight (⌘ on macOS) on a header cell moves the column one place and announces the new position. Both move a column only among the columns of its own region (left-pinned, unpinned or right-pinned); use the menu to change the region. `grid.moveColumn(columnId, toIndex)` moves to any position of `view.columnOrder`. Escape cancels a drag. Dragging needs a mouse or pen; on touch screens use the menu and the chooser.
+
+### Column chooser
+
+`grid.openColumnChooser()`, or "Choose columns…" in a column menu, opens a searchable list of all columns with a checkbox each. It is a `role="listbox"` with one tab stop: ArrowUp/ArrowDown, Home/End, PageUp/PageDown move, Space or Enter toggles, Ctrl+A toggles all; "Show all" applies to the search results. Only the options in view are rendered, so it stays usable with thousands of columns. The last visible column cannot be hidden.
+
 ## View state
 
 `grid.view` (or `getView()`) returns the complete view as JSON:
@@ -265,6 +338,8 @@ The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps r
 Assigning `grid.view = saved` restores exactly that view; reading it back gives an equal object. Assignment replaces the whole view: a key that is left out returns to what the column definitions say (`grid.view = {}` resets everything). Use the `sort`, `filters` and `quickFilter` properties to change one aspect.
 
 Columns are displayed as left-pinned, then unpinned, then right-pinned columns, each group in `columnOrder`.
+
+`columnOrder`, `columnWidths`, `pinned` and `hidden` are what the column menu, dragging, the column chooser and `moveColumn`, `setColumnVisible`, `setColumnPin`, `autoSizeColumns` and `resetColumns` change. The filter row setting (`filterRow`) is a property of the grid, not part of the view.
 
 Validation: unknown column ids, entries of the wrong type, unknown operators and non-sortable or non-filterable columns are dropped; widths are clamped to the column's limits; long strings and lists are cut. Each problem is reported once with `console.warn`. Nothing in a view can execute code.
 
@@ -297,6 +372,10 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | PageUp / PageDown | Move by one page of rows |
 | Enter or Space on a header | Cycle the column's sort; with Shift (or Ctrl/⌘) add it as a further sort key |
 | Alt+ArrowRight / Alt+ArrowLeft on a header | Resize the column by 16 px |
+| Alt+ArrowDown, Shift+F10 or ContextMenu on a header | Open the [column menu](#column-menu) |
+| F2 on a header | Move into the column's filter: the filter row control, or the filter panel |
+| Ctrl/⌘+Shift+ArrowLeft / ArrowRight on a header | Move the column one place within its pinned region |
+| Escape in a menu, panel or filter control | Close it and return to the header cell |
 | Space | Toggle selection of the row (when selection is enabled) |
 | Shift+Space | Select the range from the last toggled row (`multiple`) |
 | Ctrl/⌘+A | Select all rows (`multiple`) |
@@ -307,7 +386,7 @@ Shift+Arrow is reserved for range selection and does nothing yet. In right-to-le
 
 When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
 
-Pointer: pressing a cell makes it active and focuses it; clicking a header sorts; dragging the handle at the end of a header resizes the column.
+Pointer: pressing a cell makes it active and focuses it; clicking a header sorts; dragging the handle at the end of a header resizes the column; dragging a header moves the column; the button in a header (or a right click on it) opens the column menu.
 
 ## Events
 
@@ -320,8 +399,11 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-select` | `{ rowId, selected, selectedCount, source }` | The selection changed. `rowId` is `null` for changes of several rows; read `selectedRowIds` for the list. |
 | `ae-grid-cell-focus` | `{ rowIndex, rowId, columnId, columnIndex, value }` | The active cell changed. `rowIndex` `-1` (with `rowId` `null`, `value` `undefined`) is the header row; `columnIndex` is one-based. |
 | `ae-grid-cell-click` | `{ rowIndex, rowId, columnId, value }` | A body cell was clicked. |
-| `ae-grid-column-resize` | `{ columnId, width, source }` | A column was resized: once at the end of a drag, and per keyboard step or `setColumnWidth` call. |
-| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'` or `'view'` (assignment of `view`). |
+| `ae-grid-column-resize` | `{ columnId, width, source }` | A column was resized: once at the end of a drag, per keyboard step or `setColumnWidth` call, and once per column that auto-sizing changed. |
+| `ae-grid-column-move` | `{ columnId, fromIndex, toIndex, columnOrder, source }` | A column moved. Indices are positions in `view.columnOrder`. |
+| `ae-grid-column-visibility` | `{ columnId, visible, hidden, source }` | A column was shown or hidden; `hidden` lists all hidden ids. One event per column. |
+| `ae-grid-column-pin` | `{ columnId, pin, pinned, source }` | A column was pinned (`'left'`, `'right'`) or unpinned (`null`); `pinned` is `{ left, right }`. |
+| `ae-grid-view-change` | `{ view, reason, source }` | Any part of `view` changed. `reason` is `'sort'`, `'filter'`, `'column-resize'`, `'column-state'` (order, visibility, pins, auto-size, reset) or `'view'` (assignment of `view`). |
 | `ae-grid-render` | `{ firstRow, lastRow, rowCount }` | The rendered window or its content changed (`firstRow`/`lastRow` are `-1` with no rows). Fires often while scrolling. |
 
 ## Rendered DOM
@@ -344,6 +426,8 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Elements are recycled and positioned with transforms, so DOM order is not visual order; use the indices.
 - With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels, a jump of the scrollbar maps proportionally. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
+- A header cell also contains its controls: `[part="filter-indicator"]`, `[part="header-menu-button"]` (`role="button"`) and, with `filterRow`, `[part="filter-cell"]` holding a `[part="filter-input"]` or `[part="filter-summary"]`. The header cell is named by its text through `aria-label` and has `aria-haspopup="menu"`.
+- A popup (`[part~="popup"]`: column menu, filter panel, column chooser) is a child of a header cell in the shadow root, because `role="grid"` may only own rows; it is drawn in the browser's top layer (`popover`), so it is not clipped by the grid and flips to stay inside the window. While one is open, `textContent` of that header cell includes the popup's text; with `filterRow` it also includes the option labels of a boolean column's select and the text of a summary button. Read `[part="header-label"]` for the header text alone.
 - Sort and filter results are announced through one visually hidden `aria-live="polite"` element appended to `document.body` (`[data-ae-grid-announcer]`), because a live region is not a valid child of `role="grid"`.
 
 ## Slots
@@ -356,6 +440,8 @@ ae-grid                         role="grid" aria-rowcount aria-colcount
 ## CSS parts
 
 `base`, `viewport`, `header`, `header-row`, `header-cell`, `header-label`, `sort-indicator`, `resize-handle`, `body`, `row`, `cell`, `checkbox`, `empty`, `loading`.
+
+Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 ```css
 ae-grid::part(header-cell) { text-transform: uppercase; }
@@ -382,6 +468,11 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-sort-indicator-color`, `--ae-grid-resize-handle-color` | Header details |
 | `--ae-grid-checkbox-border-color`, `--ae-grid-checkbox-fg` | Selection checkboxes |
 | `--ae-grid-overlay-fg`, `--ae-grid-loading-bg` | Empty and loading states |
+| `--ae-grid-popup-bg`, `--ae-grid-popup-fg`, `--ae-grid-popup-border-color`, `--ae-grid-popup-radius`, `--ae-grid-popup-shadow` | Column menu, filter panel, column chooser |
+| `--ae-grid-menu-item-active-bg` | Focused menu item or list option |
+| `--ae-grid-input-bg`, `--ae-grid-input-border-color` | Filter inputs |
+| `--ae-grid-filter-indicator-color`, `--ae-grid-header-menu-button-color` | Header controls |
+| `--ae-grid-drop-indicator-color` | Line shown while a column is dragged |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -404,7 +495,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cell editing, cell range selection and clipboard, row grouping, aggregation, tree data and pivoting, export, column menus and filter UI, column reordering by drag, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cell editing, cell range selection and clipboard, row grouping, aggregation, tree data and pivoting, export, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

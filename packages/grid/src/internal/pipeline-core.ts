@@ -57,10 +57,21 @@ export interface CoreResult {
   index: Uint32Array | null;
 }
 
+/** Distinct values of one key column with row counts (column menus slice: set filter). */
+export interface CoreDistinct {
+  values: Array<string | number>;
+  counts: number[];
+  first: number[];
+  blanks: number;
+  distinct: number;
+}
+
 export interface PipelineCore {
   setColumn(id: string, column: KeyColumn): void;
   reset(): void;
   run(request: CoreRequest): CoreResult;
+  /** Count the distinct values of a key column and keep the `limit` most frequent. */
+  distinct(col: string, rowCount: number, limit: number): CoreDistinct;
 }
 
 export function pipelineCore(): PipelineCore {
@@ -418,7 +429,72 @@ export function pipelineCore(): PipelineCore {
     return out;
   }
 
+  /**
+   * Column menus slice: distinct values of one key column with their row counts, the `limit` most
+   * frequent first (ties in ascending value order, so the result is deterministic).
+   */
+  function distinctValues(colId: string, rowCount: number, limit: number): CoreDistinct {
+    const col = store[colId];
+    const values: Array<string | number> = [];
+    const counts: number[] = [];
+    const first: number[] = [];
+    let blanks = 0;
+    if (col) {
+      const data = col.data;
+      const text = col.kind === 's';
+      const n = Math.min(rowCount, data.length);
+      const slots = new Map<string | number, number>();
+      for (let i = 0; i < n; i++) {
+        let v = data[i] as string | number | null | undefined;
+        if (text) {
+          if (v === null || v === undefined || v === '') {
+            blanks++;
+            continue;
+          }
+        } else {
+          if (v !== v) {
+            blanks++;
+            continue;
+          }
+          // Adding zero turns -0 into +0 so both count as the same number.
+          v = (v as number) + 0;
+        }
+        const slot = slots.get(v as string | number);
+        if (slot === undefined) {
+          slots.set(v as string | number, values.length);
+          values.push(v as string | number);
+          counts.push(1);
+          first.push(i);
+        } else {
+          counts[slot]++;
+        }
+      }
+    }
+    const total = values.length;
+    const order: number[] = [];
+    for (let j = 0; j < total; j++) order.push(j);
+    order.sort(function (a, b) {
+      if (counts[a] !== counts[b]) return counts[b] - counts[a];
+      return values[a] < values[b] ? -1 : values[a] > values[b] ? 1 : 0;
+    });
+    const keep = Math.max(0, Math.min(total, limit));
+    const out: CoreDistinct = {
+      values: [],
+      counts: [],
+      first: [],
+      blanks: blanks,
+      distinct: total,
+    };
+    for (let j = 0; j < keep; j++) {
+      out.values.push(values[order[j]]);
+      out.counts.push(counts[order[j]]);
+      out.first.push(first[order[j]]);
+    }
+    return out;
+  }
+
   return {
+    distinct: distinctValues,
     setColumn: function (id, column) {
       store[id] = column;
     },
@@ -443,6 +519,9 @@ export function workerSource(): string {
     'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="run"){try{var r=core.run(m.req);' +
     'postMessage({id:m.id,index:r.index},r.index?[r.index.buffer]:[])}' +
-    'catch(err){postMessage({id:m.id,error:String(err)})}}};'
+    'catch(err){postMessage({id:m.id,error:String(err)})}}' +
+    // Column menus slice: distinct values for the set filter, answered under their own ids.
+    'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit)})}' +
+    'catch(err){postMessage({d:m.id,error:String(err)})}}};'
   );
 }

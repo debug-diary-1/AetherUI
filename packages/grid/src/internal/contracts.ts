@@ -221,6 +221,44 @@ export interface GridHost {
   columnState(): ColumnState;
   /** Replace column order, widths, pins and hidden columns; a view-change event follows. */
   setColumnState(state: Partial<ColumnState>, source: AeGridChangeSource): void;
+
+  // ---- column menus slice
+  /** A column by id, whether it is visible or hidden. */
+  column(id: string): Col | undefined;
+  /**
+   * The non-scrolling root wrapper. Parent for role-less overlays that must not scroll (drag
+   * ghost, drop indicator). Anything with a role or focus belongs inside a cell instead: the host
+   * is `role="grid"` and may only own rows.
+   */
+  readonly overlay: HTMLElement;
+  /**
+   * Reserve extra height at the bottom of every header cell (floating filters). The header and
+   * the body geometry follow; header cells stay one ARIA row.
+   */
+  setHeaderExtra(height: number): void;
+  /**
+   * Distinct values of a column over all source rows, with row counts. Runs where the pipeline
+   * runs (a Worker for large data). Resolves to null when the data was replaced meanwhile.
+   */
+  distinct(col: Col, limit: number): Promise<DistinctValues | null>;
+}
+
+// ---- column menus slice
+/** Distinct values of one column (set filter). Values are filter keys, not display text. */
+export interface DistinctValues {
+  /**
+   * At most `limit` values, the most frequent first, ties in ascending value order. Strings for
+   * text columns; numbers otherwise (epoch milliseconds for dates, 0 and 1 for booleans).
+   */
+  values: Array<string | number>;
+  /** Number of rows holding each value. */
+  counts: number[];
+  /** Source index of the first row holding each value, for formatting a label. */
+  first: number[];
+  /** Number of rows whose value is empty. */
+  blanks: number;
+  /** Number of distinct non-empty values in the column (may exceed `values.length`). */
+  distinct: number;
 }
 
 /**

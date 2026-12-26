@@ -25,6 +25,13 @@ src/
     viewport.ts         RowMetrics (row geometry) and ScrollScale (virtual <-> physical scroll)
     renderer.ts         Renderer: pooled rows and cells, column windowing, hit testing
     announce.ts         shared polite live region
+    column-menu.ts      layer: header menu, filter panel and filter row, column reordering, column chooser
+    column-ops.ts       the one path for moving, hiding, pinning, auto-sizing and resetting columns (+ events)
+    popup.ts            top-layer popup owned by a header cell, placed from an anchor rectangle
+    menu.ts             items and keys of a menu (APG menu pattern)
+    check-list.ts       virtualized listbox of checkable options (set filter values, column chooser)
+    filter-panel.ts     filter editor of one column: condition or distinct values -> AeGridFilter
+    filter-row.ts       floating filter control inside a header cell
     warn.ts             de-duplicated console warnings
 ```
 
@@ -129,7 +136,7 @@ Feature slices are built **against `internal/contracts.ts` only**. A slice adds 
 | Seam | Contract | Use it for |
 | --- | --- | --- |
 | Layer | `GridLayer` + `layerFactories` in `internal/layers.ts` | A feature. One factory per feature, one line in `layerFactories`; the grid creates one layer per instance and calls `connect(host)` after its first render. |
-| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `active`; `text()`, `value()`, `cellElement()`; `setActive()`, `repaint()`, `refreshView()`, `emit()`, `setRowPainter()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`; `body` as the parent for overlays; `element` for public properties. |
+| Host | `GridHost` | Everything a layer may do: read `layout`, `view`, `source`, `metrics`, `scrollOffset`, `active`; `text()`, `value()`, `cellElement()`, `column()`; `setActive()`, `repaint()`, `refreshView()`, `emit()`, `setRowPainter()`, `setSort()`, `setFilters()`, `columnState()`, `setColumnState()`, `setHeaderExtra()`, `distinct()`; `body` as the parent for overlays that scroll with the rows, `overlay` for role-less overlays that do not scroll; `element` for public properties. |
 | Input | `GridLayer.keydown(event, active)`, `GridLayer.pointerdown(event, hit)` | Take a key or pointer press before the built-in handling. Return `true` to consume it (the grid then prevents the default for keys). Layers are asked in `layerFactories` order. |
 | Paint | `GridLayer.afterPaint(window)` | Reposition overlays after every paint. |
 | Header | `GridLayer.headerCell(cell, col)` | Add controls to a header cell when it is created. |
@@ -176,13 +183,35 @@ New public surface (properties, events, column or view JSON keys) still has to b
 
 **Export.** No layer needed: a module that walks a `RowView` and a `ColumnLayout` and formats through `CellFormatter`, exposed as a public method on the element. For large exports, chunk the walk.
 
-**Column menus, filter UI, reordering.** A layer. `headerCell(cell, col)` adds a menu button (keep it out of the tab order and open it from `keydown` on the active header cell). The menu changes state only through `host.setSort()`, `host.setFilters()` and `host.setColumnState()`, so events and view state stay consistent (`setColumnState` reports the view-change reason `'column-state'`). Read the current state from `host.columnState()` and `host.element`'s public `sort` and `filters`.
+**Column menus, filter UI, reordering.** Done: see [Column menus](#column-menus) below.
 
 **Server-side and infinite rows.** A `RowSource` whose `isLoaded()` is false for missing blocks. Two contract additions are needed: a public way to assign such a source (a `data` shape or a new property), and a placeholder path in the renderer's row fill when `isLoaded()` is false. Sorting and filtering are then the server's job: the source receives the `PipelineQuery` instead of the local `Pipeline` and reports an identity view over the server's row count. When a block arrives, repaint with changed content.
 
 **Master/detail.** A layer with `transformView` inserting detail rows of its own kind after expanded rows and a `RowPainter` for them, plus a `RowMetrics` implementation with per-row heights (the element currently always creates `FixedRowMetrics`; make that choice replaceable through `GridHost` when this slice starts).
 
 **Custom cell rendering.** Keep it out of the column JSON. If it is added, make it a host-registered function keyed by a name the JSON refers to, off by default.
+
+## Column menus
+
+How the column menus slice works (`column-menu.ts` and the modules it uses). It is one layer; its public surface on the element is the `filterRow` property, the methods `moveColumn`, `setColumnVisible`, `setColumnPin`, `autoSizeColumns`, `resetColumns`, `openColumnMenu`, `openColumnFilter`, `openColumnChooser`, `closePopups`, and the events `ae-grid-column-move`, `ae-grid-column-visibility`, `ae-grid-column-pin`.
+
+**State.** The layer keeps no state of its own that matters after it is closed. Sort changes go through `host.setSort()`, filters through `host.setFilters()` (always composed from the element's current `filters`), column order, widths, pins and visibility through `host.setColumnState()`. `column-ops.ts` holds the operations (`moveColumnTo`, `moveColumnBeside`, `setColumnsHidden`, `setColumnPinned`, `resetColumnState`, `autoSizeColumns`); the menu, drag, keyboard, chooser and the public methods all call them, and they are what emits the three column events, synchronously, only for effective changes. They work on `Pick<GridHost, 'layout' | 'columnState' | 'setColumnState' | 'emit'>`, which the element can provide before its first render (`AeGrid._columnOps`), so the methods work on a grid that has never been connected. The element reaches the layer for the methods that need the DOM through `columnUi(element)` (a `WeakMap` filled in `connect`).
+
+**Where popups live.** The host is `role="grid"`, and a grid may only own rows (axe: `aria-required-children`; the same reason the live region is outside the grid). Anything with a role or focus that is not a row therefore has to be inside a cell. A popup (`popup.ts`) is appended to the header cell it belongs to and shown with `popover="manual"`, which draws it in the top layer: it is not clipped by the cell or the grid and needs no z-index, while its DOM and accessibility parent stay the column header. It is placed with fixed coordinates from the anchor's rectangle (below and inline-start aligned; above or end aligned when that does not fit; then clamped to the window) and re-placed after every paint and on window scroll and resize. Without the Popover API it is the same fixed-position element without the top layer. The owning header cell is made the active cell first, which exempts it from column virtualization, so the popup cannot be scrolled out of the DOM. If the cell does go away, `afterPaint` moves the popup (`Popup.rehome`, which shows it again and restores focus inside it): to the column's new header cell when the cell was only rebuilt (assigning `columns` again creates new `Col` objects, and the renderer rebuilds header cells whose `Col` changed), and, for the column chooser, which belongs to no column, to any header cell. A menu or filter panel whose column is gone or hidden closes.
+
+**Event isolation.** The grid listens on its root for `keydown`, `pointerdown` and `click`, and a click on a header sorts. A popup stops propagation of those events at its root. It also prevents the default of a `mousedown` on anything inside it that cannot take focus (text, padding, separators): the nearest focusable ancestor of such a target is the header cell outside the popup, so the press would otherwise move focus there and close the popup. Synthetic `click()` calls never move focus, so only a real pointer shows this; check such changes with a real mouse. The header menu button and filter mark stop `click`. A filter row control stops `click` and `keydown` but lets `pointerdown` through, so the grid makes that header the active cell and it stays rendered while the control has focus. The layer's `keydown` only acts when the active cell is a header cell (`active.row === -1`) and the event comes from the cell itself.
+
+**Header cells.** `headerCell()` adds the filter mark and the menu button and sets `aria-label` (the header text, so the controls do not leak into the name) and `aria-haspopup="menu"`. The renderer rewrites `className` and `style` of a cell on every relayout, so the layer keeps its state in attributes (`data-filtered`, `aria-describedby`) and child elements. Header cells are created and released as columns scroll; `afterPaint` brings the rendered ones up to date only when something changed (a header was created, a filter event arrived, the filter row was toggled) and does no layout reads on scroll frames unless a popup is open or a drag is in progress. Filter descriptions are spans in one `hidden` container in `host.overlay`, referenced with `aria-describedby`.
+
+**Filter row.** The floating filters are inside the header cells, not a second row: an extra row group child would have to be a `row` and would shift every `aria-rowindex`. `host.setHeaderExtra(px)` makes the header taller (it is added to `--_hh`, the body height and the geometry key in the element), header cells get that much bottom padding, and the control is positioned in that band. A layer that adds real header rows (column groups) will need a different hook: rows above the header row change `aria-rowindex` of everything. When a header cell is rebuilt while its filter control has focus, the new control takes over the focus and the text typed but not yet applied (`FilterCell.interrupted()` / `resume()`); the browser reports that loss of focus with a `focusout` whose target is still connected, so the control decides in a microtask whether focus really left.
+
+**Distinct values.** `host.distinct(col, limit)` calls `Pipeline.distinct()`, which runs `pipelineCore().distinct(keyColumnId, rowCount, limit)` on the main thread below `WORKER_ROW_THRESHOLD` and in the Worker above it (message `{ t: 'distinct' }`, answered as `{ d: id, res }` under its own id counter, so a `run` neither cancels nor is confused with it). It counts with one `Map` over the key column and returns the `limit` most frequent values with counts and the source index of the first row of each (ties in ascending value order), the number of blanks and the number of distinct values. Values are filter keys: strings for text, numbers otherwise (epoch milliseconds, 0/1), which `filter-panel.ts` turns into set-filter values and compares with existing filters exactly as `coreFilter()` reads them. Labels come from `host.text(firstSourceIndex, col)`. A set filter is include-only, so a truncated list starts unchecked and never writes a filter that silently drops unlisted values.
+
+**Reordering.** A drag starts in `pointerdown` (left button, mouse or pen, on a header but not on the resize handle or the layer's controls) and becomes a drag after 6 px; the layer returns `false` so the grid still makes the header active. The drop position is computed from the pointer and `host.layout` (region offsets, `x` and `width`), never from rendered cells, and only among the columns of the dragged column's own region. The indicator and the ghost are role-less children of `host.overlay`. Near the edges of the unpinned region the viewport is scrolled once per frame. The click that follows a drag is swallowed in the capture phase.
+
+**Auto-size.** Measures the header text and `host.text()` of the rows in the last render window on a canvas with the cells' computed font, with a budget of 40,000 measurements, so it does not depend on which cells exist and causes no layout.
+
+Not done in this slice: column groups (`columnGroups`, multi-row headers).
 
 ## Testing
 
@@ -197,3 +226,5 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Non-data rows (the full-width cell and `RowPainter`) and `transformView` have no caller yet, so they are exercised by no test. The first slice that uses them should add one.
 - Pointer presses on a non-data row are not hit-tested by the grid; the layer that owns the kind handles them in `pointerdown` (its `hit` is null there).
 - Only Chromium is tested in this repository's grid suite.
+- Column menus: column groups are not implemented. Header dragging ignores touch input. Strings in menus, panels and announcements are English and not configurable. Set-filter counts are over all rows of the data, not over the rows that pass the other filters. On a browser without the Popover API a popup opened from a pinned header stacks inside that cell's stacking context.
+- Column menus: the first distinct-value request for a text column of a large row-object source extracts the column's strings on the main thread, like the first filter or sort on it.
