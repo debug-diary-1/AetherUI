@@ -970,6 +970,11 @@ export interface DistinctOptions {
   search?: string;
   /** Filter keys that are listed whatever their rank, when the column holds them. */
   keep?: Array<string | number>;
+  /**
+   * Quick slice: a condition on the column itself that narrows the list (the condition part of
+   * a panel that shows a condition and the values at once). Local data only.
+   */
+  own?: AeGridFilter;
 }
 
 /**

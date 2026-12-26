@@ -249,14 +249,23 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     current = filter ?? undefined;
     options.apply(filter);
     syncParts();
+    freshenValues();
   };
   // Quick slice: with "Condition and values" each part of the panel writes its own half of the
   // filter and keeps the other; with one of the two modes a part writes the whole filter.
   let syncParts = () => {};
   let both = () => false;
+  /** The value list beside a condition holds the values the condition keeps: load it again. */
+  let freshenValues = () => {};
   const applyCondition = (part: ConditionPart | null) => {
     apply(both() ? joinParts(part, filterParts(current).set) : part);
   };
+  /** The condition that narrows the value list: only while both parts are on display. */
+  const ownCondition = () => (both() ? (filterParts(current).condition ?? undefined) : undefined);
+  const ownKey = () =>
+    JSON.stringify(ownCondition() ?? null, (_key, value: unknown) =>
+      typeof value === 'bigint' ? `${value}n` : value,
+    );
   const applyValues = (part: AeGridSetFilter | null) => {
     apply(both() ? joinParts(filterParts(current).condition, part) : part);
   };
@@ -460,6 +469,8 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   let truncated = false;
   let loaded = false;
   let loading = false;
+  let loadSeq = 0;
+  let loadedOwn = 'null';
   /** What the note says about the list without a search. */
   let listNote = '';
   /** Searches over all values (a cut list only): the latest request, and its delay. */
@@ -553,7 +564,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const searchAll = (needle: string) => {
     const seq = ++searchSeq;
     values.setAttribute('aria-busy', 'true');
-    void options.distinct({ search: needle }).then((result) => {
+    void options.distinct({ search: needle, own: ownCondition() }).then((result) => {
       if (seq !== searchSeq) return;
       values.removeAttribute('aria-busy');
       if (!result) {
@@ -611,6 +622,8 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const load = () => {
     if (loaded || loading) return;
     loading = true;
+    const seq = ++loadSeq;
+    loadedOwn = ownKey();
     values.setAttribute('aria-busy', 'true');
     // The values of the column's filter are listed whatever their rank.
     const keep: Array<string | number> = [];
@@ -621,7 +634,9 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         if (key !== null) keep.push(key);
       }
     }
-    void options.distinct({ keep }).then((result) => {
+    void options.distinct({ keep, own: ownCondition() }).then((result) => {
+      // Quick slice: the condition changed meanwhile and another list is on its way.
+      if (seq !== loadSeq) return;
       loading = false;
       values.removeAttribute('aria-busy');
       if (!result) {
@@ -633,7 +648,11 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       extras = [];
       const items = itemsOf(result);
       // Server-side rows: a negative number of blanks is "some, how many is not known".
-      if (result.blanks !== 0) {
+      // Quick slice: beside a condition that leaves no blank row, a checked "(Blanks)" stays
+      // listed like every other checked value, so the next change of the list does not drop it.
+      const keptBlank =
+        result.blanks === 0 && !!listed && listed.values.includes(null) && !!ownCondition();
+      if (result.blanks !== 0 || keptBlank) {
         items.unshift({
           key: null,
           value: null,
@@ -661,6 +680,12 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       resetChecks();
       showVisible();
     });
+  };
+  freshenValues = () => {
+    if ((!loaded && !loading) || loadedOwn === ownKey()) return;
+    loaded = false;
+    loading = false;
+    load();
   };
   search.addEventListener('input', showVisible);
   selectAll.addEventListener('change', () => {
@@ -727,7 +752,10 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     condition.hidden = !kind || mode.value === 'values';
     values.hidden = !byValues;
     syncParts();
-    if (byValues) load();
+    if (byValues) {
+      freshenValues();
+      load();
+    }
     options.resized();
   };
   if (kind) {

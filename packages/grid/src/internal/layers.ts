@@ -101,6 +101,18 @@ import { touchLayer } from './touch.js';
  * 18. `busyLayer`: no keys, no presses, and it draws from nothing another layer makes (it watches
  *     `aria-busy`); its place does not matter, so it is last.
  *
+ * Quick slice, two layers that are in the array but not numbered above:
+ *
+ * - `rowTransferLayer`, right before `rowFeaturesLayer`: Alt+ArrowRight on a data row while
+ *   `rowDrag` is on (nothing else uses Alt with a horizontal arrow on a body cell, rule B). Its
+ *   `pointerdown` only starts watching a press on a drag handle and returns false, so row
+ *   features still owns the press and the move inside the grid; it has to see the press first,
+ *   which is why it is in front.
+ * - `paginationLayer`, right before `rangesLayer`: Alt+PageDown and Alt+PageUp on any cell, a
+ *   claim that is not tied to a kind of row, so by rule B it goes after the layers with narrower
+ *   claims and before ranges, which would read a page key as navigation. It transforms no view:
+ *   a page is a window over the view (`RowMetrics.page`), so rule A does not place it.
+ *
  * What the order decides, key by key:
  *
  * - **Enter**: a group row or tree cell (grouping), a failed row (remote), the detail cell

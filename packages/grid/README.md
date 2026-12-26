@@ -154,6 +154,7 @@ await grid.whenIdle();
 | `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
 | `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
 | `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
+| `rowDrop` | `row-drop` | `boolean` | `false` | Takes rows dragged from another grid, or dropped with rows as JSON; fires `ae-grid-row-drop`. See [Rows to another grid or element](#rows-to-another-grid-or-element). |
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
 | `treeIssues` (read-only) | – | `AeGridTreeIssues \| null` | `null` | Tree data: the parent links that were repaired (`{ missingParent, selfParent, cycle }`, each `{ count, rowIds }`), or `null`. See [Tree data](#tree-data). |
 | `emptyValues` | `empty-values` | `'blank' \| 'sql'` | `'blank'` | What counts as "no value" in aggregates, group keys and sorting. See [Empty values](#empty-values-blank-or-sql). Not part of `view`. |
@@ -162,11 +163,13 @@ await grid.whenIdle();
 | `notes` | – | `AeGridNote[]` | `[]` | Notes on cells: `[{ rowId, columnId, text, author?, time? }]`. See [Cell notes](#cell-notes). |
 | `editBatch` | `edit-batch` | `boolean` | `false` | Stages the user's edits until `commitEdits()` or `discardEdits()`. See [Batch editing](#batch-editing). |
 | `fillHandle` | `fill-handle` | `boolean` | `false` | Shows a fill handle at the end corner of the selected cells and enables Ctrl/⌘+D and Ctrl/⌘+R. See [Fill handle](#fill-handle). |
+| `fillDoubleClick` | `fill-double-click` | `boolean` | `true` | With `fillHandle`: a double click on the handle fills down to the end of the data beside the selection. In markup, `fill-double-click="false"` turns it off. |
 | `allowCustomCells` | – | `boolean` | `false` | Lets `cell: { kind: 'custom', name }` columns run renderers registered with `AeGrid.registerCellRenderer`. A property only. See [Cell renderers](#cell-renderers). |
 | `advancedFilter` | – | `AeGridAdvancedFilter \| null` | `null` | A filter expression over columns: nested AND / OR / NOT groups of conditions. See [Advanced filter](#advanced-filter). |
 | `advancedFilterBar` | `advanced-filter-bar` | `boolean` | `false` | Shows a bar above the header with the advanced filter in words, a field for typing it and an Edit button. |
 | `rowFilter` | – | `{ ids, mode? } \| null` | `null` | Keeps or leaves out rows by id. See [Row filter](#row-filter-rows-by-id). Not part of `view`. |
 | `sideBar` | `side-bar` (boolean) | `boolean \| { panels?, open?, position? }` | `false` | A collapsible side bar with the Columns and Filters tool panels. See [Side bar and tool panels](#side-bar-and-tool-panels). |
+| `pagination` | `pagination` (boolean) | `boolean \| { pageSize?, page?, pageSizes?, pager?, keepGroups? }` | `false` | Shows the rows one page at a time with a pager under them. See [Pagination](#pagination). |
 
 Read-only properties: `formulaIssues` (the calculated columns that cannot be computed, see [Calculated columns](#calculated-columns)), `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -235,6 +238,8 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `editNote(rowIndex, columnId)` | `boolean` | Opens the note editor on a data cell, as Shift+F2 does. `false` when the cell cannot have a note (a group or total row, a row number), or an open cell editor holds an invalid value. |
 | `closeNote()` | `void` | Closes the note popover, or the note editor without saving. |
 | `openAdvancedFilter()` / `closeAdvancedFilter()` | `void` | Opens the advanced filter builder; closes it without applying what it shows. See [Advanced filter](#advanced-filter). |
+| `getPage()` | `AeGridPageInfo \| null` | What is on display while [`pagination`](#pagination) is on: `{ page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow }`; `null` while it is off. |
+| `goToPage(page)` | `boolean` | Turns to a page: its number counted from 1 (clamped to the pages there are), or `'first'`, `'previous'`, `'next'`, `'last'`. Returns whether another page is on display now. |
 
 ## Columns
 
@@ -254,6 +259,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `align` | `'left' \| 'center' \| 'right' \| 'start' \| 'end'` | `'end'` for numbers, else `'start'` | Text alignment. |
 | `sortable` | `boolean` | `true` | `false`: the column is never sorted, by the user or by `sort`/`view`. |
 | `filterable` | `boolean` | `true` | `false`: column filters and the quick filter ignore the column. |
+| `filterMode` | `'condition' \| 'values' \| 'both'` | `'condition'` | How the [filter panel](#filter-panel) opens while the column has no filter: a condition, the value list, or both at once. Anything else is ignored with a warning. |
 | `resizable` | `boolean` | `true` | `false`: no resize handle and no keyboard resizing. |
 | `hidden` | `boolean` | `false` | |
 | `format` | object | – | See [Formats](#formats). |
@@ -422,10 +428,31 @@ grid.filters = {
 };
 ```
 
-- `conditions` holds text, number or date filters, both of the same `kind`; a set filter or another compound inside is not a valid filter. **At most two conditions** are used (more are dropped with a warning). A compound of one condition is that condition and is read back in the single shape. Anything else malformed (an unknown `join`, no conditions, mixed kinds, an invalid condition) is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot understand.
+- `conditions` holds text, number or date filters, both of the same `kind`; another compound inside is not a valid filter, and neither is a set filter under `or` (under `and` it is a [condition and a value list](#a-condition-and-a-value-list-on-one-column)). **At most two conditions** are used (more are dropped with a warning). A compound of one condition is that condition and is read back in the single shape. Anything else malformed (an unknown `join`, no conditions, mixed kinds, an invalid condition) is `{ kind: 'invalid' }` and matches no rows, like any filter the grid cannot understand.
 - It is evaluated where filters are (in the Worker from 50,000 rows), and exactly for integers beyond 2^53 in both conditions.
 - It is plain JSON in `grid.filters` and `grid.view`, and round-trips through both.
 - In the [filter panel](#filter-panel) it is the second condition row with its And / Or choice; the [filter row](#filter-row) shows it as a summary button ("> 50 and ≤ 200") that opens the panel and is named by the column and that text ("Filter Amount: > 50 and ≤ 200"); the header's description reads the same.
+
+#### A condition and a value list on one column
+
+A column can hold a condition and a value list at the same time; a row passes when it passes both:
+
+```js
+grid.filters = {
+  // contains "an" AND is one of the three checked names
+  customer: {
+    kind: 'combined',
+    condition: { kind: 'text', op: 'contains', value: 'an' },
+    set: { kind: 'set', values: ['Anna', 'Hanna', 'Dan'] },
+  },
+};
+```
+
+- `condition` is a text, number or date filter (`top` and `bottom` included: the N largest among the rows the list keeps) or a compound of two; `set` is a set filter. The rows kept are those SQL keeps for `WHERE <condition> AND col IN (...)` (with `null` in the list for empty cells).
+- **One part is that part.** `{ kind: 'combined', condition }` is read back as the condition and `{ kind: 'combined', set }` as the set filter, so removing one part keeps the other in the plain shape, in `grid.filters`, in `grid.view`, in `ae-grid-filter` and in a [server request](#server-side-rows), where a combined filter arrives as it is.
+- A compound whose `join` is `'and'` and whose conditions include one set filter is read as this filter: `{ kind: 'compound', join: 'and', conditions: [c1, { kind: 'set', … }] }` becomes `{ kind: 'combined', condition: c1, set }`.
+- Anything malformed (a part that is not a filter, a set filter or a combined filter as `condition`) is `{ kind: 'invalid' }` and matches no rows. The value list keeps at most 10,000 values like any set filter.
+- The [filter panel](#filter-panel) edits it under "Condition and values"; the [filter row](#filter-row) shows it in words (`contains "an" and 3 values selected`). It is not a condition of the [advanced filter](#advanced-filter) or of conditional formatting: write the two parts as two conditions there.
 
 **Integers beyond 2^53.** A number filter compares exactly, as integers and not as rounded doubles, whenever the column (of `type: 'number'`) holds `BigInt` values, a `BigInt64Array`/`BigUint64Array`, or decimal strings of 16 or more digits, or when the operand itself is such an integer. This holds for `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte` and `between`:
 
@@ -555,10 +582,12 @@ Sort items are missing for columns with `sortable: false`, filter items for `fil
 
 ### Filter panel
 
-"Filter…" in the menu, a click on the filter mark, F2 on a header cell (without the filter row), or `grid.openColumnFilter(columnId)`. The panel edits exactly the [filter JSON](#filtering) of that column, in one of two ways:
+"Filter…" in the menu, a click on the filter mark, F2 on a header cell (without the filter row), or `grid.openColumnFilter(columnId)`. The panel edits exactly the [filter JSON](#filtering) of that column, in one of three ways:
 
 - **Condition**, by column type: a text condition (contains, does not contain, equals, does not equal, starts with, ends with, is blank, is not blank, and "Match case"), a number condition (equals, does not equal, less/greater than, …or equal, between, blank), or a date condition (on, not on, before, after, between, blank). A `between` filter is applied once both bounds are filled in. Below it, "Second condition" adds a second condition of the same kind; once one is chosen, And / Or radios between the two say how they combine, and the filter becomes `{ kind: 'compound', join, conditions }`. Choosing "No second condition" returns to the single shape. A second condition that is still incomplete changes nothing.
 - **Values**: a searchable list of the column's distinct values with their row counts, producing `{ kind: 'set', values }`. Values and counts are those of the rows that pass the other columns' filters and the quick filter, as in a spreadsheet; the column's own filter does not narrow its own list. Boolean columns only have this mode.
+
+- **Condition and values**: both at once. The panel shows the condition part and the value list, each under a heading with its own Clear button (`part="filter-part-head"`); a row has to pass both, and the filter is `{ kind: 'combined', condition, set }` (see [Filtering](#filtering)). Changing or clearing one part keeps the other; with one part left the filter is that part alone. The value list beside a condition offers the values the condition keeps (and the checked ones, whatever it says), and follows the condition as it changes; with local data only, a server is asked for its values as before. Choosing "Condition" or "Values" again keeps the part that stays on display. A column opens in this mode when its filter has both parts, or when it has no filter and `filterMode: 'both'` (a column key: `'condition'` (default), `'values'` or `'both'`).
 
 Changes apply as you make them (text fields after a 250 ms pause, or at once on Enter). "Clear" removes the filter.
 
@@ -618,6 +647,7 @@ Reading `grid.sideBar` gives `false` or the settings with the panel that is open
 
 ### Columns panel
 
+- A **top area** (`part="side-tools"`) above the search, with three controls. The **pivot mode switch** (`role="switch"`, `part="side-switch"`) turns pivot mode on with what the rows are grouped and aggregated by (`pivot = { rows: <the group levels>, columns: [], values: <the columns with an aggregate> }`) and off again (`pivot = null`); pivot mode that the switch turned on stays when its last pivot column is removed, until the switch ends it. It follows `grid.pivot` whoever sets it, and is disabled with [server-side rows](#server-side-rows). The **Show all columns** check box shows every column or hides all but one (the grid keeps its first visible column); it is mixed while only some are shown, and while the search field holds text it works on the columns the search found. The **Expand all groups / Collapse all groups** button opens or closes every [column group](#column-groups) of the tree at once; it is there only when the columns have groups.
 - A **tree of all columns** in display order, with [column groups](#column-groups) as branches. It is windowed, so 500 columns cost a few dozen elements. The search field narrows it by header.
 - The tree is one tab stop. ArrowUp / ArrowDown, Home, End, PageUp and PageDown move; ArrowRight and ArrowLeft open and close a branch or move to the first child and the parent (mirrored right to left); **Space or Enter** shows or hides the column (on a branch: all its columns; the last visible column stays); **Alt+ArrowUp / Alt+ArrowDown** moves the column one place earlier or later. With a pointer: click a row to toggle it, drag its grip to move it.
 - **Row groups** lists the levels of [`group`](#grouping-and-aggregation) with buttons to move a level up or down and to remove it, and a select that adds a column as the innermost level. Dropping a dragged column on the zone does the same. With [tree data](#tree-data) the zone only says that such rows cannot be grouped.
@@ -700,6 +730,36 @@ grid.addEventListener('ae-grid-row-move', (event) => {
 ```
 
 A row has a position of its own only in the order of `data`. While the grid is sorted, filtered (column filters, the quick filter, `advancedFilter` or `rowFilter`), grouped or showing a tree, rows cannot be moved: the handles are `aria-disabled`, and a drag or Alt+Arrow announces "Rows cannot be moved while the grid is sorted, filtered or grouped". The rows of a pivot and [server-side rows](#server-side-rows) have no position of their own either; there the grid says "The rows of a pivot cannot be moved" or "Rows cannot be moved while the server decides their order". Without `rowId`, a row's id is its index in `data`, so the ids in the event are the positions before the move.
+
+### Rows to another grid or element
+
+A drag of a row drag handle can leave the grid. Set `rowDrag` on the grid the rows come from and `rowDrop` on a grid that takes them:
+
+```html
+<ae-grid id="stock" aria-label="Stock" row-drag row-id="sku" edit-mode="apply"></ae-grid>
+<ae-grid id="order" aria-label="Order" row-drop row-id="sku" edit-mode="apply"></ae-grid>
+<div id="basket" data-ae-grid-drop="Basket">Drop rows here</div>
+```
+
+- **Which rows.** The pressed row; or **all selected rows** when the pressed row is one of several selected, in the order the grid shows them. At most 5,000 rows travel (`truncated` in the event says that more were selected). Sorted, filtered and grouped rows can leave their grid too, although they cannot be moved inside it.
+- **Over another grid with `rowDrop`** a line shows where the rows will go and the grid is outlined; a label with the number of rows follows the pointer (`part="row-drag-ghost"`). Releasing drops them. Holding Ctrl/⌘ copies instead of moving.
+- **Over any other element** the grid sends the HTML drag events, so a drop zone written for native drag and drop works without knowing the grid: `dragenter` and `dragover` (cancel `dragover` to take the drop, as always), `dragleave`, `drop`; `dragstart` and `dragend` are sent on the grid. `event.dataTransfer` holds the rows three times: `application/json` and `application/x-ae-grid-rows+json` with `{ type: 'ae-grid-rows', columns, rowIds, rows }` (the rows' data objects), and `text/plain` with one line per row and a tab between the visible columns, formatted as shown; a text that a spreadsheet would run as a formula is prefixed with `'`. The events are sent for mouse, pen and touch alike. An element has a copy of the rows unless it says that it moved them with `data-ae-grid-drop-effect="move"` (on itself or an ancestor).
+- **Keyboard:** Alt+ArrowRight on a row of a grid with `rowDrag` opens a menu, "Send rows to", that lists the other grids with `rowDrop` (by their `aria-label`) and every element marked `data-ae-grid-drop="Name"`. Choosing one sends the row, or the selected rows, there: to the end of the other grid, or as the same drag events to the element.
+- **Touch:** drag the handle as with a mouse.
+
+Three events, all cancelable:
+
+| Event | On | Detail | Canceling |
+| --- | --- | --- | --- |
+| `ae-grid-row-drag-start` | the grid the rows leave | `{ rowIds, rows, rowCount, truncated, source }` | The rows cannot leave the grid (they can still be moved inside it). |
+| `ae-grid-row-drop` | the grid that takes them | `{ rows, rowIds, rowCount, index, beforeRowId, effect, from, source }`: `index` is the view index they are dropped in front of (the row count for the end), `effect` is `'move'` or `'copy'`, `from` the grid they come from or `null` | The grid takes nothing, and the other grid keeps its rows. |
+| `ae-grid-row-drag-end` | the grid the rows left | `{ rowIds, rowCount, dropped, effect, target, source }`: `effect` is `'move'`, `'copy'` or `'none'`, `target` is `'grid'`, `'element'` or `null` | In apply mode the grid keeps the rows it would have taken out. |
+
+Who writes the data follows `editMode`, as for a move inside the grid. With **`editMode="request"`** (default) the grids change nothing: add the rows in `ae-grid-row-drop` and remove them in `ae-grid-row-drag-end`. With **`editMode="apply"`** and `data` as an array of row objects, the grid that takes the rows puts shallow copies of them into `data` at the drop position (at the end while it is sorted, filtered or grouped, where a row has no position of its own), and after a drop with `effect: 'move'` the grid they came from takes them out of `data`. Both assign a new array to `data`, which empties the undo history like any new data. The grid does not check ids: with `rowId`, cancel `ae-grid-row-drop` for rows it already has.
+
+A grid with `rowDrop` also takes a **drop that did not start in a grid of the page** (a script, another window): it reads `application/x-ae-grid-rows+json` or `application/json` from the `DataTransfer` as hostile text: at most 8,000,000 characters, an array of rows or `{ rows: [...] }`, plain objects only (other entries are skipped), at most 5,000 rows, copied with their own properties only. Anything else is refused and announced ("What was dropped holds no rows"). `from` is `null` for such a drop.
+
+Limits: the drag is driven by pointer events, not by the operating system's drag and drop, so rows cannot be dragged to another window or application; group rows and the rows of a pivot do not travel; with [server-side rows](#server-side-rows) only loaded rows do.
 
 ## Conditional formatting
 
@@ -875,8 +935,34 @@ grid.group = [{ column: 'city', orderBy: 'aggregate', orderColumn: 'total', dire
 | `orderBy` | `'key' \| 'count' \| 'aggregate'` | `'key'` | Order groups by their key (the column's sort order and `collation`), by their number of rows, or by an aggregate. |
 | `orderColumn` | `string` | – | With `orderBy: 'aggregate'`: id of a column that has `aggregate`. Its value per group orders the groups. |
 | `direction` | `'asc' \| 'desc'` | from `sort`, else `'asc'` | When left out and the grouped column is in `grid.sort`, that entry's direction (and `nulls`) is used, so sorting a grouped column from its header orders the groups. |
+| `limit` | whole number, 1 to 1,000,000 | – | Keep only the first `limit` groups of the level, in the order `orderBy` and `direction` give. |
+| `limitScope` | `'parent' \| 'level'` | `'parent'` | What `limit` counts: the groups under each parent group, or all groups of the level in one ranking. |
 
 Ties in count or aggregate keep key order. Groups whose aggregate has no value go last in both directions. Sorting an aggregated column with `grid.sort` orders rows inside groups, not the groups; use `orderBy: 'aggregate'` for that.
+
+#### Top N and bottom N groups
+
+`limit` keeps the first N groups of a level in the level's order, so "the ten largest" and "the ten smallest" are the same key with a direction:
+
+```js
+// The 10 (country, product) pairs with the largest revenue, whatever their country:
+grid.group = [
+  { column: 'country' },
+  { column: 'product', orderBy: 'aggregate', orderColumn: 'revenue', direction: 'desc', limit: 10, limitScope: 'level' },
+];
+// The 3 best products of every country (limitScope 'parent' is the default):
+grid.group = [
+  { column: 'country' },
+  { column: 'product', orderBy: 'aggregate', orderColumn: 'revenue', direction: 'desc', limit: 3 },
+];
+// The 5 smallest: direction 'asc'. By number of rows: orderBy 'count'. The first 5 keys: orderBy 'key'.
+```
+
+- With `limitScope: 'level'` there is **one ranking over all groups of the level**, as `SELECT country, product, SUM(revenue) … GROUP BY country, product ORDER BY 3 DESC LIMIT 10` gives; the pairs that stay are shown under their countries, and a country without one is not shown.
+- The rows of the groups that go leave the view **like filtered rows**: group counts, the aggregates of outer groups, the total row, `filteredRowCount`, selection, copies and exports describe the rows that stay. Column filters apply first; the ranking is over the rows that pass them.
+- Groups with equal values are taken in key order (outer level first, as the groups are laid out by key); groups whose aggregate has no value come last in both directions. (`sum` of no numbers is 0 and is a value; `avg`, `min` and `max` of none are not.)
+- With limits on several levels the outer level is limited first, and the inner level ranks what is left.
+- `limit` and `limitScope` are part of `grid.group` and of `view.group`. A limit that is not a whole number of 1 or more is ignored with a warning; one above 1,000,000 is 1,000,000. Not applied to a [pivot](#pivot), tree data or [server-side rows](#server-side-rows).
 
 ### Aggregates
 
@@ -1170,6 +1256,47 @@ The toggle is a button (`role="button"`, `aria-expanded`, `aria-controls`) in th
 - **A nested grid is a whole grid.** Its `columns` take [renderers](#cell-renderers), [richer editors](#richer-editors) and [formulas](#calculated-columns), and it has its own cell context menu, find, notes, fill handle and batch (set them on `getDetailElement(rowId)`). From the outer grid it takes `locale`, `messages`, `clipboardOptions` (so the formula guard holds in its copies), `emptyValues`, `editMode` and `allowCustomCells`. The outer grid's find, notes, ranges, copies and exports do not reach into details.
 - Group rows, the grand-total row and rows that are not loaded have no toggle. Set `rowId` so that open rows are remembered by id rather than by index.
 
+## Pagination
+
+```js
+grid.pagination = true;                                  // 100 rows a page, with a pager under the rows
+grid.pagination = { pageSize: 50, page: 3 };             // page 3 of pages of 50
+grid.pagination = { pageSize: 'auto' };                  // as many rows as fit the grid's height
+grid.pagination = { pageSize: 25, pageSizes: [25, 100], pager: true, keepGroups: true };
+grid.pagination = false;                                 // all rows (default)
+```
+
+Pagination is client-side: sorting, filtering and grouping work on all rows, and a page is a part of their result. Rows on other pages are still rows of the view: `rowCount`, `aria-rowcount` and every `aria-rowindex` are those of all rows, and a view index means the same row with and without pages.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `pageSize` | whole number 1 to 1,000,000, or `'auto'` | `100` | Rows of a page. `'auto'`: as many as fit the height of the grid, so a page never scrolls; it follows the grid's size. A larger page scrolls like any rows. |
+| `page` | whole number from 1 | `1` | The page to show. A page past the last one shows the last one; a page asked for before the rows are there is kept for when they are. |
+| `pageSizes` | `number[] \| false` | `[25, 50, 100, 250]` | The sizes offered in the pager (at most 20); `false` for no size list. The size in effect is always listed; with `pageSize: 'auto'` the list also offers "Fit". |
+| `pager` | `boolean` | `true` | Show the pager. With `false`, turn the pages from code. |
+| `keepGroups` | `boolean` | `true` | While rows are [grouped](#grouping-and-aggregation) or a [tree](#tree-data): `true` counts top-level rows, so a page holds `pageSize` groups together with every row open under them and a group is never cut by a page (the page grows when a group is opened). `false` counts every displayed row; an open group may go on to the next page. |
+
+Reading `grid.pagination` gives `false` or these settings with the page on display. Anything that is not `false`, `true` or an object turns pagination off with a warning; a key that is not understood is ignored with a warning.
+
+**The pager** (`part="pager"`, a labelled group under the rows, beside the side bar) holds, in this order: the page-size list (`part="pager-size"`, "Rows per page"), the text "101–150 of 600" (`part="pager-status"`), and First, Previous, the page number field (`part="pager-page"`, "Page … of 12"), Next and Last (`part="pager-button"`). The numbers are formatted for `locale` and every word comes from the [message table](#localisation). All controls are native and reached with Tab; Enter in the page field goes to that page (clamped to the pages there are). A button that cannot be used is `aria-disabled` and keeps the focus, so focus is never lost at the last page. In a narrow grid the words go and the buttons stay. With `keepGroups` the numbers count top-level rows.
+
+**Keyboard in the rows.** The navigation keys stay on the page: ArrowDown on the last row of the page stays there (or goes to the total row, which is under every page), ArrowUp on the first row goes to the header, Ctrl+Home and Ctrl+End go to the first and last row of the page (Ctrl+End to the total row when there is one). **Alt+PageDown** and **Alt+PageUp** turn to the next and previous page from any cell; the active cell moves to the first row of the new page in the same column, and a page turned by the user is announced ("Page 2 of 12, rows 51 to 100 of 600").
+
+**From code.** `grid.goToPage(3)`, `goToPage('next' | 'previous' | 'first' | 'last')`, and `grid.getPage()` → `{ page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow }` (`from`/`to` count the paged rows from 1; `firstRow`/`lastRow` are view indices, -1 on an empty page). `ae-grid-page-change` fires with the same object plus `source` whenever any of it changes: a page turn (`source: 'user'` from the pager or the keys, `'api'` otherwise), another page size, or fewer or more rows after a filter. `focusCell()` and `scrollToRow()` with a row on another page turn to that page: the active cell is always on the page shown. A focused cell that a sort or filter moves takes its page with it; without focus in the rows the page stays and the active cell comes to it.
+
+With the rest of the grid:
+
+- **Sort, filter, grouping**: the pages are pages of the result. When fewer rows are left than the page needs, the last page is shown.
+- **Selection** is by row and spans pages; the header check box and Ctrl/⌘+A select all rows, not the page.
+- **Cell ranges** are ranges of view rows and may reach over a page boundary (from code; Shift+Arrow turns the page with the active cell). Copy and `exportCsv`/`exportXlsx` with `scope: 'range'` write all their rows.
+- **Export**: `scope: 'page'` writes the data rows of the page on display; `scope: 'view'` (default) writes all rows.
+- **The total row** and [pinned rows](#pinned-rows) are in their bands under and above every page.
+- **View state**: `view.pagination = { page, pageSize }` holds the page when it is not the first and a size chosen in the pager when it differs from `pagination.pageSize`; a view without the key is the first page at the configured size. `ae-grid-view-change` fires with reason `'pagination'`.
+- **[Server-side rows](#server-side-rows)**: pages are windows over the remote rows, so the grid asks only for the blocks of the page on display.
+- **[Master/detail](#masterdetail)**: an open detail makes its page taller; it does not move rows to another page.
+
+Not done: a check box that selects only the rows of the page, and a pager above the rows.
+
 ## Pinned rows
 
 ```js
@@ -1217,6 +1344,7 @@ The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row
   // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
   // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
   // sideBar: { open: 'columns' }                               only while the side bar shows another panel than `grid.sideBar` says
+  // pagination: { page: 3, pageSize: 25 }                      only while `pagination` is on: the page when it is not the first, a size chosen in the pager
 }
 ```
 
@@ -1395,9 +1523,9 @@ Options common to both (plain data except `signal`):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other, each cell once as in a [copy](#copy) (the active cell when there is none); the header row comes from the first range. |
+| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other, each cell once as in a [copy](#copy) (the active cell when there is none); the header row comes from the first range. `'page'`: the data rows of the page on display, with [`pagination`](#pagination) on (all rows without it). |
 | `groupRows` | `false` | Also write the group rows and the total row; the file then holds the rows as displayed (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
-| `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` only). Hidden and unknown ids are ignored. |
+| `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` and `'page'`). Hidden and unknown ids are ignored. |
 | `headers` | `true` | Write the header row. |
 | `values` | `'raw'` | `'raw'`: values (typed cells in XLSX). `'formatted'`: the text the grid shows. |
 | `downloadFileName` | – | Also save the file through the browser under this name. Unsafe characters are removed and the extension is added if missing. |
@@ -1869,14 +1997,16 @@ Touch: the handle is a 44 px target below the middle of the selection, clear of 
 Every filled cell is a user edit, held to the same rules as a paste:
 
 - Cells the user may not edit ([read-only cells](#read-only-cells), columns without `editable`) and values the cell's editor refuses (not one of a `select`'s choices, outside `min`/`max`, off the `step`, text in a number column) are skipped and reported.
-- One **cancelable** `ae-grid-fill` event carries the whole fill: `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }`. `source` and `target` are ranges (`{ startRow, endRow, startColumn, endColumn }`), `direction` is `'down' | 'up' | 'right' | 'left'` in column order (`right` is towards the last column, also in a right-to-left grid), `mode` is `'copy' | 'series' | 'pattern' | 'mixed'`, `trigger` is `'drag' | 'keyboard'`. `changes` lists every cell to change as `{ rowId, rowIndex, columnId, value }` with the value validated and in the form it is stored; `skipped` lists the first 1,000 skipped cells as `{ rowId, rowIndex, columnId, reason: 'read-only' | 'invalid' }`, `skippedCount` counts all of them.
+- One **cancelable** `ae-grid-fill` event carries the whole fill: `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }`. `source` and `target` are ranges (`{ startRow, endRow, startColumn, endColumn }`), `direction` is `'down' | 'up' | 'right' | 'left'` in column order (`right` is towards the last column, also in a right-to-left grid), `mode` is `'copy' | 'series' | 'pattern' | 'mixed'`, `trigger` is `'drag' | 'keyboard' | 'double-click'`. `changes` lists every cell to change as `{ rowId, rowIndex, columnId, value }` with the value validated and in the form it is stored; `skipped` lists the first 1,000 skipped cells as `{ rowId, rowIndex, columnId, reason: 'read-only' | 'invalid' }`, `skippedCount` counts all of them.
 - Listeners may edit `detail.changes`. Unless the event is canceled, `editMode="apply"` writes the changes as **one undo step** and sets `detail.applied`; with [batch editing](#batch-editing) they are staged as one step; with `editMode="request"` alone the grid writes nothing and you apply `detail.changes`.
 - A fill changes at most 100,000 cells. A larger target is cut to whole rows (or columns), `truncated` is `true`, and that is announced. Up to 5,000 cells are filled before the release (or key) returns; larger fills are computed and written in slices so the page stays responsive, and `detail.applied` is set when the last slice is written. A fill that is under way is abandoned when `data` is replaced.
 - After a drag, the selected range is the source and the filled cells together.
 
 The result is announced ("Filled 12 cells", "Filled 10 cells; 2 skipped because they are read-only or the value is not allowed").
 
-Not done: series in text ("Item 1, Item 2"), a custom list series (weekdays), a `fill()` method, and fill by double-clicking the handle.
+**Double click** on the handle fills down to the end of the adjacent data, as in a spreadsheet: the selection is continued downwards for as long as the cell beside it has a value. "Beside" is the column in front of the selection, or the column after it when the selection starts at the first column; with a single data column the run goes to the last row. The run ends at the first row whose neighbouring cell is empty, at a group row, at a row that is not loaded, at the last row, or at the 100,000-cell limit. It is an ordinary fill: series and patterns as above, read-only cells skipped, one cancelable `ae-grid-fill` (with `trigger: 'double-click'` and `direction: 'down'`), one undo step, and the source and the filled cells selected afterwards. When the row under the selection has nothing beside it, nothing is filled and that is announced. A press that does not move is not a drag and fills nothing, so the two clicks of a double click never fill on their own. `grid.fillDoubleClick = false` (or `fill-double-click="false"`) turns the double click off.
+
+Not done: series in text ("Item 1, Item 2"), a custom list series (weekdays), and a `fill()` method.
 
 ## Cell renderers
 
@@ -2174,6 +2304,9 @@ grid.messages = {
 | `filterAnd` | `And` |
 | `filterOr` | `Or` |
 | `filterJoinAnd` | ` and ` |
+| `filterModeBoth` | `Condition and values` |
+| `filterClearCondition` | `Clear the condition` |
+| `filterClearValues` | `Clear the values` |
 | `filterJoinOr` | ` or ` |
 | `filterSearchAll` | `Search all values` |
 | `filterSearchMore` | `{listed} of {distinct} matching values are listed; {more} more match. Type more to narrow the search.` |
@@ -2308,6 +2441,7 @@ grid.messages = {
 | `fillSkipped` | `{count} cells cannot be filled` |
 | `fillSkipped#one` | `{count} cell cannot be filled` |
 | `fillLimited` | `Only the first {count} cells were filled` |
+| `fillNothingBelow` | `Nothing to fill: the next row has no value beside the selection` |
 | **Batch editing** | |
 | `pendingCell` | `Pending change` |
 | `batchFull` | `No more than {max} cells can be pending; commit or discard the pending changes first` |
@@ -2385,6 +2519,13 @@ grid.messages = {
 | `sideAddRowGroup` | `Group rows by…` |
 | `sideNoGroupsInTree` | `Rows of tree data cannot be grouped` |
 | `sideNoPivotRemote` | `Rows from a server cannot be pivoted` |
+| `sideColumnTools` | `Column tools` |
+| `sideAllColumns` | `Show all columns` |
+| `sideExpandAll` | `Expand all groups` |
+| `sideCollapseAll` | `Collapse all groups` |
+| `sideGroupsExpanded` | `All column groups expanded` |
+| `sideGroupsCollapsed` | `All column groups collapsed` |
+| `sidePivotMode` | `Pivot mode` |
 | `sideGroupMoved` | `Moved the group level {column}` |
 | `sideValues` | `Values` |
 | `sideAddValue` | `Aggregate a column…` |
@@ -2402,6 +2543,31 @@ grid.messages = {
 | `sideFilterCount#one` | `{count} column filtered` |
 | `sideFilterActive` | `{column}, filtered: {filter}` |
 | `sideFiltersCleared` | `All column filters cleared` |
+| **Rows to another grid** | |
+| `rowsDragged` | `{count} rows` |
+| `rowsDragged#one` | `{count} row` |
+| `rowsDropped` | `{count} rows dropped at position {position}` |
+| `rowsDropped#one` | `One row dropped at position {position}` |
+| `rowsDropRequested` | `Drop of {count} rows requested` |
+| `rowsDropRequested#one` | `Drop of one row requested` |
+| `rowsDropRefused` | `What was dropped holds no rows` |
+| `rowSendLabel` | `Send rows to` |
+| `rowSendNoTargets` | `There is no place to send rows to` |
+| `rowSendRefused` | `The rows were not taken` |
+| `rowSendUnnamed` | `Place {number}` |
+| **Pagination** | |
+| `pagerLabel` | `Pagination` |
+| `pagerPageSize` | `Rows per page` |
+| `pagerAuto` | `Fit` |
+| `pagerRows` | `{first}–{last} of {total}` |
+| `pagerNoRows` | `No rows to page` |
+| `pagerPage` | `Page` |
+| `pagerOf` | `of {pages}` |
+| `pagerFirst` | `First page` |
+| `pagerPrevious` | `Previous page` |
+| `pagerNext` | `Next page` |
+| `pagerLast` | `Last page` |
+| `pagerAnnounce` | `Page {page} of {pages}, rows {first} to {last} of {total}` |
 | **Calculated columns** | |
 | `formulaSyntax` | `The formula cannot be read` |
 | `formulaUnknownColumn` | `The formula refers to the unknown column "{name}"` |
@@ -2459,6 +2625,8 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Alt+ArrowRight / Alt+ArrowLeft on a header | Resize the column by 16 px |
 | Alt+ArrowDown, Shift+F10 or ContextMenu on a header | Open the [column menu](#column-menu) |
 | Alt+ArrowUp / Alt+ArrowDown on a data row (`rowDrag`) | Move the row up or down by one, see [Moving rows](#moving-rows) |
+| Alt+ArrowRight on a data row (`rowDrag`) | Open "Send rows to": the other grids and elements that take rows, see [Rows to another grid or element](#rows-to-another-grid-or-element) |
+| Alt+PageDown / Alt+PageUp ([`pagination`](#pagination)) | Next / previous page; the active cell goes to the first row of the page |
 | F2 on a header | Move into the column's filter: the filter row control, or the filter panel |
 | Ctrl/⌘+Shift+ArrowLeft / ArrowRight on a header | Move the column one place within its pinned region |
 | Escape in a menu, panel or filter control | Close it and return to the header cell |
@@ -2554,6 +2722,10 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-formula-issues` | `{ issues }` | The list of calculated columns that cannot be computed changed (also when it became empty). See [Limits and issues](#limits-and-issues). |
 | `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter or Space on its cell (also in an editable column, and where rows can be selected). |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
+| `ae-grid-row-drag-start` | `{ rowIds, rows, rowCount, truncated, source }` | Rows are about to leave the grid: a handle drag left it, or a place was chosen in "Send rows to". **Cancelable.** `rows` are the data objects, at most 5,000. See [Rows to another grid or element](#rows-to-another-grid-or-element). |
+| `ae-grid-row-drop` | `{ rows, rowIds, rowCount, index, beforeRowId, effect, from, source }` | Rows are dropped on this grid (`rowDrop`). **Cancelable.** `index` is the view index they land in front of, `effect` `'move'` or `'copy'`, `from` the grid they come from or `null`. With `editMode="apply"` the grid then inserts copies into `data`. |
+| `ae-grid-row-drag-end` | `{ rowIds, rowCount, dropped, effect, target, source }` | The rows that left were taken or not (`dropped`); `effect` is `'move'`, `'copy'` or `'none'`, `target` is `'grid'`, `'element'` or `null`. **Cancelable**: with `editMode="apply"` the grid then removes moved rows from `data`. |
+| `ae-grid-page-change` | `{ page, pageCount, pageSize, rowCount, from, to, firstRow, lastRow, source }` | The page on display, the page size or the number of pages changed. See [Pagination](#pagination). |
 | `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |
 | `ae-grid-context-menu-action` | `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }` | An item of the cell context menu was chosen. **Cancelable** (for a built-in item, the grid then does nothing). |
 | `ae-grid-find` | `{ query, matchCount, capped, searching, current, partial? }` | The find changed: a new query, a finished or restarted count, another current match. `current` is `{ rowIndex, columnId }` or `null`; `partial: true` with server-side rows (the count is that of the loaded rows). See [Find in grid](#find-in-grid). |
@@ -2639,6 +2811,8 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
+Pagination: `pager`, `pager-size`, `pager-status`, `pager-button` (each has `data-go="first | previous | next | last"`), `pager-page`. Rows to another grid: `row-drag-ghost`, `row-send-menu` (in addition to `popup menu`).
+
 Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a staged cell, next to `cell`).
 
 Cell renderers: `cell-link`, `cell-badge`, `cell-progress` (with `cell-progress-track` and `cell-progress-bar`), `cell-rating`, `cell-boolean`, `cell-image`, `cell-sparkline`, `cell-button`, `cell-custom`.
@@ -2646,9 +2820,9 @@ Cell renderers: `cell-link`, `cell-badge`, `cell-progress` (with `cell-progress-
 Richer editors: `editor-popup` (with `editor-listbox-popup` or `editor-calendar`), `editor-listbox`, `editor-option`, `editor-option-group`, `editor-list-status`, `editor-chips`, `editor-chip`, `editor-spin`, `editor-spin-button`, `editor-calendar-button`, `calendar-title`, `calendar-nav`, `calendar-day`.
 Advanced filter: `chrome` (the row that holds the bar and the side bar), `advanced-filter-bar`, `advanced-filter-input`, `advanced-filter-summary`, `advanced-filter-popup` (the builder dialog, also `popup`), `advanced-filter-builder`.
 
-Side bar: `side-bar`, `side-tabs`, `side-tab`, `side-panel`, `side-panel-content`, `side-tree`, `side-zone`, `side-chip`, `side-sections`, `side-section`, `side-section-head`. The filter panel inside a section has its usual parts.
+Side bar: `side-tools`, `side-switch`, `side-bar`, `side-tabs`, `side-tab`, `side-panel`, `side-panel-content`, `side-tree`, `side-zone`, `side-chip`, `side-sections`, `side-section`, `side-section-head`. The filter panel inside a section has its usual parts.
 
-Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
+Column menu and filter UI: `filter-part-head`, `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
 Server-side rows: `row-error`, `retry-button`. Master/detail: `detail-toggle`, `detail`, `detail-grid`, `detail-fields`, `detail-label`, `detail-value`. Pinned rows: `pinned-top`, `pinned-bottom` (the bands), `pinned-row`, `pinned-cell`.
 
@@ -2716,6 +2890,9 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-chrome-bg`, `--ae-grid-chrome-fg` | Advanced filter bar and side bar (default: the header colors) |
 | `--ae-grid-expression-font-family` | Typed expression in the advanced filter bar (default: `ui-monospace, monospace`) |
 | `--ae-grid-side-bar-width` | Width of the side bar while a tool panel is open (default `19rem`; never more than 80% of the grid) |
+| `--ae-grid-switch-thumb-color` | Thumb of the pivot mode switch in the Columns panel (default: the grid background) |
+| `--ae-grid-pager-height` | Height of the pager (default `2.5rem`) |
+| `--ae-grid-pager-fg`, `--ae-grid-pager-bg` | Text and background of the pager (default: the header's) |
 | `--ae-grid-formula-error-color` | Text of a calculated cell that shows an error marker (default: the danger color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.

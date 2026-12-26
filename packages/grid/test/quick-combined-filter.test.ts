@@ -435,26 +435,31 @@ describe('ae-grid combined column filter: a condition and a value list at once',
       expect(clearCondition(grid).disabled).to.equal(true);
       expect(clearValues(grid).disabled).to.equal(true);
 
-      // The condition first, then the list.
+      // The condition first, then the list: beside a condition the list holds what it keeps.
+      const labels = () => options(grid).map((el) => el.children[1].textContent);
+      expect(labels()).to.include.members(['Ada', 'zoe', 'Linus', '(Blanks)']);
       await enter(grid, conditionInput(grid), 'a');
       expect(grid.filters.name).to.deep.equal({ kind: 'text', op: 'contains', value: 'a' });
+      const withA = [...new Set(data.map((row) => row.name))].filter(
+        (name): name is string => name !== null && name.toLowerCase().includes('a'),
+      );
+      await until(() => labels().length === withA.length);
+      expect(labels()).to.have.members(withA);
+      expect(options(grid).every((el) => el.getAttribute('aria-selected') === 'true')).to.equal(
+        true,
+      );
       option(grid, 'Ada').click();
-      option(grid, 'zoe').click();
-      option(grid, 'Linus').click();
       await grid.whenIdle();
-      const listed = [null, 'ada', 'Bob', 'bob', 'Émile', 'grace', 'item 2', 'item 10'];
+      const listed = withA.filter((name) => name !== 'Ada');
       const first = grid.filters.name as Extract<AeGridFilter, { kind: 'combined' }>;
       expect(first.kind).to.equal('combined');
       expect(first.condition).to.deep.equal({ kind: 'text', op: 'contains', value: 'a' });
       expect(first.set.kind).to.equal('set');
       expect(first.set.values).to.have.members(listed);
       expect(first.set.values.length).to.equal(listed.length);
-      expect(shown(grid)).to.deep.equal(
-        ids(
-          data,
-          (row) => listed.includes(row.name) && (row.name ?? '').toLowerCase().includes('a'),
-        ),
-      );
+      expect(shown(grid)).to.deep.equal(ids(data, (row) => listed.includes(row.name as string)));
+      // A check in the list does not load the list again.
+      expect(labels()).to.have.members(withA);
       expect(clearCondition(grid).disabled).to.equal(false);
       expect(clearValues(grid).disabled).to.equal(false);
       // Changing the condition keeps the list.
@@ -466,6 +471,10 @@ describe('ae-grid combined column filter: a condition and a value list at once',
         set: first.set,
       });
       expect(shown(grid)).to.deep.equal(ids(data, (row) => row.name === 'grace'));
+      // The list follows the condition; the checked values stay listed although no row has them.
+      await until(() => labels().length === listed.length);
+      expect(labels()).to.have.members(listed);
+      expect(option(grid, 'grace').getAttribute('aria-selected')).to.equal('true');
       // Changing the list keeps the condition.
       option(grid, 'grace').click();
       await grid.whenIdle();
@@ -489,11 +498,19 @@ describe('ae-grid combined column filter: a condition and a value list at once',
       expect(mode(grid).value).to.equal('both');
       expect(conditionInput(grid).value).to.equal('a');
       expect(option(grid, 'ada').getAttribute('aria-selected')).to.equal('true');
-      expect(option(grid, 'zoe').getAttribute('aria-selected')).to.equal('false');
+      // The condition narrows the list; the checked values are listed whatever it says.
+      const label = (el: HTMLElement) => el.children[1].textContent;
+      expect(options(grid).map(label)).to.include.members(['Bob', '(Blanks)', 'Ada']);
+      expect(options(grid).map(label)).to.not.include('zoe');
+      expect(option(grid, 'Bob').getAttribute('aria-selected')).to.equal('true');
+      expect(option(grid, 'Ada').getAttribute('aria-selected')).to.equal('false');
       clearCondition(grid).click();
       await grid.whenIdle();
       expect(grid.filters).to.deep.equal({ name: set });
       expect(conditionInput(grid).value).to.equal('');
+      // Without the condition every value of the column is offered again.
+      await until(() => options(grid).map(label).includes('zoe'));
+      expect(option(grid, 'zoe').getAttribute('aria-selected')).to.equal('false');
       expect(option(grid, 'ada').getAttribute('aria-selected')).to.equal('true');
       expect(clearCondition(grid).disabled).to.equal(true);
       expect(shown(grid)).to.deep.equal(ids(data, (row) => set.values.includes(row.name)));

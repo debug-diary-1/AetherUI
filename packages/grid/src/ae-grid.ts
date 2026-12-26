@@ -2779,6 +2779,8 @@ export class AeGrid extends LitElement {
       const other = id === col.id ? undefined : this._userColumns.get(id);
       if (other) filters.push({ col: other, filter: this._filters[id] });
     }
+    // Quick slice: beside a condition on the same column, the list holds what the condition keeps.
+    if (options?.own) filters.push({ col, filter: options.own });
     const query: PipelineQuery = {
       sort: [],
       filters,
