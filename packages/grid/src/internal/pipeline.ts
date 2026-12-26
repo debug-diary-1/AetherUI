@@ -893,7 +893,7 @@ export class Pipeline {
     const view = new IndexView(index, rowCount);
     // Pivot slice
     if (result.pivot && pivot && this.source) {
-      view.pivot = { ...result.pivot, query: pivot, source: this.source };
+      view.pivot = { ...result.pivot, query: pivot, source: this.source, sqlEmpty: !!sqlEmpty };
     }
     if (result.groups && group && this.source) {
       view.groups = {

@@ -3,6 +3,7 @@
  * and the tooltip of truncated cells. The row number column needs no code here: it is a column
  * the column model adds and the renderer fills. See INTERNALS.md, "Row features".
  */
+import type { MessageKey } from './messages.js';
 import type {
   AeGridChangeSource,
   AeGridConditionalTone,
@@ -40,6 +41,8 @@ interface GridElement extends HTMLElement {
   quickFilter: string;
   group: AeGridGroupItem[];
   tree: AeGridTree | null;
+  pivot: unknown;
+  remote: unknown;
   readonly scrollElement: HTMLElement | null;
 }
 
@@ -75,7 +78,7 @@ export function rowFeaturesLayer(): GridLayer {
   let toneHost: HTMLElement | null = null;
   const toneSpans = new Map<AeGridConditionalTone, HTMLElement>();
   /** Whether rows can be moved; decided once per paint. */
-  let blocked: boolean | null = null;
+  let blocked: MessageKey | '' | null = null;
   let drag: Drag | null = null;
   let tip: Tip | null = null;
   let tipTimer = 0;
@@ -146,17 +149,29 @@ export function rowFeaturesLayer(): GridLayer {
   // ---------------------------------------------------------------- row moves
 
   /** Rows have a position of their own only while nothing sorts, filters or groups them. */
-  function movesBlocked(): boolean {
+  /**
+   * Why rows cannot be moved, as a message key, or '' when they can. A row has a position of its
+   * own only in the order of `data`: not among the rows of a pivot, not among rows whose order
+   * the server decides, and not while the grid sorts, filters or groups.
+   */
+  function moveBlock(): MessageKey | '' {
     if (blocked !== null) return blocked;
     const g = grid();
-    blocked =
-      g.sort.length > 0 ||
-      g.quickFilter !== '' ||
-      g.group.length > 0 ||
-      g.tree !== null ||
-      Object.keys(g.filters).length > 0;
+    blocked = g.pivot
+      ? 'rowMoveBlockedPivot'
+      : g.remote
+        ? 'rowMoveBlockedRemote'
+        : g.sort.length > 0 ||
+            g.quickFilter !== '' ||
+            g.group.length > 0 ||
+            g.tree !== null ||
+            Object.keys(g.filters).length > 0
+          ? 'rowMoveBlocked'
+          : '';
     return blocked;
   }
+
+  const movesBlocked = (): boolean => moveBlock() !== '';
 
   function decorateHandle(cell: HTMLElement, viewIndex: number): void {
     const h = host as GridHost;
@@ -436,8 +451,9 @@ export function rowFeaturesLayer(): GridLayer {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return false;
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
       if (!grid().rowDrag || active.row < 0 || h.view.kindAt(active.row) !== ROW_DATA) return false;
-      if (movesBlocked()) {
-        announce(h.msg('rowMoveBlocked'));
+      const why = moveBlock();
+      if (why) {
+        announce(h.msg(why));
         return true;
       }
       const to = active.row + (event.key === 'ArrowDown' ? 1 : -1);
@@ -456,8 +472,9 @@ export function rowFeaturesLayer(): GridLayer {
       if (!h || !hit || hit.row < 0 || hit.col.col.special !== 'rowdrag') return false;
       if (event.button !== 0) return false;
       h.setActive(hit.row, hit.col.col.id, true, false);
-      if (movesBlocked()) {
-        announce(h.msg('rowMoveBlocked'));
+      const why = moveBlock();
+      if (why) {
+        announce(h.msg(why));
         return true;
       }
       endDrag();

@@ -397,9 +397,9 @@ class PivotTable implements RowSource {
       const texts: string[] = [];
       for (const col of query.columns) {
         const raw = data.source.value(row, col);
-        const key = groupKey(raw, col);
+        const key = groupKey(raw, col, data.sqlEmpty);
         keys.push(key);
-        texts.push(key === null ? msg('groupEmpty') : format(raw, col));
+        texts.push(this.keyText(key, raw, col));
       }
       let prefix = `pivot:${JSON.stringify(keys.map(idKey))}`;
       // Keys that only differ beyond the part an id holds: tell them apart by their order.
@@ -499,7 +499,7 @@ class PivotTable implements RowSource {
   private keyOf(node: number): AeGridGroupKey {
     const data = this.data;
     const col = data.query.rows[data.level[node]];
-    return col ? groupKey(data.source.value(data.firstRow[node], col), col) : null;
+    return col ? groupKey(data.source.value(data.firstRow[node], col), col, data.sqlEmpty) : null;
   }
 
   /** Keys from the outermost row group down to this one; empty for the grand total. */
@@ -543,7 +543,15 @@ class PivotTable implements RowSource {
     const col = data.query.rows[data.level[node]];
     if (!col) return '';
     const raw = data.source.value(data.firstRow[node], col);
-    return groupKey(raw, col) === null ? '(empty)' : this.format(raw, col);
+    return this.keyText(groupKey(raw, col, data.sqlEmpty), raw, col);
+  }
+
+  /** What a key is shown as: its formatted value, or the grid's words for no value. */
+  private keyText(key: AeGridGroupKey, raw: unknown, col: Col): string {
+    if (key === null) return this.msg('groupEmpty');
+    // Empty values: with `emptyValues: 'sql'` empty text is a key of its own.
+    if (key === '') return this.msg('groupEmptyText');
+    return this.format(raw, col);
   }
 
   private read(result: AggregateValues | undefined, slot: number, value: number): unknown {

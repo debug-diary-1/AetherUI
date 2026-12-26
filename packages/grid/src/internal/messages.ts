@@ -296,6 +296,8 @@ export const DEFAULT_MESSAGES = {
   rowMoved: 'Row moved to position {position} of {count}',
   rowMoveRequested: 'Requested to move row to position {position} of {count}',
   rowMoveBlocked: 'Rows cannot be moved while the grid is sorted, filtered or grouped',
+  rowMoveBlockedPivot: 'The rows of a pivot cannot be moved',
+  rowMoveBlockedRemote: 'Rows cannot be moved while the server decides their order',
   rowMoveFirst: 'The row is already first',
   rowMoveLast: 'The row is already last',
   tonePositive: 'positive',

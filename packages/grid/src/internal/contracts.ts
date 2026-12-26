@@ -356,6 +356,8 @@ export interface PivotQuery {
 export interface PivotData {
   readonly query: PivotQuery;
   readonly source: RowSource;
+  /** Empty values: the result was computed with '' as a value (`PipelineQuery.sqlEmpty`). */
+  readonly sqlEmpty?: boolean;
   readonly depth: number;
   readonly nodeCount: number;
   readonly topCount: number;

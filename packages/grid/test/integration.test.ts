@@ -161,6 +161,47 @@ function referenceCsv(grid: AeGrid, ids: string[], labels: string[]): string {
 }
 
 /** The rows of an uncompressed XLSX export, each as the texts and numbers of its cells. */
+/** The worksheet of an exported workbook as XML, whether it was stored or deflated. */
+async function sheetXml(blob: Blob): Promise<string> {
+  const tail = new DataView(await blob.slice(blob.size - 22).arrayBuffer());
+  const count = tail.getUint16(10, true);
+  const dirSize = tail.getUint32(12, true);
+  const dirStart = tail.getUint32(16, true);
+  const dir = new DataView(await blob.slice(dirStart, dirStart + dirSize).arrayBuffer());
+  let p = 0;
+  for (let i = 0; i < count; i++) {
+    const method = dir.getUint16(p + 10, true);
+    const packed = dir.getUint32(p + 20, true);
+    const nameLength = dir.getUint16(p + 28, true);
+    const offset = dir.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nameLength));
+    if (name.endsWith('sheet1.xml')) {
+      const start = offset + 30 + nameLength;
+      const data = blob.slice(start, start + packed);
+      const stream =
+        method === 0
+          ? data.stream()
+          : data.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Response(stream as ReadableStream<Uint8Array>).text();
+    }
+    p += 46 + nameLength + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+  }
+  return '';
+}
+
+/** The texts of the cells of a worksheet, row by row. */
+function cellTexts(text: string): string[][] {
+  const out: string[][] = [];
+  for (const match of text.matchAll(/<row r="\d+"[^>]*>(.*?)<\/row>/g)) {
+    out.push(
+      [...match[1].matchAll(/<c [^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>|<v>(.*?)<\/v>)<\/c>/g)].map(
+        (entry) => entry[1] ?? entry[2],
+      ),
+    );
+  }
+  return out;
+}
+
 async function sheetRows(blob: Blob): Promise<string[][]> {
   const text = await blob.text();
   const out: string[][] = [];
@@ -5193,5 +5234,546 @@ describe('ae-grid integration: survives removal and re-insertion', () => {
     expect(new Set(starts).size, `each block once: ${starts.join()}`).to.equal(starts.length);
     expect(root(grid).querySelectorAll('[part="status-bar"]').length).to.equal(1);
     expect(root(grid).querySelector('[data-item="loaded"]') !== null).to.equal(true);
+  });
+});
+
+describe('ae-grid integration: the evaluation fixes with the second-wave layers', () => {
+  const widths = (grid: AeGrid) =>
+    headerCells(grid).map((el) => Math.round(el.getBoundingClientRect().width));
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+
+  it('cuts data cells only, with column groups, row numbers, the drag column and the detail column', async () => {
+    const data = sales(40);
+    const grid = await mount(
+      {
+        columns: saleColumns.map((column) => ({ ...column, editable: column.id !== 'id' })),
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+        rowNumbers: true,
+        rowDrag: true,
+        detail: { template: 'keyValue', fields: ['region'], height: 60 },
+        columnGroups: [{ id: 'numbers', header: '=Numbers', children: ['amount', 'qty'] }],
+      },
+      { width: 1100, height: 400 },
+    );
+    const cuts = collect<{ cleared: number; readOnly: number; cellCount: number }>(
+      grid,
+      'ae-grid-cut',
+    );
+    // Everything: the grid's own columns are not cells of the data, so they are neither copied
+    // nor counted.
+    grid.focusCell(0, 'id');
+    press(grid, 'a', { ctrlKey: true });
+    expect(grid.ranges.length).to.equal(1);
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'qty' }];
+    // The cut the browser sends for Ctrl/⌘+X, with the grid's clipboard options.
+    grid.clipboardOptions = { headers: true, groupHeaders: true, guardFormulas: true };
+    grid.focusCell(0, 'id');
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'qty' }];
+    const event = new ClipboardEvent('cut', {
+      clipboardData: new DataTransfer(),
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    (root(grid).activeElement as HTMLElement).dispatchEvent(event);
+    await wait(0);
+    await grid.whenIdle();
+    await until(() => cuts.length === 1);
+    const result = cuts[0];
+    const lines = (event.clipboardData as DataTransfer).getData('text/plain').split('\n');
+    // The group header line, the column headers, two rows; with the guard on, a group header
+    // that looks like a formula is written as text.
+    expect(lines.length).to.equal(4);
+    expect(lines[0].split('\t')).to.deep.equal(['', '', '', '', '', "'=Numbers", '']);
+    expect(lines[1].split('\t')).to.deep.equal(saleColumns.map((column) => column.header));
+    expect(result.cellCount).to.equal(14);
+    expect(result.cleared).to.equal(12);
+    expect(result.readOnly).to.equal(2);
+    expect(cuts.length).to.equal(1);
+    expect(data[0].id).to.equal(0);
+    expect(data[0].region === null || data[0].region === '').to.equal(true);
+    expect(data[1].qty).to.equal(null);
+    expect(data[2].qty).to.equal(saleAt(2).qty);
+    // The row numbers and the handles are still there, and one undo brings the cells back.
+    expect(grid.getCellElement(0, 'ae-grid:rownum')?.textContent).to.equal('1');
+    grid.undo();
+    await grid.whenIdle();
+    expect(data[0].region).to.equal(saleAt(0).region);
+    expect(data[1].qty).to.equal(saleAt(1).qty);
+  });
+
+  it('applies a compound filter before grouping and pivoting, in conditional rules and in the filter row', async () => {
+    const data = sales(900);
+    const compound = {
+      kind: 'compound' as const,
+      join: 'or' as const,
+      conditions: [
+        { kind: 'number' as const, op: 'lt' as const, value: 20 },
+        { kind: 'number' as const, op: 'gte' as const, value: 880 },
+      ],
+    };
+    const keep = (sale: Sale) => sale.id < 20 || sale.id >= 880;
+    const grid = await mount(
+      {
+        columns: saleColumns.map((column) =>
+          column.id === 'qty'
+            ? {
+                ...column,
+                conditional: [
+                  {
+                    when: {
+                      kind: 'compound',
+                      join: 'and',
+                      conditions: [
+                        { kind: 'number', op: 'gte', value: 3 },
+                        { kind: 'number', op: 'lte', value: 5 },
+                      ],
+                    },
+                    tone: 'warning',
+                  },
+                ],
+              }
+            : column,
+        ),
+        data,
+        rowId: 'id',
+        filterRow: true,
+        filters: { id: compound },
+        group: [{ column: 'region' }],
+        grandTotal: true,
+      },
+      { width: 1000, height: 420 },
+    );
+    await grid.whenIdle();
+    const kept = data.filter(keep);
+    expect(grid.filteredRowCount).to.equal(kept.length);
+    // The total row sums the rows the filter keeps.
+    const totalRow = grid.getRow(grid.rowCount - 1);
+    expect(totalRow?.kind).to.equal('total');
+    expect((totalRow as { aggregates: Record<string, number> }).aggregates.amount).to.equal(
+      kept.reduce((total, sale) => total + (sale.amount ?? 0), 0),
+    );
+    // The filter row shows a summary instead of an input, since one input cannot hold it.
+    const cellOfFilter = header(grid, 'id').querySelector('.filter-cell') as HTMLElement;
+    expect(cellOfFilter.querySelector('input')).to.equal(null);
+    expect(cellOfFilter.textContent).to.include('20').and.include('880').and.include(' or ');
+    // A conditional rule with two conditions marks exactly the cells that satisfy both.
+    grid.expandAll();
+    await grid.whenIdle();
+    let checked = 0;
+    for (let i = 0; i < grid.rowCount && checked < 12; i++) {
+      if (grid.getRowKind(i) !== 'data') continue;
+      const el = grid.getCellElement(i, 'qty');
+      if (!el) continue;
+      const qty = grid.getRow(i)?.data?.qty as number;
+      expect(el.getAttribute('data-tone'), `qty ${qty}`).to.equal(
+        qty >= 3 && qty <= 5 ? 'warning' : null,
+      );
+      checked++;
+    }
+    expect(checked).to.be.greaterThan(5);
+    // Group rows and the total row show values of many rows: they take no tone.
+    expect(root(grid).querySelectorAll('[part~="group-row"] [data-tone]').length).to.equal(0);
+    expect(root(grid).querySelectorAll('[part~="total-row"] [data-tone]').length).to.equal(0);
+
+    // The same filter decides what a pivot counts.
+    grid.group = [];
+    grid.pivot = {
+      rows: ['region'],
+      values: [{ column: 'id', aggregate: 'count' }],
+      grandTotal: true,
+    };
+    await grid.whenIdle();
+    const last = grid.getRow(grid.rowCount - 1)?.data as Record<string, unknown>;
+    expect(
+      last['pivot:total:id:count'] ?? Object.values(last).find((v) => v === kept.length),
+    ).to.equal(kept.length);
+    // A pivot cell is an aggregate: no tone there either.
+    expect(root(grid).querySelectorAll('[data-tone]').length).to.equal(0);
+    await expect(grid).to.be.accessible();
+  });
+
+  it('sends a compound filter to the server with the rows request and the values request', async () => {
+    const grid = await mount({ columns: saleColumns, rowId: 'id', filterRow: true });
+    const server = serve(grid, 300);
+    grid.remote = { rowCount: 300, blockSize: 50 };
+    await server.settle();
+    const compound = {
+      kind: 'compound' as const,
+      join: 'and' as const,
+      conditions: [
+        { kind: 'text' as const, op: 'startsWith' as const, value: 'N' },
+        { kind: 'text' as const, op: 'notContains' as const, value: 'x' },
+      ],
+    };
+    grid.filters = { region: compound };
+    await server.settle();
+    const sent = server.requests[server.requests.length - 1];
+    expect(sent.filters).to.deep.equal({ region: compound });
+    const values = collect<{ filters: unknown; columnId: string }>(
+      grid,
+      'ae-grid-filter-values-request',
+    );
+    grid.openColumnFilter('product');
+    await wait(60);
+    const mode = root(grid).querySelector<HTMLSelectElement>(
+      '[part="filter-panel"] > .popup-field select',
+    );
+    if (mode && mode.value !== 'values') {
+      mode.value = 'values';
+      mode.dispatchEvent(new Event('change'));
+      await wait(60);
+    }
+    expect(values.length).to.be.greaterThan(0);
+    expect(values[0].columnId).to.equal('product');
+    expect(values[0].filters).to.deep.equal({ region: compound });
+    grid.closePopups();
+  });
+
+  it('flexes and fits columns beside column groups, pinned columns and the columns of its own, also right to left', async () => {
+    for (const dir of ['ltr', 'rtl']) {
+      const grid = await mount(
+        {
+          columns: [
+            { id: 'id', header: 'ID', type: 'number', width: 70, pin: 'left' },
+            { id: 'region', header: 'Region', flex: 1 },
+            { id: 'product', header: 'Product', flex: 2 },
+            { id: 'amount', header: 'Amount', type: 'number', width: 110 },
+            { id: 'qty', header: 'Qty', type: 'number', width: 90, pin: 'right' },
+          ],
+          data: sales(50),
+          rowId: 'id',
+          rowNumbers: true,
+          rowDrag: true,
+          checkboxSelection: true,
+          selectionMode: 'multiple',
+          detail: { template: 'keyValue', fields: ['region'], height: 60 },
+          columnGroups: [{ id: 'what', header: 'What', children: ['region', 'product'] }],
+        },
+        { width: 1000, height: 300 },
+      );
+      grid.dir = dir;
+      await grid.whenIdle();
+      await wait(30);
+      await grid.whenIdle();
+      const view = viewport(grid).clientWidth;
+      const ids = headerIds(grid);
+      // The grid's own columns come first in a fixed order, then the pinned column.
+      expect(ids.slice(0, 5), dir).to.deep.equal([
+        'ae-grid:rowdrag',
+        'ae-grid:rownum',
+        'ae-grid:select',
+        'ae-grid:detail',
+        'id',
+      ]);
+      const all = widths(grid);
+      expect(Math.abs(sum(all) - view), `${dir}: the columns fill the viewport`).to.be.at.most(2);
+      const at = (id: string) => all[ids.indexOf(id)];
+      expect(Math.abs(at('product') - 2 * at('region')), dir).to.be.at.most(2);
+      // The group's header cell is exactly as wide as its two flexing columns.
+      const group = root(grid).querySelector('[part="header-group-cell"]') as HTMLElement;
+      expect(
+        Math.abs(group.getBoundingClientRect().width - at('region') - at('product')),
+        dir,
+      ).to.be.at.most(1);
+      const regionBox = header(grid, 'region').getBoundingClientRect();
+      const groupBox = group.getBoundingClientRect();
+      expect(
+        Math.abs(dir === 'rtl' ? groupBox.right - regionBox.right : groupBox.left - regionBox.left),
+        `${dir}: the group starts where its first column starts`,
+      ).to.be.at.most(1);
+      // Narrower: the flexing columns give way, the others keep their widths.
+      grid.style.width = '800px';
+      await until(() => Math.abs(sum(widths(grid)) - viewport(grid).clientWidth) <= 2);
+      expect(widths(grid)[headerIds(grid).indexOf('amount')]).to.equal(110);
+      // Fit: the unpinned columns share the width; the grid's own and the pinned ones stay.
+      grid.columns = (grid.columns as Array<Record<string, unknown>>).map((column) => {
+        const { flex: _flex, ...rest } = column;
+        return { ...rest, width: 140 };
+      });
+      await grid.whenIdle();
+      expect(sum(widths(grid))).to.be.greaterThan(viewport(grid).clientWidth);
+      grid.sizeColumnsToFit();
+      await grid.whenIdle();
+      expect(Math.abs(sum(widths(grid)) - viewport(grid).clientWidth), `${dir}: fit`).to.be.at.most(
+        3,
+      );
+      expect(widths(grid)[headerIds(grid).indexOf('id')]).to.equal(140);
+      expect(widths(grid)[headerIds(grid).indexOf('qty')]).to.equal(140);
+    }
+  });
+
+  it('fits the generated columns of a pivot to the viewport', async () => {
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data: sales(300),
+        pivot: {
+          rows: ['region'],
+          columns: ['year'],
+          values: [{ column: 'amount', aggregate: 'sum' }],
+        },
+      },
+      { width: 1200, height: 300 },
+    );
+    await grid.whenIdle();
+    expect(sum(widths(grid))).to.be.below(viewport(grid).clientWidth - 50);
+    grid.sizeColumnsToFit();
+    await grid.whenIdle();
+    expect(Math.abs(sum(widths(grid)) - viewport(grid).clientWidth)).to.be.at.most(3);
+  });
+
+  it('treats empty text as a value with emptyValues "sql" in pivot keys, pivot values and the status bar', async () => {
+    const data = [
+      { id: 0, t: 'a', n: 1 },
+      { id: 1, t: '', n: 2 },
+      { id: 2, t: null, n: 3 },
+      { id: 3, t: '', n: null },
+      { id: 4, t: 'a', n: null },
+    ];
+    const columns = [
+      { id: 'id', type: 'number' as const },
+      { id: 't', header: 'T' },
+      { id: 'n', header: 'N', type: 'number' as const },
+    ];
+    const pivot = {
+      rows: ['t'],
+      values: [
+        { column: 'n', aggregate: 'sum' as const },
+        { column: 't', aggregate: 'count' as const },
+      ],
+    };
+    const shown = (grid: AeGrid) => {
+      const out: Record<string, unknown[]> = {};
+      for (let i = 0; i < grid.rowCount; i++) {
+        const row = grid.getRow(i)?.data as Record<string, unknown>;
+        out[String(row['pivot:rows'])] = [
+          row['pivot:total:n:sum'] ?? row['pivot:n:sum'],
+          row['pivot:total:t:count'] ?? row['pivot:t:count'],
+        ];
+      }
+      return out;
+    };
+    const blank = await mount(
+      { columns, data, pivot, statusBar: true },
+      { width: 700, height: 300 },
+    );
+    await blank.whenIdle();
+    // By default '' and null are one key, "no value", and neither counts.
+    expect(blank.rowCount).to.equal(2);
+    const sql = await mount(
+      { columns, data, pivot, statusBar: true, emptyValues: 'sql' },
+      { width: 700, height: 300 },
+    );
+    await sql.whenIdle();
+    // '' is a key of its own with its own label, and it counts as a value of the text column.
+    expect(sql.rowCount).to.equal(3);
+    const labels = [0, 1, 2].map((i) => sql.getCellElement(i, 'pivot:rows')?.textContent);
+    expect(labels).to.include('(empty text)').and.include('(empty)').and.include('a');
+    const ids = sql.getPivotColumns().map((column) => column.id);
+    const at = (label: string, column: string) =>
+      sql.getCellElement(labels.indexOf(label), column)?.textContent;
+    expect(at('(empty text)', ids[2])).to.equal('2');
+    expect(at('(empty)', ids[2])).to.equal('0');
+    expect(at('a', ids[2])).to.equal('2');
+    expect(at('(empty text)', ids[1])).to.equal('2');
+    void shown;
+    // The status bar reads numbers of cells: no value is no number in either mode.
+    for (const grid of [blank, sql]) {
+      grid.pivot = null;
+      await grid.whenIdle();
+      const status = statusOf(grid);
+      grid.ranges = [{ startRow: 0, endRow: 4, startColumn: 'n', endColumn: 'n' }];
+      await until(() => status.some((detail) => detail.range !== null));
+      const range = status[status.length - 1].range as Record<string, unknown>;
+      expect(range.count).to.equal(3);
+      expect(range.sum).to.equal(6);
+    }
+  });
+
+  it('edits in a textarea below an open detail and in a row of the pinned band', async () => {
+    const data = sales(60);
+    const grid = await mount(
+      {
+        columns: saleColumns.map((column) =>
+          column.id === 'product'
+            ? { ...column, editable: true, editor: { kind: 'textarea' as const, rows: 4 } }
+            : column,
+        ),
+        data,
+        rowId: 'id',
+        editMode: 'apply',
+        detail: { template: 'keyValue', fields: ['region', 'product'], height: 130 },
+        pinnedRows: { top: [0] },
+      },
+      { width: 900, height: 760 },
+    );
+    grid.setDetailExpanded(1, true);
+    grid.setDetailExpanded(2, true);
+    await grid.whenIdle();
+    grid.focusCell(4, 'product');
+    press(grid, 'F2');
+    await grid.whenIdle();
+    const area = root(grid).querySelector<HTMLTextAreaElement>('[part="editor"] textarea');
+    expect(area !== null).to.equal(true);
+    // The editor sits on its cell although two rows above it are taller than the others.
+    const cellBox = (grid.getCellElement(4, 'product') as HTMLElement).getBoundingClientRect();
+    const editorBox = (editorEl(grid) as HTMLElement).getBoundingClientRect();
+    expect(Math.abs(editorBox.top - cellBox.top)).to.be.at.most(2);
+    expect(Math.abs(editorBox.left - cellBox.left)).to.be.at.most(2);
+    expect(editorBox.height).to.be.greaterThan(cellBox.height);
+    (area as HTMLTextAreaElement).value = 'one\ntwo';
+    (area as HTMLTextAreaElement).dispatchEvent(
+      new Event('input', { bubbles: true, composed: true }),
+    );
+    press(grid, 'Enter');
+    await grid.whenIdle();
+    expect(editing(grid)).to.equal(false);
+    expect(data[4].product).to.equal('one\ntwo');
+    // The rows keep their heights: the edit of a multi-line value does not grow its row.
+    expect(
+      Math.round((grid.getCellElement(4, 'product') as HTMLElement).getBoundingClientRect().height),
+    ).to.equal(Math.round(cellBox.height));
+    await expect(grid).to.be.accessible();
+  });
+
+  it('writes outline levels and frozen header rows to XLSX for groups under column groups and for a pivot', async () => {
+    const levelsOf = async (blob: Blob) => {
+      const text = await sheetXml(blob);
+      const rows = [...text.matchAll(/<row r="(\d+)"([^>]*)>/g)].map((match) => ({
+        r: Number(match[1]),
+        level: Number(/outlineLevel="(\d+)"/.exec(match[2])?.[1] ?? 0),
+      }));
+      const pane = /<pane [^>]*ySplit="(\d+)"/.exec(text)?.[1];
+      return { rows, pane: pane === undefined ? 0 : Number(pane), text };
+    };
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data: sales(120),
+        rowId: 'id',
+        group: [{ column: 'region' }, { column: 'product' }],
+        columnGroups: [{ id: 'numbers', header: 'Numbers', children: ['amount', 'qty'] }],
+      },
+      { width: 900, height: 320 },
+    );
+    grid.expandAll();
+    await grid.whenIdle();
+    const grouped = await levelsOf(await grid.exportXlsx({ groupRows: true, groupHeaders: true }));
+    // One line of group headers and the column headers are frozen; the rows below are outlined.
+    expect(grouped.pane).to.equal(2);
+    expect(grouped.rows.slice(0, 2).map((row) => row.level)).to.deep.equal([0, 0]);
+    const levels = grouped.rows.slice(2).map((row) => row.level);
+    expect(levels[0]).to.equal(0);
+    expect(levels[1]).to.equal(1);
+    expect(levels[2]).to.equal(2);
+    expect(Math.max(...levels)).to.equal(2);
+    expect(cellTexts(grouped.text)[0]).to.include('Numbers');
+
+    // A pivot: its two header levels and the column headers are frozen; row groups are outlined.
+    grid.group = [];
+    grid.pivot = {
+      rows: ['region', 'product'],
+      columns: ['year', 'half'],
+      values: [{ column: 'amount', aggregate: 'sum' }],
+      grandTotal: true,
+    };
+    await grid.whenIdle();
+    grid.expandAll();
+    await grid.whenIdle();
+    const blob = await grid.exportXlsx({ groupRows: true, groupHeaders: true });
+    const pivoted = await levelsOf(blob);
+    expect(pivoted.pane).to.equal(3);
+    const sheet = cellTexts(pivoted.text);
+    expect(sheet[0][0]).to.equal('Year');
+    expect(sheet[1][0]).to.equal('Half');
+    expect(sheet[2][0]).to.equal('Region / Product');
+    const body = pivoted.rows.slice(3).map((row) => row.level);
+    expect(body[0]).to.equal(0);
+    expect(body[1]).to.equal(1);
+    expect(Math.max(...body)).to.equal(1);
+  });
+
+  it('guards headers that come from data: pivot keys and group headers in copies and CSV', async () => {
+    const data = sales(60).map((sale, i) => ({ ...sale, half: i % 2 ? '=HYPERLINK("x")' : '+1' }));
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data,
+        pivot: {
+          rows: ['region'],
+          columns: ['half'],
+          values: [{ column: 'amount', aggregate: 'sum' }],
+        },
+      },
+      { width: 900, height: 320 },
+    );
+    await grid.whenIdle();
+    const ids = grid.getPivotColumns().map((column) => column.id);
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: ids[0], endColumn: ids[ids.length - 1] }];
+    const copy = await grid.copy({
+      headers: true,
+      groupHeaders: true,
+      guardFormulas: true,
+      html: true,
+    });
+    const lines = copy.text.split('\n');
+    const keys = lines[0].split('\t').filter((text) => text !== '' && text !== 'Half');
+    expect(keys.length).to.equal(2);
+    // A field with quotes in it is quoted as a whole; the guard is the first character inside.
+    for (const key of keys) expect(key.replace(/^"/, '').startsWith("'"), key).to.equal(true);
+    for (const text of lines[1].split('\t').slice(1)) {
+      expect(text.replace(/^"/, '').startsWith("'"), text).to.equal(true);
+    }
+    const csv = (await (await grid.exportCsv({ groupHeaders: true })).text()).replace(
+      /^\uFEFF/,
+      '',
+    );
+    const first = csv.split('\r\n')[0];
+    expect(first).to.include("'+1").and.include(`"'=HYPERLINK(""x"")"`);
+    expect(
+      /(^|,)"?[=+]/.test(csv.split('\r\n').slice(0, 2).join(',')),
+      'no header starts a formula',
+    ).to.equal(false);
+  });
+
+  it('generates columns for a pivot from the data, and none for server-side rows', async () => {
+    const grid = await mount({
+      data: sales(200),
+      pivot: { rows: ['region'], values: [{ column: 'amount', aggregate: 'sum' }] },
+    });
+    await grid.whenIdle();
+    // The fields of the data became columns, and the pivot is over them.
+    expect((grid.columns as Array<{ id: string }>).map((column) => column.id)).to.include.members([
+      'region',
+      'amount',
+    ]);
+    expect(grid.getPivotColumns().map((column) => column.id)).to.deep.equal([
+      'pivot:rows',
+      'pivot:[]:amount:sum',
+    ]);
+    expect(grid.rowCount).to.equal(new Set(sales(200).map((sale) => sale.region)).size);
+
+    // Server-side rows: `data` is not shown, so nothing is generated from it; the page names the
+    // columns, and the grid says so once.
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args.join(' '));
+    try {
+      const remote = await mount({ data: sales(5), remote: { rowCount: 100 } });
+      await remote.whenIdle();
+      expect(remote.columns).to.deep.equal([]);
+      expect(headerCells(remote).length).to.equal(0);
+      expect(warnings.filter((text) => text.includes('columns')).length).to.equal(1);
+      const server = serve(remote, 100);
+      remote.columns = saleColumns;
+      await server.settle();
+      expect(remote.getRowKind(0)).to.equal('data');
+      expect(headerIds(remote)).to.deep.equal(saleColumns.map((column) => column.id));
+    } finally {
+      console.warn = original;
+    }
   });
 });
