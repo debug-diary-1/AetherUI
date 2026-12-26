@@ -119,9 +119,8 @@ test('a tree row opens with the pointer and the keyboard, one request per parent
   // The story ends with the three top rows.
   expect(await names()).toEqual(['Europe', 'Americas', 'Asia-Pacific']);
 
-  // Pointer: the toggle is at the start of the cell.
-  const americas = (await cell(grid, 1, 'name').boundingBox())!;
-  await page.mouse.click(americas.x + 14, americas.y + americas.height / 2);
+  // Pointer: the toggle is an element of its own at the start of the cell.
+  await cell(grid, 1, 'name').locator('[part~="tree-toggle"]').click();
   await expect(status(page)).toHaveText(/^Last request: rows 0 to \d+ under am$/);
   await loaded(grid);
   const open = await rows(grid);

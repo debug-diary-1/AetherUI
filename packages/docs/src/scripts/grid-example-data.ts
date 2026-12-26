@@ -777,6 +777,120 @@ export const salesChart: AeGridChart[] = [
   { id: 'sales', type: 'column', category: 'region', series: ['sales', 'cost'], stack: 'stacked' },
 ];
 
+/** Two charts that filter the grid: a click on a value filters to its category. */
+export const crossCharts: AeGridChart[] = [
+  { id: 'regions', category: 'region', series: ['sales'], filterByCategory: true },
+  { id: 'months', type: 'bar', category: 'month', series: ['sales'], filterByCategory: true },
+];
+
+const utcDay = (text: string) => Date.parse(`${text}T00:00:00Z`);
+const utcDate = { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' } as const;
+
+/**
+ * Orders taken on seven days with gaps between them: three days in a row, a week later two
+ * more, three weeks later the last two.
+ */
+export const dayRows = (
+  [
+    ['2024-03-01', 12],
+    ['2024-03-01', 6],
+    ['2024-03-02', 15],
+    ['2024-03-03', 9],
+    ['2024-03-11', 20],
+    ['2024-03-12', 14],
+    ['2024-04-02', 8],
+    ['2024-04-03', 11],
+  ] as const
+).map(([day, orders], index) => ({ id: index + 1, day: utcDay(day), orders }));
+
+export const dayColumns: AeGridColumn[] = [
+  { id: 'id', header: 'No.', type: 'number', width: 80 },
+  { id: 'day', header: 'Day', type: 'date', width: 150, format: utcDate },
+  { id: 'orders', header: 'Orders', type: 'number', width: 110 },
+];
+
+/** A line over the days, placed where the dates are. */
+export const dayChart: AeGridChart[] = [
+  { id: 'days', type: 'line', category: 'day', series: ['orders'], axis: 'time' },
+];
+
+/** Sparkline cells that hold points with an x: pairs, and objects on a time and a number axis. */
+export const serviceRows = [
+  {
+    id: 's-1',
+    service: 'Search',
+    week: [
+      ['Mon', 3],
+      ['Tue', 8],
+      ['Wed', 5],
+      ['Thu', 6],
+      ['Fri', 4],
+    ],
+    load: [
+      { at: '2024-01-01', ms: 120 },
+      { at: '2024-01-02', ms: 95 },
+      { at: '2024-01-09', ms: 140 },
+      { at: '2024-01-21', ms: 110 },
+    ],
+    depth: [
+      { x: 0.5, y: 1 },
+      { x: 1, y: 4 },
+      { x: 4, y: 3 },
+      { x: 10, y: 5 },
+    ],
+  },
+  {
+    id: 's-2',
+    service: 'Checkout',
+    week: [
+      ['Mon', 9],
+      ['Tue', 7],
+      ['Wed', 7],
+      ['Thu', 2],
+      ['Fri', 6],
+    ],
+    load: [
+      { at: '2024-01-01', ms: 300 },
+      { at: '2024-01-15', ms: 280 },
+      { at: '2024-01-16', ms: 310 },
+    ],
+    depth: [
+      { x: 10, y: 2 },
+      { x: 0, y: 6 },
+      { x: 2, y: 3 },
+    ],
+  },
+];
+
+export const serviceColumns: AeGridColumn[] = [
+  { id: 'service', header: 'Service', width: 130 },
+  {
+    id: 'week',
+    header: 'Errors by weekday',
+    width: 180,
+    cell: { kind: 'sparkline', variant: 'column', points: ['max'] },
+  },
+  {
+    id: 'load',
+    header: 'Response time',
+    width: 200,
+    cell: {
+      kind: 'sparkline',
+      xKey: 'at',
+      yKey: 'ms',
+      xAxis: 'time',
+      timeZone: 'UTC',
+      points: ['min', 'max'],
+    },
+  },
+  {
+    id: 'depth',
+    header: 'Hits by page depth',
+    width: 200,
+    cell: { kind: 'sparkline', variant: 'area', xAxis: 'number' },
+  },
+];
+
 export const trendRows = [
   {
     id: 't-1',

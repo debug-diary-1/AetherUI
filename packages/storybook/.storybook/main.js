@@ -35,6 +35,8 @@ const config = {
     '../src/stories/AeGridFeatures.stories.js',
     '../src/stories/AeGridTools.stories.js',
     '../src/stories/AeGridMore.stories.js',
+    '../src/stories/AeGridCharts.stories.js',
+    '../src/stories/AeGridFiles.stories.js',
     '../src/stories/AeGridServer.stories.js',
     '../src/stories/AeGridComponents.stories.js',
     // Exclude data table stories temporarily as they had dependency issues

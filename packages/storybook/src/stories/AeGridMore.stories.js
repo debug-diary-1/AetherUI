@@ -4,6 +4,7 @@ import '@aetherui-kit/grid/define';
 import { createOrders, orderColumns } from './grid-data.js';
 import {
   button,
+  centreOf,
   focusedElement,
   gridIn,
   gridOf,
@@ -13,6 +14,7 @@ import {
   notBusy,
   part,
   parts,
+  pointerDrag,
   replaceDownloads,
   rowsOnDisplay,
   setStatus,
@@ -24,14 +26,19 @@ import {
 import {
   createSales,
   createStock,
+  deliveryColumns,
+  deliveryRows,
   pageColumns,
   priceColumns,
   priceRows,
+  programmeColumns,
+  programmeRows,
   salesColumns,
   stockColumns,
   sumBy,
   trendColumns,
   trendRows,
+  utcDay,
 } from './grid-more-data.js';
 
 const README = 'https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md';
@@ -49,10 +56,10 @@ More of \`<ae-grid>\` (package \`@aetherui-kit/grid\`), one feature per story, e
 
 - **Pages:** \`pagination\` with its pager, \`goToPage()\`, Alt+PageDown and Alt+PageUp, and exports of the page on display.
 - **Charts:** \`charts\` as data, the seven chart types, a chart from the selected cells (\`charting\`), a chart beside the rows, and sparklines with marked points.
-- **Merged cells and PDF:** \`rowSpan\` and \`colSpan\` on a column, and \`exportPdf()\` with notes.
-- **Smaller additions:** filling down by a double click on the fill handle, a condition and a value list in one column filter (\`filterMode\`), the top groups of a level (\`limit\`), rows sent from one grid to another (\`rowDrop\`), and the top area of the side bar's Columns panel.
+- **Merged cells and PDF:** \`rowSpan\` and \`colSpan\` on a column, what happens when a column has both, and \`exportPdf()\` with notes.
+- **Smaller additions:** filling down by a double click on the fill handle, a condition and a value list in one column filter (\`filterMode\`), the top groups of a level (\`limit\`), rows sent from one grid to another (\`rowDrop\`) and a row released outside them, the top area of the side bar's Columns panel, and the status bar over a range of dates.
 
-Rows from a server are under **Components / Grid Server**, and code a page registers for editors, filters, headers and other places under **Components / Grid Components**. The [package README](${README}) is the full reference.
+A time axis, filtering the grid from a chart and sparkline points with an x are under **Components / Grid Charts**; a PDF with a font of the page, tagged PDF, the export notice and the page limit under **Components / Grid Files**. Rows from a server are under **Components / Grid Server**, and code a page registers for editors, filters, headers and other places under **Components / Grid Components**. The [package README](${README}) is the full reference.
 `,
       },
     },
@@ -349,7 +356,7 @@ export const ChartTypes = {
     docs: {
       description: {
         story:
-          "The seven types: `column`, `bar` (horizontal), `line`, `area`, `pie`, `donut` and `scatter`. The buttons call `updateChart(id, { type })`; the type list in the chart's own tools does the same. Columns, bars and areas can be stacked (`stack`). A pie or donut shows the first visible series and names every slice with its value and its share. A scatter chart takes a number column as its x axis and one point per row with `aggregate: 'none'`.",
+          "The seven types: `column`, `bar` (horizontal), `line`, `area`, `pie`, `donut` and `scatter`. The buttons call `updateChart(id, { type })`; the type list in the chart's own tools does the same. Columns, bars and areas can be stacked (`stack`). A pie or donut is of one series: it draws the first one that is not switched off, its title, the name of its plot and its legend (a list of the slices) describe that series alone, and a note says which one it is. Every slice is named with its value and its share. A chart reads back (`charts`, `view.charts`) as its `id` and the keys that differ from their defaults, so a column chart reads back without `type`. A scatter chart takes a number column as its x axis and one point per row with `aggregate: 'none'`.",
       },
     },
   },
@@ -388,58 +395,76 @@ export const ChartTypes = {
     const grid = gridIn(canvasElement);
     const sales = createSales();
     const type = () => chartOf(grid, 'kinds').querySelector('[part~="chart-tools"] select');
-    const shows = (name, marks) =>
-      waitFor(async () => {
-        await expect(type()).toHaveValue(name);
-        await expect(marksOf(grid, 'kinds')).toHaveLength(marks);
-      });
+    const plot = () => chartOf(grid, 'kinds').querySelector('[part~="chart-plot"]');
+    const legend = () => chartOf(grid, 'kinds').querySelector('[part~="chart-legend"]');
+    // Every drawing fires `ae-grid-chart-render` once, also when only the type changes.
+    const draws = async (name, expected) => {
+      const drawn = rendered(grid);
+      await userEvent.click(button(canvasElement, name));
+      await expect(await drawn).toMatchObject({ chartId: 'kinds', type: name, ...expected });
+      await expect(type()).toHaveValue(name);
+      await expect(marksOf(grid, 'kinds')).toHaveLength(expected.marks);
+    };
     await grid.whenIdle();
-    await waitFor(() => expect(chartOf(grid, 'kinds')).toBeTruthy());
-    await shows('column', 12);
+    await expect(type()).toHaveValue('column');
+    await expect(marksOf(grid, 'kinds')).toHaveLength(12);
+    // The legend of series is a toolbar: one tab stop, arrow keys between its entries.
+    await expect(legend()).toHaveAttribute('role', 'toolbar');
 
     // Bars, lines and areas draw the same twelve values: six months, two series.
     for (const name of ['bar', 'line', 'area']) {
-      await userEvent.click(button(canvasElement, name));
-      await shows(name, 12);
+      await draws(name, { categories: 6, series: 2, marks: 12 });
       await expect(grid.charts[0].type).toBe(name);
     }
     await expect(marksOf(grid, 'kinds')[0]).toHaveAccessibleName(
       `Jan, Sales: ${dollars.format(sumBy(sales, 'month', 'sales').get('Jan'))}`,
     );
 
-    // A pie shows one series, a slice per month, named with its value and its share.
-    await userEvent.click(button(canvasElement, 'pie'));
-    await shows('pie', 6);
+    // A pie is of one series: the first one. The title, the name of the plot and the legend
+    // (a list of the slices) describe that series alone, and a note says which one it is.
+    await draws('pie', { categories: 6, series: 1, marks: 6 });
     const january = sumBy(sales, 'month', 'sales').get('Jan');
     const all = sales.reduce((sum, row) => sum + row.sales, 0);
     await expect(marksOf(grid, 'kinds')[0]).toHaveAccessibleName(
       `Jan: ${dollars.format(january)}, ${((january / all) * 100).toFixed(1)}%`,
     );
+    await expect(chartOf(grid, 'kinds').querySelector('[part~="chart-title"]')).toHaveTextContent(
+      'Sales by Month',
+    );
+    await expect(plot()).toHaveAccessibleName('Sales by Month. Pie, 6 categories, 1 series');
+    await expect(legend()).toHaveAttribute('role', 'list');
     await expect(part(grid, 'chart-note')).toHaveTextContent('A pie shows one series: Sales');
-    await userEvent.click(button(canvasElement, 'donut'));
-    await shows('donut', 6);
+    const pie = await grid.getChartData('kinds');
+    await expect(pie.series.map((series) => [series.id, series.hidden])).toEqual([
+      ['sales', false],
+      ['cost', true],
+    ]);
+    await draws('donut', { categories: 6, series: 1, marks: 6 });
 
     // A scatter chart: one point per row, the month number on the x axis.
-    await userEvent.click(button(canvasElement, 'scatter'));
-    await shows('scatter', 24);
+    await draws('scatter', { series: 1, marks: 24 });
     await expect(marksOf(grid, 'kinds')[0]).toHaveAccessibleName(
       `1, Sales: ${dollars.format(sales[0].sales)}`,
     );
     await expect(grid.charts[0]).toMatchObject({ category: 'monthIndex', aggregate: 'none' });
 
-    // Back to columns; the description is short again (`aggregate` and `order` are defaults).
-    await userEvent.click(button(canvasElement, 'column'));
-    await shows('column', 12);
+    // Back to columns. A chart reads back as its id and the keys that differ from their
+    // defaults, so the type is left out again, like `aggregate` and `order`.
+    await draws('column', { categories: 6, series: 2, marks: 12 });
     await expect(grid.charts).toEqual([
-      { id: 'kinds', type: 'column', category: 'month', series: ['sales', 'cost'] },
+      { id: 'kinds', category: 'month', series: ['sales', 'cost'] },
     ]);
+    await expect(grid.view.charts).toEqual(grid.charts);
 
     // The type list in the chart's own tools is the same setting.
+    let drawn = rendered(grid);
     await userEvent.selectOptions(type(), 'area');
-    await shows('area', 12);
+    await expect(await drawn).toMatchObject({ type: 'area', marks: 12 });
     await expect(grid.charts[0].type).toBe('area');
+    drawn = rendered(grid);
     await userEvent.selectOptions(type(), 'column');
-    await shows('column', 12);
+    await expect(await drawn).toMatchObject({ type: 'column', marks: 12 });
+    await expect(grid.charts[0].type).toBeUndefined();
   },
 };
 
@@ -669,13 +694,101 @@ const pdfOptions = {
   downloadFileName: 'orders.pdf',
 };
 
+export const SpanPriority = {
+  name: 'Row span and column span on one column',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A cell spans rows or columns, never both, and **columns win**. A column may carry `rowSpan` and `colSpan` together, as Session does here: the rows in which its cell is one column wide merge as usual (a workshop of two slots is one tall cell), and every row in which it is wide is a cell of its own that ends the merged cell above it. The two rows of the lunch break (`kind: "break"`) are wide cells over Session and Room, each on its own, although the rows around them have the same title; the Room cells they cover take no part in the merged cells of that column either. The console says once per column that `colSpan` wins. With a plain number as `colSpan` every cell is wide, so `rowSpan` on that column has no effect.',
+      },
+    },
+  },
+  render: () => html`
+    <div data-grid-story style=${storyStyle}>
+      <ae-grid
+        aria-label="Programme"
+        style="--ae-grid-height: 380px;"
+        locale="en-US"
+        row-id="id"
+        .columns=${programmeColumns}
+        .data=${programmeRows}
+      ></ae-grid>
+      <p data-grid-status style=${statusStyle}>
+        Day, Session and Room merge downwards; a break covers Session and Room.
+      </p>
+    </div>
+  `,
+  play: async ({ canvasElement }) => {
+    const grid = gridIn(canvasElement);
+    await grid.whenIdle();
+    const spanOf = (rowIndex, columnId) => {
+      const {
+        rowIndex: row,
+        columnId: column,
+        rowSpan,
+        columnSpan,
+      } = grid.getCellSpan(rowIndex, columnId);
+      return `${column} ${row}: ${rowSpan}x${columnSpan}`;
+    };
+    const down = (columnId) => programmeRows.map((_, index) => spanOf(index, columnId));
+
+    // Day has only a row span: Monday is one cell of six rows, Tuesday one of two.
+    await expect(grid.getCellElement(0, 'day')).toHaveAttribute('aria-rowspan', '6');
+    await expect(grid.getCellElement(6, 'day')).toHaveAttribute('aria-rowspan', '2');
+
+    // Session has both. The workshop merges; each break is a wide cell of its own; the two
+    // sessions after the break merge again, although their title is that of the break.
+    await expect(down('title')).toEqual([
+      'title 0: 2x1',
+      'title 0: 2x1',
+      'title 2: 1x2',
+      'title 3: 1x2',
+      'title 4: 2x1',
+      'title 4: 2x1',
+      'title 6: 2x1',
+      'title 6: 2x1',
+    ]);
+    const workshop = grid.getCellElement(0, 'title');
+    await expect(workshop).toHaveAttribute('aria-rowspan', '2');
+    await expect(workshop).not.toHaveAttribute('aria-colspan');
+    const lunch = grid.getCellElement(2, 'title');
+    await expect(lunch).toHaveAttribute('aria-colspan', '2');
+    await expect(lunch).not.toHaveAttribute('aria-rowspan');
+    await expect(grid.getCellElement(3, 'title')).not.toBe(lunch);
+
+    // Room is covered by the wide cells, so its merged cell ends before them and starts
+    // again after them. On Tuesday the rooms differ and stay two cells.
+    await expect(down('room')).toEqual([
+      'room 0: 2x1',
+      'room 0: 2x1',
+      'title 2: 1x2',
+      'title 3: 1x2',
+      'room 4: 2x1',
+      'room 4: 2x1',
+      'room 6: 1x1',
+      'room 7: 1x1',
+    ]);
+    await expect(grid.getCellElement(2, 'room')).toBe(lunch);
+
+    // The keyboard meets whole cells: down from the workshop is the first break, and right
+    // from a break is Seats, the column after the two it covers.
+    grid.focusCell(0, 'title');
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(grid.activeCell).toMatchObject({ rowIndex: 2, columnId: 'title' });
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(grid.activeCell).toMatchObject({ rowIndex: 2, columnId: 'seats' });
+    grid.focusCell(0, 'day');
+  },
+};
+
 export const PdfExport = {
   name: 'PDF export',
   parameters: {
     docs: {
       description: {
         story:
-          '`exportPdf()` writes a PDF the grid builds itself: real text that can be searched and selected, with the header row on every page and "Page 1 of 3" under it. Options choose the paper, the orientation, a title, how wide tables meet the page (`fit`) and whether long text wraps. `notes: true` adds a last column with the notes of each row, as it does for CSV; XLSX writes them as comments. **Latin text only:** the file uses the fonts every PDF reader has, which hold the Windows-1252 characters (English and the Western European languages). Every other character is written as `?`, and the export says how many (`replacedCharacters`): the third customer here has a Greek letter in its name.',
+          '`exportPdf()` writes a PDF the grid builds itself: real text that can be searched and selected, with the header row on every page and "Page 1 of 3" under it. Options choose the paper, the orientation, a title, how wide tables meet the page (`fit`) and whether long text wraps. `notes: true` adds a last column with the notes of each row, as it does for CSV; XLSX writes them as comments. **Without a font of the page the text is Latin only:** the file then uses the fonts every PDF reader has, which hold the Windows-1252 characters (English and the Western European languages). Every other character is written as `?`, and the export says how many (`replacedCharacters`): the third customer here has a Greek letter in its name. For other scripts the page hands over a font (see *Grid Files / PDF with a font of the page*). A PDF holds at most 2,000 pages unless `maxPages` asks for more.',
       },
     },
   },
@@ -1136,6 +1249,127 @@ const panelGroups = [
 const panelSideBar = { panels: ['columns'], open: 'columns' };
 const panelGroup = [{ column: 'country' }];
 
+const sayDragEnd = (event) => {
+  const { rowIds, dropped, effect, target } = event.detail;
+  setStatus(
+    event.currentTarget,
+    dropped
+      ? `${rowIds.join(', ')}: dropped (${effect}, on ${target === 'grid' ? 'a grid' : 'an element'})`
+      : `${rowIds.join(', ')}: not dropped, nothing moved`,
+  );
+};
+
+export const RowReleasedOutside = {
+  name: 'A row released outside the grids',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A drag of a row handle that ends over nothing that takes rows **does nothing**: no row moves in either grid, `ae-grid-row-move` and `ae-grid-row-drop` do not fire, and the one event is `ae-grid-row-drag-end` with `dropped: false`, `effect: "none"` and `target: null`. While the pointer is outside the grid its own line is not shown and its rows do not scroll, so nothing suggests that a release would move the row. Over the other grid (`rowDrop`) the line shows where the row will go, and a release there drops it. Drag a row of Stock below the two grids and let go, then drag one onto Order.',
+      },
+    },
+  },
+  render: () => html`
+    <div data-grid-story style=${storyStyle}>
+      <div
+        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;"
+      >
+        <ae-grid
+          data-stock
+          aria-label="Stock"
+          style="--ae-grid-height: 260px;"
+          locale="en-US"
+          row-id="sku"
+          edit-mode="apply"
+          row-drag
+          .columns=${stockColumns}
+          .data=${createStock()}
+          @ae-grid-row-drag-end=${sayDragEnd}
+        ></ae-grid>
+        <ae-grid
+          data-order
+          aria-label="Order"
+          style="--ae-grid-height: 260px;"
+          locale="en-US"
+          row-id="sku"
+          edit-mode="apply"
+          row-drop
+          .columns=${stockColumns}
+          .data=${orderStart()}
+        ></ae-grid>
+      </div>
+      <p data-grid-status style=${statusStyle}>Drag a row of Stock by its handle</p>
+    </div>
+  `,
+  play: async ({ canvasElement }) => {
+    const stock = canvasElement.querySelector('[data-stock]');
+    const order = canvasElement.querySelector('[data-order]');
+    const ids = (grid) => grid.data.map((row) => row.sku);
+    const handle = (rowIndex) =>
+      stock.getCellElement(rowIndex, 'ae-grid:rowdrag').querySelector('[part~="row-drag-handle"]');
+    const lineShown = (grid) => {
+      const line = part(grid, 'row-drop-indicator');
+      return Boolean(line) && !line.hidden && getComputedStyle(line).display !== 'none';
+    };
+    await stock.whenIdle();
+    await order.whenIdle();
+    const stockBefore = ids(stock);
+    const fired = [];
+    const note = (event) => fired.push(event.type);
+    const watched = ['ae-grid-row-move', 'ae-grid-row-drop'];
+    for (const grid of [stock, order]) {
+      for (const type of watched) grid.addEventListener(type, note);
+    }
+    try {
+      // The pointer goes down on the handle of the first row and moves below both grids.
+      const below = Math.round(
+        Math.max(stock.getBoundingClientRect().bottom, order.getBoundingClientRect().bottom) + 24,
+      );
+      let ended = nextEvent(stock, 'ae-grid-row-drag-end');
+      let release = await pointerDrag(centreOf(handle(0)), [centreOf(handle(0))[0] + 8, below]);
+      // Outside there is no line in either grid.
+      await expect(lineShown(stock)).toBe(false);
+      await expect(lineShown(order)).toBe(false);
+      release();
+      await expect(await ended).toMatchObject({
+        rowIds: ['PW-40'],
+        dropped: false,
+        effect: 'none',
+        target: null,
+      });
+      await stock.whenIdle();
+      await order.whenIdle();
+      // Nothing moved and nothing but the end of the drag was reported.
+      await expect(ids(stock)).toEqual(stockBefore);
+      await expect(ids(order)).toEqual(['TP-01']);
+      await expect(fired).toEqual([]);
+      await expect(statusOf(canvasElement)).toHaveTextContent('PW-40: not dropped, nothing moved');
+
+      // Onto the first row of Order: the line is in Order, and a release drops the row there.
+      ended = nextEvent(stock, 'ae-grid-row-drag-end');
+      release = await pointerDrag(centreOf(handle(0)), centreOf(order.getCellElement(0, 'item')));
+      await expect(lineShown(order)).toBe(true);
+      await expect(lineShown(stock)).toBe(false);
+      release();
+      await expect(await ended).toMatchObject({
+        rowIds: ['PW-40'],
+        dropped: true,
+        effect: 'move',
+        target: 'grid',
+      });
+      await stock.whenIdle();
+      await order.whenIdle();
+      await expect(ids(order)).toEqual(['PW-40', 'TP-01']);
+      await expect(ids(stock)).toEqual(stockBefore.slice(1));
+      await expect(fired).toEqual(['ae-grid-row-drop']);
+    } finally {
+      for (const grid of [stock, order]) {
+        for (const type of watched) grid.removeEventListener(type, note);
+      }
+    }
+  },
+};
+
 export const ColumnsPanelTools = {
   name: 'Columns panel: pivot mode and all columns',
   parameters: {
@@ -1228,5 +1462,131 @@ export const ColumnsPanelTools = {
     await expect(statusOf(canvasElement)).toHaveTextContent(
       'Pivot mode is off: the rows are shown',
     );
+  },
+};
+
+// ── The status bar over dates ────────────────────────────────────────────────
+
+const rangeOver = (startColumn, endColumn) => (event) => {
+  gridOf(event).ranges = [{ startRow: 0, endRow: 3, startColumn, endColumn }];
+};
+const sayRange = (event) => {
+  const range = event.detail.range;
+  if (!range) return setStatus(event.currentTarget, 'No cells selected');
+  const day = (time) => new Date(time).toISOString().slice(0, 10);
+  const dates = range.dates
+    ? `${range.dates.count} dates from ${day(range.dates.earliest)} to ${day(range.dates.latest)}`
+    : 'no dates';
+  return setStatus(
+    event.currentTarget,
+    `${range.cellCount} cells: ${range.count} numbers (sum ${range.sum ?? 'none'}), ${dates}`,
+  );
+};
+
+export const DateRangeStatus = {
+  name: 'Status bar over dates',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'What a cell is follows from the type of its column. The cells of a `date` column are dates, also when they are stored as milliseconds: the status bar never adds them up or averages them. For the dates of a selection it shows **Dates** (how many cells hold a date), **Earliest** and **Latest**, written as the column writes dates. A range across columns of several types keeps the kinds apart: Count, Sum, Average, Min and Max are over its numbers alone, and the cells of a `boolean` column take no part. `ae-grid-status-change` reports the same in `range.dates` (`count`, `earliest`, `latest` in milliseconds).',
+      },
+    },
+  },
+  render: () => html`
+    <div data-grid-story style=${storyStyle}>
+      <div style=${toolbarStyle}>
+        <ae-button size="sm" variant="secondary" @click=${rangeOver('placed', 'shipped')}>
+          Select the dates
+        </ae-button>
+        <ae-button size="sm" variant="secondary" @click=${rangeOver('placed', 'total')}>
+          Select dates, Paid and Total
+        </ae-button>
+        <ae-button size="sm" variant="secondary" @click=${rangeOver('paid', 'paid')}>
+          Select Paid
+        </ae-button>
+      </div>
+      <ae-grid
+        aria-label="Deliveries"
+        style="--ae-grid-height: 300px;"
+        locale="en-US"
+        row-id="id"
+        cell-selection="range"
+        status-bar
+        .columns=${deliveryColumns}
+        .data=${deliveryRows}
+        @ae-grid-status-change=${sayRange}
+      ></ae-grid>
+      <p data-grid-status style=${statusStyle}>No cells selected</p>
+    </div>
+  `,
+  play: async ({ canvasElement }) => {
+    const grid = gridIn(canvasElement);
+    await grid.whenIdle();
+    const items = () =>
+      Object.fromEntries(
+        parts(grid, 'status-item').map((item) => [item.dataset.item, item.textContent.trim()]),
+      );
+    const selects = async (name) => {
+      const reported = new Promise((resolve) => {
+        const listen = (event) => {
+          if (!event.detail.range) return;
+          grid.removeEventListener('ae-grid-status-change', listen);
+          resolve(event.detail.range);
+        };
+        grid.addEventListener('ae-grid-status-change', listen);
+      });
+      await userEvent.click(button(canvasElement, name));
+      return reported;
+    };
+
+    // Eight cells of two date columns, one of them empty: seven dates, nothing to add up.
+    let range = await selects('Select the dates');
+    await expect(range).toMatchObject({
+      cellCount: 8,
+      count: 0,
+      sum: null,
+      avg: null,
+      dates: { count: 7, earliest: utcDay('2024-02-27'), latest: utcDay('2024-03-15') },
+    });
+    await waitFor(() => expect(items().dates).toBe('Dates: 7'));
+    await expect(items()).toEqual({
+      rows: 'Rows: 4',
+      dates: 'Dates: 7',
+      earliest: 'Earliest: Feb 27, 2024',
+      latest: 'Latest: Mar 15, 2024',
+    });
+    await expect(statusOf(canvasElement)).toHaveTextContent(
+      '8 cells: 0 numbers (sum none), 7 dates from 2024-02-27 to 2024-03-15',
+    );
+
+    // Dates, a boolean column and a number column: the numbers are those of Total alone.
+    range = await selects('Select dates, Paid and Total');
+    await expect(range).toMatchObject({
+      cellCount: 16,
+      count: 4,
+      sum: 500.5,
+      avg: 125.125,
+      min: 60,
+      max: 240,
+      dates: { count: 7 },
+    });
+    await waitFor(() => expect(items().sum).toBe('Sum: 500.5'));
+    await expect(items()).toMatchObject({
+      count: 'Count: 4',
+      avg: 'Average: 125.125',
+      min: 'Min: 60',
+      max: 'Max: 240',
+      dates: 'Dates: 7',
+      earliest: 'Earliest: Feb 27, 2024',
+      latest: 'Latest: Mar 15, 2024',
+    });
+
+    // Yes and no are neither numbers nor dates.
+    range = await selects('Select Paid');
+    await expect(range).toMatchObject({ cellCount: 4, count: 0, sum: null });
+    await expect(range.dates).toBeUndefined();
+    await waitFor(() => expect(items().count).toBe('Count: 0'));
+    await expect(items()).toEqual({ rows: 'Rows: 4', count: 'Count: 0' });
   },
 };

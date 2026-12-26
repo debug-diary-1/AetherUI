@@ -1266,6 +1266,10 @@ export const componentConfigs: ComponentConfig[] = [
         html: gridDemoHtml('', ['side-bar', 'filter-bar']),
       },
       { name: 'Pages and a chart', html: gridDemoHtml('', ['pagination', 'chart']) },
+      {
+        name: 'Charts that filter and follow time',
+        html: gridDemoHtml('', ['chart', 'time-chart']),
+      },
       { name: 'Merged cells', html: gridDemoHtml('', ['merged']) },
       { name: 'Largest groups', html: gridDemoHtml('', ['top-groups', 'status-bar']) },
     ],

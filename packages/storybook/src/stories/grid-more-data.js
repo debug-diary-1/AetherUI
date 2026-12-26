@@ -1,4 +1,4 @@
-// Data for the "Grid More", "Grid Server" and "Grid Components" stories.
+// Data for the "Grid More", "Grid Charts", "Grid Files", "Grid Server" and "Grid Components" stories.
 // Everything is fixed: no Math.random(), no clock, the same rows on every build.
 
 import { orderColumns } from './grid-data.js';
@@ -243,3 +243,239 @@ export const ordersOfCustomer = (customerId) => {
     amount: 120 + index * 85 + customerId.charCodeAt(2),
   }));
 };
+
+// ── Dates ────────────────────────────────────────────────────────────────────
+
+/** Midnight UTC of a day written as `2024-03-01`, in milliseconds since 1970. */
+export const utcDay = (text) => Date.parse(`${text}T00:00:00Z`);
+const utcDate = { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' };
+
+/**
+ * Orders taken on seven days with gaps between them: three days in a row, a week later two
+ * more, three weeks later the last two. The first day has two rows, and one row has no day.
+ */
+export const dayRows = [
+  ['2024-03-01', 12],
+  ['2024-03-01', 6],
+  ['2024-03-02', 15],
+  ['2024-03-03', 9],
+  ['2024-03-11', 20],
+  ['2024-03-12', 14],
+  ['2024-04-02', 8],
+  ['2024-04-03', 11],
+  [null, 5],
+].map(([day, orders], index) => ({ id: index + 1, day: day ? utcDay(day) : null, orders }));
+
+export const dayColumns = [
+  { id: 'id', header: 'No.', type: 'number', width: 80 },
+  { id: 'day', header: 'Day', type: 'date', width: 150, format: utcDate },
+  { id: 'orders', header: 'Orders', type: 'number', width: 110 },
+];
+
+/** The days of `dayRows` that have a date, in the order of time. */
+export const dayTimes = [...new Set(dayRows.map((row) => row.day).filter((day) => day !== null))];
+
+// ── Sparkline points with an x ───────────────────────────────────────────────
+
+export const serviceRows = [
+  {
+    id: 's-1',
+    service: 'Search',
+    week: [
+      ['Mon', 3],
+      ['Tue', 8],
+      ['Wed', 5],
+      ['Thu', 6],
+      ['Fri', 4],
+    ],
+    load: [
+      { at: '2024-01-01', ms: 120 },
+      { at: '2024-01-02', ms: 95 },
+      { at: '2024-01-09', ms: 140 },
+      { at: '2024-01-21', ms: 110 },
+    ],
+    depth: [
+      { x: 0.5, y: 1 },
+      { x: 1, y: 4 },
+      { x: 4, y: 3 },
+      { x: 10, y: 5 },
+    ],
+  },
+  {
+    id: 's-2',
+    service: 'Checkout',
+    week: [
+      ['Mon', 9],
+      ['Tue', 7],
+      ['Wed', 7],
+      ['Thu', 2],
+      ['Fri', 6],
+    ],
+    // One entry has no date and is dropped.
+    load: [
+      { at: '2024-01-01', ms: 300 },
+      { at: '2024-01-15', ms: 280 },
+      { at: 'not a date', ms: 1 },
+      { at: '2024-01-16', ms: 310 },
+    ],
+    // Given out of order: the points stand in the order of x.
+    depth: [
+      { x: 10, y: 2 },
+      { x: 0, y: 6 },
+      { x: 2, y: 3 },
+    ],
+  },
+];
+
+export const serviceColumns = [
+  { id: 'service', header: 'Service', width: 130 },
+  {
+    id: 'week',
+    header: 'Errors by weekday',
+    width: 180,
+    cell: { kind: 'sparkline', variant: 'column', points: ['max'] },
+  },
+  {
+    id: 'load',
+    header: 'Response time',
+    width: 200,
+    cell: {
+      kind: 'sparkline',
+      xKey: 'at',
+      yKey: 'ms',
+      xAxis: 'time',
+      timeZone: 'UTC',
+      points: ['min', 'max'],
+    },
+  },
+  {
+    id: 'depth',
+    header: 'Hits by page depth',
+    width: 200,
+    cell: { kind: 'sparkline', variant: 'area', xAxis: 'number' },
+  },
+];
+
+// ── PDF with a font ──────────────────────────────────────────────────────────
+
+/** Customers whose names are written in five scripts, and one symbol. */
+export const scriptRows = [
+  { id: 1, name: 'Nordlys Handel', city: 'Tromsø', total: 1280.5 },
+  { id: 2, name: 'Ελιά και Θάλασσα', city: 'Αθήνα', total: 940 },
+  { id: 3, name: 'Северный берег', city: 'Мурманск', total: 2310 },
+  { id: 4, name: 'דפוס הנמל', city: 'חיפה', total: 615.25 },
+  { id: 5, name: 'مكتبة النهر', city: 'بغداد', total: 480 },
+  { id: 6, name: 'Zielony Młyn ✓', city: 'Łódź', total: 77 },
+];
+
+export const scriptColumns = [
+  { id: 'id', header: 'No.', type: 'number', width: 70 },
+  { id: 'name', header: 'Customer', width: 200 },
+  { id: 'city', header: 'City', width: 160 },
+  {
+    id: 'total',
+    header: 'Total',
+    type: 'number',
+    width: 120,
+    format: { kind: 'currency', currency: 'EUR' },
+  },
+];
+
+/** Every character the PDF of `scriptRows` writes: the cells, the headers, the page number. */
+export const scriptText = `No.CustomerCityTotalPage of 0123456789€,. ${scriptRows
+  .map((row) => row.name + row.city)
+  .join('')}`;
+
+// ── Export of many rows ──────────────────────────────────────────────────────
+
+const READING_SITES = ['Harbour', 'Mill', 'Quay', 'Depot', 'Tower', 'Yard'];
+
+/** `count` meter readings as columns: typed arrays for the numbers, round values. */
+export function createReadings(count) {
+  const id = new Int32Array(count);
+  const value = new Float64Array(count);
+  const site = Array.from({ length: count });
+  for (let index = 0; index < count; index++) {
+    id[index] = index + 1;
+    value[index] = 100 + ((index * 37) % 900) / 4;
+    site[index] = READING_SITES[index % READING_SITES.length];
+  }
+  return { columns: { id, site, value }, rowCount: count };
+}
+
+export const readingColumns = [
+  { id: 'id', header: 'Reading', type: 'number', width: 110 },
+  { id: 'site', header: 'Site', width: 140 },
+  {
+    id: 'value',
+    header: 'Value',
+    type: 'number',
+    width: 120,
+    format: { kind: 'number', maximumFractionDigits: 2 },
+  },
+];
+
+// ── Row span and column span on one column ───────────────────────────────────
+
+/**
+ * A programme of two days. Sessions that go on for two slots merge, and the row of a break
+ * (`kind: 'break'`) is one wide cell over Session and Room, also when its title is the same
+ * as the row before or after it.
+ */
+export const programmeRows = [
+  ['Monday', '09:00', 'Workshop: large tables', 'Hall A', 'talk', 120],
+  ['Monday', '10:00', 'Workshop: large tables', 'Hall A', 'talk', 120],
+  ['Monday', '11:00', 'Lunch', 'Hall A', 'break', 0],
+  ['Monday', '12:00', 'Lunch', 'Hall A', 'break', 0],
+  ['Monday', '13:00', 'Lunch', 'Hall A', 'talk', 80],
+  ['Monday', '14:00', 'Lunch', 'Hall A', 'talk', 80],
+  ['Tuesday', '09:00', 'Keynote', 'Hall A', 'talk', 300],
+  ['Tuesday', '10:00', 'Keynote', 'Hall B', 'talk', 300],
+].map(([day, time, title, room, kind, seats], index) => ({
+  id: index + 1,
+  day,
+  time,
+  title,
+  room,
+  kind,
+  seats,
+}));
+
+export const programmeColumns = [
+  { id: 'day', header: 'Day', width: 110, rowSpan: true },
+  { id: 'time', header: 'Time', width: 90 },
+  {
+    id: 'title',
+    header: 'Session',
+    width: 220,
+    rowSpan: { within: ['day'] },
+    colSpan: {
+      rules: [{ when: { kind: 'text', op: 'equals', value: 'break' }, field: 'kind', span: 2 }],
+    },
+  },
+  { id: 'room', header: 'Room', width: 120, rowSpan: { within: ['day'] } },
+  { id: 'seats', header: 'Seats', type: 'number', width: 90 },
+];
+
+// ── The status bar over dates ────────────────────────────────────────────────
+
+export const deliveryRows = [
+  { id: 1, placed: utcDay('2024-03-04'), shipped: utcDay('2024-03-06'), paid: true, total: 120 },
+  { id: 2, placed: utcDay('2024-02-27'), shipped: utcDay('2024-03-01'), paid: false, total: 80.5 },
+  { id: 3, placed: utcDay('2024-03-11'), shipped: null, paid: true, total: 240 },
+  { id: 4, placed: utcDay('2024-03-08'), shipped: utcDay('2024-03-15'), paid: true, total: 60 },
+];
+
+export const deliveryColumns = [
+  { id: 'id', header: 'Order', type: 'number', width: 90 },
+  { id: 'placed', header: 'Placed', type: 'date', width: 140, format: utcDate },
+  { id: 'shipped', header: 'Shipped', type: 'date', width: 140, format: utcDate },
+  { id: 'paid', header: 'Paid', type: 'boolean', width: 90 },
+  {
+    id: 'total',
+    header: 'Total',
+    type: 'number',
+    width: 120,
+    format: { kind: 'currency', currency: 'USD' },
+  },
+];

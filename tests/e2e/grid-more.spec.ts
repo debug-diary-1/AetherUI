@@ -3,7 +3,7 @@ import { storyPlayed, watchStoryPlay } from './story-play';
 
 /**
  * End-to-end flows for the <ae-grid> stories under "Components / Grid More": pages, charts,
- * sparklines, merged cells, PDF export and the smaller additions, with a real keyboard,
+ * sparklines, merged cells, PDF export, the status bar over dates and the smaller additions, with a real keyboard,
  * pointer and downloads. Each flow starts from the state the story's play function leaves
  * behind, which the story describes.
  */
@@ -179,8 +179,14 @@ test('a right click on selected cells charts them, and Remove takes the chart aw
   // Four months, and the two number columns of the range as series.
   await expect(marks(grid)).toHaveCount(8);
   await expect(status(page)).toHaveText('Charts: 1 (create, user)');
+  // The chart is its id and what differs from the defaults: a column chart has no `type`.
   expect(await read(grid, (element) => element.charts)).toEqual([
-    expect.objectContaining({ type: 'column', rows: { start: 0, end: 3 }, category: 'month' }),
+    {
+      id: 'chart-1',
+      rows: { start: 0, end: 3 },
+      category: 'month',
+      series: ['monthIndex', 'sales'],
+    },
   ]);
 
   // Beside the rows is a setting of the chart.
@@ -253,6 +259,38 @@ test('a merged cell is one cell for the pointer, the arrow keys and a range', as
   const headingBox = (await heading.boundingBox())!;
   const priceBox = (await cell(grid, 1, 'price').boundingBox())!;
   expect(headingBox.x + headingBox.width).toBeCloseTo(priceBox.x + priceBox.width, 0);
+});
+
+test('a column with a row span and a column span: a wide cell ends the merged cell', async ({
+  page,
+}) => {
+  const grid = await openMoreStory(page, 'span-priority');
+  const active = () => read(grid, (element) => element.activeCell);
+  const workshop = cell(grid, 0, 'title');
+  const lunch = cell(grid, 2, 'title');
+  await expect(workshop).toHaveAttribute('aria-rowspan', '2');
+  await expect(lunch).toHaveAttribute('aria-colspan', '2');
+  await expect(lunch).not.toHaveAttribute('aria-rowspan');
+
+  // The break is as wide as Session and Room together and one row high.
+  const lunchBox = (await lunch.boundingBox())!;
+  const titleBox = (await workshop.boundingBox())!;
+  const roomBox = (await cell(grid, 0, 'room').boundingBox())!;
+  expect(lunchBox.width).toBeCloseTo(titleBox.width + roomBox.width, 0);
+  expect(lunchBox.height).toBeLessThan(titleBox.height * 0.6);
+
+  // A click where Room would be in the row of a break lands on the wide cell.
+  await page.mouse.click(roomBox.x + roomBox.width / 2, lunchBox.y + lunchBox.height / 2);
+  expect(await active()).toMatchObject({ rowIndex: 2, columnId: 'title' });
+  // Each break is a cell of its own: ArrowDown goes to the second, then to the merged
+  // sessions after it, which are one cell of two rows.
+  await page.keyboard.press('ArrowDown');
+  expect(await active()).toMatchObject({ rowIndex: 3, columnId: 'title' });
+  await page.keyboard.press('ArrowDown');
+  expect(await active()).toMatchObject({ rowIndex: 4, columnId: 'title' });
+  await expect(cell(grid, 4, 'title')).toHaveAttribute('aria-rowspan', '2');
+  await page.keyboard.press('ArrowDown');
+  expect(await active()).toMatchObject({ rowIndex: 6, columnId: 'title' });
 });
 
 test('Save as PDF downloads a PDF file with the pages the grid reports', async ({ page }) => {
@@ -423,6 +461,55 @@ test('a row is dragged from one grid to another, and Ctrl copies it', async ({ p
   await expect(status(page)).toHaveText('Took ST-06 (copy) at position 1');
 });
 
+test('a row released outside the grids moves nothing; released on the other grid it is dropped', async ({
+  page,
+}) => {
+  await openMoreStory(page, 'row-released-outside');
+  const stock = page.locator('ae-grid[data-stock]');
+  const order = page.locator('ae-grid[data-order]');
+  const skus = (grid: Locator) => read(grid, (element) => element.data.map((row) => row.sku));
+  const line = (grid: Locator) => grid.locator('[part~="row-drop-indicator"]');
+  // The story ends with PW-40 dropped onto Order.
+  expect(await skus(order)).toEqual(['PW-40', 'TP-01']);
+  expect(await skus(stock)).toEqual(['CB-15', 'ST-06', 'SH-04', 'EP-32', 'DB-90']);
+
+  const handle = (await stock
+    .locator('[part~="row"][aria-rowindex="3"] [part~="row-drag-handle"]')
+    .boundingBox())!;
+  const from = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  const stockBox = (await stock.boundingBox())!;
+  const orderBox = (await order.boundingBox())!;
+  const below = Math.max(stockBox.y + stockBox.height, orderBox.y + orderBox.height) + 30;
+
+  // Inside its own grid the line shows where the row would go.
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 70, { steps: 8 });
+  await expect(line(stock)).toBeVisible();
+  // Below both grids there is no line, and letting go there moves nothing.
+  await page.mouse.move(from.x + 40, below, { steps: 8 });
+  await expect(line(stock)).toBeHidden();
+  await expect(line(order)).toBeHidden();
+  await page.mouse.up();
+  await expect(status(page)).toHaveText('ST-06: not dropped, nothing moved');
+  await idle(stock);
+  expect(await skus(stock)).toEqual(['CB-15', 'ST-06', 'SH-04', 'EP-32', 'DB-90']);
+  expect(await skus(order)).toEqual(['PW-40', 'TP-01']);
+
+  // The same row onto the lower half of the last row of Order: dropped at the end.
+  const last = (await order.locator('[part~="row"][aria-rowindex="3"]').boundingBox())!;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(last.x + 80, last.y + last.height - 4, { steps: 12 });
+  await expect(line(order)).toBeVisible();
+  await page.mouse.up();
+  await expect(status(page)).toHaveText('ST-06: dropped (move, on a grid)');
+  await idle(stock);
+  await idle(order);
+  expect(await skus(order)).toEqual(['PW-40', 'TP-01', 'ST-06']);
+  expect(await skus(stock)).toEqual(['CB-15', 'SH-04', 'EP-32', 'DB-90']);
+});
+
 test('the Columns panel switches pivot mode and shows or hides all columns', async ({ page }) => {
   const grid = await openMoreStory(page, 'columns-panel-tools');
   const headers = grid.locator('[part~="header-cell"]');
@@ -447,4 +534,38 @@ test('the Columns panel switches pivot mode and shows or hides all columns', asy
   await page.keyboard.press('Space');
   await expect(pivotMode).toHaveAttribute('aria-checked', 'false');
   await expect(status(page)).toHaveText('Pivot mode is off: the rows are shown');
+});
+
+test('a range over date cells shows Dates, Earliest and Latest in the status bar, and no sum', async ({
+  page,
+}) => {
+  const grid = await openMoreStory(page, 'date-range-status');
+  const item = (name: string) => grid.locator(`[part~="status-item"][data-item="${name}"]`);
+
+  // Pointer: from the first Placed cell to the last Shipped cell.
+  await cell(grid, 0, 'placed').click();
+  await cell(grid, 3, 'shipped').click({ modifiers: ['Shift'] });
+  await expect(item('dates')).toHaveText('Dates: 7');
+  await expect(item('earliest')).toHaveText('Earliest: Feb 27, 2024');
+  await expect(item('latest')).toHaveText('Latest: Mar 15, 2024');
+  await expect(item('sum')).toHaveCount(0);
+  await expect(item('avg')).toHaveCount(0);
+  await expect(status(page)).toHaveText(
+    '8 cells: 0 numbers (sum none), 7 dates from 2024-02-27 to 2024-03-15',
+  );
+
+  // Keyboard: two columns further, over Paid to Total. The numbers are those of Total.
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(item('sum')).toHaveText('Sum: 500.5');
+  await expect(item('count')).toHaveText('Count: 4');
+  await expect(item('dates')).toHaveText('Dates: 7');
+
+  // Two cells of Placed: the later row holds the earlier date.
+  await cell(grid, 2, 'placed').click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(item('dates')).toHaveText('Dates: 2');
+  await expect(item('earliest')).toHaveText('Earliest: Mar 8, 2024');
+  await expect(item('latest')).toHaveText('Latest: Mar 11, 2024');
+  await expect(item('sum')).toHaveCount(0);
 });

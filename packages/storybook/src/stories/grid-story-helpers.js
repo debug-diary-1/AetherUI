@@ -123,6 +123,208 @@ export function replaceDownloads(saved) {
   };
 }
 
+/**
+ * Hold the browser's `CompressionStream` shut for the length of a play. The grid deflates
+ * the pages of a PDF (and the sheet of an XLSX file) with it, so an export that was started
+ * stays unfinished until `release()` is called, however few rows it has and however fast the
+ * machine is. A play uses this to act on an export that is still running (its notice, its
+ * Cancel button) without depending on how long the export takes.
+ * `restore()` lets everything through and puts the browser's own stream back.
+ */
+export function holdCompression() {
+  const Real = globalThis.CompressionStream;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  globalThis.CompressionStream = class {
+    constructor(format) {
+      const held = new TransformStream({
+        async transform(chunk, controller) {
+          await gate;
+          controller.enqueue(chunk);
+        },
+      });
+      this.writable = held.writable;
+      this.readable = held.readable.pipeThrough(new Real(format));
+    }
+  };
+  return {
+    release,
+    restore() {
+      release();
+      globalThis.CompressionStream = Real;
+    },
+  };
+}
+
+/** The middle of an element, in viewport pixels. */
+export const centreOf = (element) => {
+  const box = element.getBoundingClientRect();
+  return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)];
+};
+
+const elementAt = (x, y) => {
+  let element = document.elementFromPoint(x, y) ?? document.documentElement;
+  for (;;) {
+    const inner = element.shadowRoot?.elementFromPoint(x, y);
+    if (!inner || inner === element) return element;
+    element = inner;
+  }
+};
+
+const firePointer = (type, [x, y], buttons) =>
+  elementAt(x, y).dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: type === 'pointermove' ? -1 : 0,
+      buttons,
+    }),
+  );
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * A drag made of pointer events, as a mouse makes them: the button goes down at `from`, the
+ * pointer moves to `to` in a few steps (one per frame) and stays there with the button held.
+ * Returns the function that lets the button go at that place. Every event is sent to the
+ * element that is under the point at that moment.
+ */
+export async function pointerDrag(from, to, steps = 6) {
+  firePointer('pointerdown', from, 1);
+  for (let step = 1; step <= steps; step++) {
+    const at = [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * step) / steps);
+    firePointer('pointermove', at, 1);
+    await nextFrame();
+  }
+  return () => firePointer('pointerup', to, 0);
+}
+
+/**
+ * A small TrueType font made in the page, for the stories that hand a font to `exportPdf()`:
+ * it has one glyph, a box, for every character of `text` (characters of the basic plane),
+ * with a Unicode character map of format 4. No font file is fetched or shipped. A real page
+ * loads a real font; this one only shows what the export does with a font it is given.
+ */
+export function makeBoxFont(text, name = 'StoryBoxes') {
+  const points = [...new Set(Array.from(text, (ch) => ch.codePointAt(0)))]
+    .filter((point) => point <= 0xffff)
+    .sort((a, b) => a - b);
+  const bytes = () => {
+    const out = [];
+    const api = {
+      u8: (value) => (out.push(value & 0xff), api),
+      u16: (value) => (out.push((value >> 8) & 0xff, value & 0xff), api),
+      u32: (value) => (
+        out.push((value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff),
+        api
+      ),
+      text: (value) => (Array.from(value, (ch) => out.push(ch.charCodeAt(0))), api),
+      bytes: (value) => (out.push(...value), api),
+      pad: () => {
+        while (out.length % 4 !== 0) out.push(0);
+        return api;
+      },
+      get length() {
+        return out.length;
+      },
+      done: () => new Uint8Array(out),
+    };
+    return api;
+  };
+  const width = 600;
+  // One outline for every character: a box 600 wide and 700 high.
+  const box = bytes().u16(1).u16(0).u16(0).u16(width).u16(700).u16(3).u16(0);
+  for (let i = 0; i < 4; i++) box.u8(0x01);
+  for (const x of [0, width, 0, -width]) box.u16(x);
+  for (const y of [0, 0, 700, -700]) box.u16(y);
+  const outline = box.pad().done();
+  const count = points.length + 1; // glyph 0 is empty
+  const glyf = bytes();
+  const loca = bytes().u32(0);
+  for (let i = 0; i < points.length; i++) {
+    loca.u32(glyf.length);
+    glyf.bytes(outline);
+  }
+  loca.u32(glyf.length);
+  const head = bytes().u32(0x00010000).u32(0x00010000).u32(0).u32(0x5f0f3cf5).u16(0x000b).u16(1000);
+  head
+    .u32(0)
+    .u32(0)
+    .u32(0)
+    .u32(0)
+    .u16(0)
+    .u16(-200)
+    .u16(1000)
+    .u16(800)
+    .u16(0)
+    .u16(8)
+    .u16(2)
+    .u16(1)
+    .u16(0);
+  const hhea = bytes().u32(0x00010000).u16(800).u16(-200).u16(0).u16(1000);
+  for (let i = 0; i < 11; i++) hhea.u16(0);
+  hhea.u16(count);
+  const maxp = bytes().u32(0x00010000).u16(count);
+  for (let i = 0; i < 13; i++) maxp.u16(i === 0 ? 4 : i === 1 ? 1 : 0);
+  const hmtx = bytes().u16(500).u16(0);
+  for (let i = 0; i < points.length; i++) hmtx.u16(width).u16(0);
+  // A character map of format 4: one segment for every character.
+  const segments = points.length + 1;
+  const map = bytes()
+    .u16(4)
+    .u16(16 + segments * 8)
+    .u16(0)
+    .u16(segments * 2)
+    .u16(0)
+    .u16(0)
+    .u16(0);
+  for (const point of points) map.u16(point);
+  map.u16(0xffff).u16(0);
+  for (const point of points) map.u16(point);
+  map.u16(0xffff);
+  points.forEach((point, index) => map.u16(index + 1 - point));
+  map.u16(1);
+  for (let i = 0; i < segments; i++) map.u16(0);
+  const cmap = bytes().u16(0).u16(1).u16(3).u16(1).u32(12).bytes(map.done());
+  const names = bytes()
+    .u16(0)
+    .u16(1)
+    .u16(18)
+    .u16(3)
+    .u16(1)
+    .u16(0x409)
+    .u16(6)
+    .u16(name.length * 2)
+    .u16(0);
+  for (const ch of name) names.u16(ch.charCodeAt(0));
+  const tables = [
+    ['cmap', cmap.done()],
+    ['glyf', glyf.done()],
+    ['head', head.done()],
+    ['hhea', hhea.done()],
+    ['hmtx', hmtx.done()],
+    ['loca', loca.done()],
+    ['maxp', maxp.done()],
+    ['name', names.done()],
+  ];
+  const file = bytes().u32(0x00010000).u16(tables.length).u16(128).u16(3).u16(0);
+  let offset = 12 + tables.length * 16;
+  for (const [tag, table] of tables) {
+    file.text(tag).u32(0).u32(offset).u32(table.length);
+    offset += (table.length + 3) & ~3;
+  }
+  for (const [, table] of tables) file.bytes(table).pad();
+  return file.done();
+}
+
 /** Resolves when the grid is not busy: no slice-wise job (a fill, a count, a chart) is running. */
 export const notBusy = async (grid) => {
   await grid.whenIdle();
