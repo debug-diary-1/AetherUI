@@ -164,7 +164,114 @@ interface Scan {
   ords: number[];
   capped: boolean;
   done: boolean;
+  /**
+   * Not started: calculated columns that are searched are still being computed. The grid
+   * paints again when they are complete, and the count starts then.
+   */
+  waiting: boolean;
+  /** Per column of `cols`: whether the cell of a row (by source index) matches. */
+  tests: Array<(source: number) => boolean>;
   abort: AbortController;
+}
+
+/** Values whose match is remembered per column, at most; and when remembering is given up. */
+const MEMO_MAX = 65_536;
+const MEMO_TRIAL = 4096;
+
+/** Numbers that between them show every character a formatted number can have. */
+const NUMBER_SAMPLES = [
+  0,
+  1234567890.125,
+  -1234567890.125,
+  9876543210,
+  0.000001234,
+  -0.5,
+  1e21,
+  -1e21,
+  1e-7,
+  -1e-7,
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+  Number.NEGATIVE_INFINITY,
+];
+
+/**
+ * Whether a query can match the text of any number in a column, judged by the characters
+ * formatted numbers are made of: a search for a name need not format a million prices. Only
+ * for formats that write numbers with digits, separators, signs and one fixed symbol; a format
+ * with words (compact notation, currency names) is never ruled out.
+ */
+function numbersCanMatch(h: GridHost, col: Col, spec: Spec): boolean {
+  const format = col.format;
+  if (format) {
+    if (format.kind === 'number' ? format.notation === 'compact' : format.kind !== 'percent') {
+      if (format.kind !== 'currency' || format.currencyDisplay === 'name') return true;
+    }
+  }
+  let alphabet = '';
+  for (const sample of NUMBER_SAMPLES) alphabet += h.format(sample, col);
+  for (const char of spec.query) {
+    if (spec.matchCase) {
+      if (!alphabet.includes(char)) return false;
+      continue;
+    }
+    let found: boolean;
+    try {
+      // The same comparison as the matcher's.
+      found = new RegExp(char.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'iu').test(alphabet);
+    } catch {
+      return true;
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+/**
+ * The tests of a scan, one per column. A plain column of numbers, dates or yes/no shows a text
+ * that depends on the value alone, and formatting is what a search costs: a value seen before
+ * is not formatted again, and where the query cannot match any number, numbers are not
+ * formatted at all. Every other cell is asked for the text it displays.
+ */
+function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Spec) {
+  return cols.map((col): ((source: number) => boolean) => {
+    const general = (source: number): boolean => {
+      const text = h.displayText(source, col);
+      return text !== '' && matcher.test(text);
+    };
+    // A renderer may show another field; a calculated cell may be a marker; text needs no formatting.
+    if (col.cell || col.formula !== undefined || col.special || col.type === 'text') return general;
+    const numbers = col.type === 'number' && !numbersCanMatch(h, col, spec);
+    let memo: Map<unknown, boolean> | null = new Map();
+    let dates: Map<number, boolean> | null = new Map();
+    let lookups = 0;
+    let hits = 0;
+    return (source) => {
+      const value = h.value(source, col);
+      if (value === null || value === undefined) return false;
+      if (typeof value === 'number') {
+        if (numbers) return false;
+        // (0 and -0 are one key, and not one text.)
+        if (value === 0) return general(source);
+      }
+      const isDate = value instanceof Date;
+      if (typeof value === 'object' && !isDate) return general(source);
+      const map = isDate ? dates : memo;
+      if (!map) return general(source);
+      const key = isDate ? value.getTime() : value;
+      const known = (map as Map<unknown, boolean>).get(key);
+      lookups++;
+      if (known !== undefined) {
+        hits++;
+        return known;
+      }
+      const result = general(source);
+      if (map.size < MEMO_MAX) (map as Map<unknown, boolean>).set(key, result);
+      // Mostly different values: remembering them costs more than it saves.
+      if (lookups === MEMO_TRIAL && hits < MEMO_TRIAL / 4) memo = dates = null;
+      return result;
+    };
+  });
 }
 
 /** What a cell shows of the find, to write the DOM only when it changes. */
@@ -313,14 +420,17 @@ export function findPart(): FindPart {
     if (!s.done && count === 0) return h.msg('findSearching');
     if (count === 0) return h.msg('findNone');
     const shown = count.toLocaleString(h.locale);
+    // While the count runs, the number is what was found so far: said as "that many and
+    // more", like a count that was cut off, never as the number of matches.
+    const more = s.capped || !s.done;
     const at = ordinal(h, s);
     if (at >= 0 && at < MAX_FIND_MATCHES) {
-      return h.msg(s.capped ? 'findPositionCapped' : 'findPosition', {
+      return h.msg(more ? 'findPositionCapped' : 'findPosition', {
         current: (at + 1).toLocaleString(h.locale),
         count: shown,
       });
     }
-    return h.msg(s.capped ? 'findCountCapped' : 'findCount', { count: shown }, count);
+    return h.msg(more ? 'findCountCapped' : 'findCount', { count: shown }, count);
   }
 
   /** Bring the bar's count up to date; with `say`, also the live region and the event. */
@@ -499,9 +609,20 @@ export function findPart(): FindPart {
       ords: [],
       capped: false,
       done: false,
+      waiting: false,
+      tests: [],
       abort: new AbortController(),
     };
+    s.tests = cellTests(h, s.cols, matcher, spec as Spec);
     scan = s;
+    // Calculated columns are still being computed: their cells are counted when they are all
+    // there (the grid paints again then, with a new content version, which starts the count).
+    if (h.calcPending && s.cols.some((col) => col.formula !== undefined)) {
+      s.waiting = true;
+      syncWorking();
+      report(true);
+      return;
+    }
     // The current match is kept while its cell still matches.
     if (current) {
       const col = s.cols.find((entry) => entry.id === current?.colId);
@@ -513,7 +634,7 @@ export function findPart(): FindPart {
         matcher.test(h.displayText(current.source, col));
       if (!keep) current = null;
     }
-    const test = matcher;
+    const tests = s.tests;
     const count = s.view.rowCount;
     const width = s.cols.length;
     let row = 0;
@@ -543,8 +664,7 @@ export function findPart(): FindPart {
         const source = s.view.sourceAt(row);
         if (source >= 0) {
           for (let ord = 0; ord < width; ord++) {
-            const text = h.displayText(source, s.cols[ord]);
-            if (text !== '' && test.test(text)) {
+            if (tests[ord](source)) {
               if (s.rows.length >= MAX_FIND_MATCHES) {
                 s.capped = true;
                 finish();
@@ -692,7 +812,6 @@ export function findPart(): FindPart {
     }
 
     // The count is not known (yet), or was cut off: look at the cells themselves, in slices.
-    const test = matcher;
     const abort = new AbortController();
     seeking = abort;
     const slicer = new Slicer(abort.signal, SLICE_MS);
@@ -732,8 +851,7 @@ export function findPart(): FindPart {
             direction > 0 ? ord <= high : ord >= low;
             ord += direction
           ) {
-            const text = h.displayText(source, s.cols[ord]);
-            if (text !== '' && test.test(text)) {
+            if (s.tests[ord](source)) {
               end(true, row, ord);
               return;
             }
