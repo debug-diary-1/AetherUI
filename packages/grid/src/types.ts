@@ -116,6 +116,14 @@ export interface AeGridColumn {
   minWidth?: number;
   /** Default 2000. Never above 4000. */
   maxWidth?: number;
+  /**
+   * Share of the width the fixed-width columns leave over in the viewport (a positive number, at
+   * most 1000): flex columns divide it in proportion, within `minWidth` and `maxWidth`, and follow
+   * the size of the grid. `width` is then only used before the grid is measured. A width set for
+   * the column (by dragging, `setColumnWidth()`, or `view.columnWidths`) replaces `flex` until a
+   * view without that width is applied.
+   */
+  flex?: number;
   /** Freeze the column at the inline start (`"left"`) or inline end (`"right"`) edge. */
   pin?: 'left' | 'right';
   /** Text alignment. Number columns default to `"end"`, others to `"start"`. */

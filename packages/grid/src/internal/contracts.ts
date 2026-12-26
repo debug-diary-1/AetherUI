@@ -29,6 +29,8 @@ export interface Col {
   readonly width: number;
   readonly minWidth: number;
   readonly maxWidth: number;
+  /** Column sizing: share of the leftover viewport width; absent or 0 for a fixed width. */
+  readonly flex?: number;
   readonly pin: 'left' | 'right' | null;
   readonly align: string;
   readonly sortable: boolean;

@@ -1145,6 +1145,31 @@ export class AeGrid extends LitElement {
     columnUi(this)?.autoSize(columnIds, 'api');
   }
 
+  /**
+   * Fit the visible unpinned columns to the width of the viewport: each keeps its share of their
+   * combined width, within its `minWidth` and `maxWidth`. The fitted widths are ordinary widths
+   * (`ae-grid-column-resize` fires for each column that changed, and they are in
+   * `view.columnWidths`). The grid keeps fitting when its size changes, until a width is set some
+   * other way (dragging, `setColumnWidth()`, `autoSizeColumns()`, a view, new columns). Needs a
+   * rendered grid.
+   */
+  sizeColumnsToFit(): void {
+    if (!this._renderer) return;
+    this._measure();
+    const changed = this._columns.fit();
+    if (changed.length === 0) return;
+    this._paint();
+    for (const { id, width } of changed) {
+      this._emit<AeGridColumnResizeEventDetail>('ae-grid-column-resize', {
+        columnId: id,
+        width,
+        source: 'api',
+      });
+    }
+    this._viewFlag = { reason: 'column-resize', source: 'api' };
+    this.requestUpdate();
+  }
+
   /** Return column order, widths, pins and visibility to what the column definitions say. */
   resetColumns(): void {
     resetColumnState(this._columnOps, 'api');
@@ -2163,6 +2188,12 @@ export class AeGrid extends LitElement {
     if (width === this._viewportWidth && height === this._viewportHeight) return false;
     this._viewportWidth = width;
     this._viewportHeight = height;
+    // Column sizing: flex columns and a fit in force follow the viewport.
+    const sized = this._columns.setAvailableWidth(width);
+    if (sized.widths) {
+      this._viewFlag = { reason: 'column-resize', source: 'api' };
+      this.requestUpdate();
+    }
     return true;
   }
 

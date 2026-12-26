@@ -177,6 +177,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `setColumnVisible(columnId, visible)` | `void` | Shows or hides a column. The last visible column cannot be hidden. |
 | `setColumnPin(columnId, pin)` | `void` | `'left'`, `'right'` or `null` (unpin). |
 | `autoSizeColumns(columnIds?)` | `void` | Fits widths to the header text and the rows that are rendered right now, within each column's `minWidth`/`maxWidth` and at most 800 px. Without ids: every visible, resizable column. Needs a rendered grid. |
+| `sizeColumnsToFit()` | `void` | Fits the visible unpinned columns to the viewport width, in proportion to their widths and within `minWidth`/`maxWidth`, and keeps fitting when the grid is resized. See [Column sizing](#column-sizing). |
 | `resetColumns()` | `void` | Returns column order, widths, pins and visibility to the column definitions. |
 | `openColumnMenu(columnId)` | `void` | Opens the column's menu at its header and moves focus into it. Needs a rendered grid, like the next three. |
 | `openColumnFilter(columnId)` | `void` | Opens the column's filter panel. |
@@ -207,6 +208,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `width` | `number` | `150` | CSS pixels, clamped to `minWidth`–`maxWidth`. |
 | `minWidth` | `number` | `48` | Never below 24. |
 | `maxWidth` | `number` | `2000` | Never above 4000. |
+| `flex` | `number` | – | Share of the viewport width the fixed-width columns leave over (positive, at most 1000). See [Column sizing](#column-sizing). |
 | `pin` | `'left' \| 'right'` | – | Freezes the column at the inline-start (`left`) or inline-end (`right`) edge. |
 | `align` | `'left' \| 'center' \| 'right' \| 'start' \| 'end'` | `'end'` for numbers, else `'start'` | Text alignment. |
 | `sortable` | `boolean` | `true` | `false`: the column is never sorted, by the user or by `sort`/`view`. |
@@ -219,6 +221,31 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `editable` | `boolean` | `false` | `true`: users can edit the column's cells. See [Editing](#editing). |
 | `editor` | object | an editor for `type` | The control and its validation rules, see [Editors](#editors). |
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
+
+### Column sizing
+
+A column has a fixed `width` (default 150) unless you say otherwise. Two things make columns follow the width of the grid:
+
+**`flex` on a column.** Flex columns divide the width that the other visible columns leave over in the viewport, in proportion to their `flex` values and within their `minWidth` and `maxWidth` (what one column cannot take goes to the others, as in CSS flex layout):
+
+```js
+grid.columns = [
+  { id: 'id', width: 80 },
+  { id: 'title', flex: 3 }, // three quarters of the rest
+  { id: 'owner', flex: 1, minWidth: 120 },
+];
+```
+
+- The widths follow the grid: a `ResizeObserver` on the viewport lays the columns out again when its width changes (also when a vertical scrollbar appears). Only the visible cells are touched, so it costs the same with a million rows.
+- When the leftover width is smaller than the minimums, flex columns stay at `minWidth` and the grid scrolls horizontally. Widths are whole pixels and add up to the viewport width exactly.
+- Hiding, showing, pinning or resizing another column changes the leftover and so the flexed widths.
+- **`flex` and `view.columnWidths`.** A flexing column has no width of its own, so it is left out of `view.columnWidths`: a saved view restores as flexible on a grid of any size. A width set for the column (dragging its edge, `setColumnWidth()`, `autoSizeColumns()`, or a view that has a width for it) replaces `flex` and is saved like any width; applying a view without a width for the column (`grid.view = {}`, `resetColumns()`) lets it flex again.
+
+**`grid.sizeColumnsToFit()`.** Fits the visible unpinned columns to the viewport once, and keeps them fitted: each column keeps its share of their combined width, within its limits; pinned columns keep their widths.
+
+- The fitted widths are ordinary widths: `ae-grid-column-resize` fires for each column that changed (`source: 'api'`) and they are in `view.columnWidths`, so a saved view restores them as they were.
+- While the fit is in force the grid repeats it when its size changes (same proportions, taken from the widths at the time of the call, so repeated resizing does not drift; `ae-grid-view-change` reports the new widths). It ends when a width is set some other way: dragging, `setColumnWidth()`, `autoSizeColumns()`, assigning `view` or `columns`. Call it again to fit again. The fit itself is not part of the view.
+- It sets a width on every unpinned column, so flex columns among them stop flexing. Use `flex` for a layout that is declared with the columns, and `sizeColumnsToFit()` for a one-off "fit to width" command.
 
 ### Columns from the data
 
