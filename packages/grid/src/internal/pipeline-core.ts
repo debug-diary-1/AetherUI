@@ -2750,7 +2750,9 @@ export function pipelineCore(): PipelineCore {
   // throwing or allocating.
 
   let calcError = 0;
-  const CALC_NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+  // Written so that a long run of digits is read once: `\d+\.?\d*` can split one in every
+  // place, which takes time with the square of its length when the text is not a number.
+  const CALC_NUMERIC = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
   const CALC_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
   const CALC_DAY = 86400000;
   const CALC_MAX_TEXT = 32767;

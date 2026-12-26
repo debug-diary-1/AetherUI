@@ -106,9 +106,10 @@ export interface AeGridEditor {
   /**
    * Regular expression source the whole text must match (`text` editors), at most 256
    * characters, compiled with the `u` flag. Patterns that could take too long to match (a
-   * quantified group containing a quantifier of variable length or an alternation,
-   * backreferences, lookarounds, too many optional or repeated parts) are ignored with a
-   * warning. Text longer than 256 characters is refused without trying the pattern.
+   * repeated group whose passes can share characters, backreferences, lookbehinds, a
+   * lookahead anywhere but at the start, too many optional or repeated parts that can trade
+   * characters) are ignored with a warning. Text longer than 256 characters is refused without
+   * trying the pattern.
    */
   pattern?: string;
   /** Message shown and announced when `pattern` does not match. */
@@ -698,7 +699,7 @@ export interface AeGridConditionalRule {
    * numbers of `when` then count in units of that column's value, so
    * `{ when: { op: 'gte', value: 0.2 }, of: 'fare' }` on a tip column matches a tip of at least
    * 0.2 times the fare. `when` must be one number condition (`equals`, `notEquals`, `lt`, `lte`,
-   * `gt`, `gte`, `between`, `notBetween`). A row where either value is not a number matches
+   * `gt`, `gte`, `between`). A row where either value is not a number matches
    * nothing. At most 200 characters.
    */
   of?: string;

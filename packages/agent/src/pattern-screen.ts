@@ -270,9 +270,9 @@ function gridQuantifierAt(source: string, at: number): GridQuantifier | null | f
 }
 
 /**
- * The screen `<ae-grid>` applies to `editor.pattern`, statement for statement: a product of
- * the lengths every repetition can take and of the alternatives, at most 2^20, and no repeated
- * group whose content has a variable length or an alternation.
+ * The simple count `<ae-grid>` applies to `editor.pattern`, statement for statement: a product
+ * of the lengths every repetition can take and of the alternatives, at most 2^20, and no
+ * repeated group whose content has a variable length or an alternation.
  */
 function gridKeeps(source: string): boolean {
   if (source.length > MAX_PATTERN) return false;
@@ -364,8 +364,19 @@ export function screenPattern(
 ): 'ok' | 'invalid' | 'browser' | 'slow' {
   if (source.length === 0 || source.length > MAX_PATTERN || !compiles(source)) return 'invalid';
   if (use === 'input' && hasSetOperation(source)) return 'browser';
-  if (use === 'grid' && !gridKeeps(source)) return 'slow';
-  return withinCount(source) || patternCost(source) <= MAX_PATTERN_WAYS ? 'ok' : 'slow';
+  // One estimate serves both questions: the closer analysis is the same in the grid.
+  const close = patternCost(source) <= MAX_PATTERN_WAYS;
+  if (use === 'grid' && !gridKeeps(source) && !close) return 'slow';
+  return withinCount(source) || close ? 'ok' : 'slow';
+}
+
+/**
+ * Whether `<ae-grid>` keeps a pattern for an editor: its simple count passes it, or the closer
+ * analysis does. The validator accepts no pattern for an editor that the grid would ignore.
+ */
+export function gridWouldKeep(source: string): boolean {
+  if (source.length === 0 || source.length > MAX_PATTERN || !compiles(source)) return false;
+  return gridKeeps(source) || patternCost(source) <= MAX_PATTERN_WAYS;
 }
 
 /** Whether a pattern is a valid regular expression that can be matched in bounded time. */

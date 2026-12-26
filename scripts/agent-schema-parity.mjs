@@ -29,6 +29,14 @@ const ASTRAL = '\u{1F600}';
 const WORDS = ['North', 'a', 'Total', 'x1', 'été', 'region', '2024-01-02', ''];
 const SAFE_PATTERNS = ['[A-Z]{2}\\d{4}', '\\w+@\\w+\\.\\w+', '\\d{1,3}'];
 const UNSAFE_PATTERNS = ['(a+)+$', 'a(?=b)', 'a{1,', '(\\w+\\s?)*$'];
+const FORMULAS = ['1 + 2', 'ROUND(2.5 * 4, 1)', 'IF(1 > 2, "a", "b")'];
+const BAD_FORMULAS = [
+  '=SUM(A1:A9)',
+  '1 +',
+  'EVAL(1)',
+  '[no-such-id] * 2',
+  `${'('.repeat(60)}1${')'.repeat(60)}`,
+];
 const INTL = {
   locale: { good: ['en-US', 'de'], bad: ['not a locale', 'xx-'] },
   currency: { good: ['USD', 'EUR'], bad: ['US', 'DOLLARS'] },
@@ -73,6 +81,7 @@ class Builder {
     const pool = schema['x-ref'] ? this.pools.get(schema['x-ref']) : undefined;
     if (pool?.length) return this.pick(pool);
     if (schema['x-safePattern']) return this.pick(SAFE_PATTERNS);
+    if (schema['x-formula']) return this.pick(FORMULAS);
     if (schema['x-intl']) return this.pick(INTL[schema['x-intl']].good);
     if (schema['x-numeric']) return this.pick(['12.5', '-3', '1e3']);
     if (schema.pattern) return 'a1';
@@ -220,6 +229,7 @@ function* variantsOf(current, schema, builder) {
     yield* ['12.5', '.5e-3', '1,5', '0x10', 'abc', ' 1'];
     yield* SAFE_PATTERNS;
     yield* UNSAFE_PATTERNS;
+    if (schema['x-formula']) yield* [...FORMULAS, ...BAD_FORMULAS];
     for (const kind of Object.values(INTL)) yield* [...kind.good, ...kind.bad];
   }
   if (types.includes('number') || types.includes('integer')) {

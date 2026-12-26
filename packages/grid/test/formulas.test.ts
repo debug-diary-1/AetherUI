@@ -1054,6 +1054,62 @@ describe('ae-grid calculated columns', () => {
     });
   });
 
+  describe('text read as a number', () => {
+    const shown = (grid: AeGrid, row: number, id: string) =>
+      (grid.getCellElement(row, id) as HTMLElement).textContent;
+
+    it('reads the same texts as numbers as before', async () => {
+      const texts = [
+        '12.',
+        '.5',
+        '1e3',
+        '1.e3',
+        '+7',
+        '1.5E-2',
+        ' 4 ',
+        '1.2.3',
+        'e3',
+        '.',
+        '1e',
+        '1 2',
+      ];
+      const grid = await mount({
+        columns: [{ id: 't' }, { id: 'n', formula: '[t] + 1' }],
+        data: texts.map((t) => ({ t })),
+      });
+      expect(texts.map((_, index) => shown(grid, index, 'n'))).to.deep.equal([
+        '13',
+        '1.5',
+        '1001',
+        '1001',
+        '8',
+        '1.015',
+        '5',
+        '#VALUE!',
+        '#VALUE!',
+        '#VALUE!',
+        '#VALUE!',
+        '#VALUE!',
+      ]);
+    });
+
+    it('gives up on a long run of digits that is not a number in one pass', async () => {
+      // Thirty thousand digits and a letter, read forty times in each of forty rows: trying
+      // every way to split the digits would take minutes.
+      const digits = '7'.repeat(2000);
+      const grid = await mount({
+        columns: [
+          { id: 'a' },
+          { id: 'long', type: 'text', formula: `CONCAT(${Array(15).fill('[a]').join(',')}, "x")` },
+          { id: 'sum', formula: Array(40).fill('[long]').join('+') },
+        ],
+        data: Array.from({ length: 40 }, () => ({ a: digits })),
+      });
+      expect(shown(grid, 0, 'sum')).to.equal('#VALUE!');
+      expect(shown(grid, 5, 'sum')).to.equal('#VALUE!');
+    });
+  });
+
   describe('large data', () => {
     it('computes above the Worker threshold from row objects and agrees with the reference', async function () {
       this.timeout(120000);

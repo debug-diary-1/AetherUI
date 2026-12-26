@@ -18,12 +18,31 @@ export const validatorOnlyRules = [
   {
     id: 'references',
     rule: 'Text marked "x-ref" (and a key under a `propertyNames` with "x-ref") names an id that the same node declares with "x-defines" of that kind, unless it starts with one of the "x-generatedPrefixes". Checked only when the node declares ids of that kind.',
-    matches: (issue) => issue.code === 'unknown-reference',
+    matches: (issue) => issue.code === 'unknown-reference' && !/\.formula$/.test(issue.path),
   },
   {
     id: 'safe-patterns',
-    rule: 'Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor (no lookahead, no repeated group whose content varies in length); with "input" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input.',
+    rule: 'Text marked "x-safePattern" is a regular expression that compiles in unicode mode and passes the pattern screen: no backreferences, lookbehind or named groups, and a bounded number of ways to match. With "grid" it is also a pattern `<ae-grid>` keeps for an editor, which runs the same analysis; with "input" no class holds `&&` or `--`, which a browser reads as set operations in the pattern of an input.',
     matches: (issue) => issue.code === 'unsafe-pattern',
+  },
+  {
+    id: 'formulas',
+    rule: 'Text marked "x-formula" is a formula of the grid\'s formula language (numbers, text in quotes, column ids in brackets, + - * / and comparisons, AND, OR, NOT and its listed functions): at most 500 values, operators and calls, nested at most 48 deep, 50 arguments to a function. Its column ids are columns of the same grid; calculated columns do not refer to each other in a circle, build on one another at most 16 deep, and number at most 64.',
+    matches: (issue) =>
+      /\.formula$/.test(issue.path) &&
+      ['invalid-property', 'limit-exceeded', 'unknown-reference'].includes(issue.code) &&
+      /^(?:No column has the id |The formula |A formula has at most |[A-Z]+ has too few or too many arguments|A function has too few|Calculated columns refer |At most \d+ calculated columns |A document has at most \d+ calculated columns)/.test(
+        issue.message,
+      ),
+  },
+  {
+    id: 'cell-addresses',
+    rule: 'A grid column drawn as links (`cell.kind: "link"`) resolves to http, https or mailto: its `hrefTemplate` starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows does. A column drawn as images (`cell.kind: "image"`) reads only `data:image` URLs (PNG, JPEG, GIF, WebP or AVIF in base64) carried in the rows; it has no `formula` of its own and its address field belongs to no editable column.',
+    matches: (issue) =>
+      issue.code === 'unsafe-url' &&
+      /^(?:A link |An image |The field .* holds the address of an image|The template |The placeholder |A placeholder )/.test(
+        issue.message,
+      ),
   },
   {
     id: 'intl',

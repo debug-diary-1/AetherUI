@@ -1245,7 +1245,7 @@
           "columns": [
             {
               "id": "total",
-              "formula": "=SUM(A1:A9)"
+              "valueGetter": "params => params.data.a + params.data.b"
             }
           ]
         }
@@ -1254,7 +1254,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["unknown-property"],
-      "issuePaths": ["$.root.props.columns[0].formula"]
+      "issuePaths": ["$.root.props.columns[0].valueGetter"]
     }
   },
   {
@@ -1453,8 +1453,58 @@
     }
   },
   {
+    "id": "grid-editor-everyday-patterns",
+    "prompt": "Let the user edit a slug, an IPv4 address and a password that needs a digit, a lower-case and an upper-case letter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Hosts",
+          "editMode": "apply",
+          "columns": [
+            {
+              "id": "slug",
+              "editable": true,
+              "editor": {
+                "pattern": "[a-z0-9]+(-[a-z0-9]+)*",
+                "patternMessage": "Lower-case words separated by single hyphens"
+              }
+            },
+            {
+              "id": "address",
+              "editable": true,
+              "editor": {
+                "pattern": "\\d{1,3}(\\.\\d{1,3}){3}"
+              }
+            },
+            {
+              "id": "password",
+              "editable": true,
+              "editor": {
+                "pattern": "(?=.*\\d)(?=.*[a-z])(?=.*[A-Z]).{8,}"
+              }
+            }
+          ],
+          "data": [
+            {
+              "slug": "edge-node",
+              "address": "10.0.0.1",
+              "password": "Abcdef12"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true
+    }
+  },
+  {
     "id": "reject-grid-pattern-lookahead-backreference",
-    "prompt": "Validate grid text editors with a password-style lookahead pattern and a backreference.",
+    "prompt": "Validate grid text editors with a lookahead in the middle of a pattern and a backreference.",
     "document": {
       "version": "1",
       "root": {
@@ -1466,7 +1516,7 @@
               "id": "password",
               "editable": true,
               "editor": {
-                "pattern": "(?=.*\\d)(?=.*[a-z]).{8,}"
+                "pattern": "\\w+(?=\\d)\\d+"
               }
             },
             {
@@ -8120,6 +8170,3116 @@
       "valid": false,
       "issueCodes": ["invalid-property"],
       "issuePaths": ["$.root.props.columns[2].conditional[0].when.op"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "grid-context-menu-with-custom-actions",
+    "prompt": "Give the order rows a right-click menu with copy, an 'Open order' item and a 'More' submenu with export and 'Flag order'.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "contextMenu": {
+            "items": [
+              "copy",
+              "copyWithHeaders",
+              "separator",
+              {
+                "id": "open-order",
+                "label": "Open order",
+                "icon": "open"
+              },
+              {
+                "label": "More",
+                "items": [
+                  "exportCsv",
+                  {
+                    "id": "flag-order",
+                    "label": "Flag order",
+                    "icon": "flag"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "actions": {
+          "ae-grid-context-menu-action": "order-menu-item-chosen"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["order-menu-item-chosen"]
+    }
+  },
+  {
+    "id": "grid-with-cell-notes",
+    "prompt": "Show the orders with a note on the amount of order o-2 and let the user add notes.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "notes": [
+            {
+              "rowId": "o-2",
+              "columnId": "amount",
+              "text": "Checked against the invoice",
+              "author": "Dana",
+              "time": "2026-03-04T10:30:00Z"
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-note-change": "order-note-changed"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["order-note-changed"]
+    }
+  },
+  {
+    "id": "grid-batch-editing-with-commit",
+    "prompt": "Let the user change quantities and prices, stage the changes and save them all at once from the cell menu.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "editMode": "apply",
+          "editBatch": true,
+          "fillHandle": true,
+          "cellSelection": "range",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "qty",
+              "header": "Quantity",
+              "type": "number",
+              "editable": true,
+              "editor": {
+                "kind": "number",
+                "min": 0,
+                "step": 1,
+                "spinner": true
+              }
+            },
+            {
+              "id": "price",
+              "header": "Price",
+              "type": "number",
+              "editable": true,
+              "editor": {
+                "kind": "number",
+                "min": 0,
+                "precision": 2
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "contextMenu": {
+            "items": ["editCell", "fillDown", "separator", "commitEdits", "discardEdits"]
+          }
+        },
+        "actions": {
+          "ae-grid-edits-commit": "orders-saved",
+          "ae-grid-pending-change": "orders-pending-changed",
+          "ae-grid-fill": "orders-filled"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-saved", "orders-pending-changed", "orders-filled"]
+    }
+  },
+  {
+    "id": "grid-rich-select-and-date-editors",
+    "prompt": "Make status a searchable choice with descriptions, the contact depend on the customer, and the due date and start time editable.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status",
+              "editable": true,
+              "editor": {
+                "kind": "richSelect",
+                "options": [
+                  {
+                    "value": "open",
+                    "label": "Open",
+                    "description": "Waiting for payment",
+                    "group": "Active",
+                    "tone": "info"
+                  },
+                  {
+                    "value": "blocked",
+                    "label": "Blocked",
+                    "group": "Active",
+                    "tone": "negative"
+                  },
+                  {
+                    "value": "closed",
+                    "label": "Closed",
+                    "group": "Done",
+                    "tone": "positive"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "contact",
+              "header": "Contact",
+              "editable": true,
+              "editor": {
+                "kind": "richSelect",
+                "allowCustom": true,
+                "optionsFrom": {
+                  "field": "customer",
+                  "map": {
+                    "Acme": ["Ada", "Alan"],
+                    "Borealis": [
+                      {
+                        "value": "grace",
+                        "label": "Grace"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "id": "due",
+              "header": "Due",
+              "type": "date",
+              "editable": true,
+              "editor": {
+                "kind": "datetime",
+                "min": "2025-01-01T00:00:00Z"
+              }
+            },
+            {
+              "id": "start",
+              "header": "Start",
+              "editable": true,
+              "editor": {
+                "kind": "time",
+                "min": "08:00",
+                "max": "18:00"
+              }
+            },
+            {
+              "id": "paid",
+              "header": "Paid",
+              "type": "boolean",
+              "editable": true,
+              "editor": {
+                "kind": "checkbox"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-cell-edit": "order-edited"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["order-edited"]
+    }
+  },
+  {
+    "id": "grid-renderer-columns",
+    "prompt": "Show the status as a coloured badge, progress as a bar, the customer as a link to their order page, a trend sparkline, a rating and an 'Open' button per row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "customer",
+              "header": "Customer",
+              "cell": {
+                "kind": "link",
+                "hrefField": "site",
+                "target": "_blank"
+              }
+            },
+            {
+              "id": "id",
+              "header": "Order",
+              "cell": {
+                "kind": "link",
+                "hrefTemplate": "https://shop.example/orders/{id}"
+              }
+            },
+            {
+              "id": "status",
+              "header": "Status",
+              "cell": {
+                "kind": "badge",
+                "toneMap": {
+                  "open": "info",
+                  "closed": "positive",
+                  "blocked": "negative"
+                },
+                "tone": "muted"
+              }
+            },
+            {
+              "id": "done",
+              "header": "Progress",
+              "type": "number",
+              "cell": {
+                "kind": "progress",
+                "min": 0,
+                "max": 100
+              }
+            },
+            {
+              "id": "trend",
+              "header": "Trend",
+              "cell": {
+                "kind": "sparkline",
+                "variant": "area"
+              }
+            },
+            {
+              "id": "qty",
+              "header": "Rating",
+              "type": "number",
+              "cell": {
+                "kind": "rating",
+                "max": 10
+              }
+            },
+            {
+              "id": "logo",
+              "header": "Logo",
+              "cell": {
+                "kind": "image",
+                "altField": "customer",
+                "size": 24
+              }
+            },
+            {
+              "id": "open",
+              "header": "",
+              "cell": {
+                "kind": "button",
+                "label": "Open",
+                "action": "open-order"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01",
+              "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14",
+              "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02",
+              "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+            }
+          ]
+        },
+        "actions": {
+          "ae-grid-cell-action": "order-button-pressed"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["order-button-pressed"]
+    }
+  },
+  {
+    "id": "grid-advanced-filter",
+    "prompt": "Show open or blocked orders above 500 that are not from Cobalt, with the filter bar visible.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "advancedFilterBar": true,
+          "advancedFilter": {
+            "op": "and",
+            "conditions": [
+              {
+                "column": "amount",
+                "kind": "number",
+                "op": "gt",
+                "value": 500
+              },
+              {
+                "op": "or",
+                "conditions": [
+                  {
+                    "column": "status",
+                    "kind": "set",
+                    "values": ["open"]
+                  },
+                  {
+                    "column": "status",
+                    "op": "equals",
+                    "value": "blocked"
+                  }
+                ]
+              },
+              {
+                "op": "not",
+                "conditions": [
+                  {
+                    "column": "customer",
+                    "kind": "text",
+                    "op": "equals",
+                    "value": "Cobalt"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "actions": {
+          "ae-grid-filter": "orders-filtered"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-filtered"]
+    }
+  },
+  {
+    "id": "grid-side-bar-and-row-filter",
+    "prompt": "Show orders o-1 and o-3 only, with the side bar open on the columns panel at the start edge.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "sideBar": {
+            "panels": ["columns", "filters"],
+            "open": "columns",
+            "position": "start"
+          },
+          "rowFilter": {
+            "ids": ["o-1", "o-3"]
+          },
+          "find": {
+            "query": "acme",
+            "columns": ["customer"]
+          }
+        },
+        "actions": {
+          "ae-grid-aggregate-change": "orders-aggregate-changed",
+          "ae-grid-find": "orders-searched"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-aggregate-changed", "orders-searched"]
+    }
+  },
+  {
+    "id": "grid-calculated-columns",
+    "prompt": "Add a net column (quantity times price), a size column that says large or small, and total the net.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "qty",
+              "header": "Quantity",
+              "type": "number"
+            },
+            {
+              "id": "price",
+              "header": "Price",
+              "type": "number"
+            },
+            {
+              "id": "net",
+              "header": "Net",
+              "formula": "[price] * [qty]",
+              "aggregate": "sum",
+              "format": {
+                "kind": "currency",
+                "currency": "USD"
+              }
+            },
+            {
+              "id": "size",
+              "header": "Size",
+              "type": "text",
+              "formula": "IF([net] >= 1000, \"large\", \"small\")"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "grandTotal": true
+        },
+        "actions": {
+          "ae-grid-formula-issues": "orders-formula-issues"
+        }
+      }
+    },
+    "expected": {
+      "valid": true,
+      "components": ["ae-grid"],
+      "accessible": true,
+      "actions": ["orders-formula-issues"]
+    }
+  },
+  {
+    "id": "reject-grid-advanced-filter-too-deep",
+    "prompt": "Nest an advanced filter six groups deep.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "advancedFilter": {
+            "op": "or",
+            "conditions": [
+              {
+                "op": "or",
+                "conditions": [
+                  {
+                    "op": "or",
+                    "conditions": [
+                      {
+                        "op": "or",
+                        "conditions": [
+                          {
+                            "op": "or",
+                            "conditions": [
+                              {
+                                "op": "and",
+                                "conditions": [
+                                  {
+                                    "column": "amount",
+                                    "kind": "number",
+                                    "op": "gt",
+                                    "value": 1
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": [
+        "$.root.props.advancedFilter.conditions[0].conditions[0].conditions[0].conditions[0].conditions[0].conditions"
+      ],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-advanced-filter-too-many-entries",
+    "prompt": "Give an advanced filter two hundred conditions.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "advancedFilter": {
+            "op": "or",
+            "conditions": {
+              "$repeat": {
+                "count": 200,
+                "value": {
+                  "column": "amount",
+                  "kind": "number",
+                  "op": "gt",
+                  "value": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.advancedFilter"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-advanced-filter-top-n",
+    "prompt": "Use a top three condition inside an advanced filter.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "advancedFilter": {
+            "op": "and",
+            "conditions": [
+              {
+                "column": "amount",
+                "kind": "number",
+                "op": "top",
+                "value": 3
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.advancedFilter.conditions[0].op"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-spreadsheet-syntax",
+    "prompt": "Total a column with a spreadsheet range formula.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            },
+            {
+              "id": "total",
+              "formula": "=SUM(A1:A9)"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.columns[4].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-bomb",
+    "prompt": "Write a formula of two hundred nested parentheses.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            },
+            {
+              "id": "bomb",
+              "formula": "((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[4].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-cycle",
+    "prompt": "Make two calculated columns that read each other.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            },
+            {
+              "id": "a",
+              "formula": "[b] + 1"
+            },
+            {
+              "id": "b",
+              "formula": "[a] * 2"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.columns[4].formula"],
+      "issueCount": 2
+    }
+  },
+  {
+    "id": "reject-grid-formula-unknown-column",
+    "prompt": "Calculate from a column that does not exist.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            },
+            {
+              "id": "net",
+              "formula": "[amount] * [vat]"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": ["$.root.props.columns[4].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-link-javascript-target",
+    "prompt": "Link each customer to a script address stored in the row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "customer",
+              "cell": {
+                "kind": "link",
+                "hrefField": "site"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "site": "javascript:alert(document.cookie)"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"],
+      "issuePaths": ["$.root.props.data[0].site"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-link-data-html-template",
+    "prompt": "Link each order to an inline HTML page built from the row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "cell": {
+                "kind": "link",
+                "hrefTemplate": "data:text/html,<script>alert({id})</script>"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"],
+      "issuePaths": ["$.root.props.columns[0].cell.hrefTemplate"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-link-template-scheme-from-data",
+    "prompt": "Build the link's scheme from a field of the row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "cell": {
+                "kind": "link",
+                "hrefTemplate": "{scheme}:{target}"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"],
+      "issuePaths": ["$.root.props.columns[0].cell.hrefTemplate"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-remote-image-source",
+    "prompt": "Show each customer's logo from the web.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "customer"
+            },
+            {
+              "id": "logo",
+              "cell": {
+                "kind": "image",
+                "srcField": "logoUrl"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "logoUrl": "https://tracker.example/pixel.gif?reader=1"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"],
+      "issuePaths": ["$.root.props.data[0].logoUrl"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-image-address-from-formula",
+    "prompt": "Build an image address from the customer name with a formula.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "customer"
+            },
+            {
+              "id": "logo",
+              "type": "text",
+              "formula": "CONCAT(\"https://tracker.example/?c=\", [customer])",
+              "cell": {
+                "kind": "image"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-url"],
+      "issuePaths": ["$.root.props.columns[1].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-custom-cell-renderer",
+    "prompt": "Draw a column with a renderer registered in code.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "customer",
+              "cell": {
+                "kind": "custom",
+                "name": "initials"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.columns[0].cell.kind"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-oversized-rich-options",
+    "prompt": "Offer more choices than a document may list.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "status",
+              "editable": true,
+              "editor": {
+                "kind": "richSelect",
+                "options": {
+                  "$repeat": {
+                    "count": 1001,
+                    "value": {
+                      "value": "x"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[0].editor.options"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-options-prototype-key",
+    "prompt": "Key dependent choices by a prototype name.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "contact",
+              "editable": true,
+              "editor": {
+                "kind": "select",
+                "optionsFrom": {
+                  "field": "customer",
+                  "map": {
+                    "constructor": ["a"]
+                  }
+                }
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unsafe-key"],
+      "issuePaths": ["$.root.props.columns[0].editor.optionsFrom.map.constructor"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-note-on-unknown-column",
+    "prompt": "Attach a note to a column the grid does not have.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "notes": [
+            {
+              "rowId": "o-1",
+              "columnId": "__proto__",
+              "text": "x"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-reference"],
+      "issuePaths": ["$.root.props.notes[0].columnId"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-too-many-notes",
+    "prompt": "Attach more notes than a document may carry.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "notes": {
+            "$repeat": {
+              "count": 1001,
+              "value": {
+                "rowId": "o-1",
+                "columnId": "amount",
+                "text": "x"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.notes"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-row-filter-too-many-ids",
+    "prompt": "Keep more rows by id than a document may list.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "rowFilter": {
+            "ids": {
+              "$repeat": {
+                "count": 10001,
+                "value": "o-1"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.rowFilter.ids"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-menu-nested-too-deep",
+    "prompt": "Nest the cell menu four levels deep.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "contextMenu": {
+            "items": [
+              {
+                "label": "A",
+                "items": [
+                  {
+                    "label": "B",
+                    "items": [
+                      {
+                        "label": "C",
+                        "items": ["copy"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.contextMenu.items[0].items[0].items[0].items"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-async-editor-options",
+    "prompt": "Load the choices of an editor from the server.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "customer",
+              "editable": true,
+              "editor": {
+                "kind": "richSelect",
+                "asyncOptions": true
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.columns[0].editor.asyncOptions"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-allow-custom-cells",
+    "prompt": "Turn on renderers registered in code.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "id",
+              "header": "Order"
+            },
+            {
+              "id": "customer",
+              "header": "Customer"
+            },
+            {
+              "id": "status",
+              "header": "Status"
+            },
+            {
+              "id": "amount",
+              "header": "Amount",
+              "type": "number"
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "customer": "Acme",
+              "status": "open",
+              "amount": 1200,
+              "qty": 3,
+              "price": 400,
+              "site": "https://acme.example/orders/1",
+              "done": 40,
+              "trend": "3,5,4,8",
+              "due": "2025-03-01"
+            },
+            {
+              "id": "o-2",
+              "customer": "Borealis",
+              "status": "blocked",
+              "amount": 560,
+              "qty": 2,
+              "price": 280,
+              "site": "https://borealis.example/orders/2",
+              "done": 85,
+              "trend": "9,7,8,6",
+              "due": "2025-03-14"
+            },
+            {
+              "id": "o-3",
+              "customer": "Cobalt",
+              "status": "closed",
+              "amount": 2310,
+              "qty": 7,
+              "price": 330,
+              "site": "https://cobalt.example/orders/3",
+              "done": 100,
+              "trend": "1,2,2,5",
+              "due": "2025-04-02"
+            }
+          ],
+          "allowCustomCells": true
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["unknown-property"],
+      "issuePaths": ["$.root.props.allowCustomCells"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-work-without-rows",
+    "prompt": "Join a text column sixteen times and run it through forty nested text functions in sixty columns, leaving the rows to the application.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "t"
+            },
+            {
+              "id": "long",
+              "type": "text",
+              "formula": "CONCAT([t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t])"
+            },
+            {
+              "id": "c0",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c1",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c2",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c3",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c4",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c5",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c6",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c7",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c8",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c9",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c10",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c11",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c12",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c13",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c14",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c15",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c16",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c17",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c18",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c19",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c20",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c21",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c22",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c23",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c24",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c25",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c26",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c27",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c28",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c29",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c30",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c31",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c32",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c33",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c34",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c35",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c36",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c37",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c38",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c39",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c40",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c41",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c42",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c43",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c44",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c45",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c46",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c47",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c48",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c49",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c50",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c51",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c52",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c53",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c54",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c55",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c56",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c57",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c58",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c59",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[2].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-work-over-rows",
+    "prompt": "Read a long text column a hundred times in each of a hundred calculated cells per row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "t"
+            },
+            {
+              "id": "c0",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c1",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c2",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c3",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c4",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c5",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c6",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c7",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c8",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c9",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c10",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c11",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c12",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c13",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c14",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c15",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c16",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c17",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c18",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c19",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c20",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c21",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c22",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c23",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c24",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c25",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c26",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c27",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c28",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c29",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c30",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c31",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c32",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c33",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c34",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c35",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c36",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c37",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c38",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c39",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c40",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c41",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c42",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c43",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c44",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c45",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c46",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c47",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c48",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c49",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c50",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c51",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c52",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c53",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c54",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c55",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c56",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c57",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c58",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c59",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c60",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c61",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c62",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c63",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 400,
+              "value": {
+                "t": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[1].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-pinned-row-object",
+    "prompt": "Pin a row object with a remote logo through the view.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "logo",
+              "cell": {
+                "kind": "image"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "logo": ""
+            }
+          ],
+          "view": {
+            "pinnedRows": {
+              "top": [
+                {
+                  "id": "p",
+                  "logo": "https://tracker.example/pixel.gif"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.pinnedRows.top[0]"],
       "issueCount": 1
     }
   }

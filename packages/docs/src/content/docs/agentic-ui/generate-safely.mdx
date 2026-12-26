@@ -163,7 +163,7 @@ The validator rejects, with a code and a path such as `$.root.props.columns[2].w
 - wrong types, unknown column types, aggregates, editor kinds and filter operators, a column without an `id`, the grid's own `{ kind: "invalid" }` filter, and values that are not JSON data (`invalid-property`);
 - sizes and numbers outside the limits above (`limit-exceeded`);
 - the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`);
-- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` and `.+@.+\..+` are refused; `\w+@\w+\.\w+` and `a*b*c*` pass, because each repetition ends at a character it cannot match) (`unsafe-pattern`);
+- an editor `pattern` that is not valid in unicode mode (the `u` flag) or could take long to match, such as `(a+)+$`: no backreferences, lookbehinds or named groups, a lookahead only at the start, no repeated group whose passes can share characters (`[a-z0-9]+(-[a-z0-9]+)*` is fine, `(a+)+` is not), and no more than two open-ended repetitions that could trade characters with what follows (`a*a*a*b` and `.+@.+\..+` are refused; `\w+@\w+\.\w+` and `a*b*c*` pass, because each repetition ends at a character it cannot match) (`unsafe-pattern`);
 - a `pattern` of `ae-input` that could take long to match. More passes here than in a grid editor: a repeated group when the next character says where a pass begins (`[a-z0-9]+(-[a-z0-9]+)*`) and lookaheads at the start (`(?=.*\d).{8,}`). Browsers compile an input's pattern with the `v` flag and ignore one that is not valid that way, so inside a character class write a hyphen as `\-` (`[\w.\-]+`) and escape `( ) [ ] { } / |`; a class with `&&` or `--` is rejected. Next to a `pattern`, a `value` or `defaultValue` in the document has at most 256 characters (`unsafe-pattern`, `limit-exceeded`);
 - two columns with the same id (`duplicate-id`), a column id that starts with `ae-grid:` or `pivot:`, which the grid keeps for columns of its own (`reserved-id`), and a sort, filter, group, range, aggregate, pivot field, column group or view that names a column the document does not declare (`unknown-reference`). Only `sort`, `ranges` and the column state of a view may also name the columns a pivot generates, whose ids start with `pivot:`;
 - the same thing set in `view` and as a separate property (`conflicting-properties`): `view.sort` with `sort`, `view.filters` with `filters`, and likewise `quickFilter`, `group`, `grandTotal`, `pivot`, `aggregates` and `pinnedRows`, `view.selection` with `selectedRowIds`, and `view.ranges` with `ranges`. A separate property next to a `view` that does not carry that key is fine, even an empty `view`: it is applied after the view;
@@ -196,7 +196,31 @@ A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `f
 - `conditional: [{ "when": { "op": "lt", "value": 0 }, "tone": "negative", "bold": true }]` on a column marks cells by their value. A tone is one of `positive`, `negative`, `warning`, `info` and `muted`, and is shown as a mark and a description as well as a tint. With `"of": "fare"` the numbers of `when` count in units of that other column's value in the same row (`{ "when": { "op": "gte", "value": 0.2 }, "of": "fare", "tone": "positive" }`); `when` must then be one number comparison. There are no colors or styles to set.
 - `rowNumbers`, `rowDrag`, `statusBar`, `emptyValues` and `autoColumns` are plain flags.
 
-Server-side rows (`remote`) and the texts of the grid's own controls (`messages`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
+### Calculated columns, renderers, menus and notes
+
+```json
+{
+  "columns": [
+    { "id": "customer", "cell": { "kind": "link", "hrefTemplate": "https://shop.example/customers/{id}" } },
+    { "id": "status", "cell": { "kind": "badge", "toneMap": { "open": "info", "blocked": "negative" } } },
+    { "id": "qty", "type": "number" },
+    { "id": "price", "type": "number" },
+    { "id": "net", "formula": "[price] * [qty]", "aggregate": "sum" },
+    { "id": "open", "cell": { "kind": "button", "label": "Open", "action": "open-order" } }
+  ],
+  "contextMenu": { "items": ["copy", "separator", { "id": "flag-order", "label": "Flag order", "icon": "flag" }] },
+  "notes": [{ "rowId": "o-2", "columnId": "net", "text": "Checked against the invoice" }]
+}
+```
+
+- `formula` computes a column from other columns in a small fixed language (arithmetic, comparisons, `AND`/`OR`/`NOT`, and functions such as `IF`, `ROUND`, `CONCAT` and `DATEDIFF`); it is data, never code. The validator reads it as the grid does and refuses what is not a formula, unknown columns, circles, more than 64 calculated columns, and formulas whose work over all rows exceeds a budget (`limit-exceeded`): joining long text and reading it again in thousands of rows would keep the page busy for seconds.
+- `cell: { "kind": ... }` draws values as `text`, `link`, `badge`, `progress`, `rating`, `boolean`, `image`, `sparkline` or `button`. A button press is the event `ae-grid-cell-action`; map it to an action.
+- A `link` must resolve to http, https or mailto (`unsafe-url`): write the scheme out in `hrefTemplate`, or let `hrefField` name a field whose values are such addresses.
+- An `image` shows only pictures the document carries, as `data:image/...;base64,` URLs of at most 2,000 characters. A remote address is refused: the reader's browser would request it, which tells its owner that the document was opened.
+- `contextMenu` lists built-in items by id, custom items (`{ id, label }`, reported by `ae-grid-context-menu-action`) and submenus; `notes` attaches text to cells; `find`, `advancedFilter`, `rowFilter`, `sideBar`, `fillHandle`, `editBatch` and the editors `richSelect`, `datetime`, `time` and `checkbox` are data as well.
+- Not available: `cell.kind: "custom"` and `allowCustomCells` (code registered in the page), `editor.asyncOptions` (the page answers the requests) and `editor.multiple` (a cell of a document holds one value).
+
+Server-side rows (`remote`), the texts of the grid's own controls (`messages`) and custom cell renderers (`allowCustomCells`) stay with the host application: the first needs code in the page that answers the grid's requests, and a model must not relabel the grid's menus and announcements.
 
 `editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `rows`, `maxLength`, `required`, `pattern`) make a column editable; `kind: "textarea"` edits text on several lines, and `min` and `max` take strings of digits for whole numbers beyond 2^53. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into its own copy of the inline `data` and nowhere else. The object the host passed to the renderer is not changed; read the current rows from the element's `data`.
 

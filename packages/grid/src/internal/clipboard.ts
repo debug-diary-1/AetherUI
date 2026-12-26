@@ -236,7 +236,7 @@ interface NumberSymbols {
 
 type DateOrder = 'dmy' | 'mdy' | 'ymd';
 
-const PLAIN_NUMBER = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const PLAIN_NUMBER = /^(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 const SPACES = /[\s\u00a0\u202f\u2009]/g;
 const ISO_DATE =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;

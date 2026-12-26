@@ -750,8 +750,9 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
       '(a)\\1',
       '(?<n>a)\\k<n>',
       '(?<year>\\d{4})',
-      '(?=a)a',
-      '(?!a)b',
+      // A lookahead is read at the start only.
+      'a(?=a)a',
+      'b(?!a)b',
       '(?<=a)b',
       '(?<!a)b',
       '[a-',
@@ -813,8 +814,6 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         '\\w+a\\w+b\\w+c',
         '.+@.+\\..+',
         '\u{1F600}+\u{1F600}\u{1F600}+\u{1F600}\u{1F600}+\u{1F600}',
-        // Four open-ended repetitions are more than the grid itself keeps, forced or not.
-        '\\d+\\.\\d+\\.\\d+\\.\\d+',
         // Nor does an optional literal, or one inside a group.
         '\\d+-?\\d+-?\\d+',
         '(?:\\d+-)\\d+\\d+\\d+',
@@ -825,6 +824,10 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         );
       }
       const fine = [
+        // Four repetitions, each ended by a character it cannot match: the grid keeps it too.
+        '\\d+\\.\\d+\\.\\d+\\.\\d+',
+        '(?=a)a',
+        '(?!a)b',
         '\\w+@\\w+\\.\\w+',
         '[^@\\s]+@[^@\\s]+\\.[^@\\s]+',
         '\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}',

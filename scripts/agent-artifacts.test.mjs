@@ -384,10 +384,7 @@ test('grid limits for agent documents stay within what the grid itself accepts',
   const ranges = await source('internal/ranges.ts');
   const editSpec = await source('internal/edit-spec.ts');
   assert.ok(limits.maxNumberTextLength <= constant(viewState, 'MAX_NUMBER_TEXT'));
-  // The "top" and "bottom" filters are described before the grid of this checkout has them.
-  if (/const MAX_RANK_COUNT\b/.test(viewState)) {
-    assert.equal(limits.maxRankCount, constant(viewState, 'MAX_RANK_COUNT'));
-  }
+  assert.equal(limits.maxRankCount, constant(viewState, 'MAX_RANK_COUNT'));
   assert.equal(limits.maxRankCount, 1_000_000_000);
   assert.ok(limits.maxGroupLevels <= constant(grouping, 'MAX_GROUP_LEVELS'));
   assert.ok(limits.maxToggledGroups <= constant(grouping, 'MAX_TOGGLED'));
@@ -436,12 +433,26 @@ test('the validator screens regular expressions at least as strictly as the grid
     );
   const constants = (text, names) =>
     names.map((name) => text.match(new RegExp(`^const ${name} = .*$`, 'm'))[0]).join('\n');
+  const countEnd = grid.indexOf('/**\n * Whether a pattern is kept');
+  assert.ok(countEnd > 0, "the grid's simple count has moved; update this test");
   const gridScreen = await load(
     `${constants(grid, ['MAX_PATTERN', 'MAX_PATTERN_WAYS', 'WIDE_REPETITION'])}\n${grid.slice(
       grid.indexOf('interface Quantifier'),
-      grid.indexOf('function compilePattern'),
+      countEnd,
     )}`,
   );
+  // The closer analysis is one text in two packages, with one threshold.
+  assert.equal(
+    await read('../packages/grid/src/internal/pattern-cost.ts'),
+    await read('../packages/agent/src/pattern-cost.ts'),
+    'packages/grid/src/internal/pattern-cost.ts and packages/agent/src/pattern-cost.ts differ',
+  );
+  assert.equal(number(grid, 'MAX_PATTERN_COST'), number(agent, 'MAX_PATTERN_WAYS'));
+  assert.match(
+    grid,
+    /return withinPatternCount\(source\) \|\| patternCost\(source\) <= MAX_PATTERN_COST;/,
+  );
+  assert.match(agent, /return gridKeeps\(source\) \|\| patternCost\(source\) <= MAX_PATTERN_WAYS;/);
   const start = agent.indexOf('interface GridQuantifier');
   const end = agent.indexOf(
     '// ---------------------------------------------------------------- the screen',
@@ -486,7 +497,7 @@ test('the validator screens regular expressions at least as strictly as the grid
   }
   let kept = 0;
   for (const source of corpus) {
-    const expected = gridScreen.isSafePattern(source);
+    const expected = gridScreen.withinPatternCount(source);
     assert.equal(copy.gridKeeps(source), expected, source.slice(0, 60));
     if (expected) kept += 1;
   }
@@ -525,6 +536,8 @@ test('the grid contract screens every new kind of input and keeps noisy events o
     'ae-grid-status-change',
     'ae-grid-rows-request',
     'ae-grid-filter-values-request',
+    'ae-grid-editor-options-request',
+    'ae-grid-context-menu',
   ]) {
     assert.ok(!offered.includes(name), name);
   }
@@ -539,12 +552,120 @@ test('the grid contract screens every new kind of input and keeps noisy events o
     'ae-grid-row-move',
     'ae-grid-tree-issues',
     'ae-grid-cut',
+    'ae-grid-context-menu-action',
+    'ae-grid-cell-action',
+    'ae-grid-note-change',
+    'ae-grid-edits-commit',
+    'ae-grid-pending-change',
+    'ae-grid-fill',
+    'ae-grid-find',
+    'ae-grid-formula-issues',
+    'ae-grid-aggregate-change',
   ]) {
     assert.ok(offered.includes(name), name);
   }
   // An event added to the grid is a decision: an action, or listed under nonActionEvents.
-  assert.equal(grid.events.length, 28, 'decide whether the new grid event may be an action');
-  assert.equal(offered.length, 22);
+  assert.equal(grid.events.length, 39, 'decide whether the new grid event may be an action');
+  assert.equal(offered.length, 31);
+});
+
+test("third-wave limits for agent documents are the grid's, or lower where a document is capped", async () => {
+  const source = async (file) =>
+    readFile(new URL(`../packages/grid/src/internal/${file}`, import.meta.url), 'utf8');
+  const constant = (text, name) => {
+    const match = text.match(new RegExp(`const ${name} = ([\\d_]+);`));
+    assert.ok(match, `packages/grid/src no longer defines ${name}; update this test`);
+    return Number(match[1].replaceAll('_', ''));
+  };
+  const { limits } = gridContract;
+  const same = {
+    'cell-spec.ts': {
+      MAX_HREF: limits.maxLinkLength,
+      MAX_TONE_MAP: limits.maxToneMapEntries,
+      MAX_LABEL: limits.maxButtonLabelLength,
+      MAX_ACTION: limits.maxCellActionLength,
+      MAX_RATING: limits.maxRating,
+    },
+    'formula.ts': {
+      MAX_FORMULA_LENGTH: limits.maxFormulaLength,
+      MAX_FORMULA_NODES: limits.maxFormulaParts,
+      MAX_FORMULA_DEPTH: limits.maxFormulaDepth,
+      MAX_FORMULA_COLUMNS: limits.maxFormulaColumns,
+      MAX_NESTING: limits.maxFormulaNesting,
+      MAX_ARGUMENTS: limits.maxFormulaArguments,
+    },
+    'editors-spec.ts': { MAX_DESCRIPTION: limits.maxOptionDescriptionLength },
+    'context-menu.ts': {
+      MAX_MENU_ITEMS: limits.maxMenuItems,
+      MAX_MENU_DEPTH: limits.maxMenuDepth,
+      MAX_MENU_LABEL: limits.maxMenuLabelLength,
+      MAX_MENU_ID: limits.maxMenuIdLength,
+    },
+    'find.ts': {
+      MAX_FIND_QUERY: limits.maxFilterTextLength,
+      MAX_FIND_COLUMNS: limits.maxFindColumns,
+    },
+    'notes.ts': {
+      MAX_NOTE_TEXT: limits.maxCellTextLength,
+      MAX_NOTE_AUTHOR: limits.maxNoteAuthorLength,
+    },
+    'adv-model.ts': {
+      MAX_ADVANCED_DEPTH: limits.maxAdvancedDepth,
+      MAX_ADVANCED_NODES: limits.maxAdvancedEntries,
+    },
+  };
+  for (const [file, constants] of Object.entries(same)) {
+    const text = await source(file);
+    for (const [name, limit] of Object.entries(constants)) {
+      assert.equal(limit, constant(text, name), `${file} ${name}`);
+    }
+  }
+  // Lower on purpose: what a document may carry, not what the grid can hold.
+  const editors = await source('editors-spec.ts');
+  assert.ok(limits.maxRichOptions < constant(editors, 'MAX_RICH_OPTIONS'));
+  assert.ok(limits.maxEditorOptions < constant(editors, 'MAX_SELECT_OPTIONS'));
+  assert.ok(limits.maxOptionLists < constant(editors, 'MAX_MAP_KEYS'));
+  assert.ok(limits.maxNotes < constant(await source('notes.ts'), 'MAX_NOTES'));
+  assert.ok(
+    limits.maxRowFilterIds < constant(await source('advanced-filter.ts'), 'MAX_ROW_FILTER_IDS'),
+  );
+  assert.ok(limits.maxCellTextLength < constant(await source('cell-spec.ts'), 'MAX_DATA_URL'));
+
+  // The validator's copy of the formula limits, and the rules it runs between columns.
+  const check = await readFile(
+    new URL('../packages/agent/src/formula-check.ts', import.meta.url),
+    'utf8',
+  );
+  for (const [name, limit] of Object.entries({
+    MAX_FORMULA_LENGTH: limits.maxFormulaLength,
+    MAX_FORMULA_PARTS: limits.maxFormulaParts,
+    MAX_FORMULA_NESTING: limits.maxFormulaNesting,
+    MAX_FORMULA_ARGUMENTS: limits.maxFormulaArguments,
+  })) {
+    assert.equal(limit, constant(check, name), name);
+  }
+  assert.deepEqual(grid.agent.columnRules, gridContract.columnRules);
+  assert.deepEqual(grid.agent.columnRules.formulas, {
+    key: 'formula',
+    maxColumns: 64,
+    maxDepth: 16,
+    maxWork: 100_000_000,
+    assumedRows: 5000,
+    assumedTextLength: 64,
+  });
+  const formula = grid.properties.find((property) => property.name === 'columns').schema.items
+    .properties.formula;
+  assert.equal(formula['x-formula'], true);
+  // Every function the grid's language has is one the validator reads, with the same arity.
+  const functions = (text) =>
+    [...text.matchAll(/\['([A-Z]+)', \[(\d+), (\d+|MAX_[A-Z_]+)\]\]/g)].map((match) =>
+      match
+        .slice(1, 4)
+        .join(' ')
+        .replace(/MAX_[A-Z_]+/, 'MAX'),
+    );
+  assert.deepEqual(functions(check), functions(await source('formula.ts')));
+  assert.equal(functions(check).length, 21);
 });
 
 test("second-wave limits for agent documents are exactly the grid's", async () => {
@@ -643,7 +764,7 @@ test('host-only grid properties and the nested detail grid stay out of documents
   const catalog = await readJson('../packages/agent/component-catalog.json');
   const grid = catalog.components.find((component) => component.tagName === 'ae-grid');
   const names = grid.properties.map((property) => property.name);
-  assert.deepEqual(Object.keys(grid.agent.hostOnly), ['remote', 'messages']);
+  assert.deepEqual(Object.keys(grid.agent.hostOnly), ['remote', 'messages', 'allowCustomCells']);
   for (const name of ['remote', 'messages', 'treeIssues']) assert.ok(!names.includes(name), name);
   for (const name of [
     'aggregates',
@@ -773,6 +894,72 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
       /propertyNames/,
     ],
     [{ type: 'string', maxLength: 5, pattern: '^a' }, /unsupported schema keyword "pattern"/],
+    [{ type: 'string', maxLength: 5, 'x-formula': 'yes' }, /x-formula must be true/],
+    // A value that is not an object is told apart by its type: two variants cannot share one.
+    [
+      {
+        oneOf: [
+          { type: 'string', maxLength: 5 },
+          { type: 'string', enum: ['a'] },
+        ],
+        discriminator: { propertyName: 'kind' },
+      },
+      /two variants take values of type string/,
+    ],
+    [
+      {
+        oneOf: [
+          { type: 'integer', minimum: 0, maximum: 5 },
+          { type: 'number', minimum: 0, maximum: 5 },
+        ],
+        discriminator: { propertyName: 'kind' },
+      },
+      /two variants take values of type number/,
+    ],
+    // A variant chosen because the value has the key must require the key, and be the only one.
+    [
+      {
+        oneOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            properties: { items: { type: 'array', maxItems: 2, items: { type: 'number' } } },
+          },
+        ],
+        discriminator: { propertyName: 'items' },
+      },
+      /must require it/,
+    ],
+    [
+      {
+        oneOf: [
+          { type: 'object', additionalProperties: false, properties: { a: { type: 'number' } } },
+          { type: 'object', additionalProperties: false, properties: { b: { type: 'number' } } },
+        ],
+        discriminator: { propertyName: 'items' },
+      },
+      /only one variant may leave out "items"/,
+    ],
+    // A nested oneOf stands for the values without the key: none of its variants may have it.
+    [
+      {
+        oneOf: [
+          {
+            oneOf: [
+              {
+                type: 'object',
+                additionalProperties: false,
+                required: ['kind'],
+                properties: { kind: { const: 'a' }, items: { type: 'number' } },
+              },
+            ],
+            discriminator: { propertyName: 'kind' },
+          },
+        ],
+        discriminator: { propertyName: 'items' },
+      },
+      /a nested oneOf holds closed objects without "items"/,
+    ],
     [
       { type: 'string', maxLength: 5, 'x-safePattern': 'yes' },
       /x-safePattern must be true, "grid" or "input"/,
@@ -944,6 +1131,44 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
     /x\.mjs <ae-x> a: a string needs maxLength/,
   );
   assert.throws(() => checkAgentContract({ tagName: 'grid' }, 'x.mjs'), /tagName/);
+  // Rules between columns and rows name properties the contract describes, and state limits.
+  const rows = { type: 'array', maxItems: 2, items: { type: 'number' } };
+  const withRules = (columnRules) => () =>
+    checkAgentContract(
+      { tagName: 'ae-x', properties: { columns: rows, data: rows }, columnRules },
+      'x.mjs',
+    );
+  assert.doesNotThrow(
+    withRules({
+      columns: 'columns',
+      rows: ['data'],
+      formulas: {
+        key: 'formula',
+        maxColumns: 4,
+        maxDepth: 2,
+        maxWork: 1000,
+        assumedRows: 10,
+        assumedTextLength: 8,
+      },
+      addresses: [{ property: 'cell', kind: 'image', field: 'srcField', accepts: 'inline-image' }],
+    }),
+  );
+  for (const columnRules of [
+    { columns: 'cols', rows: ['data'] },
+    { columns: 'columns', rows: ['rows'] },
+    {
+      columns: 'columns',
+      rows: ['data'],
+      formulas: { key: 'formula', maxColumns: 4, maxDepth: 2 },
+    },
+    {
+      columns: 'columns',
+      rows: ['data'],
+      addresses: [{ property: 'cell', kind: 'image', field: 'srcField', accepts: 'any-url' }],
+    },
+  ]) {
+    assert.throws(withRules(columnRules), /columnRules must name properties/);
+  }
   assert.throws(
     () => checkAgentContract({ tagName: 'ae-x', defaults: { open: true } }, 'x.mjs'),
     /defaults\.open needs a schema/,
@@ -1305,6 +1530,8 @@ test('the catalog marks id properties and conflicting properties for the validat
     'view',
     'aggregates',
     'filters',
+    'advancedFilter',
+    'rowFilter',
     'grandTotal',
     'group',
     'pivot',
@@ -1313,6 +1540,8 @@ test('the catalog marks id properties and conflicting properties for the validat
     'pinnedRows',
     'selectedRowIds',
     'ranges',
+    'notes',
+    'find',
   ]);
   const excludedBy = (property, key) =>
     gridContract.conflicts
