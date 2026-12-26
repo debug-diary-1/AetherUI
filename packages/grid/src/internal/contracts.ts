@@ -502,6 +502,20 @@ export interface GridHost {
    * `grid.ranges`, and report the change with `source`.
    */
   setCellRanges(ranges: AeGridRange[], source: AeGridChangeSource): void;
+
+  // ---- context menu, find and notes slice
+  /** Bumps when cell text may have changed (data, formats, an edit, `repaint(true)`). */
+  readonly contentVersion: number;
+  /**
+   * Register a further decorator of data cells (find marks, note markers). It runs after the one
+   * set with `setCellDecor`, on every fill of a cell, and must set and remove what it owns.
+   */
+  addCellDecor(decor: CellDecor): void;
+  /**
+   * Say that a layer is computing in slices on the main thread: the grid carries `aria-busy`, so
+   * the busy indicator shows, until it is called with false.
+   */
+  setWorking(working: boolean): void;
 }
 
 /** Column groups slice: one ancestor group of a column. */

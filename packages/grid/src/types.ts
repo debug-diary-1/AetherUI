@@ -729,6 +729,11 @@ export interface AeGridExportOptions {
   values?: 'raw' | 'formatted';
   /** When set, the browser also saves the file under this name (the extension is added if missing). */
   downloadFileName?: string;
+  /**
+   * Notes slice: also write the cell notes (`grid.notes`). XLSX: as cell comments. CSV: as a last
+   * column with the notes of the row. Default `false`.
+   */
+  notes?: boolean;
   /** Aborts the export; the returned promise rejects with an `AbortError`. */
   signal?: AbortSignal;
 }
@@ -807,4 +812,162 @@ export interface AeGridApplyEditsResult {
   applied: number;
   /** Edits that were not written (at most the first 1,000 are listed). */
   rejected: AeGridRejectedEdit[];
+}
+
+// ---------------------------------------------------------------- context menu, find and notes slice
+
+/**
+ * Ids of the built-in items of the cell context menu. `export`, `pin` and `sort` are submenus
+ * (their items can also be named on their own); `separator` is a dividing line. An item whose
+ * feature is not in use is left out (the group items without grouping, `cut` and `paste` when the
+ * grid or the browser has no such operation); one that does not apply to the cell is disabled.
+ */
+export type AeGridContextMenuBuiltIn =
+  | 'copy'
+  | 'copyWithHeaders'
+  | 'cut'
+  | 'paste'
+  | 'export'
+  | 'exportCsv'
+  | 'exportXlsx'
+  | 'editCell'
+  | 'clearCells'
+  | 'selectAll'
+  | 'showNote'
+  | 'editNote'
+  | 'deleteNote'
+  | 'expand'
+  | 'collapse'
+  | 'expandAll'
+  | 'collapseAll'
+  | 'pin'
+  | 'pinLeft'
+  | 'pinRight'
+  | 'unpin'
+  | 'hideColumn'
+  | 'autoSizeColumn'
+  | 'sort'
+  | 'sortAscending'
+  | 'sortDescending'
+  | 'clearSort'
+  | 'filterByValue'
+  | 'clearColumnFilter'
+  | 'groupByColumn'
+  | 'separator';
+
+/** An item of the application: choosing it fires `ae-grid-context-menu-action` with its `id`. */
+export interface AeGridContextMenuCustomItem {
+  /** Reported in the event. At most 64 characters. */
+  id: string;
+  /** Shown as text. At most 100 characters are used. */
+  label: string;
+  /**
+   * A named icon: lower-case letters, digits and hyphens. The item gets an element with the parts
+   * `menu-icon` and `menu-icon-<name>` in front of its label, which a theme draws.
+   */
+  icon?: string;
+  /** Show the item but do not let it be chosen. */
+  disabled?: boolean;
+}
+
+/** A submenu. Menus nest at most 3 levels deep. */
+export interface AeGridContextMenuSubmenu {
+  label: string;
+  icon?: string;
+  items: AeGridContextMenuItem[];
+}
+
+export type AeGridContextMenuItem =
+  | AeGridContextMenuBuiltIn
+  | AeGridContextMenuCustomItem
+  | AeGridContextMenuSubmenu;
+
+/** The cell context menu as data. At most 100 items in all are used. */
+export interface AeGridContextMenu {
+  items: AeGridContextMenuItem[];
+}
+
+/** The cell a context menu belongs to. Everything is plain JSON. */
+export interface AeGridContextMenuTarget {
+  /** Index of the row in the current view. */
+  rowIndex: number;
+  /** Id of a data row; `null` for a group row or the total row. */
+  rowId: AeGridRowId | null;
+  columnId: string;
+  /**
+   * Value of the cell: a string (at most 2,000 characters), number, boolean or `null`. Dates are
+   * ISO 8601 strings and BigInts strings of digits. `null` for cells without a value.
+   */
+  value: string | number | boolean | null;
+  /** The selected cell ranges at that moment (at most 64). */
+  ranges: AeGridResolvedRange[];
+}
+
+/** The context menu is about to open. Cancelable: the grid then opens nothing. */
+export interface AeGridContextMenuEventDetail extends AeGridContextMenuTarget {
+  rowKind: 'data' | 'group' | 'total';
+  /** What asked for the menu. */
+  trigger: 'pointer' | 'keyboard' | 'touch' | 'api';
+}
+
+/** An item of the context menu was chosen. Cancelable: a built-in item then does nothing. */
+export interface AeGridContextMenuActionEventDetail extends AeGridContextMenuTarget {
+  /** The built-in id, or the `id` of a custom item. */
+  id: string;
+  /** Whether the item is one of the grid's own. */
+  builtIn: boolean;
+}
+
+/** What to find. The search is over the displayed text of the cells. */
+export interface AeGridFind {
+  /** The text to look for, as typed (no wildcards, no regular expressions). At most 1,000 characters. */
+  query: string;
+  /** Upper and lower case must match. Default `false`. */
+  matchCase?: boolean;
+  /** The whole text of the cell must equal the query. Default `false`: the cell contains it. */
+  wholeCell?: boolean;
+  /** Ids of the columns to search. Default: every visible column. Hidden columns are never searched. */
+  columns?: string[];
+  /**
+   * Also search the rows inside collapsed groups (and collapsed tree rows). Going to a match in
+   * such a row expands all groups. Default `false`: only displayed rows are searched.
+   */
+  expandGroups?: boolean;
+}
+
+/** The state of a find: fired when a search finishes and when the current match changes. */
+export interface AeGridFindEventDetail {
+  query: string;
+  /** Number of matching cells found, at most 10,000. */
+  matchCount: number;
+  /** There are more matching cells than `matchCount`. */
+  capped: boolean;
+  /** The search is still running; `matchCount` is what was found so far. */
+  searching: boolean;
+  /** The match that is the active cell, or `null`. */
+  current: { rowIndex: number; columnId: string } | null;
+}
+
+/** A note (comment) on a cell. The application owns the list. */
+export interface AeGridNote {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** Plain text, at most 2,000 characters. */
+  text: string;
+  /** Shown above the text. At most 100 characters. */
+  author?: string;
+  /** When the note was written: an ISO 8601 string or epoch milliseconds. Shown as a date and time. */
+  time?: string | number;
+}
+
+/** The user added, changed or deleted a note. Cancelable. */
+export interface AeGridNoteChangeEventDetail {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** Index of the row in the current view. */
+  rowIndex: number;
+  /** The new text, or `null` when the note is deleted. */
+  text: string | null;
+  /** The text before, or `null` when there was no note. */
+  previous: string | null;
 }

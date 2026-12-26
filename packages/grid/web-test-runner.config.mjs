@@ -35,6 +35,13 @@ function realInputPlugin() {
           type: input.phase,
           touchPoints: input.phase === 'touchEnd' ? [] : [{ x: input.x, y: input.y }],
         });
+      } else if (input.type === 'mouse') {
+        // Context menu, find and notes slice: a real press of a mouse button (focus moves, and a
+        // right button asks for the context menu), or a move without a press.
+        if (input.button === 'none') await page.mouse.move(input.x, input.y, { steps: 3 });
+        else await page.mouse.click(input.x, input.y, { button: input.button ?? 'left' });
+      } else if (input.type === 'key') {
+        await page.keyboard.press(input.key);
       } else if (input.type === 'media') {
         await page.emulateMedia({
           forcedColors: input.forcedColors ?? null,

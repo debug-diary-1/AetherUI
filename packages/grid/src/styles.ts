@@ -1521,4 +1521,65 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+  /* ---------------------------------------------------------------- context menu, find and notes slice */
+
+  /* Submenus: an arrow at the inline end of the item that opens one. */
+  .menu-arrow {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 0.75rem;
+  }
+
+  .menu-arrow::before {
+    content: '▸';
+  }
+
+  :dir(rtl) .menu-arrow::before,
+  [dir='rtl'] .menu-arrow::before {
+    content: '◂';
+  }
+
+  .menu-item[aria-expanded='true'] {
+    background: var(
+      --ae-grid-menu-item-active-bg,
+      color-mix(in srgb, var(--_accent) 18%, transparent)
+    );
+  }
+
+  .submenu {
+    min-width: 9rem;
+  }
+
+  /* A named icon: a theme draws it on the part menu-icon-NAME; a few names have a glyph here. */
+  .menu-icon {
+    flex: none;
+    width: 1rem;
+    text-align: center;
+  }
+
+  .menu-icon[data-icon='open']::before {
+    content: '↗';
+  }
+
+  .menu-icon[data-icon='info']::before {
+    content: 'ⓘ';
+  }
+
+  .menu-icon[data-icon='star']::before {
+    content: '★';
+  }
+
+  .menu-icon[data-icon='flag']::before {
+    content: '⚑';
+  }
+
+  .menu-icon[data-icon='link']::before {
+    content: '⛓';
+  }
+
+  .menu-icon[data-icon='delete']::before {
+    content: '✕';
+  }
+
+  /* ---------------------------------------------------------------- end context menu, find and notes slice */
 `;
