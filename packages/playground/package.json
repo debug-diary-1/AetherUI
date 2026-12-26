@@ -12,6 +12,7 @@
   "dependencies": {
     "@aetherui-kit/agent": "workspace:*",
     "@aetherui-kit/core": "workspace:*",
+    "@aetherui-kit/grid": "workspace:*",
     "@aetherui-kit/tokens": "workspace:*",
     "lit": "catalog:",
     "prismjs": "catalog:"

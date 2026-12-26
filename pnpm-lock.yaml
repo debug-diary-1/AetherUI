@@ -639,6 +639,9 @@ importers:
       '@aetherui-kit/core':
         specifier: workspace:*
         version: link:../core
+      '@aetherui-kit/grid':
+        specifier: workspace:*
+        version: link:../grid
       '@aetherui-kit/tokens':
         specifier: workspace:*
         version: link:../tokens
