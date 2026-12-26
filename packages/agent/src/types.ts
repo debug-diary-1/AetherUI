@@ -219,19 +219,23 @@ export interface AgentUiColumnRules {
   /** Properties that hold rows: a list of row objects, or `{ columns: { field: [values] } }`. */
   readonly rows: readonly string[];
   /** Properties that hold lists of row objects under these keys, such as pinned rows. */
+  /** Row objects elsewhere, by property and the keys of its lists. */
   readonly rowObjects?: { readonly [property: string]: readonly string[] };
   /**
    * Calculated columns: `key` holds a formula that names other columns in brackets. A formula
    * must be readable, name columns of the document, and not lead back to its own column. At
    * most `maxColumns` columns are calculated and at most `maxDepth` build on one another.
    * `maxWork` bounds what they cost over all rows of the document: per row, every value,
-   * operator and call of every formula plus the length of the text it reads.
+   * operator and call of every formula plus the length of the text it reads. A document that
+   * carries no rows is measured for `assumedRows` rows whose text is `assumedTextLength` long.
    */
   readonly formulas?: {
     readonly key: string;
     readonly maxColumns: number;
     readonly maxDepth: number;
     readonly maxWork: number;
+    readonly assumedRows: number;
+    readonly assumedTextLength: number;
   };
   /**
    * Columns that draw an address read from the rows. A column whose `property` object has

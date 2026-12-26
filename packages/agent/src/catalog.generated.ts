@@ -7262,7 +7262,9 @@ export const componentCatalog = [
         "key": "formula",
         "maxColumns": 64,
         "maxDepth": 16,
-        "maxWork": 100000000
+        "maxWork": 100000000,
+        "assumedRows": 5000,
+        "assumedTextLength": 64
       },
       "addresses": [
         {

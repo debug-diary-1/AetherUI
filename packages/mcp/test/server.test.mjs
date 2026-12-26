@@ -285,6 +285,8 @@ test('returns the grid contract with schemas, limits and a valid example documen
       maxColumns: 64,
       maxDepth: 16,
       maxWork: 100000000,
+      assumedRows: 5000,
+      assumedTextLength: 64,
     });
     assert.deepEqual(
       component.agent.columnRules.addresses.map((rule) => `${rule.kind} ${rule.accepts}`),

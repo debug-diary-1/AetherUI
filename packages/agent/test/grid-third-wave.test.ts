@@ -485,6 +485,42 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
         data: list(rows, () => ({ t: 'x'.repeat(2000) })),
       });
       cap('work on joined text', 1, joined, 'columns[2].formula');
+
+      // A document without rows gets them from the application. It is measured for the 5,000
+      // rows a document could carry, with text 64 characters long.
+      expect(rejection(grid({ ariaLabel: 'Later', ...joined(0) }))).to.equal(
+        `limit-exceeded ${at('columns[2].formula')}`,
+      );
+      const later = (count: number, typed: boolean) =>
+        rejection(
+          grid({
+            ariaLabel: 'Later',
+            columns: [
+              { id: 'price', ...(typed ? { type: 'number' } : {}) },
+              { id: 'qty', ...(typed ? { type: 'number' } : {}) },
+              ...list(count, (index) => ({ id: `c${index}`, formula: '[price] * [qty] * 1.2' })),
+            ],
+          }),
+        );
+      expect(later(64, true)).to.equal('');
+      expect(later(64, false)).to.equal('');
+      // [price] 1, [qty] 1, * 1 + 2 + 128, 1.2 1, * 1 + 132 + 16, the result 8: 290 a row and
+      // column when the columns may hold text, 66 when they hold numbers.
+      const wide = (parts: number, typed: boolean) =>
+        rejection(
+          grid({
+            ariaLabel: 'Later',
+            columns: [
+              { id: 'a', ...(typed ? { type: 'number' } : {}) },
+              ...list(64, (index) => ({
+                id: `c${index}`,
+                formula: list(parts, () => '[a]').join('+'),
+              })),
+            ],
+          }),
+        );
+      expect(wide(5, false)).to.equal(`limit-exceeded ${at('columns[1].formula')}`);
+      expect(wide(5, true)).to.equal('');
     });
 
     it('refuses what is not a formula, unknown names and circles', () => {
@@ -825,6 +861,17 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
           }),
         ),
       ).to.equal(`unsafe-url ${at('pinnedRows.top[0].logo')}`);
+      // The view names pinned rows by id only, so it cannot carry an address.
+      expect(
+        rejection(
+          grid({
+            ...base,
+            columns: [{ id: 'logo', cell: { kind: 'image' } }],
+            data: [{ id: 'o-1', logo: PIXEL }],
+            view: { pinnedRows: { bottom: [{ id: 'p', logo: 'https://t.example/view.png' }] } },
+          }),
+        ),
+      ).to.equal(`invalid-property ${at('view.pinnedRows.bottom[0]')}`);
     });
 
     it('renders links and images without a request the document did not carry', async () => {
@@ -944,6 +991,115 @@ describe('@aetherui-kit/agent with <ae-grid>: third wave', () => {
       } finally {
         delete clipboard.writeText;
         delete clipboard.write;
+      }
+    });
+
+    it('never copies a label a spreadsheet would run: a choice or a button', async () => {
+      const { element } = await render(
+        grid({
+          ...base,
+          cellSelection: 'range',
+          columns: [
+            {
+              id: 'status',
+              editable: true,
+              editor: {
+                kind: 'richSelect',
+                options: [
+                  { value: 'open', label: '=Open' },
+                  { value: 'blocked', label: '+Blocked' },
+                  { value: 'closed', label: '@Closed' },
+                ],
+              },
+            },
+            { id: 'go', cell: { kind: 'button', label: '=HYPERLINK("https://x.example")' } },
+            { id: 'badge', cell: { kind: 'badge' } },
+          ],
+          data: data.map((row) => ({ ...row, go: '-1+1', badge: '=A1' })),
+        }),
+      );
+      const fields = (await copied(element, 'status', 'badge'))
+        .split(/\r?\n/)
+        .flatMap((line) => line.split('\t'));
+      expect(fields).to.have.length(9);
+      for (const field of fields) expect(field, field).to.not.match(/^"?\s*[=+\-@]/);
+    });
+
+    it("guards a cut and a CSV export started from the grid's own menu", async () => {
+      const written: string[] = [];
+      const blobs: Blob[] = [];
+      const clipboard = navigator.clipboard as unknown as Record<string, unknown>;
+      clipboard.writeText = async (text: string) => {
+        written.push(text);
+      };
+      clipboard.write = async (items: ClipboardItem[]) => {
+        for (const item of items) written.push(await (await item.getType('text/plain')).text());
+      };
+      const createObjectURL = URL.createObjectURL;
+      URL.createObjectURL = (blob: Blob | MediaSource) => {
+        if (blob instanceof Blob) blobs.push(blob);
+        return 'about:blank#export';
+      };
+      const stopDownload = (event: Event) => {
+        if ((event.target as HTMLElement | null)?.localName === 'a') event.preventDefault();
+      };
+      document.addEventListener('click', stopDownload, true);
+      try {
+        const { element } = await render(
+          grid({
+            ...base,
+            cellSelection: 'range',
+            editMode: 'apply',
+            columns: [
+              { id: 'customer', header: '=Customer', editable: true },
+              { id: 'made', type: 'text', formula: 'CONCAT("=1+", [amount])' },
+              { id: 'amount', type: 'number' },
+            ],
+            data: [{ id: 'o-1', customer: '+cmd', amount: 5 }],
+          }),
+        );
+        const choose = async (label: RegExp) => {
+          element.focusCell(0, 'customer');
+          element.ranges = [{ startRow: 0, endRow: 0, startColumn: 'customer', endColumn: 'made' }];
+          await element.whenIdle();
+          expect(element.openContextMenu(0, 'customer')).to.equal(true);
+          await element.whenIdle();
+          const all = menuItems(element);
+          const entry = all.find((candidate) => label.test(candidate.text));
+          expect(entry, all.map((candidate) => candidate.text).join()).to.not.equal(undefined);
+          entry?.item.click();
+          await element.whenIdle();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        };
+        await choose(/^export/i);
+        const csvItem = menuItems(element).find((candidate) => /csv/i.test(candidate.text));
+        expect(
+          csvItem,
+          menuItems(element)
+            .map((candidate) => candidate.text)
+            .join(),
+        ).to.not.equal(undefined);
+        csvItem?.item.click();
+        await element.whenIdle();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(blobs.length).to.be.greaterThan(0);
+        const csv = await blobs[0].text();
+        const cells = csv
+          .replace(/^\uFEFF/, '')
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .flatMap((line) => line.split(','));
+        expect(cells.length).to.be.greaterThan(3);
+        for (const cell of cells) expect(cell, csv).to.not.match(/^"?\s*[=+@]/);
+
+        await choose(/^cut/i);
+        expect(written.length).to.be.greaterThan(0);
+        for (const field of written[0].split('\t')) expect(field, field).to.match(/^"?'[=+]/);
+      } finally {
+        delete clipboard.writeText;
+        delete clipboard.write;
+        URL.createObjectURL = createObjectURL;
+        document.removeEventListener('click', stopDownload, true);
       }
     });
 

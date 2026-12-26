@@ -114,6 +114,8 @@ export const limits = {
    * re-reads long text costs a thousand times one that adds two numbers.
    */
   maxFormulaWork: 100_000_000,
+  /** The text length the budget assumes for a column of a document that carries no rows. */
+  assumedFormulaTextLength: 64,
   maxToneMapEntries: 200,
   maxLinkLength: 2048,
   maxButtonLabelLength: 100,
@@ -1238,7 +1240,7 @@ export default {
     `Links: a \`link\` cell points to the address in \`hrefField\` (default: the cell's own value) or to \`hrefTemplate\`, such as \`"https://shop.example/orders/{id}"\`, with row fields in braces. Addresses must be http, https or mailto (\`unsafe-url\` otherwise): a template starts with one of those schemes or as a relative address, written out before the first placeholder, and without a template every address in the rows is checked.`,
     `Images: an \`image\` cell shows only pictures carried by the document itself: every value of \`srcField\` (default: the cell's own value) is a \`data:image/png|jpeg|gif|webp|avif;base64,...\` URL of at most ${count(limits.maxCellTextLength)} characters, or empty. An address the page would have to fetch is rejected (\`unsafe-url\`), and so are an image column with a \`formula\` and an image address in an editable column.`,
     `Calculated columns: \`formula\` on a column computes its values from other columns, such as \`"[price] * [qty]"\` or \`"IF([net] >= 1000, \\"large\\", \\"small\\")"\`. The language has numbers, text in double quotes, column ids in brackets, \`+ - * / % ^\`, comparisons, \`AND\`, \`OR\`, \`NOT\`, \`TRUE\`, \`FALSE\` and the functions ROUND, FLOOR, CEIL, ABS, MIN, MAX, IF, COALESCE, LEN, LOWER, UPPER, TRIM, CONCAT, LEFT, RIGHT, MID, YEAR, MONTH, DAY, DATEDIFF and ISBLANK; it is not a spreadsheet (no \`=\`, no \`A1\`, no SUM over rows: use \`aggregate\`). At most ${count(limits.maxFormulaLength)} characters, ${limits.maxFormulaParts} values, operators and calls, ${limits.maxFormulaColumns} calculated columns, ${limits.maxFormulaDepth} building on one another, no circles. Set \`type\` for a result that is not a number.`,
-    `Calculated columns are computed for every row: all formulas of a document together take at most ${count(limits.maxFormulaWork)} steps (per row, each value, operator and call counts 1 plus the length of the text it reads, a date function 100). Arithmetic on 5,000 rows fits many times over; joining and re-reading long text does not.`,
+    `Calculated columns are computed for every row: all formulas of a document together take at most ${count(limits.maxFormulaWork)} steps (per row, each value, operator and call counts 1 plus the length of the text it reads, a date function 100). Arithmetic on 5,000 rows fits many times over; joining and re-reading long text does not. A document without \`data\` is measured for ${count(limits.maxInlineRows)} rows of text ${limits.assumedFormulaTextLength} characters long, so give number columns \`type: "number"\`.`,
     `Advanced filter: \`advancedFilter: { op: "and" | "or", conditions: [...] }\`, where an entry is a condition \`{ column, kind, op, value, ... }\` (a column filter plus its column; no \`top\`, \`bottom\` or \`compound\`) or a group \`{ op: "and" | "or" | "not", conditions }\`. Groups nest ${limits.maxAdvancedDepth} levels and hold ${limits.maxAdvancedEntries - 1} entries in all. It applies together with the column filters; \`advancedFilterBar: true\` shows it as text above the grid. Set it as a property or in \`view\`, not both.`,
     `\`rowFilter: { ids, mode: "include" | "exclude" }\` keeps or leaves out rows by \`rowId\` value (at most ${count(limits.maxRowFilterIds)} ids). \`sideBar: true\` or \`{ panels: ["columns", "filters"], open, position }\` adds a tool panel; \`view.sideBar: { open }\` is its open panel. \`find: { query, matchCase, wholeCell, columns }\` highlights matches in the displayed text and reports them through \`ae-grid-find\`.`,
     `Cell menu: \`contextMenu: { items }\` replaces the grid's own right-click menu (\`false\` turns it off). An item is a built-in id (\`copy\`, \`copyWithHeaders\`, \`cut\`, \`paste\`, \`export\`, \`exportCsv\`, \`exportXlsx\`, \`editCell\`, \`clearCells\`, \`fillDown\`, \`fillRight\`, \`commitEdits\`, \`discardEdits\`, \`selectAll\`, the note, expand, pin, sort, filter and group items, \`separator\`), a custom item \`{ id, label, icon, disabled }\` or a submenu \`{ label, items }\`; at most ${limits.maxMenuItems} entries over ${limits.maxMenuDepth} levels. A custom item does nothing by itself: map \`ae-grid-context-menu-action\`, whose detail has the item's \`id\`, the row and the column.`,
@@ -1395,12 +1397,16 @@ export default {
   columnRules: {
     columns: 'columns',
     rows: ['data'],
+    // `view.pinnedRows` holds row ids only, so the property is the one place with row objects.
     rowObjects: { pinnedRows: ['top', 'bottom'] },
     formulas: {
       key: 'formula',
       maxColumns: limits.maxFormulaColumns,
       maxDepth: limits.maxFormulaDepth,
       maxWork: limits.maxFormulaWork,
+      // Without inline rows the application assigns them: as many as a document may carry.
+      assumedRows: limits.maxInlineRows,
+      assumedTextLength: limits.assumedFormulaTextLength,
     },
     addresses: [
       {
@@ -1436,6 +1442,19 @@ export default {
     // Requests of server-side rows (`remote`, host-only): only code in the page can answer them.
     'ae-grid-rows-request',
     'ae-grid-filter-values-request',
+    // The third-wave events that can be actions, each because a document can cause it and an
+    // application has something to do with it:
+    // - ae-grid-context-menu-action: the only way a custom menu item does anything;
+    // - ae-grid-cell-action: the only way a `button` cell does anything;
+    // - ae-grid-note-change: in request mode the application stores the note;
+    // - ae-grid-edits-commit: the staged cells of a batch, for the application to save;
+    // - ae-grid-pending-change: once per staged or discarded edit (a user gesture), so that
+    //   the application can show that there is something to save;
+    // - ae-grid-fill: in request mode the application writes the filled cells;
+    // - ae-grid-find: once per search, with the number of matches;
+    // - ae-grid-aggregate-change: a choice the user made in the side bar, like a sort;
+    // - ae-grid-formula-issues: once per change of the formulas, so that a model can be told
+    //   which of its formulas the grid could not compute (a column over big integers, say).
     // Asks the page for the choices of an editor (`editor.asyncOptions`, not in documents).
     'ae-grid-editor-options-request',
     // Fires before the menu opens, to be canceled, which an action cannot do. What the user

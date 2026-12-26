@@ -413,7 +413,7 @@ export function checkAgentContract(contract, file) {
       ) &&
       (formulas === undefined ||
         (typeof formulas.key === 'string' &&
-          ['maxColumns', 'maxDepth', 'maxWork'].every(
+          ['maxColumns', 'maxDepth', 'maxWork', 'assumedRows', 'assumedTextLength'].every(
             (limit) => Number.isInteger(formulas[limit]) && formulas[limit] >= 1,
           ))) &&
       (rules.addresses ?? []).every(
@@ -425,7 +425,7 @@ export function checkAgentContract(contract, file) {
       );
     if (!valid)
       fail(
-        'columnRules must name properties that have a schema in the contract (columns, rows, rowObjects), give formulas a key with maxColumns, maxDepth and maxWork, and give every address rule a property, kind, field and accepts: "link" or "inline-image"',
+        'columnRules must name properties that have a schema in the contract (columns, rows, rowObjects), give formulas a key with maxColumns, maxDepth, maxWork, assumedRows and assumedTextLength, and give every address rule a property, kind, field and accepts: "link" or "inline-image"',
       );
   }
   for (const key of ['notes', 'nonActionEvents']) {

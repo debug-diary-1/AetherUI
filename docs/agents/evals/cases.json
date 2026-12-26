@@ -10681,5 +10681,606 @@
       "issuePaths": ["$.root.props.allowCustomCells"],
       "issueCount": 1
     }
+  },
+  {
+    "id": "reject-grid-formula-work-without-rows",
+    "prompt": "Join a text column sixteen times and run it through forty nested text functions in sixty columns, leaving the rows to the application.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "t"
+            },
+            {
+              "id": "long",
+              "type": "text",
+              "formula": "CONCAT([t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t],[t])"
+            },
+            {
+              "id": "c0",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c1",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c2",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c3",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c4",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c5",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c6",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c7",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c8",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c9",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c10",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c11",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c12",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c13",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c14",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c15",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c16",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c17",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c18",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c19",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c20",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c21",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c22",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c23",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c24",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c25",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c26",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c27",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c28",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c29",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c30",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c31",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c32",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c33",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c34",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c35",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c36",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c37",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c38",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c39",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c40",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c41",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c42",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c43",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c44",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c45",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c46",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c47",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c48",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c49",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c50",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c51",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c52",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c53",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c54",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c55",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c56",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c57",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c58",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            },
+            {
+              "id": "c59",
+              "formula": "LEN(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER(UPPER([long])))))))))))))))))))))))))))))))))))))))))"
+            }
+          ]
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[2].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-formula-work-over-rows",
+    "prompt": "Read a long text column a hundred times in each of a hundred calculated cells per row.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "columns": [
+            {
+              "id": "t"
+            },
+            {
+              "id": "c0",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c1",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c2",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c3",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c4",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c5",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c6",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c7",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c8",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c9",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c10",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c11",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c12",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c13",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c14",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c15",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c16",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c17",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c18",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c19",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c20",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c21",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c22",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c23",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c24",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c25",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c26",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c27",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c28",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c29",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c30",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c31",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c32",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c33",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c34",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c35",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c36",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c37",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c38",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c39",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c40",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c41",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c42",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c43",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c44",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c45",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c46",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c47",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c48",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c49",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c50",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c51",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c52",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c53",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c54",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c55",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c56",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c57",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c58",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c59",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c60",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c61",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c62",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            },
+            {
+              "id": "c63",
+              "formula": "LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))+LEN(UPPER([t]))"
+            }
+          ],
+          "data": {
+            "$repeat": {
+              "count": 400,
+              "value": {
+                "t": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["limit-exceeded"],
+      "issuePaths": ["$.root.props.columns[1].formula"],
+      "issueCount": 1
+    }
+  },
+  {
+    "id": "reject-grid-view-pinned-row-object",
+    "prompt": "Pin a row object with a remote logo through the view.",
+    "document": {
+      "version": "1",
+      "root": {
+        "component": "ae-grid",
+        "props": {
+          "ariaLabel": "Orders",
+          "rowId": "id",
+          "columns": [
+            {
+              "id": "logo",
+              "cell": {
+                "kind": "image"
+              }
+            }
+          ],
+          "data": [
+            {
+              "id": "o-1",
+              "logo": ""
+            }
+          ],
+          "view": {
+            "pinnedRows": {
+              "top": [
+                {
+                  "id": "p",
+                  "logo": "https://tracker.example/pixel.gif"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "expected": {
+      "valid": false,
+      "issueCodes": ["invalid-property"],
+      "issuePaths": ["$.root.props.view.pinnedRows.top[0]"],
+      "issueCount": 1
+    }
   }
 ]

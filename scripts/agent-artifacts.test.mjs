@@ -650,6 +650,8 @@ test("third-wave limits for agent documents are the grid's, or lower where a doc
     maxColumns: 64,
     maxDepth: 16,
     maxWork: 100_000_000,
+    assumedRows: 5000,
+    assumedTextLength: 64,
   });
   const formula = grid.properties.find((property) => property.name === 'columns').schema.items
     .properties.formula;
@@ -1140,7 +1142,14 @@ test('agent contracts cannot declare unbounded or unsupported schemas', async ()
     withRules({
       columns: 'columns',
       rows: ['data'],
-      formulas: { key: 'formula', maxColumns: 4, maxDepth: 2, maxWork: 1000 },
+      formulas: {
+        key: 'formula',
+        maxColumns: 4,
+        maxDepth: 2,
+        maxWork: 1000,
+        assumedRows: 10,
+        assumedTextLength: 8,
+      },
       addresses: [{ property: 'cell', kind: 'image', field: 'srcField', accepts: 'inline-image' }],
     }),
   );

@@ -225,6 +225,16 @@ export function checkColumnRules(
           );
         }
       }
+      // A document without rows gets them from the application: the budget then covers as many
+      // rows as a document could carry, of text of an everyday length.
+      const assumed = rowCount === 0;
+      if (assumed) rowCount = formulas.assumedRows;
+      const SHORT = 8;
+      const assumedLength = (column: Column | undefined): number => {
+        const type = own(column?.value, 'type');
+        if (type === 'number' || type === 'boolean') return SHORT;
+        return type === 'date' ? 32 : formulas.assumedTextLength;
+      };
       const fieldLengths = new Map<string, number>();
       const lengths = new Map<string, number>();
       const steps = new Map<string, number>();
@@ -239,9 +249,9 @@ export function checkColumnRules(
           length = work.length;
         } else {
           const field = byId.get(id)?.field ?? id;
-          length = fieldLengths.get(field) ?? -1;
+          length = assumed ? assumedLength(byId.get(id)) : (fieldLengths.get(field) ?? -1);
           if (length < 0) {
-            length = 8;
+            length = SHORT;
             eachValue(props, rules, path, field, (value) => {
               if (typeof value === 'string' && value.length > length) length = value.length;
               return true;
@@ -265,7 +275,7 @@ export function checkColumnRules(
         report(
           `${at}[${heaviest.index}].${formulas.key}`,
           'limit-exceeded',
-          `The calculated columns of a document take at most ${formulas.maxWork.toLocaleString('en-US')} steps over all its rows (each value, operator and call of a formula, plus the length of the text it reads, for every row); these take about ${(total * rowCount).toLocaleString('en-US')}. Use fewer rows, shorter text or simpler formulas.`,
+          `The calculated columns of a document take at most ${formulas.maxWork.toLocaleString('en-US')} steps over all its rows (each value, operator and call of a formula, plus the length of the text it reads, for every row); these take about ${(total * rowCount).toLocaleString('en-US')}${assumed ? ` for ${formulas.assumedRows.toLocaleString('en-US')} rows the application may assign` : ''}. Use fewer rows, shorter text or simpler formulas.`,
         );
       }
     }

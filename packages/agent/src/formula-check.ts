@@ -3,8 +3,9 @@
  * anything: a document is refused where the grid would show an error marker in every cell.
  *
  * The grammar and the limits are those of `packages/grid/src/internal/formula.ts` and its
- * tokenizer `expr-lex.ts`; `scripts/agent-artifacts.test.mjs` runs both over one list of
- * formulas and compares the answers. A formula is data in a small fixed language: it is never
+ * tokenizer `expr-lex.ts`; `scripts/agent-artifacts.test.mjs` compares the limits and the
+ * functions, and `test/grid-third-wave.test.ts` gives one list of formulas to both and compares
+ * the answers. A formula is data in a small fixed language: it is never
  * run as code, here or in the grid.
  *
  *   or := and { OR and }        and := not { AND not }       not := NOT not | cmp
