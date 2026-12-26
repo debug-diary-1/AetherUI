@@ -45,6 +45,7 @@ src/
     filter-panel.ts     filter editor of one column: condition or distinct values -> AeGridFilter
     filter-row.ts       floating filter control inside a header cell
     ranges.ts           range layer: range state, keyboard, pointer, overlay, and the copy, paste and export operations
+    range-parts.ts      overlapping rectangles of cells taken apart so that each cell is in one part: distinct cell count, blocks of a copy; corners only, never cells
     cell-io.ts          reading cells for clipboard and export: blocks, value-to-text rules, sync and chunked row walkers
     chunked.ts          Slicer: time-sliced work with abort
     clipboard.ts        tab-separated text and HTML table writer, delimited-text parser, locale-aware value parser

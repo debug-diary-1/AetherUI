@@ -26,6 +26,7 @@ import type {
 } from '../types.js';
 import { announce } from './announce.js';
 import { rowNumberColumn } from './columns.js';
+import { distinctCells, distinctParts } from './range-parts.js';
 import type { Block, CellSnapshot } from './cell-io.js';
 import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
 import { Slicer } from './chunked.js';
@@ -308,12 +309,9 @@ export function rangesLayer(): GridLayer & RangesApi {
     }));
   }
 
+  /** The cells of the ranges together: a cell that is in several ranges counts once. */
   function cellCount(): number {
-    let cells = 0;
-    for (const bounds of resolved) {
-      cells += (bounds.bottom - bounds.top + 1) * (bounds.right - bounds.left + 1);
-    }
-    return cells;
+    return distinctCells(resolved);
   }
 
   /**
@@ -939,17 +937,27 @@ export function rangesLayer(): GridLayer & RangesApi {
     };
   }
 
-  /** The selected cells as blocks: every range in the order it was made, else the active cell. */
+  /**
+   * The selected cells as blocks: every range in the order it was made, else the active cell.
+   * A cell is in one block only: a range that overlaps ranges made before it comes without their
+   * cells, as bands of rows from top to bottom.
+   */
   function selectionBlocks(): Block[] {
     const h = host as GridHost;
     const cols = h.layout.cols;
     const bounds = resolve();
     if (bounds.length > 0) {
-      return bounds.map((b) => ({
-        top: b.top,
-        bottom: b.bottom,
-        cols: cols.slice(b.left, b.right + 1).map((laid) => laid.col),
-      }));
+      const blocks: Block[] = [];
+      for (const parts of distinctParts(bounds)) {
+        for (const part of parts) {
+          const own: Col[] = [];
+          for (const [left, right] of part.spans) {
+            for (let c = left; c <= right; c++) own.push(cols[c].col);
+          }
+          blocks.push({ top: part.top, bottom: part.bottom, cols: own });
+        }
+      }
+      return blocks;
     }
     const active = h.active;
     if (!active || active.row < 0 || active.col.col.special) return [];

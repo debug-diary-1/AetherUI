@@ -828,7 +828,7 @@ grid.pivot = null;   // back to the rows
 `grid.statusBar = true` (or the `status-bar` attribute) adds a bar under the rows:
 
 - **Row counts:** `Rows` (`totalRowCount`), `Filtered` (`filteredRowCount`, while it differs) and `Selected` (`selectedCount`, while `selectionMode` is not `none`).
-- **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data.
+- **Selected cells:** while [cell ranges](#cell-ranges) are selected, `Count`, `Sum`, `Average`, `Min` and `Max` of the cells that hold a finite number (numbers and BigInts; a cell in several ranges counts once, in these numbers and in the reported `cellCount`; group rows and total rows have no cells). The numbers follow sorting, filtering, edits and new data.
 - Large selections are read in slices of 20,000 cells between tasks, so the page stays responsive; a new selection abandons the one being read. At most **2,000,000 cells** are read; beyond that the bar says "Of the first 2,000,000 cells" and the result has `truncated: true`. Sums use compensated (Neumaier) summation.
 - `ae-grid-status-change` reports what the bar shows: `{ rowCount, filteredRowCount, selectedCount, range }` with `range: { cellCount, count, sum, avg, min, max, truncated } | null`.
 - With [server-side rows](#server-side-rows) the grid only has the rows that are loaded: `Rows` is the number of rows of the server's result (as far as known), the bar adds `Loaded` (`loadedRowCount` in the event), and the numbers of a selection that spans rows that are not loaded are those of its loaded rows: the bar says "Of the loaded rows" and the result has `partial: true`. The bar never asks the server for rows.
@@ -1012,7 +1012,7 @@ grid.ranges; // [{ startRow: 2, endRow: 40, startColumn: 'customer', endColumn: 
 grid.ranges = []; // clear
 ```
 
-`endRow` and `endColumn` default to the start. Reading `ranges` always gives all four members, with `startRow <= endRow` and `startColumn` displayed before `endColumn`. Every effective change fires `ae-grid-range-change` with `{ ranges, cellCount, source }`.
+`endRow` and `endColumn` default to the start. Reading `ranges` always gives all four members, with `startRow <= endRow` and `startColumn` displayed before `endColumn`. Every effective change fires `ae-grid-range-change` with `{ ranges, cellCount, source }`. Ranges may overlap; `cellCount` is the number of cells they hold together, so a cell that is in several ranges counts once (here, in the [status bar](#status-bar) and in what a copy, a cut or an export of the ranges reports).
 
 With `cellSelection="range"` (the default) people select ranges like in a spreadsheet:
 
@@ -1048,7 +1048,7 @@ Ctrl/⌘+C, or `grid.copy()`, copies the selected ranges, or the active cell whe
 
 - **`text/plain`**: tab-separated values, one line per row, lines separated by `\n`. Text is copied whole, also where the cell shows it cut at 2,000 characters. A value that contains a tab, a line break or a double quote is wrapped in double quotes with quotes doubled, as spreadsheets expect.
 - **`text/html`**: the same cells as a `<table>`, for spreadsheets that prefer it. Cell text is escaped. Left out above 200,000 cells.
-- Several ranges are copied one under the other, in the order they were made. Group rows and the total row are skipped unless `groupRows` is set.
+- Several ranges are copied one under the other, in the order they were made. A cell is copied once: a range that overlaps ranges made before it is copied without the cells they hold already, from top to bottom (its rows above, beside and below them), so `cellCount` is the number of cells in the text. Group rows and the total row are skipped unless `groupRows` is set.
 - Ctrl/⌘+C also copies the ranges while focus is on a header cell, for example right after a column menu closed. Inside a filter input, a popup or a cell editor it copies that control's own text.
 
 Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`grid.clipboardOptions = options`):
@@ -1144,7 +1144,7 @@ Options common to both (plain data except `signal`):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other (the active cell when there is none); the header row comes from the first range. |
+| `scope` | `'view'` | `'view'`: every data row of the view, whether or not its group is expanded. `'range'`: the selected ranges, one under the other, each cell once as in a [copy](#copy) (the active cell when there is none); the header row comes from the first range. |
 | `groupRows` | `false` | Also write the group rows and the total row; the file then holds the rows as displayed (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 | `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` only). Hidden and unknown ids are ignored. |
 | `headers` | `true` | Write the header row. |

@@ -4,7 +4,7 @@
  */
 import { expect } from '@open-wc/testing';
 import type { AeGrid, AeGridColumn } from '../src/index';
-import { mount, people, peopleColumns, press, root } from './helpers';
+import { columnar, mount, people, peopleColumns, press, root } from './helpers';
 import { media } from './input';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -399,5 +399,126 @@ describe('ae-grid evaluation fixes: tooltips', () => {
     } finally {
       outside.remove();
     }
+  });
+});
+
+describe('ae-grid evaluation fixes: a cell in several ranges counts once', () => {
+  const overlapping = [
+    { startRow: 0, endRow: 2, startColumn: 'name', endColumn: 'amount' },
+    // Two rows and one column of this one are in the first.
+    { startRow: 1, endRow: 3, startColumn: 'amount', endColumn: 'joined' },
+    // Inside the first: nothing new.
+    { startRow: 0, endRow: 1, startColumn: 'name', endColumn: 'name' },
+  ];
+  // 6 + (6 - 2) + 0
+  const distinct = 10;
+
+  it('in the range change event and in the status bar', async () => {
+    const grid = await mount({
+      columns: peopleColumns,
+      data: people(40),
+      cellSelection: 'range',
+      statusBar: true,
+    });
+    await grid.whenIdle();
+    const counts: number[] = [];
+    grid.addEventListener('ae-grid-range-change', (event) =>
+      counts.push((event as CustomEvent<{ cellCount: number }>).detail.cellCount),
+    );
+    let status: { cellCount: number; count: number; sum: number | null } | null = null;
+    grid.addEventListener('ae-grid-status-change', (event) => {
+      status = (event as CustomEvent<{ range: typeof status }>).detail.range;
+    });
+    grid.ranges = overlapping;
+    await grid.whenIdle();
+    await wait(60);
+    expect(counts).to.deep.equal([distinct]);
+    const data = people(40);
+    const amounts = [0, 1, 2, 3].map((r) => data[r].amount);
+    const shown = status as unknown as { cellCount: number; count: number; sum: number };
+    expect(shown.cellCount).to.equal(distinct);
+    expect(shown.count).to.equal(4);
+    expect(shown.sum).to.be.closeTo(
+      amounts.reduce((a, b) => a + b, 0),
+      1e-9,
+    );
+
+    // Ranges that do not overlap are counted as before, and so is one range.
+    grid.ranges = [
+      overlapping[0],
+      { startRow: 5, endRow: 5, startColumn: 'id', endColumn: 'city' },
+    ];
+    await grid.whenIdle();
+    await wait(60);
+    expect(counts[counts.length - 1]).to.equal(12);
+    expect((status as unknown as { cellCount: number }).cellCount).to.equal(12);
+  });
+
+  it('in a copy, a cut and an export of the ranges: each cell is written once', async () => {
+    const data = people(40);
+    const grid = await mount({ columns: peopleColumns, data, cellSelection: 'range', rowId: 'id' });
+    await grid.whenIdle();
+    grid.ranges = overlapping;
+    await grid.whenIdle();
+    const copied = await grid.copy({ html: false });
+    const text = (r: number, id: 'name' | 'amount' | 'joined') =>
+      (grid.getCellElement(r, id) as HTMLElement).textContent ?? '';
+    expect(copied.text.split('\n')).to.deep.equal([
+      // The first range, whole.
+      `${text(0, 'name')}\t${text(0, 'amount')}`,
+      `${text(1, 'name')}\t${text(1, 'amount')}`,
+      `${text(2, 'name')}\t${text(2, 'amount')}`,
+      // The second without the cells of the first: one column on its first two rows.
+      text(1, 'joined'),
+      text(2, 'joined'),
+      `${text(3, 'amount')}\t${text(3, 'joined')}`,
+    ]);
+    expect(copied.cellCount).to.equal(distinct);
+    expect(copied.rowCount).to.equal(6);
+    expect(copied.columnCount).to.equal(2);
+
+    const csv = await (await grid.exportCsv({ scope: 'range', headers: false })).text();
+    expect(csv.trim().split('\r\n').length).to.equal(6);
+    expect(
+      csv.split(String(data[1].amount)).length - 1,
+      'the amount of row 1 is there once',
+    ).to.equal(1);
+
+    // Ranges that do not overlap are copied as they are.
+    grid.ranges = [
+      { startRow: 4, endRow: 4, startColumn: 'name', endColumn: 'name' },
+      { startRow: 0, endRow: 1, startColumn: 'name', endColumn: 'name' },
+    ];
+    await grid.whenIdle();
+    const apart = await grid.copy({ html: false });
+    expect(apart.text).to.equal([text(4, 'name'), text(0, 'name'), text(1, 'name')].join('\n'));
+    expect(apart.cellCount).to.equal(3);
+  });
+
+  it('is counted from the corners of the ranges at 1,000,000 rows', async () => {
+    const rows = 1_000_000;
+    const grid = await mount({
+      columns: [
+        { id: 'c0', header: 'A', type: 'number' },
+        { id: 'c1', header: 'B', type: 'number' },
+        { id: 'c2', header: 'C', type: 'number' },
+      ],
+      data: columnar(rows, 3).data,
+      cellSelection: 'range',
+    });
+    await grid.whenIdle();
+    let cells = -1;
+    grid.addEventListener('ae-grid-range-change', (event) => {
+      cells = (event as CustomEvent<{ cellCount: number }>).detail.cellCount;
+    });
+    const started = performance.now();
+    grid.ranges = [
+      { startRow: 0, endRow: rows - 1, startColumn: 'c0', endColumn: 'c2' },
+      { startRow: 10, endRow: 500_000, startColumn: 'c1', endColumn: 'c2' },
+      { startRow: 999_990, endRow: rows - 1, startColumn: 'c0', endColumn: 'c0' },
+    ];
+    const took = performance.now() - started;
+    expect(cells).to.equal(rows * 3);
+    expect(took).to.be.lessThan(50);
   });
 });
