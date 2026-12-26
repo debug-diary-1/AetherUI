@@ -2024,6 +2024,71 @@ export const componentCatalog = [
                   "id",
                   "series"
                 ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "bar",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                  },
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "scatter"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                  },
+                  {
+                    "keys": {
+                      "aggregate": {
+                        "in": [
+                          "none"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                  },
+                  {
+                    "keys": {
+                      "rows": {
+                        "not": [
+                          null
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                  }
+                ],
                 "properties": {
                   "id": {
                     "type": "string",
@@ -2174,6 +2239,71 @@ export const componentCatalog = [
                   "id",
                   "source",
                   "series"
+                ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "bar",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                  },
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "scatter"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                  },
+                  {
+                    "keys": {
+                      "aggregate": {
+                        "in": [
+                          "none"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                  },
+                  {
+                    "keys": {
+                      "rows": {
+                        "not": [
+                          null
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                  }
                 ],
                 "properties": {
                   "id": {
@@ -2327,6 +2457,38 @@ export const componentCatalog = [
                 "required": [
                   "id",
                   "source"
+                ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "source": {
+                        "in": [
+                          "pivot"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose \"category\" is a date column."
+                  },
+                  {
+                    "keys": {
+                      "source": {
+                        "in": [
+                          "pivot"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\", and a chart of the pivot draws the pivot's groups."
+                  }
                 ],
                 "properties": {
                   "id": {
@@ -2767,6 +2929,23 @@ export const componentCatalog = [
               "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
               "filterPanel": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
             },
+            "x-notTogether": [
+              {
+                "keys": {
+                  "rowSpan": {
+                    "not": [
+                      false
+                    ]
+                  },
+                  "colSpan": {
+                    "not": [
+                      1
+                    ]
+                  }
+                },
+                "reason": "a cell covers several rows or several columns, never both, and the grid would let \"colSpan\" win. Give the column one of the two."
+              }
+            ],
             "properties": {
               "id": {
                 "type": "string",
@@ -3885,6 +4064,12 @@ export const componentCatalog = [
                     "required": [
                       "kind"
                     ],
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
+                    },
                     "properties": {
                       "kind": {
                         "const": "sparkline"
@@ -8779,6 +8964,71 @@ export const componentCatalog = [
                       "id",
                       "series"
                     ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "bar",
+                              "pie",
+                              "donut",
+                              "scatter"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                      },
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "scatter"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                      },
+                      {
+                        "keys": {
+                          "aggregate": {
+                            "in": [
+                              "none"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                      },
+                      {
+                        "keys": {
+                          "rows": {
+                            "not": [
+                              null
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                      }
+                    ],
                     "properties": {
                       "id": {
                         "type": "string",
@@ -8929,6 +9179,71 @@ export const componentCatalog = [
                       "id",
                       "source",
                       "series"
+                    ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "bar",
+                              "pie",
+                              "donut",
+                              "scatter"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                      },
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "scatter"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                      },
+                      {
+                        "keys": {
+                          "aggregate": {
+                            "in": [
+                              "none"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                      },
+                      {
+                        "keys": {
+                          "rows": {
+                            "not": [
+                              null
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                      }
                     ],
                     "properties": {
                       "id": {
@@ -9082,6 +9397,38 @@ export const componentCatalog = [
                     "required": [
                       "id",
                       "source"
+                    ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "source": {
+                            "in": [
+                              "pivot"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose \"category\" is a date column."
+                      },
+                      {
+                        "keys": {
+                          "source": {
+                            "in": [
+                              "pivot"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\", and a chart of the pivot draws the pivot's groups."
+                      }
                     ],
                     "properties": {
                       "id": {
@@ -9528,6 +9875,51 @@ export const componentCatalog = [
         "reason": "a row opens either its children or its detail in a document"
       }
     ],
+    "requires": [
+      {
+        "property": "view",
+        "key": "pagination",
+        "needs": [
+          [
+            "pagination"
+          ]
+        ],
+        "reason": "the page of a view is read only while the grid shows pages. Add `pagination: true` (or its settings), or leave \"pagination\" out of the view."
+      },
+      {
+        "property": "charts",
+        "where": {
+          "source": "pivot"
+        },
+        "needs": [
+          [
+            "pivot"
+          ],
+          [
+            "view",
+            "pivot"
+          ]
+        ],
+        "reason": "a chart with this source draws the pivot on display and stays empty without one. Set `pivot` (or `view.pivot`), or chart the rows by leaving \"source\" out."
+      },
+      {
+        "property": "view",
+        "key": "charts",
+        "where": {
+          "source": "pivot"
+        },
+        "needs": [
+          [
+            "pivot"
+          ],
+          [
+            "view",
+            "pivot"
+          ]
+        ],
+        "reason": "a chart with this source draws the pivot on display and stays empty without one. Set `pivot` (or `view.pivot`), or chart the rows by leaving \"source\" out."
+      }
+    ],
     "assignLast": [
       "view",
       "aggregates",
@@ -9573,7 +9965,11 @@ export const componentCatalog = [
       "registerMenuItem": "Components are registered by code in the page (a static method of the element class); a document is data and uses the built-in cells, editors, filters, headers, panels and menu items.",
       "registerOverlay": "Components are registered by code in the page (a static method of the element class); a document is data and uses the built-in cells, editors, filters, headers, panels and menu items.",
       "signal": "An option of the export methods that holds an `AbortSignal`, which is not data; only code in the page calls those methods.",
-      "downloadFileName": "An option of the export methods that makes the browser save a file; only code in the page calls those methods. A user can export from the cell menu."
+      "downloadFileName": "An option of the export methods that makes the browser save a file; only code in the page calls those methods. A user can export from the cell menu.",
+      "font": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
+      "boldFont": "An option of `exportPdf()`, the bytes of a font file, which are not data a document can carry; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
+      "maxPages": "An option of `exportPdf()`, the most pages a PDF may have (2,000 unless the page says otherwise); only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.",
+      "tagged": "An option of `exportPdf()`, whether the PDF is tagged for assistive technology; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults."
     },
     "columnRules": {
       "columns": "columns",
@@ -9617,8 +10013,11 @@ export const componentCatalog = [
         "rowKey": "rowSpan",
         "columnKey": "colSpan",
         "rulesKey": "rules",
+        "fieldKey": "field",
+        "withinKey": "within",
         "maxRun": 8192,
-        "maxWork": 4000000
+        "maxWork": 262144,
+        "maxTests": 4096
       },
       "charts": {
         "lists": [
@@ -9631,7 +10030,6 @@ export const componentCatalog = [
           ]
         ],
         "maxMarks": 5000,
-        "maxDocumentMarks": 10000,
         "defaultCategories": 100,
         "assumedPivotSeries": 20,
         "generatedPrefix": "pivot:"

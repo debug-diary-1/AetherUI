@@ -1,7 +1,7 @@
 /**
  * Rules between the charts of a component and its columns (`columnRules.charts`), which no
- * schema of one chart can say: how many values the charts draw in all, and that a chart names
- * columns it can draw. They run once every property is well-formed on its own.
+ * schema of one chart can say: how many values a chart draws, and that it names columns it
+ * can draw. They run once every property is well-formed on its own.
  *
  * The values here are the validator's frozen copies: plain JSON, read as own properties.
  */
@@ -45,7 +45,6 @@ export function checkChartRules(
       at = segment(at, key);
     }
     if (!Array.isArray(list)) continue;
-    let marks = 0;
     for (let index = 0; index < list.length; index += 1) {
       const chart: unknown = list[index];
       if (!isObject(chart)) continue;
@@ -71,6 +70,19 @@ export function checkChartRules(
           seen.add(ids[i]);
         }
       }
+      const kind = own(chart, 'type');
+      if (kind === 'pie' || kind === 'donut') {
+        // A circle holds the shares of one series: the grid draws the first that is not hidden.
+        const hidden = new Set(names('hiddenSeries'));
+        const drawn = series.filter((id) => !hidden.has(id));
+        if (drawn.length > 1) {
+          report(
+            `${where}.series[${series.indexOf(drawn[1])}]`,
+            'invalid-property',
+            `A ${kind} chart draws one series, the first of "series" that "hiddenSeries" does not list: ${shown(drawn[0])} would be drawn and ${count(drawn.length - 1)} more left out. Name one series, or use another type.`,
+          );
+        }
+      }
       if (pivot) {
         for (const key of ['series', 'hiddenSeries']) {
           const other = names(key).findIndex((id) => !generated(id));
@@ -84,6 +96,24 @@ export function checkChartRules(
         }
       } else {
         const category = own(chart, 'category');
+        const dated = typeof category === 'string' ? own(columns?.get(category), 'type') : '';
+        if (
+          own(chart, 'axis') === 'time' &&
+          (typeof category !== 'string' || (columns?.has(category) && dated !== 'date'))
+        ) {
+          report(
+            `${where}.axis`,
+            'invalid-property',
+            'A time axis places the categories of a date column in time: "category" must name a column with type: "date". Without one the grid shows the categories side by side.',
+          );
+        }
+        if (own(chart, 'filterByCategory') === true && typeof category !== 'string') {
+          report(
+            `${where}.filterByCategory`,
+            'invalid-property',
+            'A chart filters the grid by the values of its "category" column: name one, or leave "filterByCategory" out.',
+          );
+        }
         const misplaced = ['series', 'hiddenSeries']
           .map((key) => [key, names(key).findIndex(generated)] as const)
           .find(([, position]) => position >= 0);
@@ -128,14 +158,6 @@ export function checkChartRules(
           `A chart draws at most ${count(rules.maxMarks)} values: its series times "maxCategories" (${rules.defaultCategories} when left out). This one asks for ${count(drawn)}, and the grid would cut its categories. Name fewer series or lower "maxCategories".`,
         );
       }
-      marks += Math.min(drawn, rules.maxMarks);
-    }
-    if (marks > rules.maxDocumentMarks) {
-      report(
-        at,
-        'limit-exceeded',
-        `The charts of a document draw at most ${count(rules.maxDocumentMarks)} values in all (for each chart, its series times "maxCategories", ${rules.defaultCategories} when left out); these ask for ${count(marks)}. Use fewer charts, fewer series or a lower "maxCategories".`,
-      );
     }
   }
 }

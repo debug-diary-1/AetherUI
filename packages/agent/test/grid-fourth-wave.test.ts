@@ -462,7 +462,7 @@ describe('@aetherui-kit/agent with <ae-grid>: fourth wave', () => {
       expect((await direct(ruled(21))).getCellSpan(0, 'status')?.columnSpan).to.equal(1);
     });
 
-    it('bounds what merging columns and column span rules cost together', () => {
+    it('refuses merging columns and column span rules where the grid would cut a merged cell', () => {
       const rule = { when: { kind: 'text', op: 'equals', value: 'x' }, span: 2 };
       const sheet = (mergingColumns: number, rules: number, rowCount: number) => ({
         columns: [
@@ -475,35 +475,135 @@ describe('@aetherui-kit/agent with <ae-grid>: fourth wave', () => {
         ],
         ...(rowCount === 0 ? {} : { data: list(rowCount, (index) => ({ id: `r${index}` })) }),
       });
-      // 4,000,000 checks: columns that merge, times rows, times rules.
-      expect(refused(sheet(10, 80, 5000))).to.equal('');
-      expect(refused(sheet(10, 100, 5000))).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
-      expect(said(sheet(10, 100, 5000))).to.contain(
-        '10 merging columns, 5,000 rows and 100 rules make 5,000,000',
+      // The grid spends at most 262,144 checks on the rows of one merged cell: with 50 for
+      // every row a cell covers 4,096 rows, with 70 it covers 2,048.
+      expect(refused(sheet(10, 40, 4096))).to.equal('');
+      expect(refused(sheet(10, 60, 2048))).to.equal('');
+      expect(refused(sheet(10, 60, 2049))).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
+      expect(said(sheet(10, 60, 2049))).to.contain(
+        '70 checks for every row here: 10 to compare values',
       );
-      // Each alone costs nothing extra, however many there are.
-      expect(refused(sheet(150, 0, 500))).to.equal('');
-      expect(refused(sheet(0, 2000, 500))).to.equal('');
-      // Rows the application assigns: one merged cell covers at most 8,192 of them.
+      expect(said(sheet(10, 60, 2049))).to.contain('covers at most 2,048 rows');
+      expect(said(sheet(10, 60, 2049))).to.contain('use at most 64 checks for every row');
+      // Columns that merge alone: 150 of them leave a merged cell 1,024 rows.
+      expect(refused(sheet(150, 0, 1024))).to.equal('');
+      expect(refused(sheet(150, 0, 1025))).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
+      // Column spans alone cut no merged cell.
+      expect(refused(sheet(0, 2000, 5000))).to.equal('');
+      // Rows the application assigns: one merged cell may have to cover 8,192 of them.
       const unfilled = (mergingColumns: number, rules: number) =>
         grid({
           ariaLabel: 'Orders',
           rowId: 'id',
           columns: sheet(mergingColumns, rules, 0).columns,
         });
-      expect(rejection(unfilled(4, 120))).to.equal('');
-      expect(rejection(unfilled(5, 100))).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
-      expect(messages(unfilled(5, 100))).to.contain('8,192 rows');
-      // A column that spans by a number or a field counts as one rule.
+      expect(rejection(unfilled(12, 20))).to.equal('');
+      expect(rejection(unfilled(13, 20))).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
+      expect(messages(unfilled(13, 20))).to.contain(
+        'The application assigns the rows, and a cell covers up to 8,192: use at most 32 checks',
+      );
+      // A field under `within` is one more value to compare, a `field` of a span one more test.
+      const keyed = (within: number, withField: boolean) => ({
+        columns: [
+          { id: 'id', rowSpan: { within: list(within, () => 'region') } },
+          { id: 'region' },
+          {
+            id: 'wide',
+            colSpan: { ...(withField ? { field: 'n' } : {}), rules: list(20, () => rule) },
+          },
+        ],
+        data: list(5000, (index) => ({ id: `r${index}` })),
+      });
+      expect(refused(keyed(8, false))).to.equal('');
+      expect(refused(keyed(8, true))).to.equal('');
       expect(
         refused({
+          ...keyed(8, true),
           columns: [
-            { id: 'id' },
-            ...list(100, (index) => ({ id: `m${index}`, rowSpan: true, colSpan: { field: 'n' } })),
+            ...keyed(8, true).columns,
+            { id: 'more', rowSpan: true },
+            { id: 'last', rowSpan: true },
+            { id: 'over', rowSpan: true },
           ],
-          data: list(500, (index) => ({ id: `r${index}` })),
         }),
-      ).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
+      ).to.equal(`limit-exceeded ${at('columns[0].rowSpan')}`);
+    });
+
+    it('agrees with the grid on the rows a merged cell covers', async function () {
+      this.timeout(30000);
+      // 5,000 rows with one value: the grid merges them into one cell while a row costs it at
+      // most 32 checks, and cuts the cell at 4,096 rows from 33 on. The validator accepts the
+      // first and refuses the second.
+      const sheet = (spans: number) => ({
+        columns: [
+          { id: 'id' },
+          { id: 'region', rowSpan: true },
+          ...list(spans, (index) => ({ id: `w${index}`, colSpan: 2 })),
+          { id: 'end' },
+        ],
+        data: list(5000, (index) => ({ id: `r${index}`, region: 'North' })),
+      });
+      expect(refused(sheet(31))).to.equal('');
+      expect(refused(sheet(32))).to.equal(`limit-exceeded ${at('columns[1].rowSpan')}`);
+      const whole = await direct(sheet(31));
+      expect(whole.getCellSpan(4999, 'region')).to.deep.include({ rowIndex: 0, rowSpan: 5000 });
+      whole.remove();
+      const cut = await direct(sheet(32));
+      expect(cut.getCellSpan(0, 'region')).to.deep.include({ rowIndex: 0, rowSpan: 4096 });
+      expect(cut.getCellSpan(4999, 'region')).to.deep.include({ rowIndex: 4096, rowSpan: 904 });
+    });
+
+    it('agrees with the grid on the column span rules it reads', async function () {
+      this.timeout(30000);
+      const rule = { when: { kind: 'text', op: 'equals', value: 'wide' }, span: 2 };
+      // 4,096 rules and fields in all: 204 columns would hold them, a document has 200 at
+      // most, so the last columns carry a `field` as well.
+      const sheet = (total: number) => {
+        const wide = list(198, (index) => ({
+          id: `w${index}`,
+          colSpan: {
+            rules: list(20, () => rule),
+            ...(index < total - 20 * 198 - 20 ? { field: 'n' } : {}),
+          },
+        }));
+        return {
+          columns: [
+            ...wide,
+            { id: 'last', colSpan: { rules: list(20, () => rule) } },
+            { id: 'end' },
+          ],
+          data: [{ id: 'r1', last: 'wide' }],
+        };
+      };
+      expect(refused(sheet(4096))).to.equal('');
+      expect(refused(sheet(4097))).to.equal(`limit-exceeded ${at('columns[198].colSpan')}`);
+      expect(said(sheet(4097))).to.contain('at most 4,096 "colSpan" rules and fields in all');
+      const read = await direct(sheet(4096));
+      expect(read.getCellSpan(0, 'end')).to.deep.include({ columnId: 'last', columnSpan: 2 });
+      read.remove();
+      const ignored = await direct(sheet(4097));
+      expect(ignored.getCellSpan(0, 'end')).to.deep.include({ columnId: 'end', columnSpan: 1 });
+    });
+
+    it('refuses a column that merges rows and spans columns at once', () => {
+      const both = (rowSpan: unknown, colSpan: unknown) =>
+        refused({ columns: [{ id: 'id' }, { id: 'region', rowSpan, colSpan }, { id: 'status' }] });
+      const conflict = `conflicting-properties ${at('columns[1].colSpan')}`;
+      expect(both(true, 2)).to.equal(conflict);
+      expect(both({ blanks: true }, { field: 'n' })).to.equal(conflict);
+      expect(both(true, { rules: [{ when: { op: 'blank' }, span: 2 }] })).to.equal(conflict);
+      expect(
+        said({ columns: [{ id: 'id' }, { id: 'region', rowSpan: true, colSpan: 2 }, { id: 'x' }] }),
+      ).to.contain('"colSpan" cannot be set together with "rowSpan" here');
+      // The off values merge and span nothing, so they are no conflict.
+      expect(both(false, 2)).to.equal('');
+      expect(both(true, 1)).to.equal('');
+      // Two columns, one of each, are what the grid is for.
+      expect(
+        refused({
+          columns: [{ id: 'id', rowSpan: true }, { id: 'region', colSpan: 2 }, { id: 'x' }],
+        }),
+      ).to.equal('');
     });
   });
 
@@ -612,7 +712,14 @@ describe('@aetherui-kit/agent with <ae-grid>: fourth wave', () => {
       expect(one({ series: ['pivot:total:amount:sum'] })).to.equal(
         `invalid-property ${at('charts[0].series[0]')}`,
       );
-      expect(one({ source: 'pivot' })).to.equal(`invalid-property ${at('charts[0].series[0]')}`);
+      // A chart of the pivot in a grid without one: nothing to draw.
+      expect(one({ source: 'pivot' })).to.equal(`invalid-property ${at('charts[0].source')}`);
+      expect(
+        refused({
+          pivot: { rows: [{ column: 'region' }], values: [{ column: 'amount' }] },
+          charts: [chart({ source: 'pivot' })],
+        }),
+      ).to.equal(`invalid-property ${at('charts[0].series[0]')}`);
       expect(one({ rows: { start: 0 } })).to.equal(`invalid-property ${at('charts[0].rows.end')}`);
       expect(one({ rows: { start: -1, end: 2 } })).to.equal(
         `limit-exceeded ${at('charts[0].rows.start')}`,
@@ -705,7 +812,7 @@ describe('@aetherui-kit/agent with <ae-grid>: fourth wave', () => {
       expect([three?.categories.length, three?.truncated]).to.deep.equal([1666, true]);
     });
 
-    it('bounds what the charts of one document draw together', () => {
+    it('holds the charts of a document to the limits of the grid and no others', () => {
       const numbers = list(50, (index) => ({ id: `n${index}`, type: 'number' }));
       const full = (count: number, extra: Record<string, unknown> = {}) => ({
         columns: [...columns, ...numbers],
@@ -713,30 +820,16 @@ describe('@aetherui-kit/agent with <ae-grid>: fourth wave', () => {
           chart({ id: `c${index}`, series: numbers.map((column) => column.id), ...extra }),
         ),
       });
-      // 50 series of 100 categories are 5,000 values: two such charts are the budget.
-      expect(refused(full(2))).to.equal('');
-      expect(refused(full(3))).to.equal(`limit-exceeded ${at('charts')}`);
-      expect(said(full(3))).to.contain('at most 10,000 values in all');
-      expect(refused({ columns: full(3).columns, view: { charts: full(3).charts } })).to.equal(
-        `limit-exceeded ${at('view.charts')}`,
+      // Eight charts of 5,000 values each: the grid draws a chart of more than 250 values as
+      // one path per series, so the document has no lower limit of its own.
+      expect(refused(full(8))).to.equal('');
+      expect(refused({ columns: full(8).columns, view: { charts: full(8).charts } })).to.equal('');
+      expect(refused(full(9))).to.equal(`limit-exceeded ${at('charts')}`);
+      expect(refused(full(8, { maxCategories: 101 }))).to.contain(
+        `limit-exceeded ${at('charts[0]')}`,
       );
-      // Eight charts of a few series each are far inside it.
-      expect(
-        refused({
-          charts: list(8, (index) => chart({ id: `c${index}`, series: ['amount', 'units'] })),
-        }),
-      ).to.equal('');
-      // A pivot chart that names no series is counted with as many as a pivot has values.
-      const pivoted = (count: number) => ({
-        pivot: { rows: [{ column: 'region' }], values: [{ column: 'amount', aggregate: 'sum' }] },
-        charts: list(count, (index) => ({ id: `p${index}`, source: 'pivot' })),
-      });
-      expect(refused(pivoted(5))).to.equal('');
-      expect(refused(pivoted(6))).to.equal(`limit-exceeded ${at('charts')}`);
     });
-  });
 
-  describe('cells, menus and switches', () => {
     it('marks the points of a sparkline', async () => {
       const spark = (cell: Record<string, unknown>) => ({
         columns: [...columns, { id: 'trend', cell: { kind: 'sparkline', ...cell } }],

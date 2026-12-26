@@ -505,6 +505,25 @@ function checkObject(
       copy[key] = value[key];
     }
   }
+  for (const set of schema['x-notTogether'] ?? []) {
+    const names = Object.keys(set.keys);
+    const applies = names.every((name) => {
+      if (!Object.hasOwn(value, name)) return false;
+      const test = set.keys[name];
+      const actual = value[name] as string | number | boolean | null;
+      if (test.in) return test.in.includes(actual);
+      return !test.not || !test.not.includes(actual);
+    });
+    if (!applies) continue;
+    const last = names[names.length - 1];
+    const others = names.slice(0, -1).map((name) => `"${name}"`);
+    report(
+      run,
+      childPath(path, last),
+      'conflicting-properties',
+      `"${last}" cannot be set together with ${others.join(' and ')} here: ${set.reason}`,
+    );
+  }
   return Object.freeze(copy);
 }
 

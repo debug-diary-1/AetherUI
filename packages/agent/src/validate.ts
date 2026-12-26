@@ -463,6 +463,51 @@ function validate(input: unknown, policy: AgentUiPolicy): AgentUiValidationResul
       }
     }
 
+    for (const rule of contract.requires ?? []) {
+      const holder = props[rule.property];
+      if (!given.has(rule.property)) continue;
+      if (rule.key !== undefined && !(isPlainObject(holder) && Object.hasOwn(holder, rule.key)))
+        continue;
+      const value: unknown =
+        rule.key === undefined ? holder : (holder as Record<string, unknown>)[rule.key];
+      const name = rule.key === undefined ? rule.property : `${rule.property}.${rule.key}`;
+      let at =
+        rule.key === undefined
+          ? segment(path, rule.property)
+          : segment(segment(path, rule.property), rule.key);
+      if (rule.where) {
+        const where = Object.entries(rule.where);
+        const index = Array.isArray(value)
+          ? value.findIndex(
+              (item: unknown) =>
+                isPlainObject(item) &&
+                where.every(([key, wanted]) => Object.hasOwn(item, key) && item[key] === wanted),
+            )
+          : -1;
+        if (index < 0) continue;
+        at = segment(`${at}[${index}]`, where[0][0]);
+      }
+      const met = rule.needs.some(([first, second]) => {
+        if (!given.has(first)) return false;
+        const outer: unknown = props[first];
+        const needed: unknown =
+          second === undefined
+            ? outer
+            : isPlainObject(outer) && Object.hasOwn(outer, second)
+              ? outer[second]
+              : undefined;
+        return needed !== undefined && needed !== false && needed !== null;
+      });
+      if (met) continue;
+      const needs = rule.needs.map((parts) => `"${parts.join('.')}"`).join(' or ');
+      const what = rule.where
+        ? `${Object.entries(rule.where)
+            .map(([key, wanted]) => `${key}: ${JSON.stringify(wanted)}`)
+            .join(', ')} in "${name}"`
+        : `"${name}"`;
+      report(at, 'invalid-property', `${what} needs ${needs} to be set: ${rule.reason}`);
+    }
+
     // Ids are compared across properties once each property is well-formed on its own.
     if (issues.length === issuesBeforeProps) {
       checkNames(registry, issues, LIMITS.maxIssues);

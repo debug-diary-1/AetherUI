@@ -46,21 +46,21 @@ export const validatorOnlyRules = [
   },
   {
     id: 'charts',
-    rule: 'A grid chart draws one value per series and category: its `series` (for a chart with `source: "pivot"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000, and at most 10,000 for all charts of a document together. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: "count"`), and a number or date column as the `category` of a scatter chart; a chart with `source: "pivot"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`.',
+    rule: 'A grid chart draws one value per series and category: its `series` (for a chart with `source: "pivot"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: "count"`), and a number or date column as the `category` of a scatter chart; a chart with `source: "pivot"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list. `axis: "time"` needs a `category` that names a date column, and `filterByCategory: true` a `category`.',
     matches: (issue) =>
       /\.charts(?:\[\d+\])?(?:\.[A-Za-z]+(?:\[\d+\])?)?$/.test(issue.path) &&
       ['invalid-property', 'limit-exceeded'].includes(issue.code) &&
-      /^(?:A chart (?:draws at most|of the rows names|with source "pivot" draws|names a column once)|The charts of a document draw at most|The column .* does not hold numbers|The category of a scatter chart )/.test(
+      /^(?:A chart (?:draws at most|of the rows names|with source "pivot" draws|names a column once|filters the grid by)|A (?:pie|donut) chart draws one series|A time axis places|The column .* does not hold numbers|The category of a scatter chart )/.test(
         issue.message,
       ),
   },
   {
     id: 'merged-cells',
-    rule: 'Grid columns that merge rows (`rowSpan`) and columns that span columns (`colSpan`) cost work together: the columns with `rowSpan`, times the rows of the document (at most 8,192, and that many when the document carries no rows), times the `colSpan` rules of all columns (a column with `colSpan` and no rules counts as one) is at most 4,000,000.',
+    rule: 'Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell.',
     matches: (issue) =>
       issue.code === 'limit-exceeded' &&
-      /\.rowSpan$/.test(issue.path) &&
-      /^Columns that merge rows /.test(issue.message),
+      /\.(?:rowSpan|colSpan)$/.test(issue.path) &&
+      /^(?:Columns that merge rows |The columns of a grid have at most )/.test(issue.message),
   },
   {
     id: 'intl',

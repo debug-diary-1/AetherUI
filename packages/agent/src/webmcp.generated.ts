@@ -28,11 +28,11 @@ export const agentUiSchema = {
     },
     {
       "id": "charts",
-      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000, and at most 10,000 for all charts of a document together. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`."
+      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list. `axis: \"time\"` needs a `category` that names a date column, and `filterByCategory: true` a `category`."
     },
     {
       "id": "merged-cells",
-      "rule": "Grid columns that merge rows (`rowSpan`) and columns that span columns (`colSpan`) cost work together: the columns with `rowSpan`, times the rows of the document (at most 8,192, and that many when the document carries no rows), times the `colSpan` rules of all columns (a column with `colSpan` and no rules counts as one) is at most 4,000,000."
+      "rule": "Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell."
     },
     {
       "id": "intl",
@@ -3165,6 +3165,71 @@ export const agentUiSchema = {
                   "id",
                   "series"
                 ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "bar",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                  },
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "scatter"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                  },
+                  {
+                    "keys": {
+                      "aggregate": {
+                        "in": [
+                          "none"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                  },
+                  {
+                    "keys": {
+                      "rows": {
+                        "not": [
+                          null
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                  }
+                ],
                 "properties": {
                   "id": {
                     "type": "string",
@@ -3322,6 +3387,91 @@ export const agentUiSchema = {
                   "filterByCategory": {
                     "type": "boolean"
                   }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "axis"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bar",
+                            "pie",
+                            "donut",
+                            "scatter"
+                          ]
+                        },
+                        "axis": {
+                          "enum": [
+                            "time"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "scatter"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "aggregate",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "aggregate": {
+                          "enum": [
+                            "none"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "enum": [
+                              null
+                            ]
+                          }
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               {
@@ -3331,6 +3481,71 @@ export const agentUiSchema = {
                   "id",
                   "source",
                   "series"
+                ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "bar",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                  },
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "scatter"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                  },
+                  {
+                    "keys": {
+                      "aggregate": {
+                        "in": [
+                          "none"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                  },
+                  {
+                    "keys": {
+                      "rows": {
+                        "not": [
+                          null
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                  }
                 ],
                 "properties": {
                   "id": {
@@ -3492,6 +3707,91 @@ export const agentUiSchema = {
                   "source": {
                     "const": "range"
                   }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "axis"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bar",
+                            "pie",
+                            "donut",
+                            "scatter"
+                          ]
+                        },
+                        "axis": {
+                          "enum": [
+                            "time"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "scatter"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "aggregate",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "aggregate": {
+                          "enum": [
+                            "none"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "enum": [
+                              null
+                            ]
+                          }
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               {
@@ -3500,6 +3800,38 @@ export const agentUiSchema = {
                 "required": [
                   "id",
                   "source"
+                ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "source": {
+                        "in": [
+                          "pivot"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose \"category\" is a date column."
+                  },
+                  {
+                    "keys": {
+                      "source": {
+                        "in": [
+                          "pivot"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\", and a chart of the pivot draws the pivot's groups."
+                  }
                 ],
                 "properties": {
                   "id": {
@@ -3660,6 +3992,48 @@ export const agentUiSchema = {
                   "source": {
                     "const": "pivot"
                   }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "source",
+                        "axis"
+                      ],
+                      "properties": {
+                        "source": {
+                          "enum": [
+                            "pivot"
+                          ]
+                        },
+                        "axis": {
+                          "enum": [
+                            "time"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "source",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "source": {
+                          "enum": [
+                            "pivot"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             ],
@@ -3939,6 +4313,23 @@ export const agentUiSchema = {
               "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
               "filterPanel": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
             },
+            "x-notTogether": [
+              {
+                "keys": {
+                  "rowSpan": {
+                    "not": [
+                      false
+                    ]
+                  },
+                  "colSpan": {
+                    "not": [
+                      1
+                    ]
+                  }
+                },
+                "reason": "a cell covers several rows or several columns, never both, and the grid would let \"colSpan\" win. Give the column one of the two."
+              }
+            ],
             "properties": {
               "id": {
                 "type": "string",
@@ -5113,6 +5504,12 @@ export const agentUiSchema = {
                     "required": [
                       "kind"
                     ],
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
+                    },
                     "properties": {
                       "kind": {
                         "const": "sparkline"
@@ -5620,6 +6017,29 @@ export const agentUiSchema = {
                 ],
                 "discriminator": {
                   "propertyName": "kind"
+                }
+              }
+            },
+            "not": {
+              "type": "object",
+              "required": [
+                "rowSpan",
+                "colSpan"
+              ],
+              "properties": {
+                "rowSpan": {
+                  "not": {
+                    "enum": [
+                      false
+                    ]
+                  }
+                },
+                "colSpan": {
+                  "not": {
+                    "enum": [
+                      1
+                    ]
+                  }
                 }
               }
             }
@@ -10158,6 +10578,71 @@ export const agentUiSchema = {
                       "id",
                       "series"
                     ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "bar",
+                              "pie",
+                              "donut",
+                              "scatter"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                      },
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "scatter"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                      },
+                      {
+                        "keys": {
+                          "aggregate": {
+                            "in": [
+                              "none"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                      },
+                      {
+                        "keys": {
+                          "rows": {
+                            "not": [
+                              null
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                      }
+                    ],
                     "properties": {
                       "id": {
                         "type": "string",
@@ -10315,6 +10800,91 @@ export const agentUiSchema = {
                       "filterByCategory": {
                         "type": "boolean"
                       }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "axis"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "bar",
+                                "pie",
+                                "donut",
+                                "scatter"
+                              ]
+                            },
+                            "axis": {
+                              "enum": [
+                                "time"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "scatter"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "aggregate",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "aggregate": {
+                              "enum": [
+                                "none"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "rows",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "enum": [
+                                  null
+                                ]
+                              }
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -10324,6 +10894,71 @@ export const agentUiSchema = {
                       "id",
                       "source",
                       "series"
+                    ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "bar",
+                              "pie",
+                              "donut",
+                              "scatter"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                      },
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "scatter"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                      },
+                      {
+                        "keys": {
+                          "aggregate": {
+                            "in": [
+                              "none"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                      },
+                      {
+                        "keys": {
+                          "rows": {
+                            "not": [
+                              null
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                      }
                     ],
                     "properties": {
                       "id": {
@@ -10485,6 +11120,91 @@ export const agentUiSchema = {
                       "source": {
                         "const": "range"
                       }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "axis"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "bar",
+                                "pie",
+                                "donut",
+                                "scatter"
+                              ]
+                            },
+                            "axis": {
+                              "enum": [
+                                "time"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "scatter"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "aggregate",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "aggregate": {
+                              "enum": [
+                                "none"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "rows",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "enum": [
+                                  null
+                                ]
+                              }
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -10493,6 +11213,38 @@ export const agentUiSchema = {
                     "required": [
                       "id",
                       "source"
+                    ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "source": {
+                            "in": [
+                              "pivot"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose \"category\" is a date column."
+                      },
+                      {
+                        "keys": {
+                          "source": {
+                            "in": [
+                              "pivot"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\", and a chart of the pivot draws the pivot's groups."
+                      }
                     ],
                     "properties": {
                       "id": {
@@ -10653,6 +11405,48 @@ export const agentUiSchema = {
                       "source": {
                         "const": "pivot"
                       }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "source",
+                            "axis"
+                          ],
+                          "properties": {
+                            "source": {
+                              "enum": [
+                                "pivot"
+                              ]
+                            },
+                            "axis": {
+                              "enum": [
+                                "time"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "source",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "source": {
+                              "enum": [
+                                "pivot"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
                   }
                 ],
@@ -10929,7 +11723,184 @@ export const agentUiSchema = {
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "view"
+                ],
+                "properties": {
+                  "view": {
+                    "type": "object",
+                    "required": [
+                      "pagination"
+                    ],
+                    "properties": {
+                      "pagination": {}
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "pagination"
+              ],
+              "properties": {
+                "pagination": {
+                  "not": {
+                    "enum": [
+                      false,
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "charts"
+                ],
+                "properties": {
+                  "charts": {
+                    "type": "array",
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "source"
+                      ],
+                      "properties": {
+                        "source": {
+                          "const": "pivot"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "pivot"
+              ],
+              "properties": {
+                "pivot": {
+                  "not": {
+                    "enum": [
+                      false,
+                      null
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "view"
+              ],
+              "properties": {
+                "view": {
+                  "type": "object",
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "not": {
+                        "enum": [
+                          false,
+                          null
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "view"
+                ],
+                "properties": {
+                  "view": {
+                    "type": "object",
+                    "required": [
+                      "charts"
+                    ],
+                    "properties": {
+                      "charts": {
+                        "type": "array",
+                        "contains": {
+                          "type": "object",
+                          "required": [
+                            "source"
+                          ],
+                          "properties": {
+                            "source": {
+                              "const": "pivot"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "pivot"
+              ],
+              "properties": {
+                "pivot": {
+                  "not": {
+                    "enum": [
+                      false,
+                      null
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "view"
+              ],
+              "properties": {
+                "view": {
+                  "type": "object",
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "not": {
+                        "enum": [
+                          false,
+                          null
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "ae-grid.actions": {
       "description": "Events of <ae-grid> a document may map to an action identifier.",
@@ -13193,9 +14164,9 @@ export const componentGuide = [
       "Notes: `notes: [{ rowId, columnId, text, author, time }]` (at most 1,000, text up to 2,000 characters) marks cells; `ae-grid-note-change` reports a note the user wrote, changed or deleted. With `editMode: \"apply\"` the grid updates its notes itself; in request mode the application does.",
       "Batch editing: `editBatch: true` stages edits instead of writing them; the built-in menu items `commitEdits` and `discardEdits` (or the application) end the batch, and `ae-grid-edits-commit` carries the staged cells. Use it with `editMode: \"apply\"`: an action detail holds about 1,250 edits, and with `editMode: \"request\"` the grid lets go of the batch when it is committed, so a larger batch would be lost. `fillHandle: true` lets the user drag a value over neighbouring cells (`ae-grid-fill`).",
       "Pages: `pagination: true` shows the rows a page at a time (100 a page), or `pagination: { pageSize, page, pageSizes, pager, keepGroups }`: `pageSize` from 1 to 1,000,000 or `\"auto\"` (as many rows as fit), `page` counted from 1, `pageSizes` at most 20 sizes for the pager's list or `false` for none, `pager: false` hides the grid's own pager, `keepGroups: true` keeps a group and its rows on one page. The page on display is part of the view: `view.pagination: { page, pageSize }`, read only while `pagination` is on. A view puts the grid on its own page, so next to `view` the page is written there and `pagination.page` is rejected (`conflicting-properties`). There are no `page`, `pageSize` or `pageInfo` properties and no `view.page`: they are rejected with a pointer to `pagination`.",
-      "Merged cells: `rowSpan: true` on a column merges consecutive rows with equal values into one cell; `rowSpan: { by, within, blanks }` reads another field (`by`), requires at most 8 more fields to be equal (`within`) and merges empty cells too (`blanks`). `colSpan: 2` lets every cell of the column cover the next column as well (1 to 2,000); `colSpan: { field }` reads the number from the row, and `colSpan: { rules: [{ when, span, field }] }` (at most 20 rules) applies the first rule whose `when`, a condition like the one of `conditional`, matches. A cell covers rows or columns, never both. Merging columns and `colSpan` rules cost the grid work together: columns with `rowSpan` times the rows of the document (at most 8,192, and that many when the application assigns the rows) times the `colSpan` rules of all columns is at most 4,000,000 (`limit-exceeded`).",
+      "Merged cells: `rowSpan: true` on a column merges consecutive rows with equal values into one cell; `rowSpan: { by, within, blanks }` reads another field (`by`), requires at most 8 more fields to be equal (`within`) and merges empty cells too (`blanks`). `colSpan: 2` lets every cell of the column cover the next column as well (1 to 2,000); `colSpan: { field }` reads the number from the row, and `colSpan: { rules: [{ when, span, field }] }` (at most 20 rules) applies the first rule whose `when`, a condition like the one of `conditional`, matches. A cell covers rows or columns, never both. Merging columns and `colSpan` rules cost the grid work together: columns with `rowSpan` times the rows of the document (at most 8,192, and that many when the application assigns the rows) times the `colSpan` rules of all columns is at most 262,144 (`limit-exceeded`).",
       "Charts: `charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live }]` (at most 8) draws charts of the rows next to the grid; `charting: true` also lets the user create and change charts. Every chart needs an `id` (1 to 64 characters, unique). `type` is `column`, `bar`, `line`, `area`, `pie`, `donut` or `scatter`; `category` names the column whose values are the categories; `series` names at most 50 number columns (any column with `aggregate: \"count\"`), each once. `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `none`) combines the rows of a category, `stack` is `none`, `stacked` or `percent`, `order` is `data`, `category`, `value` or `valueAsc`, `placement` is `below`, `side` or `dialog`, `rows: { start, end }` charts a part of the view rows. A scatter chart reads x from a number or date `category`, or from its first series. `source: \"pivot\"` charts the pivot on display: its `series` are generated `pivot:` column ids, or left out for the totals.",
-      "A chart draws one value per series and category: `series` times `maxCategories` (1 to 2,000, 100 when left out) is at most 5,000 for one chart, where the grid would otherwise cut the categories, and at most 10,000 for all charts of a document together (`limit-exceeded`). The charts are part of the view (`view.charts`); a chart the user creates or changes is reported by `ae-grid-view-change`.",
+      "A chart draws one value per series and category: `series` times `maxCategories` (1 to 2,000, 100 when left out) is at most 5,000 for one chart, where the grid would otherwise cut the categories (`limit-exceeded`). The charts are part of the view (`view.charts`); a chart the user creates or changes is reported by `ae-grid-view-change`.",
       "`rowDrop: true` lets the user drop rows on the grid that are dragged from another grid of the page (with `rowDrag: true` there); with `editMode: \"apply\"` the grid adds copies of them to its own copy of `data`. With `fillHandle`, a double click on the handle fills down to the end of the data beside the selection; `fillDoubleClick: false` turns that off. `clipboardOptions.notes` and `clipboardOptions.spans` choose whether copied cells carry their notes and merged cells."
     ]
   },

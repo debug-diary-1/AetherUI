@@ -248,7 +248,11 @@ test('the document schema and the validator catalog carry the grid property sche
     if (value === null || typeof value !== 'object') return value;
     const copy = {};
     for (const [key, child] of Object.entries(value)) {
-      if (key === 'not' && (value['x-reservedPrefixes'] || value['x-keyPath'])) continue;
+      if (
+        key === 'not' &&
+        (value['x-reservedPrefixes'] || value['x-keyPath'] || value['x-notTogether'])
+      )
+        continue;
       if (key === 'pattern' && value['x-numeric']) continue;
       if (key === 'allOf' && value['x-splitBy']) continue;
       if (key === 'anyOf' && value['x-generatedMaxLength'] !== undefined) {
@@ -757,6 +761,9 @@ test("fourth-wave limits for agent documents are the grid's, or lower where a do
       MAX_COL_SPAN: limits.maxColSpan,
       MAX_ROW_SPAN_KEYS: limits.maxRowSpanKeys,
       MAX_COL_SPAN_RULES: limits.maxColSpanRules,
+      MAX_SPAN_WORK: limits.maxSpanWork,
+      MAX_ROW_SPAN_READS: limits.maxRowSpanReads,
+      MAX_COL_SPAN_TESTS: limits.maxColSpanTests,
     },
     'chart-spec.ts': {
       MAX_CHARTS: limits.maxCharts,
@@ -779,8 +786,10 @@ test("fourth-wave limits for agent documents are the grid's, or lower where a do
     (await source('cell-spec.ts')).includes(`raw.points.slice(0, ${limits.maxSparklinePoints})`),
     'packages/grid/src/internal/cell-spec.ts reads another number of sparkline points',
   );
-  // Lower on purpose: what the charts of one document may draw, not what the grid can.
-  assert.ok(limits.maxDocumentChartMarks < limits.maxCharts * limits.maxChartMarks);
+  // The charts of a document are held to the grid's own limits: the grid draws a chart of
+  // more than 250 values as one path per series and pages its table, so there is no lower
+  // limit of the document's own.
+  assert.equal(limits.maxDocumentChartMarks, undefined);
 
   const schema = await readJson('../packages/agent/agent-ui.schema.json');
   const props = schema.$defs['ae-grid.props'].properties;
@@ -826,7 +835,6 @@ test("fourth-wave limits for agent documents are the grid's, or lower where a do
   assert.deepEqual(grid.agent.columnRules.charts, {
     lists: [['charts'], ['view', 'charts']],
     maxMarks: limits.maxChartMarks,
-    maxDocumentMarks: limits.maxDocumentChartMarks,
     defaultCategories: limits.defaultChartCategories,
     assumedPivotSeries: limits.maxPivotValues,
     generatedPrefix: 'pivot:',
@@ -835,9 +843,18 @@ test("fourth-wave limits for agent documents are the grid's, or lower where a do
     rowKey: 'rowSpan',
     columnKey: 'colSpan',
     rulesKey: 'rules',
+    fieldKey: 'field',
+    withinKey: 'within',
     maxRun: limits.maxRowSpanRun,
     maxWork: limits.maxSpanWork,
+    maxTests: limits.maxColSpanTests,
   });
+  // The grid never reaches its limit of values compared per row inside the column limit, so
+  // the validator has no rule for it. Raise the column limit and this says to add one.
+  assert.ok(limits.maxColumns * (1 + limits.maxRowSpanKeys) <= limits.maxRowSpanReads);
+  // A merged cell covers a power of two of rows, halved from the longest: the validator
+  // halves the same way.
+  assert.ok(Number.isInteger(Math.log2(limits.maxRowSpanRun)));
   assert.deepEqual(grid.agent.columnRules.outsideRows, ['rowDrop']);
 });
 
@@ -1798,6 +1815,225 @@ test('the catalog marks id properties and conflicting properties for the validat
   assert.deepEqual(grid.hostOnly, gridContract.hostOnly);
   assert.match(gridContract.notes.join(' '), /conflicting-properties/);
   assert.match(gridContract.notes.join(' '), /reserved-id/);
+});
+
+test('what the grid would ignore without a word is refused in the contract and the published schema', async () => {
+  const { checkAgentContract, checkValueSchema } = await import('./agent-contract-rules.mjs');
+  const published = await readJson('../packages/agent/agent-ui.schema.json');
+  const props = published.$defs['ae-grid.props'];
+
+  // A column with `rowSpan` and `colSpan`: the grid lets one win. The off values are no conflict.
+  const column = gridProperty('columns').schema.items;
+  assert.deepEqual(
+    column['x-notTogether'].map((set) => set.keys),
+    [{ rowSpan: { not: [false] }, colSpan: { not: [1] } }],
+  );
+  assert.deepEqual(props.properties.columns.items.not, {
+    type: 'object',
+    required: ['rowSpan', 'colSpan'],
+    properties: { rowSpan: { not: { enum: [false] } }, colSpan: { not: { enum: [1] } } },
+  });
+  // Settings of a chart that do nothing next to another: every variant of a chart says so.
+  const [rows, range, pivot] = gridProperty('charts').schema.items.oneOf;
+  assert.deepEqual(rows['x-notTogether'], range['x-notTogether']);
+  assert.deepEqual(
+    rows['x-notTogether'].map((set) => Object.keys(set.keys).join('+')),
+    ['type+axis', 'type+filterByCategory', 'aggregate+filterByCategory', 'rows+filterByCategory'],
+  );
+  assert.deepEqual(
+    pivot['x-notTogether'].map((set) => Object.keys(set.keys).join('+')),
+    ['source+axis', 'source+filterByCategory'],
+  );
+  // The chart types of a time axis are the grid's (`timed` in chart-data.ts).
+  const chartData = await readFile(
+    new URL('../packages/grid/src/internal/chart-data.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    chartData,
+    /spec\.axis === 'time' && \(spec\.type === 'line' \|\| spec\.type === 'area' \|\| spec\.type === 'column'\)/,
+  );
+  assert.deepEqual(
+    gridProperty('charts').schema.items.oneOf[0].properties.type.enum.filter(
+      (type) => !rows['x-notTogether'][0].keys.type.in.includes(type),
+    ),
+    ['column', 'line', 'area'],
+  );
+
+  // What needs something else to be set.
+  assert.deepEqual(
+    grid.agent.requires.map(({ property, key, where, needs }) => ({ property, key, where, needs })),
+    [
+      { property: 'view', key: 'pagination', where: undefined, needs: [['pagination']] },
+      {
+        property: 'charts',
+        key: undefined,
+        where: { source: 'pivot' },
+        needs: [['pivot'], ['view', 'pivot']],
+      },
+      {
+        property: 'view',
+        key: 'charts',
+        where: { source: 'pivot' },
+        needs: [['pivot'], ['view', 'pivot']],
+      },
+    ],
+  );
+  assert.deepEqual(grid.agent.requires, gridContract.requires);
+  const on = { not: { enum: [false, null] } };
+  assert.deepEqual(props.allOf[0], {
+    anyOf: [
+      {
+        not: {
+          required: ['view'],
+          properties: {
+            view: { type: 'object', required: ['pagination'], properties: { pagination: {} } },
+          },
+        },
+      },
+      { required: ['pagination'], properties: { pagination: on } },
+    ],
+  });
+  assert.equal(props.allOf.length, 3);
+  const { default: Ajv2020 } = await import('ajv/dist/2020.js');
+  const accepts = new Ajv2020({ strict: false }).compile(published);
+  const pivotOn = { rows: [{ column: 'a' }] };
+  for (const [written, expected] of [
+    [{ columns: [{ id: 'a', rowSpan: true, colSpan: 2 }] }, false],
+    [{ columns: [{ id: 'a', rowSpan: { blanks: true }, colSpan: { field: 'n' } }] }, false],
+    [{ columns: [{ id: 'a', rowSpan: false, colSpan: 2 }] }, true],
+    [{ columns: [{ id: 'a', rowSpan: true, colSpan: 1 }] }, true],
+    [{ view: { pagination: { page: 2 } } }, false],
+    [{ pagination: false, view: { pagination: { page: 2 } } }, false],
+    [{ pagination: true, view: { pagination: { page: 2 } } }, true],
+    [{ pagination: { pageSize: 5 }, view: { pagination: { page: 2 } } }, true],
+    [{ view: {} }, true],
+    [{ charts: [{ id: 'p', source: 'pivot' }] }, false],
+    [{ charts: [{ id: 'c', series: ['a'] }] }, true],
+    [
+      {
+        charts: [
+          { id: 'c', series: ['a'] },
+          { id: 'p', source: 'pivot' },
+        ],
+      },
+      false,
+    ],
+    [{ pivot: null, charts: [{ id: 'p', source: 'pivot' }] }, false],
+    [{ pivot: pivotOn, charts: [{ id: 'p', source: 'pivot' }] }, true],
+    [{ view: { pivot: pivotOn, charts: [{ id: 'p', source: 'pivot' }] } }, true],
+    [{ view: { charts: [{ id: 'p', source: 'pivot' }] } }, false],
+    [{ charts: [{ id: 'c', series: ['a'], axis: 'time', type: 'bar' }] }, false],
+    [{ charts: [{ id: 'c', series: ['a'], axis: 'time', type: 'area' }] }, true],
+    [{ charts: [{ id: 'c', series: ['a'], axis: 'time' }] }, true],
+    [{ charts: [{ id: 'c', series: ['a'], filterByCategory: true, aggregate: 'none' }] }, false],
+    [{ charts: [{ id: 'c', series: ['a'], filterByCategory: false, aggregate: 'none' }] }, true],
+    [{ pivot: pivotOn, charts: [{ id: 'p', source: 'pivot', filterByCategory: true }] }, false],
+  ]) {
+    const document = { version: '1', root: { component: 'ae-grid', props: written } };
+    assert.equal(accepts(document), expected, JSON.stringify(written));
+  }
+
+  // The contract's own rules for the two forms.
+  const object = (extra) => ({
+    type: 'object',
+    additionalProperties: false,
+    properties: { a: { type: 'boolean' }, b: { type: 'boolean' } },
+    ...extra,
+  });
+  const reason = 'the component would draw one of them only';
+  assert.doesNotThrow(() =>
+    checkValueSchema(
+      object({ 'x-notTogether': [{ keys: { a: {}, b: { in: [true] } }, reason }] }),
+      'x',
+    ),
+  );
+  for (const sets of [
+    [],
+    [{ keys: { a: {} }, reason }],
+    [{ keys: { a: {}, c: {} }, reason }],
+    [{ keys: { a: {}, b: {} }, reason: 'no' }],
+    [{ keys: { a: {}, b: { among: [true] } }, reason }],
+    [{ keys: { a: {}, b: { in: [{}] } }, reason }],
+  ]) {
+    assert.throws(
+      () => checkValueSchema(object({ 'x-notTogether': sets }), 'x'),
+      /x-notTogether must be/,
+      JSON.stringify(sets),
+    );
+  }
+  const contract = (requires) => ({
+    tagName: 'ae-x',
+    properties: { a: object({}), b: { type: 'boolean' } },
+    requires,
+  });
+  assert.doesNotThrow(() =>
+    checkAgentContract(contract([{ property: 'a', key: 'a', needs: [['b']], reason }]), 'x.mjs'),
+  );
+  for (const requires of [
+    [{ property: 'c', needs: [['b']], reason }],
+    [{ property: 'a', needs: [], reason }],
+    [{ property: 'a', needs: [['c']], reason }],
+    [{ property: 'a', needs: [['b', 'x', 'y']], reason }],
+    [{ property: 'a', needs: [['b']] }],
+    [{ property: 'a', where: {}, needs: [['b']], reason }],
+  ]) {
+    assert.throws(
+      () => checkAgentContract(contract(requires), 'x.mjs'),
+      /requires must be a list/,
+      JSON.stringify(requires),
+    );
+  }
+});
+
+test('the options of a PDF export that only a page can pass reach no document', async () => {
+  // `exportPdf()` takes them as an argument. No property of the grid, key of the view, menu
+  // item or clipboard option of a document carries an export option, so a font file (bytes)
+  // or a page limit cannot arrive in JSON; the names are refused with a reason.
+  const types = await readFile(new URL('../packages/grid/src/types.ts', import.meta.url), 'utf8');
+  const options = types.slice(types.indexOf('export interface AeGridPdfExportOptions'));
+  for (const name of ['font', 'boldFont', 'maxPages', 'tagged']) {
+    assert.match(options.slice(0, options.indexOf('\n}\n')), new RegExp(`\\n  ${name}\\?:`), name);
+    assert.ok(Object.hasOwn(grid.agent.notProperties, name), name);
+    assert.equal(gridProperty(name), undefined, name);
+  }
+  const keys = new Set();
+  const walk = (schema) => {
+    if (Array.isArray(schema)) return schema.forEach(walk);
+    if (schema === null || typeof schema !== 'object') return;
+    for (const key of Object.keys(schema.properties ?? {})) keys.add(key);
+    for (const [key, child] of Object.entries(schema)) {
+      if (!key.startsWith('x-') && key !== 'enum' && key !== 'required') walk(child);
+    }
+  };
+  for (const schema of Object.values(gridContract.properties)) walk(schema);
+  for (const name of ['font', 'boldFont', 'maxPages', 'tagged', 'signal', 'downloadFileName']) {
+    assert.ok(!keys.has(name), `a schema of the grid contract has the key "${name}"`);
+  }
+  // No property of the element is typed with the export options either.
+  for (const property of grid.properties) {
+    assert.doesNotMatch(property.type, /ExportOptions/, property.name);
+  }
+  // The cancelable event of an export is not an action; the finished export is.
+  const exportEvents = Object.fromEntries(
+    grid.events
+      .filter((event) => /export/.test(event.name))
+      .map((e) => [e.name, e.action !== false]),
+  );
+  assert.deepEqual(exportEvents, {
+    'ae-grid-export': true,
+    'ae-grid-export-progress': false,
+    'ae-grid-export-start': false,
+  });
+  // Points with an x need a list in the cell, which a document's rows cannot hold.
+  const sparkline = gridProperty('columns').schema.items.properties.cell.oneOf.find(
+    (variant) => variant.properties.kind.const === 'sparkline',
+  );
+  assert.deepEqual(Object.keys(sparkline['x-refusedKeys']), ['xKey', 'yKey', 'xAxis', 'timeZone']);
+  const cells = types.slice(types.indexOf("kind: 'sparkline';"));
+  for (const name of Object.keys(sparkline['x-refusedKeys'])) {
+    assert.match(cells.slice(0, cells.indexOf("kind: 'button';")), new RegExp(`${name}\\?:`), name);
+  }
 });
 
 test('llms resources tell a model where the grid comes from and what it may inline', async () => {

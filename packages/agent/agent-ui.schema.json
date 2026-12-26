@@ -26,11 +26,11 @@
     },
     {
       "id": "charts",
-      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000, and at most 10,000 for all charts of a document together. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`."
+      "rule": "A grid chart draws one value per series and category: its `series` (for a chart with `source: \"pivot\"` that names none, 20) times its `maxCategories` (100 when left out) is at most 5,000. A chart of the rows names columns of the data: number columns as `series` (any column with `aggregate: \"count\"`), and a number or date column as the `category` of a scatter chart; a chart with `source: \"pivot\"` names generated `pivot:` columns only. No column is listed twice in `series` or `hiddenSeries`. A `pie` or `donut` chart has one series that `hiddenSeries` does not list. `axis: \"time\"` needs a `category` that names a date column, and `filterByCategory: true` a `category`."
     },
     {
       "id": "merged-cells",
-      "rule": "Grid columns that merge rows (`rowSpan`) and columns that span columns (`colSpan`) cost work together: the columns with `rowSpan`, times the rows of the document (at most 8,192, and that many when the document carries no rows), times the `colSpan` rules of all columns (a column with `colSpan` and no rules counts as one) is at most 4,000,000."
+      "rule": "Merged cells of a grid are bounded as the grid bounds them. For every row the grid compares one value for each column with `rowSpan` and one for each of its `within` fields, and tests the `colSpan` rules and fields of all columns (a rule counts 1, `field` 1, a number above 1 counts 1): at most 4,096 rules and fields. One merged cell covers at most 8,192 rows, halved until that many rows times the values and tests of a row is at most 262,144; a document with columns that merge is refused when it has more rows than that (8,192 when it carries no rows), because the grid would cut the cell."
     },
     {
       "id": "intl",
@@ -3163,6 +3163,71 @@
                   "id",
                   "series"
                 ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "bar",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                  },
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "scatter"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                  },
+                  {
+                    "keys": {
+                      "aggregate": {
+                        "in": [
+                          "none"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                  },
+                  {
+                    "keys": {
+                      "rows": {
+                        "not": [
+                          null
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                  }
+                ],
                 "properties": {
                   "id": {
                     "type": "string",
@@ -3320,6 +3385,91 @@
                   "filterByCategory": {
                     "type": "boolean"
                   }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "axis"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bar",
+                            "pie",
+                            "donut",
+                            "scatter"
+                          ]
+                        },
+                        "axis": {
+                          "enum": [
+                            "time"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "scatter"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "aggregate",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "aggregate": {
+                          "enum": [
+                            "none"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "enum": [
+                              null
+                            ]
+                          }
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               {
@@ -3329,6 +3479,71 @@
                   "id",
                   "source",
                   "series"
+                ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "bar",
+                          "pie",
+                          "donut",
+                          "scatter"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                  },
+                  {
+                    "keys": {
+                      "type": {
+                        "in": [
+                          "scatter"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                  },
+                  {
+                    "keys": {
+                      "aggregate": {
+                        "in": [
+                          "none"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                  },
+                  {
+                    "keys": {
+                      "rows": {
+                        "not": [
+                          null
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                  }
                 ],
                 "properties": {
                   "id": {
@@ -3490,6 +3705,91 @@
                   "source": {
                     "const": "range"
                   }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "axis"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bar",
+                            "pie",
+                            "donut",
+                            "scatter"
+                          ]
+                        },
+                        "axis": {
+                          "enum": [
+                            "time"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "scatter"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "aggregate",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "aggregate": {
+                          "enum": [
+                            "none"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "rows": {
+                          "not": {
+                            "enum": [
+                              null
+                            ]
+                          }
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               {
@@ -3498,6 +3798,38 @@
                 "required": [
                   "id",
                   "source"
+                ],
+                "x-notTogether": [
+                  {
+                    "keys": {
+                      "source": {
+                        "in": [
+                          "pivot"
+                        ]
+                      },
+                      "axis": {
+                        "in": [
+                          "time"
+                        ]
+                      }
+                    },
+                    "reason": "the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose \"category\" is a date column."
+                  },
+                  {
+                    "keys": {
+                      "source": {
+                        "in": [
+                          "pivot"
+                        ]
+                      },
+                      "filterByCategory": {
+                        "in": [
+                          true
+                        ]
+                      }
+                    },
+                    "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\", and a chart of the pivot draws the pivot's groups."
+                  }
                 ],
                 "properties": {
                   "id": {
@@ -3658,6 +3990,48 @@
                   "source": {
                     "const": "pivot"
                   }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "source",
+                        "axis"
+                      ],
+                      "properties": {
+                        "source": {
+                          "enum": [
+                            "pivot"
+                          ]
+                        },
+                        "axis": {
+                          "enum": [
+                            "time"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "source",
+                        "filterByCategory"
+                      ],
+                      "properties": {
+                        "source": {
+                          "enum": [
+                            "pivot"
+                          ]
+                        },
+                        "filterByCategory": {
+                          "enum": [
+                            true
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             ],
@@ -3937,6 +4311,23 @@
               "headerCell": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered.",
               "filterPanel": "It names a component that code in the page registered, and a grid runs one only after the page turned that kind on for it. The renderer creates the grid of a document, so no page has, and a document cannot know which names a page registered."
             },
+            "x-notTogether": [
+              {
+                "keys": {
+                  "rowSpan": {
+                    "not": [
+                      false
+                    ]
+                  },
+                  "colSpan": {
+                    "not": [
+                      1
+                    ]
+                  }
+                },
+                "reason": "a cell covers several rows or several columns, never both, and the grid would let \"colSpan\" win. Give the column one of the two."
+              }
+            ],
             "properties": {
               "id": {
                 "type": "string",
@@ -5111,6 +5502,12 @@
                     "required": [
                       "kind"
                     ],
+                    "x-refusedKeys": {
+                      "xKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "yKey": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "xAxis": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced.",
+                      "timeZone": "It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text (\"3, 5, 4\"), which are drawn evenly spaced."
+                    },
                     "properties": {
                       "kind": {
                         "const": "sparkline"
@@ -5618,6 +6015,29 @@
                 ],
                 "discriminator": {
                   "propertyName": "kind"
+                }
+              }
+            },
+            "not": {
+              "type": "object",
+              "required": [
+                "rowSpan",
+                "colSpan"
+              ],
+              "properties": {
+                "rowSpan": {
+                  "not": {
+                    "enum": [
+                      false
+                    ]
+                  }
+                },
+                "colSpan": {
+                  "not": {
+                    "enum": [
+                      1
+                    ]
+                  }
                 }
               }
             }
@@ -10156,6 +10576,71 @@
                       "id",
                       "series"
                     ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "bar",
+                              "pie",
+                              "donut",
+                              "scatter"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                      },
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "scatter"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                      },
+                      {
+                        "keys": {
+                          "aggregate": {
+                            "in": [
+                              "none"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                      },
+                      {
+                        "keys": {
+                          "rows": {
+                            "not": [
+                              null
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                      }
+                    ],
                     "properties": {
                       "id": {
                         "type": "string",
@@ -10313,6 +10798,91 @@
                       "filterByCategory": {
                         "type": "boolean"
                       }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "axis"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "bar",
+                                "pie",
+                                "donut",
+                                "scatter"
+                              ]
+                            },
+                            "axis": {
+                              "enum": [
+                                "time"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "scatter"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "aggregate",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "aggregate": {
+                              "enum": [
+                                "none"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "rows",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "enum": [
+                                  null
+                                ]
+                              }
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -10322,6 +10892,71 @@
                       "id",
                       "source",
                       "series"
+                    ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "bar",
+                              "pie",
+                              "donut",
+                              "scatter"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "a time axis is for the chart types \"column\", \"line\" and \"area\". A scatter chart over a date column has calendar ticks without it."
+                      },
+                      {
+                        "keys": {
+                          "type": {
+                            "in": [
+                              "scatter"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; a scatter chart draws one point per row."
+                      },
+                      {
+                        "keys": {
+                          "aggregate": {
+                            "in": [
+                              "none"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with aggregate \"none\" it draws one value per row."
+                      },
+                      {
+                        "keys": {
+                          "rows": {
+                            "not": [
+                              null
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\"; with \"rows\" it draws a part of them."
+                      }
                     ],
                     "properties": {
                       "id": {
@@ -10483,6 +11118,91 @@
                       "source": {
                         "const": "range"
                       }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "axis"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "bar",
+                                "pie",
+                                "donut",
+                                "scatter"
+                              ]
+                            },
+                            "axis": {
+                              "enum": [
+                                "time"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "scatter"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "aggregate",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "aggregate": {
+                              "enum": [
+                                "none"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "rows",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "rows": {
+                              "not": {
+                                "enum": [
+                                  null
+                                ]
+                              }
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
                   },
                   {
@@ -10491,6 +11211,38 @@
                     "required": [
                       "id",
                       "source"
+                    ],
+                    "x-notTogether": [
+                      {
+                        "keys": {
+                          "source": {
+                            "in": [
+                              "pivot"
+                            ]
+                          },
+                          "axis": {
+                            "in": [
+                              "time"
+                            ]
+                          }
+                        },
+                        "reason": "the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose \"category\" is a date column."
+                      },
+                      {
+                        "keys": {
+                          "source": {
+                            "in": [
+                              "pivot"
+                            ]
+                          },
+                          "filterByCategory": {
+                            "in": [
+                              true
+                            ]
+                          }
+                        },
+                        "reason": "a click on a value filters the grid to its category only in a chart that groups all rows of the data by \"category\", and a chart of the pivot draws the pivot's groups."
+                      }
                     ],
                     "properties": {
                       "id": {
@@ -10651,6 +11403,48 @@
                       "source": {
                         "const": "pivot"
                       }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "source",
+                            "axis"
+                          ],
+                          "properties": {
+                            "source": {
+                              "enum": [
+                                "pivot"
+                              ]
+                            },
+                            "axis": {
+                              "enum": [
+                                "time"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "source",
+                            "filterByCategory"
+                          ],
+                          "properties": {
+                            "source": {
+                              "enum": [
+                                "pivot"
+                              ]
+                            },
+                            "filterByCategory": {
+                              "enum": [
+                                true
+                              ]
+                            }
+                          }
+                        }
+                      ]
                     }
                   }
                 ],
@@ -10927,7 +11721,184 @@
             ]
           }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "view"
+                ],
+                "properties": {
+                  "view": {
+                    "type": "object",
+                    "required": [
+                      "pagination"
+                    ],
+                    "properties": {
+                      "pagination": {}
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "pagination"
+              ],
+              "properties": {
+                "pagination": {
+                  "not": {
+                    "enum": [
+                      false,
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "charts"
+                ],
+                "properties": {
+                  "charts": {
+                    "type": "array",
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "source"
+                      ],
+                      "properties": {
+                        "source": {
+                          "const": "pivot"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "pivot"
+              ],
+              "properties": {
+                "pivot": {
+                  "not": {
+                    "enum": [
+                      false,
+                      null
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "view"
+              ],
+              "properties": {
+                "view": {
+                  "type": "object",
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "not": {
+                        "enum": [
+                          false,
+                          null
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "required": [
+                  "view"
+                ],
+                "properties": {
+                  "view": {
+                    "type": "object",
+                    "required": [
+                      "charts"
+                    ],
+                    "properties": {
+                      "charts": {
+                        "type": "array",
+                        "contains": {
+                          "type": "object",
+                          "required": [
+                            "source"
+                          ],
+                          "properties": {
+                            "source": {
+                              "const": "pivot"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "pivot"
+              ],
+              "properties": {
+                "pivot": {
+                  "not": {
+                    "enum": [
+                      false,
+                      null
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "required": [
+                "view"
+              ],
+              "properties": {
+                "view": {
+                  "type": "object",
+                  "required": [
+                    "pivot"
+                  ],
+                  "properties": {
+                    "pivot": {
+                      "not": {
+                        "enum": [
+                          false,
+                          null
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "ae-grid.actions": {
       "description": "Events of <ae-grid> a document may map to an action identifier.",

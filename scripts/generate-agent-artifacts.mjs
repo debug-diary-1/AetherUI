@@ -160,6 +160,7 @@ const collectComponents = async (source) => {
                   eventDetail: contract.eventDetail ?? null,
                   defaults: contract.defaults ?? {},
                   conflicts: contract.conflicts ?? [],
+                  requires: contract.requires ?? [],
                   hostOnly: contract.hostOnly ?? {},
                   notProperties: contract.notProperties ?? {},
                   assignLast: contract.assignLast ?? [],
@@ -315,6 +316,19 @@ const published = (schema) => {
     refused.push({ type: 'string', pattern: `^(?:${prefixes.map(escapeRegExp).join('|')})` });
   }
   if (schema['x-keyPath']) refused.push({ type: 'string', pattern: UNSAFE_KEY_PATH });
+  // Keys of one object that may not be written together: the object is none of these.
+  for (const { keys } of schema['x-notTogether'] ?? []) {
+    refused.push({
+      type: 'object',
+      required: Object.keys(keys),
+      properties: Object.fromEntries(
+        Object.entries(keys).map(([key, test]) => [
+          key,
+          test.in ? { enum: test.in } : test.not ? { not: { enum: test.not } } : {},
+        ]),
+      ),
+    });
+  }
   if (refused.length > 0) copy.not = refused.length === 1 ? refused[0] : { anyOf: refused };
   if (schema['x-numeric']) copy.pattern = NUMERIC_TEXT;
   const generated = schema['x-generatedPrefixes'];
@@ -369,6 +383,38 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
       ...(key ? { properties: { [property]: { type: 'object', required: [key] } } } : {}),
     })),
   );
+  // What does nothing unless something else is set: the document is without the part in
+  // question, or has one of the things it needs (set to something other than false or null).
+  const at = ([first, second], schema) => ({
+    required: [first],
+    properties: {
+      [first]: second
+        ? { type: 'object', required: [second], properties: { [second]: schema } }
+        : schema,
+    },
+  });
+  const requires = (agent?.requires ?? []).map(({ property, key, where, needs }) => ({
+    anyOf: [
+      {
+        not: at(
+          key ? [property, key] : [property],
+          where
+            ? {
+                type: 'array',
+                contains: {
+                  type: 'object',
+                  required: Object.keys(where),
+                  properties: Object.fromEntries(
+                    Object.entries(where).map(([name, value]) => [name, { const: value }]),
+                  ),
+                },
+              }
+            : {},
+        ),
+      },
+      ...needs.map((path) => at(path, { not: { enum: [false, null] } })),
+    ],
+  }));
   return {
     tagName,
     idProperty: properties.find((property) => idRoleOf(tagName, property) === 'id')?.name,
@@ -392,13 +438,16 @@ const componentSchemas = components.map(({ tagName, properties, events, agent })
       ),
       ...(conflicts.length > 0 ? { not: { anyOf: conflicts } } : {}),
       // Text that is shorter in a document that also sets another property.
-      ...(agent?.textLimits?.length
+      ...(agent?.textLimits?.length ? { 'x-textLimits': agent.textLimits } : {}),
+      ...(agent?.textLimits?.length || requires.length > 0
         ? {
-            'x-textLimits': agent.textLimits,
-            allOf: agent.textLimits.map(({ property, when, maxLength }) => ({
-              if: { required: [when] },
-              then: { properties: { [property]: { maxLength } } },
-            })),
+            allOf: [
+              ...(agent.textLimits ?? []).map(({ property, when, maxLength }) => ({
+                if: { required: [when] },
+                then: { properties: { [property]: { maxLength } } },
+              })),
+              ...requires,
+            ],
           }
         : {}),
     },
@@ -507,6 +556,7 @@ const compactContracts = components.map(({ tagName, properties, events, agent })
     })),
   ...(agent && Object.keys(agent.defaults).length > 0 ? { defaults: agent.defaults } : {}),
   ...(agent && agent.conflicts.length > 0 ? { conflicts: agent.conflicts } : {}),
+  ...(agent && agent.requires.length > 0 ? { requires: agent.requires } : {}),
   ...(agent && agent.assignLast.length > 0 ? { assignLast: agent.assignLast } : {}),
   ...(agent && Object.keys(agent.hostOnly).length > 0 ? { hostOnly: agent.hostOnly } : {}),
   ...(agent && Object.keys(agent.notProperties).length > 0

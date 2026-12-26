@@ -172,31 +172,53 @@ export function checkColumnRules(
   // ------------------------------------------------------------ merged cells
   const spans = rules.spans;
   if (spans) {
+    const number = (value: number): string => value.toLocaleString('en-US');
+    // What the component reads for every row: `reads` values to compare a row with the rows
+    // around it, `tests` rules and fields to find the cells of the row that span columns.
+    let reads = 0;
+    let tests = 0;
     let merging = 0;
     let first = -1;
-    let conditions = 0;
+    let over = -1;
     for (const column of columns) {
       const rowSpan = own(column.value, spans.rowKey);
       if (rowSpan === true || isObject(rowSpan)) {
+        const within = own(rowSpan, spans.withinKey);
+        reads += 1 + (Array.isArray(within) ? within.length : 0);
         merging += 1;
         if (first < 0) first = column.index;
       }
       const colSpan = own(column.value, spans.columnKey);
-      if (colSpan === undefined) continue;
-      const listed = own(colSpan, spans.rulesKey);
-      conditions += Math.max(1, Array.isArray(listed) ? listed.length : 0);
+      if (typeof colSpan === 'number') tests += colSpan > 1 ? 1 : 0;
+      else if (isObject(colSpan)) {
+        const listed = own(colSpan, spans.rulesKey);
+        tests +=
+          (Array.isArray(listed) ? listed.length : 0) +
+          (own(colSpan, spans.fieldKey) === undefined ? 0 : 1);
+      }
+      if (over < 0 && tests > spans.maxTests) over = column.index;
     }
-    if (merging > 0 && conditions > 0) {
+    if (over >= 0) {
+      report(
+        `${at}[${over}].${spans.columnKey}`,
+        'limit-exceeded',
+        `The columns of a grid have at most ${number(spans.maxTests)} "${spans.columnKey}" rules and fields in all (a rule counts 1, "${spans.fieldKey}" 1, a number 1); these have ${number(tests)}, and the grid would ignore the "${spans.columnKey}" of this column and of those after it. Use fewer rules.`,
+      );
+    } else if (merging > 0) {
+      // The component halves the rows one merged cell may cover until that many rows cost at
+      // most `maxWork`; a run of equal values that is longer goes on in another cell.
+      let block = spans.maxRun;
+      while (block > 1 && block * (reads + tests) > spans.maxWork) block = Math.floor(block / 2);
       const rows = inlineRows(props, rules);
-      // Without inline rows the application assigns them, and one cell covers `maxRun` at most.
-      const run = rows === 0 ? spans.maxRun : Math.min(rows, spans.maxRun);
-      const work = merging * run * conditions;
-      if (work > spans.maxWork) {
-        const number = (value: number): string => value.toLocaleString('en-US');
+      // Without inline rows the application assigns them: a cell may have to cover `maxRun`.
+      const needed = rows === 0 ? spans.maxRun : Math.min(rows, spans.maxRun);
+      if (block < needed) {
+        let enough = spans.maxRun;
+        while (Math.floor(enough / 2) >= needed) enough = Math.floor(enough / 2);
         report(
           `${at}[${first}].${spans.rowKey}`,
           'limit-exceeded',
-          `Columns that merge rows ("${spans.rowKey}") and columns that span columns ("${spans.columnKey}") cost the grid one check per merging column, row of a merged cell and "${spans.columnKey}" rule: at most ${number(spans.maxWork)} in a document. Here ${number(merging)} merging columns, ${number(run)} rows and ${number(conditions)} rules make ${number(work)}. Merge fewer columns or use fewer rules.`,
+          `Columns that merge rows ("${spans.rowKey}") cost the grid ${number(reads + tests)} checks for every row here: ${number(reads)} to compare values (1 for each merging column and each "${spans.withinKey}" field) and ${number(tests)} to test "${spans.columnKey}" rules and fields. With that many a merged cell covers at most ${number(block)} rows, so equal values over more rows would be cut into several cells. ${rows === 0 ? `The application assigns the rows, and a cell covers up to ${number(spans.maxRun)}` : `This document has ${number(rows)} rows`}: use at most ${number(Math.floor(spans.maxWork / enough))} checks for every row, by merging fewer columns or using fewer rules.`,
         );
       }
     }

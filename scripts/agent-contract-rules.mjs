@@ -48,6 +48,7 @@ const SCHEMA_KEYWORDS = new Set([
   'x-intl',
   'x-refusedKeys',
   'x-refusedValues',
+  'x-notTogether',
 ]);
 const SCHEMA_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']);
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -193,6 +194,39 @@ export function checkValueSchema(schema, where) {
       Object.keys(refused).some((value) => schema.enum.includes(value))
     )
       fail('x-refusedValues must map texts that the enum does not list to a reason');
+  }
+  if (schema['x-notTogether'] !== undefined) {
+    // Keys of one object that a document may not write together, each set with its reason.
+    const sets = schema['x-notTogether'];
+    const isTest = (test) =>
+      isObject(test) &&
+      Object.keys(test).length <= 1 &&
+      Object.entries(test).every(
+        ([name, values]) =>
+          ['in', 'not'].includes(name) &&
+          Array.isArray(values) &&
+          values.length > 0 &&
+          values.every(isPrimitive),
+      );
+    if (
+      !Array.isArray(sets) ||
+      sets.length === 0 ||
+      !types.includes('object') ||
+      !sets.every(
+        (set) =>
+          isObject(set) &&
+          Object.keys(set).every((key) => ['keys', 'reason'].includes(key)) &&
+          isReasons({ reason: set.reason }) &&
+          isObject(set.keys) &&
+          Object.keys(set.keys).length >= 2 &&
+          Object.entries(set.keys).every(
+            ([key, test]) => Object.hasOwn(schema.properties ?? {}, key) && isTest(test),
+          ),
+      )
+    )
+      fail(
+        'x-notTogether must be a list of { keys: { name: {} | { in: [...] } | { not: [...] } }, reason } over two or more properties of an object',
+      );
   }
   if (
     schema['x-safePattern'] !== undefined &&
@@ -414,6 +448,38 @@ export function checkAgentContract(contract, file) {
         'conflicts must be a list of { property, key?, with, reason? } naming properties of the contract',
       );
   }
+  if (contract.requires !== undefined) {
+    const known = (name) =>
+      typeof name === 'string' && Object.hasOwn(contract.properties ?? {}, name);
+    const path = (parts) =>
+      Array.isArray(parts) &&
+      [1, 2].includes(parts.length) &&
+      known(parts[0]) &&
+      parts.every((part) => typeof part === 'string' && part !== '');
+    const valid =
+      Array.isArray(contract.requires) &&
+      contract.requires.every(
+        (entry) =>
+          isObject(entry) &&
+          Object.keys(entry).every((key) =>
+            ['property', 'key', 'where', 'needs', 'reason'].includes(key),
+          ) &&
+          known(entry.property) &&
+          (entry.key === undefined || (typeof entry.key === 'string' && entry.key !== '')) &&
+          (entry.where === undefined ||
+            (isObject(entry.where) &&
+              Object.keys(entry.where).length > 0 &&
+              Object.values(entry.where).every((value) => value !== null && isPrimitive(value)))) &&
+          isReasons({ reason: entry.reason }) &&
+          Array.isArray(entry.needs) &&
+          entry.needs.length > 0 &&
+          entry.needs.every(path),
+      );
+    if (!valid)
+      fail(
+        'requires must be a list of { property, key?, where?, needs, reason } where needs lists paths of one or two names that start at a property of the contract',
+      );
+  }
   if (contract.hostOnly !== undefined) {
     const entries = isObject(contract.hostOnly) ? Object.entries(contract.hostOnly) : null;
     const valid = entries?.every(
@@ -497,11 +563,17 @@ export function checkAgentContract(contract, file) {
       spans !== undefined &&
       !(
         isObject(spans) &&
-        ['rowKey', 'columnKey', 'rulesKey'].every((key) => typeof spans[key] === 'string') &&
-        counts(spans, ['maxRun', 'maxWork'])
+        ['rowKey', 'columnKey', 'rulesKey', 'fieldKey', 'withinKey'].every(
+          (key) => typeof spans[key] === 'string',
+        ) &&
+        counts(spans, ['maxRun', 'maxWork', 'maxTests']) &&
+        // The rows of a merged cell are halved from `maxRun`.
+        Number.isInteger(Math.log2(spans.maxRun))
       )
     )
-      fail('columnRules.spans must be { rowKey, columnKey, rulesKey, maxRun, maxWork }');
+      fail(
+        'columnRules.spans must be { rowKey, columnKey, rulesKey, fieldKey, withinKey, maxRun, maxWork, maxTests } with a power of two as maxRun',
+      );
     if (
       charts !== undefined &&
       !(
@@ -511,11 +583,11 @@ export function checkAgentContract(contract, file) {
         charts.lists.every((path) => names(path) && path.length > 0 && declared(path[0])) &&
         typeof charts.generatedPrefix === 'string' &&
         charts.generatedPrefix !== '' &&
-        counts(charts, ['maxMarks', 'maxDocumentMarks', 'defaultCategories', 'assumedPivotSeries'])
+        counts(charts, ['maxMarks', 'defaultCategories', 'assumedPivotSeries'])
       )
     )
       fail(
-        'columnRules.charts must be { lists, maxMarks, maxDocumentMarks, defaultCategories, assumedPivotSeries, generatedPrefix } where every list starts at a property that has a schema in the contract',
+        'columnRules.charts must be { lists, maxMarks, defaultCategories, assumedPivotSeries, generatedPrefix } where every list starts at a property that has a schema in the contract',
       );
   }
   for (const key of ['notes', 'nonActionEvents']) {

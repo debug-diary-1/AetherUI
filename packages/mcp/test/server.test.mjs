@@ -382,6 +382,16 @@ test('returns the grid contract with schemas, limits and a valid example documen
     });
     assert.equal(validation.isError, undefined);
     assert.deepEqual(validation.structuredContent, { ok: true, nodeCount: 1 });
+    // The example shows what a listing is read for: columns, rows, a view, pages and a chart.
+    const shown = component.agent.example.root.props;
+    for (const name of ['columns', 'data', 'view', 'pagination', 'charts']) {
+      assert.ok(shown[name] !== undefined, `the example sets "${name}"`);
+    }
+    assert.deepEqual(Object.keys(shown.view), ['sort', 'filters', 'pinned']);
+    assert.deepEqual(
+      shown.charts.map((chart) => [chart.id, chart.type, chart.category, chart.series]),
+      [['amount-by-region', 'bar', 'region', ['amount']]],
+    );
   });
 });
 
@@ -420,7 +430,6 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
     assert.deepEqual(component.agent.columnRules.charts, {
       lists: [['charts'], ['view', 'charts']],
       maxMarks: 5000,
-      maxDocumentMarks: 10000,
       defaultCategories: 100,
       assumedPivotSeries: 20,
       generatedPrefix: 'pivot:',
@@ -429,8 +438,11 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
       rowKey: 'rowSpan',
       columnKey: 'colSpan',
       rulesKey: 'rules',
+      fieldKey: 'field',
+      withinKey: 'within',
       maxRun: 8192,
-      maxWork: 4000000,
+      maxWork: 262144,
+      maxTests: 4096,
     });
     assert.deepEqual(component.agent.columnRules.outsideRows, ['rowDrop']);
     assert.match(component.agent.notes.join('\n'), /Components of the page are not available/);
@@ -466,6 +478,33 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
       },
     });
     assert.deepEqual(accepted.structuredContent, { ok: true, nodeCount: 1 });
+    // The keys of this round that a document may write.
+    const dated = [...columns, { id: 'day', type: 'date' }];
+    const written = await client.callTool({
+      name: 'validate_agent_ui',
+      arguments: {
+        document: grid({
+          columns: dated,
+          charts: [
+            { id: 'trend', type: 'line', category: 'day', series: ['amount'], axis: 'time' },
+            { ...chart, filterByCategory: true },
+            { ...chart, id: 'share', type: 'donut' },
+          ],
+        }),
+      },
+    });
+    assert.deepEqual(written.structuredContent, { ok: true, nodeCount: 1 });
+    assert.deepEqual(
+      component.agent.requires.map((rule) => [rule.property, rule.key ?? '', rule.needs]),
+      [
+        ['view', 'pagination', [['pagination']]],
+        ['charts', '', [['pivot'], ['view', 'pivot']]],
+        ['view', 'charts', [['pivot'], ['view', 'pivot']]],
+      ],
+    );
+    // The cancelable event of an export stays with the page.
+    const exportStart = component.events.find((event) => event.name === 'ae-grid-export-start');
+    assert.equal(exportStart.action, false);
 
     for (const [props, expected, said] of [
       [
@@ -560,8 +599,50 @@ test('returns the fourth-wave contract and applies its rules through MCP validat
           ],
         },
         'limit-exceeded $.root.props.columns[0].rowSpan',
-        /30 merging columns, 8,192 rows and 200 rules/,
+        /230 checks for every row here.*a merged cell covers at most 1,024 rows/,
       ],
+      // This round: what the grid would ignore, or draw as something else, without a word.
+      [
+        { columns: [...columns, { id: 'both', rowSpan: true, colSpan: 2 }] },
+        'conflicting-properties $.root.props.columns[4].colSpan',
+        /"colSpan" cannot be set together with "rowSpan" here/,
+      ],
+      [
+        { view: { pagination: { page: 2 } } },
+        'invalid-property $.root.props.view.pagination',
+        /"view\.pagination" needs "pagination" to be set/,
+      ],
+      [
+        { charts: [{ id: 'totals', source: 'pivot' }] },
+        'invalid-property $.root.props.charts[0].source',
+        /needs "pivot" or "view\.pivot" to be set/,
+      ],
+      [
+        { charts: [{ ...chart, type: 'pie', series: ['amount', 'units'] }] },
+        'invalid-property $.root.props.charts[0].series[1]',
+        /A pie chart draws one series/,
+      ],
+      [
+        { charts: [{ ...chart, type: 'line', axis: 'time' }] },
+        'invalid-property $.root.props.charts[0].axis',
+        /must name a column with type: "date"/,
+      ],
+      [
+        { charts: [{ ...chart, type: 'bar', axis: 'time' }] },
+        'conflicting-properties $.root.props.charts[0].axis',
+        /a time axis is for the chart types/,
+      ],
+      [
+        { charts: [{ ...chart, filterByCategory: true, aggregate: 'none' }] },
+        'conflicting-properties $.root.props.charts[0].filterByCategory',
+        /only in a chart that groups all rows/,
+      ],
+      [
+        { columns: [...columns, { id: 'trend', cell: { kind: 'sparkline', xAxis: 'time' } }] },
+        'unknown-property $.root.props.columns[4].cell.xAxis',
+        /points with an x/,
+      ],
+      [{ font: 'AAEAAAAL' }, 'unknown-property $.root.props.font', /An option of `exportPdf\(\)`/],
     ]) {
       const refused = await client.callTool({
         name: 'validate_agent_ui',

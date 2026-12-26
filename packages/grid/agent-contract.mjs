@@ -156,18 +156,17 @@ export const limits = {
   defaultChartCategories: 100,
   /** Bars, points or slices of one chart: series times categories. */
   maxChartMarks: 5000,
-  /**
-   * Lower on purpose: the grid draws up to 8 charts of 5,000 values each, which is some
-   * 95,000 elements with value labels and data tables. A document gets two full charts' worth.
-   */
-  maxDocumentChartMarks: 10_000,
   /** Rows one merged cell covers at most (the grid starts a new cell there). */
   maxRowSpanRun: 8192,
   /**
-   * Merging columns times the rows of one merged cell times the `colSpan` rules of a row. Not
-   * a limit of the grid: it reads that many conditions before its first paint.
+   * The grid's bound on merged cells (`MAX_SPAN_WORK`): the rows of one merged cell times
+   * what a row costs, which is the values compared (`maxRowSpanReads` at most, over all
+   * merging columns) plus the `colSpan` rules and fields tested (`maxColSpanTests` at most).
+   * Beyond a limit the grid shows plain or shorter cells; a document is refused instead.
    */
-  maxSpanWork: 4_000_000,
+  maxSpanWork: 262_144,
+  maxRowSpanReads: 4096,
+  maxColSpanTests: 4096,
   maxChartTitleLength: 200,
   maxChartIdLength: 64,
 };
@@ -210,6 +209,11 @@ const notExposed = {
   },
 };
 
+const sparklineX =
+  'It reads points with an x from a cell that holds a list of `[x, y]` pairs or of objects. A cell of a document holds text, a number, a boolean or null: write the numbers of a sparkline as text ("3, 5, 4"), which are drawn evenly spaced.';
+const exportOption = (what) =>
+  `An option of \`exportPdf()\`, ${what}; only code in the page calls the export methods. A user can export from the cell menu, with the grid's defaults.`;
+
 const boolean = { type: 'boolean' };
 const text = (maxLength) => ({ type: 'string', maxLength });
 const oneOfKind = (...variants) => ({ oneOf: variants, discriminator: { propertyName: 'kind' } });
@@ -220,10 +224,11 @@ const whenOneOf = (key, values, narrower) => ({
   // oxlint-disable-next-line unicorn/no-thenable
   then: narrower,
 });
-const variant = (kind, required, properties) => ({
+const variant = (kind, required, properties, refusedKeys) => ({
   type: 'object',
   additionalProperties: false,
   required: ['kind', ...required],
+  ...(refusedKeys ? { 'x-refusedKeys': refusedKeys } : {}),
   properties: { kind: { const: kind }, ...properties },
 });
 
@@ -652,17 +657,24 @@ const cell = {
       altField: fieldName,
       size: { type: 'number', minimum: limits.minImageSize, maximum: limits.maxImageSize },
     }),
-    variant('sparkline', [], {
-      variant: { enum: ['line', 'bar', 'area', 'column'] },
-      // `true`: all five. The grid reads `maxSparklinePoints` entries.
-      points: {
-        type: ['boolean', 'array'],
-        maxItems: limits.maxSparklinePoints,
-        items: { enum: ['first', 'last', 'min', 'max', 'negative'] },
+    variant(
+      'sparkline',
+      [],
+      {
+        variant: { enum: ['line', 'bar', 'area', 'column'] },
+        // `true`: all five. The grid reads `maxSparklinePoints` entries.
+        points: {
+          type: ['boolean', 'array'],
+          maxItems: limits.maxSparklinePoints,
+          items: { enum: ['first', 'last', 'min', 'max', 'negative'] },
+        },
+        axis: boolean,
+        tooltip: boolean,
       },
-      axis: boolean,
-      tooltip: boolean,
-    }),
+      // Points with an x are lists of pairs or objects in the cell, which a document's rows
+      // cannot hold: its sparkline cells are numbers in text ("3, 5, 4"), drawn evenly spaced.
+      Object.fromEntries(['xKey', 'yKey', 'xAxis', 'timeZone'].map((key) => [key, sparklineX])),
+    ),
     variant('button', [], {
       label: text(limits.maxButtonLabelLength),
       action: { type: 'string', minLength: 1, maxLength: limits.maxCellActionLength },
@@ -721,6 +733,14 @@ const column = {
   additionalProperties: false,
   required: ['id'],
   'x-refusedKeys': notExposed.AeGridColumn,
+  // The grid lets `colSpan` win and says so on the console, where no document reads it.
+  'x-notTogether': [
+    {
+      keys: { rowSpan: { not: [false] }, colSpan: { not: [1] } },
+      reason:
+        'a cell covers several rows or several columns, never both, and the grid would let "colSpan" win. Give the column one of the two.',
+    },
+  ],
   properties: {
     id: declaredColumnId,
     field: fieldName,
@@ -1300,11 +1320,39 @@ const chartKeys = {
   axis: { enum: ['category', 'time'] },
   filterByCategory: boolean,
 };
+/**
+ * Settings of a chart that do nothing next to another of its settings: the grid draws the
+ * chart without them and says so in a note or on the console, so a document would not get
+ * what it wrote.
+ */
+const timeAxisTypes =
+  'a time axis is for the chart types "column", "line" and "area". A scatter chart over a date column has calendar ticks without it.';
+const filtersByCategory =
+  'a click on a value filters the grid to its category only in a chart that groups all rows of the data by "category"';
+const rowsChartNotTogether = [
+  {
+    keys: { type: { in: ['bar', 'pie', 'donut', 'scatter'] }, axis: { in: ['time'] } },
+    reason: timeAxisTypes,
+  },
+  {
+    keys: { type: { in: ['scatter'] }, filterByCategory: { in: [true] } },
+    reason: `${filtersByCategory}; a scatter chart draws one point per row.`,
+  },
+  {
+    keys: { aggregate: { in: ['none'] }, filterByCategory: { in: [true] } },
+    reason: `${filtersByCategory}; with aggregate "none" it draws one value per row.`,
+  },
+  {
+    keys: { rows: { not: [null] }, filterByCategory: { in: [true] } },
+    reason: `${filtersByCategory}; with "rows" it draws a part of them.`,
+  },
+];
 /** A chart of the rows draws the columns it names: without `series` it would draw nothing. */
 const rowsChart = (source) => ({
   type: 'object',
   additionalProperties: false,
   required: ['id', ...(source ? ['source'] : []), 'series'],
+  'x-notTogether': rowsChartNotTogether,
   properties: {
     ...chartKeys,
     ...(source ? { source: { const: source } } : {}),
@@ -1316,6 +1364,17 @@ const pivotChart = {
   type: 'object',
   additionalProperties: false,
   required: ['id', 'source'],
+  'x-notTogether': [
+    {
+      keys: { source: { in: ['pivot'] }, axis: { in: ['time'] } },
+      reason:
+        'the categories of a chart of the pivot are its row groups, which are names; a time axis is for a chart of the rows whose "category" is a date column.',
+    },
+    {
+      keys: { source: { in: ['pivot'] }, filterByCategory: { in: [true] } },
+      reason: `${filtersByCategory}, and a chart of the pivot draws the pivot's groups.`,
+    },
+  ],
   properties: { ...chartKeys, source: { const: 'pivot' } },
 };
 /**
@@ -1594,7 +1653,7 @@ export default {
     `Pages: \`pagination: true\` shows the rows a page at a time (100 a page), or \`pagination: { pageSize, page, pageSizes, pager, keepGroups }\`: \`pageSize\` from 1 to ${count(limits.maxPageSize)} or \`"auto"\` (as many rows as fit), \`page\` counted from 1, \`pageSizes\` at most ${limits.maxPageSizes} sizes for the pager's list or \`false\` for none, \`pager: false\` hides the grid's own pager, \`keepGroups: true\` keeps a group and its rows on one page. The page on display is part of the view: \`view.pagination: { page, pageSize }\`, read only while \`pagination\` is on. A view puts the grid on its own page, so next to \`view\` the page is written there and \`pagination.page\` is rejected (\`conflicting-properties\`). There are no \`page\`, \`pageSize\` or \`pageInfo\` properties and no \`view.page\`: they are rejected with a pointer to \`pagination\`.`,
     `Merged cells: \`rowSpan: true\` on a column merges consecutive rows with equal values into one cell; \`rowSpan: { by, within, blanks }\` reads another field (\`by\`), requires at most ${limits.maxRowSpanKeys} more fields to be equal (\`within\`) and merges empty cells too (\`blanks\`). \`colSpan: 2\` lets every cell of the column cover the next column as well (1 to ${count(limits.maxColSpan)}); \`colSpan: { field }\` reads the number from the row, and \`colSpan: { rules: [{ when, span, field }] }\` (at most ${limits.maxColSpanRules} rules) applies the first rule whose \`when\`, a condition like the one of \`conditional\`, matches. A cell covers rows or columns, never both. Merging columns and \`colSpan\` rules cost the grid work together: columns with \`rowSpan\` times the rows of the document (at most ${count(limits.maxRowSpanRun)}, and that many when the application assigns the rows) times the \`colSpan\` rules of all columns is at most ${count(limits.maxSpanWork)} (\`limit-exceeded\`).`,
     `Charts: \`charts: [{ id, type, category, series, aggregate, stack, order, maxCategories, title, placement, legend, labels, table, patterns, hiddenSeries, rows, live }]\` (at most ${limits.maxCharts}) draws charts of the rows next to the grid; \`charting: true\` also lets the user create and change charts. Every chart needs an \`id\` (1 to ${limits.maxChartIdLength} characters, unique). \`type\` is \`column\`, \`bar\`, \`line\`, \`area\`, \`pie\`, \`donut\` or \`scatter\`; \`category\` names the column whose values are the categories; \`series\` names at most ${limits.maxChartSeries} number columns (any column with \`aggregate: "count"\`), each once. \`aggregate\` (\`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`none\`) combines the rows of a category, \`stack\` is \`none\`, \`stacked\` or \`percent\`, \`order\` is \`data\`, \`category\`, \`value\` or \`valueAsc\`, \`placement\` is \`below\`, \`side\` or \`dialog\`, \`rows: { start, end }\` charts a part of the view rows. A scatter chart reads x from a number or date \`category\`, or from its first series. \`source: "pivot"\` charts the pivot on display: its \`series\` are generated \`pivot:\` column ids, or left out for the totals.`,
-    `A chart draws one value per series and category: \`series\` times \`maxCategories\` (1 to ${count(limits.maxChartCategories)}, ${limits.defaultChartCategories} when left out) is at most ${count(limits.maxChartMarks)} for one chart, where the grid would otherwise cut the categories, and at most ${count(limits.maxDocumentChartMarks)} for all charts of a document together (\`limit-exceeded\`). The charts are part of the view (\`view.charts\`); a chart the user creates or changes is reported by \`ae-grid-view-change\`.`,
+    `A chart draws one value per series and category: \`series\` times \`maxCategories\` (1 to ${count(limits.maxChartCategories)}, ${limits.defaultChartCategories} when left out) is at most ${count(limits.maxChartMarks)} for one chart, where the grid would otherwise cut the categories (\`limit-exceeded\`). The charts are part of the view (\`view.charts\`); a chart the user creates or changes is reported by \`ae-grid-view-change\`.`,
     '`rowDrop: true` lets the user drop rows on the grid that are dragged from another grid of the page (with `rowDrag: true` there); with `editMode: "apply"` the grid adds copies of them to its own copy of `data`. With `fillHandle`, a double click on the handle fills down to the end of the data beside the selection; `fillDoubleClick: false` turns that off. `clipboardOptions.notes` and `clipboardOptions.spans` choose whether copied cells carry their notes and merged cells.',
   ],
 
@@ -1741,6 +1800,27 @@ export default {
   ],
 
   /**
+   * What the grid ignores, or draws as nothing, unless something else is set: it would do so
+   * without a word, so a document that writes one without the other is refused.
+   */
+  requires: [
+    {
+      property: 'view',
+      key: 'pagination',
+      needs: [['pagination']],
+      reason:
+        'the page of a view is read only while the grid shows pages. Add `pagination: true` (or its settings), or leave "pagination" out of the view.',
+    },
+    ...[{ property: 'charts' }, { property: 'view', key: 'charts' }].map((place) => ({
+      ...place,
+      where: { source: 'pivot' },
+      needs: [['pivot'], ['view', 'pivot']],
+      reason:
+        'a chart with this source draws the pivot on display and stays empty without one. Set `pivot` (or `view.pivot`), or chart the rows by leaving "source" out.',
+    })),
+  ],
+
+  /**
    * Properties only the host application may set, with the reason the validator gives when a
    * document tries. They need code in the page, or belong to the application.
    */
@@ -1798,6 +1878,12 @@ export default {
       'An option of the export methods that holds an `AbortSignal`, which is not data; only code in the page calls those methods.',
     downloadFileName:
       'An option of the export methods that makes the browser save a file; only code in the page calls those methods. A user can export from the cell menu.',
+    // Options of `exportPdf()`. No property, view key, menu item or clipboard option carries
+    // them (`scripts/agent-artifacts.test.mjs` walks the schemas for these names).
+    font: exportOption('the bytes of a font file, which are not data a document can carry'),
+    boldFont: exportOption('the bytes of a font file, which are not data a document can carry'),
+    maxPages: exportOption('the most pages a PDF may have (2,000 unless the page says otherwise)'),
+    tagged: exportOption('whether the PDF is tagged for assistive technology'),
   },
 
   /**
@@ -1837,20 +1923,24 @@ export default {
     // another window can supply them. With `editMode: "apply"` the grid copies them into its
     // data whole, so the source field of an image column could then hold a remote address.
     outsideRows: ['rowDrop'],
-    // To find the end of a merged cell the grid asks, for each row it covers, whether a cell
-    // of that row covers several columns, which reads every `colSpan` rule of the row. The
-    // grid bounds the rows of one cell (`MAX_ROW_SPAN`) but not that product.
+    // To find the end of a merged cell the grid compares the rows around it and tests the
+    // `colSpan` rules of each. It bounds that work itself by letting a merged cell cover fewer
+    // rows (`MAX_SPAN_WORK`) and by ignoring `colSpan` beyond `MAX_COL_SPAN_TESTS`: either
+    // way a document would not get the cells it wrote, so the validator refuses it where the
+    // grid would cut. `MAX_ROW_SPAN_READS` cannot be reached within the column limit.
     spans: {
       rowKey: 'rowSpan',
       columnKey: 'colSpan',
       rulesKey: 'rules',
+      fieldKey: 'field',
+      withinKey: 'within',
       maxRun: limits.maxRowSpanRun,
       maxWork: limits.maxSpanWork,
+      maxTests: limits.maxColSpanTests,
     },
     charts: {
       lists: [['charts'], ['view', 'charts']],
       maxMarks: limits.maxChartMarks,
-      maxDocumentMarks: limits.maxDocumentChartMarks,
       defaultCategories: limits.defaultChartCategories,
       assumedPivotSeries: limits.maxPivotValues,
       generatedPrefix: generatedColumnIdPrefixes[0],

@@ -151,6 +151,21 @@ export interface AgentUiValueSchema {
    * discriminator that no variant takes. Refused as `invalid-property`, with the reason.
    */
   readonly 'x-refusedValues'?: { readonly [value: string]: string };
+  /**
+   * Keys of one object that a document may not write together, each set with the reason. A
+   * set applies when the object has every key in it and every key passes its test: `{}` any
+   * value, `{ in }` one of these values, `{ not }` none of them. Refused as
+   * `conflicting-properties` at the last key of the set.
+   */
+  readonly 'x-notTogether'?: readonly {
+    readonly keys: {
+      readonly [key: string]: {
+        readonly in?: readonly (string | number | boolean | null)[];
+        readonly not?: readonly (string | number | boolean | null)[];
+      };
+    };
+    readonly reason: string;
+  }[];
 }
 
 export interface AgentUiPropertyContract {
@@ -191,6 +206,19 @@ export interface AgentUiComponentContract {
    * the order of the keys in a document never matters.
    */
   assignLast?: readonly string[];
+  /**
+   * What does nothing unless something else is set. `property` (with `key`, that key of it)
+   * is the part in question; with `where`, it is a list and only an item with these values
+   * counts. One of the paths in `needs` (a property, or a property and a key of it) must then
+   * be set, to something other than `false` or `null`. Refused as `invalid-property`.
+   */
+  requires?: readonly {
+    readonly property: string;
+    readonly key?: string;
+    readonly where?: { readonly [key: string]: string | number | boolean };
+    readonly needs: readonly (readonly string[])[];
+    readonly reason: string;
+  }[];
   /**
    * Properties that may not be set together: `property` (or, with `key`, `property` holding
    * that key) excludes each property named in `with`. `reason` says why, in place of the
@@ -279,26 +307,32 @@ export interface AgentUiColumnRules {
    */
   readonly outsideRows?: readonly string[];
   /**
-   * Merged cells. A column whose `rowKey` is set merges its cells over rows, and to find where
-   * a merged cell ends the component reads, for every row it covers, each rule under
-   * `rulesKey` of every column that has `columnKey` (a column with `columnKey` and no rules
-   * counts as one). Columns that merge, times the rows one cell can cover (the rows of the
-   * document, at most `maxRun`; `maxRun` when the document carries no rows), times those
-   * rules is at most `maxWork`.
+   * Merged cells, bounded as the component bounds them. A column whose `rowKey` is set merges
+   * its cells over rows: for every row the component compares one value for the column and
+   * one for each field under `withinKey`, and tests every rule under `rulesKey` and the field
+   * under `fieldKey` of every column that has `columnKey` (a number above 1 counts as one).
+   * Those rules and fields number at most `maxTests`. One merged cell covers at most
+   * `maxRun` rows, halved until that many rows times the values and tests of a row is at
+   * most `maxWork`; a document is refused when its rows (`maxRun` when it carries none) are
+   * more than one merged cell would cover, because the component would cut the cell.
    */
   readonly spans?: {
     readonly rowKey: string;
     readonly columnKey: string;
     readonly rulesKey: string;
+    readonly fieldKey: string;
+    readonly withinKey: string;
     readonly maxRun: number;
     readonly maxWork: number;
+    readonly maxTests: number;
   };
   /**
    * Charts, each an object in one of `lists` (a property, or a key of a property). A chart
    * draws one value per series and category: its `series` (for a chart with
    * `source: "pivot"` that names none, `assumedPivotSeries`) times its `maxCategories`
-   * (`defaultCategories` when left out) is at most `maxMarks`, and the charts of a document
-   * together stay within `maxDocumentMarks`. The series of a chart of the rows are
+   * (`defaultCategories` when left out) is at most `maxMarks`. A `pie` or `donut` chart draws
+   * one series, a time axis needs a date column as category, and a chart that filters by
+   * its category needs one. The series of a chart of the rows are
    * columns of the document that hold numbers (or any column with
    * `aggregate: "count"`), and no column is listed twice. Ids that start with
    * `generatedPrefix` belong to charts with `source: "pivot"`, and those name no others.
@@ -306,7 +340,6 @@ export interface AgentUiColumnRules {
   readonly charts?: {
     readonly lists: readonly (readonly string[])[];
     readonly maxMarks: number;
-    readonly maxDocumentMarks: number;
     readonly defaultCategories: number;
     readonly assumedPivotSeries: number;
     readonly generatedPrefix: string;
