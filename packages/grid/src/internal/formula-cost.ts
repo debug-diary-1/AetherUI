@@ -59,17 +59,20 @@ export const DATE_STEPS = 100;
  */
 export const GRID_FORMULA_STEPS = 10_000_000_000;
 /**
- * The characters of text the calculated columns of one grid may hold together (2^28): what a
- * page can keep, with the copy its Worker needs.
+ * The characters of text the calculated columns of one grid may hold together (2^27): what a
+ * page can keep without strain, with the copies its Worker needs (a quarter of a gigabyte in
+ * the page when no character fits in a byte).
  */
-export const GRID_FORMULA_TEXT = 268_435_456;
+export const GRID_FORMULA_TEXT = 134_217_728;
 /**
- * The steps one row of one calculated column may take (2^24): a formula is computed a row at a
- * time between pauses, so this is the longest the page waits for it, some milliseconds. Every
- * formula within the grid's other limits stays below it over values of up to
- * `MAX_RESULT_LENGTH` characters; longer text in the data can take a formula over it.
+ * The steps one row of one calculated column may take (2^18): a formula is computed a row at a
+ * time between pauses, so this is the longest a page waits for it. A step is a fraction of a
+ * nanosecond to a few nanoseconds for most work, and some tens for the slowest (changing the
+ * case of text in scripts with letters that become several), so a row stays far below the
+ * 50 ms a page may be kept busy. It takes a formula that reads more than a quarter of a million
+ * characters for one row to go over.
  */
-export const GRID_FORMULA_ROW_STEPS = 16_777_216;
+export const GRID_FORMULA_ROW_STEPS = 262_144;
 /** The steps of work the calculated columns of an agent document may take over its rows. */
 export const DOCUMENT_FORMULA_STEPS = 100_000_000;
 

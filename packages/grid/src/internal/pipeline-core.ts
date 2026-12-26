@@ -3316,17 +3316,10 @@ export function workerSource(): string {
   return (
     'var core=(' +
     pipelineCore.toString() +
-    ')();' +
-    // Calculated columns slice: text results on their way to the page, by request id. A part
-    // ends after 16384 rows or about a million characters, whichever comes first.
-    'var out={};function next(id){var o=out[id];if(!o)return;var u=o.u,a=o.a;' +
-    'if(a>=u.length){delete out[id];postMessage({c:id,codes:o.k,done:1},o.k?[o.k.buffer]:[]);' +
-    'return}var b=a,z=0;while(b<u.length&&b-a<16384&&z<1048576){var w=u[b++];if(w)z+=w.length}' +
-    'o.a=b;postMessage({c:id,at:a,rows:u.slice(a,b)})}' +
-    'onmessage=function(e){var m=e.data;' +
+    ')();onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
     'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows,m.k);' +
-    'else if(m.t==="reset"){core.reset();out={}}' +
+    'else if(m.t==="reset")core.reset();' +
     'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
     'else if(m.t==="drop")core.drop(m.id);' +
     'else if(m.t==="run"){try{var r=core.run(m.req),g=r.groups,t=r.index?[r.index.buffer]:[];' +
@@ -3342,16 +3335,12 @@ export function workerSource(): string {
     'if(u.buffer)t.push(u.buffer)}}' +
     'postMessage({id:m.id,index:r.index,groups:g,pivot:p},t)}' +
     'catch(err){postMessage({id:m.id,error:String(err)})}}' +
-    // Calculated columns slice: a column's result goes back under its own id. Numbers are
-    // transferred. Text goes in parts, each sent when the page asks for it ("calc-next"): parts
-    // posted in one go would arrive as one run of tasks, with no frame and no timer of the page
-    // between them.
-    'else if(m.t==="calc"){try{var q=core.calc(m.spec),u=q.data,k=q.codes;' +
-    'if(u.buffer)postMessage({c:m.id,data:u,codes:k},k?[u.buffer,k.buffer]:[u.buffer]);' +
-    'else{out[m.id]={u:u,k:k,a:0};next(m.id)}}' +
+    // Calculated columns slice: the rows asked for of a column (`from`..`to`) go back under the
+    // id of the request; numbers are transferred. The page asks for a stretch of rows at a
+    // time, so a sort or filter asked for meanwhile is answered between two stretches.
+    'else if(m.t==="calc"){try{var q=core.calc(m.spec),u=q.data,k=q.codes,x=[];' +
+    'if(u.buffer)x.push(u.buffer);if(k)x.push(k.buffer);postMessage({c:m.id,data:u,codes:k},x)}' +
     'catch(err){postMessage({c:m.id,error:String(err)})}}' +
-    'else if(m.t==="calc-next")next(m.id);' +
-    'else if(m.t==="calc-drop")delete out[m.id];' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
     'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +
     'catch(err){postMessage({d:m.id,error:String(err)})}}};'

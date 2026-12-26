@@ -18,7 +18,7 @@ import {
   GRID_FORMULA_ROW_STEPS,
   GRID_FORMULA_STEPS,
   GRID_FORMULA_TEXT,
-  MAX_RESULT_LENGTH,
+  SCALAR_LENGTH,
   scalarSize,
 } from './formula-cost.js';
 import type { FormulaColumnCost, FormulaSize } from './formula-cost.js';
@@ -69,6 +69,21 @@ const CALC_SYNC_MS = 6;
 const CALC_SLICE_MS = 5;
 /** What one block of rows should cost (ms); the block size follows the measured cost. */
 const CALC_BLOCK_MS = 2;
+/**
+ * The Worker computes a column a stretch of rows at a time: this many to begin with, then as
+ * many as take about `CALC_CHUNK_MS`, so that it is never busy for long with one request. Text
+ * comes back by structured clone, which the page pays for: at most `CALC_CHUNK_TEXT_ROWS` rows.
+ */
+/**
+ * A write is followed by the calculated columns row by row, at once, for up to this many steps
+ * of work by estimate (two rows of the most a row may take; a millisecond or so of ordinary
+ * work); beyond that the columns are computed again in the background.
+ */
+const CALC_FOLLOW_STEPS = 2 * GRID_FORMULA_ROW_STEPS;
+const CALC_CHUNK_ROWS = 2048;
+const CALC_CHUNK_MS = 32;
+const CALC_CHUNK_MAX_ROWS = 1 << 18;
+const CALC_CHUNK_TEXT_ROWS = 1 << 14;
 /** Cells computed ahead of their column are kept up to about this many, and this much text. */
 const CALC_CACHE_CELLS = 16_384;
 const CALC_CACHE_CHARS = 33_554_432;
@@ -471,18 +486,16 @@ export class Pipeline {
   private calcJudged = false;
   /** The columns `calcJudge` found over a bound, by id, with the bound. */
   private calcRefused = new Map<string, 'row' | 'work' | 'text'>();
+  /** The steps one row of a calculated column takes at most, by id, as `calcJudge` found. */
+  private calcRowSteps = new Map<string, number>();
+  /** Counts the writes that made a measured text column unmeasured. */
+  private calcSizeWrites = 0;
+  /** Steps left for following writes row by row (`calcFollow`); null outside of a write. */
+  private calcFollowLeft: number | null = null;
   /** How long the values of the text columns are that formulas read, by field. */
-  private calcSizes = new Map<string, { longest: number; total: number }>();
+  private calcSizes = new Map<string, { longest: number; total: number; written: number }>();
   private calcSeq = 0;
-  private calcWaiting = new Map<
-    number,
-    {
-      /** Text results as they arrive, part by part; made for all rows with the first part. */
-      rows: Array<string | null> | null;
-      rowCount: number;
-      resolve: (result: CoreCalcResult | 'capped' | null) => void;
-    }
-  >();
+  private calcWaiting = new Map<number, (result: CoreCalcResult | 'capped' | null) => void>();
   /** Called when results arrived or changed outside of `run()`'s own answer. */
   onCalcChange: (() => void) | null = null;
 
@@ -505,6 +518,7 @@ export class Pipeline {
     this.calcChars = 0;
     this.calcJudged = false;
     this.calcRefused.clear();
+    this.calcRowSteps.clear();
     this.calcSizes.clear();
     this.calcRunning = null;
     this.calcFills.clear();
@@ -556,9 +570,33 @@ export class Pipeline {
       }
     }
     if (this.calcRunning) this.calcEdits++;
-    // Text that formulas read was written: it is measured again, and the plan is held against
-    // the bounds again, by the next `run()`.
-    if (col.type === 'text' && this.calcSizes.delete(col.field)) this.calcJudged = false;
+    // Text that formulas read was written. Text longer than any the column held, or a lot of
+    // it: the column is measured again and nothing is computed from it before the plan was
+    // held against the bounds again. Otherwise what was written counts on top (what it
+    // replaced is not known here).
+    const outer = this.calcFollowLeft === null;
+    if (outer) this.calcFollowLeft = CALC_FOLLOW_STEPS;
+    const size = col.type === 'text' ? this.calcSizes.get(col.field) : undefined;
+    if (size) {
+      let longest = 0;
+      let written = 0;
+      for (const index of indices) {
+        const value = source.value(index, col);
+        const length =
+          typeof value === 'string' ? value.length : value == null ? 0 : String(value).length;
+        written += length;
+        if (length > longest) longest = length;
+      }
+      if (longest > size.longest || size.written + written > (size.total >> 3) + 4096) {
+        this.calcSizes.delete(col.field);
+        this.calcSizeWrites++;
+        this.calcFollowLeft = 0;
+      } else {
+        size.total += written;
+        size.written += written;
+      }
+      this.calcJudged = false;
+    }
     if (col.type === 'number' && !this.bigFields.has(col.field)) {
       // An integer beyond 2^53 typed into the column: from now on it sorts and filters exactly.
       for (const index of indices) {
@@ -616,6 +654,7 @@ export class Pipeline {
     }
     // Calculated columns slice: the columns computed from this one follow.
     if (this.calcFollow(col, indices)) affects = true;
+    if (outer) this.calcFollowLeft = null;
     return affects;
   }
 
@@ -641,6 +680,7 @@ export class Pipeline {
     this.calcForget();
     this.calcJudged = false;
     this.calcRefused.clear();
+    this.calcRowSteps.clear();
   }
 
   /** Forget the cells computed ahead of their columns. */
@@ -800,7 +840,7 @@ export class Pipeline {
     const n = source.rowCount;
     const measure = (
       col: Col,
-      size: { longest: number; total: number },
+      size: { longest: number; total: number; written: number },
       from: number,
       to: number,
     ) => {
@@ -818,7 +858,7 @@ export class Pipeline {
     };
     if (!sliced) {
       for (const col of cols) {
-        const size = { longest: 0, total: 0 };
+        const size = { longest: 0, total: 0, written: 0 };
         measure(col, size, 0, n);
         this.calcSizes.set(col.field, size);
       }
@@ -830,7 +870,7 @@ export class Pipeline {
       let until = performance.now() + CALC_SLICE_MS;
       let pauses = 0;
       for (const col of cols) {
-        const size = { longest: 0, total: 0 };
+        const size = { longest: 0, total: 0, written: 0 };
         for (let at = 0; at < n;) {
           const to = Math.min(n, at + 4096);
           measure(col, size, at, to);
@@ -845,6 +885,28 @@ export class Pipeline {
       }
       return true;
     })();
+  }
+
+  /**
+   * Measure what is not measured and hold the plan against the bounds (`calcJudge`): at once
+   * for small data, in slices otherwise. False when the data or the plan changed meanwhile.
+   */
+  private async calcRenew(): Promise<boolean> {
+    const source = this.source as RowSource;
+    const plan = this.calc;
+    for (;;) {
+      const unsized = this.calcUnsized();
+      if (unsized.length === 0) break;
+      const writes = this.calcSizeWrites;
+      if (source.rowCount < WORKER_ROW_THRESHOLD) this.calcMeasure(unsized);
+      else if (!(await this.calcMeasure(unsized, true))) return false;
+      if (this.source !== source || this.calc !== plan) return false;
+      // Text was written while it was measured: once more.
+      if (writes !== this.calcSizeWrites)
+        for (const col of unsized) this.calcSizes.delete(col.field);
+    }
+    this.calcJudge();
+    return true;
   }
 
   /**
@@ -900,6 +962,8 @@ export class Pipeline {
     }
     const verdicts = formulaBudget(costs);
     this.calcRefused.clear();
+    this.calcRowSteps.clear();
+    for (let k = 0; k < entries.length; k++) this.calcRowSteps.set(entries[k].col.id, costs[k].row);
     for (let k = 0; k < entries.length; k++) {
       const entry = entries[k];
       const verdict = verdicts[k];
@@ -1043,6 +1107,11 @@ export class Pipeline {
     let until = performance.now() + CALC_SLICE_MS;
     let pauses = 0;
     for (;;) {
+      // Text a formula reads was written meanwhile: the bounds first.
+      if (!this.calcJudged) {
+        if (!(await this.calcRenew()) || !current()) return;
+        until = performance.now() + CALC_SLICE_MS;
+      }
       const entry = this.calcStale()[0];
       if (!entry) return;
       if (this.calcBroken(entry)) continue;
@@ -1053,8 +1122,8 @@ export class Pipeline {
         if (!current()) return;
         until = performance.now() + CALC_SLICE_MS;
       }
-      let seen = this.calcEdits;
-      let fill = this.calcPrepare(entry);
+      const seen = this.calcEdits;
+      const fill = this.calcPrepare(entry);
       while (fill && !this.calcFill(fill, until)) {
         // Every other pause goes through the timer queue, so the page's timers are not starved.
         await (++pauses % 2 === 0 ? timerPause() : pause());
@@ -1062,9 +1131,9 @@ export class Pipeline {
         until = performance.now() + CALC_SLICE_MS;
         if (seen !== this.calcEdits) {
           // Cells were written meanwhile: the rows filled so far may have read the old values.
-          seen = this.calcEdits;
+          // The column starts over, after the bounds if the write calls for them.
           this.calcFills.delete(entry.col.id);
-          fill = this.calcPrepare(entry);
+          break;
         }
       }
     }
@@ -1080,6 +1149,8 @@ export class Pipeline {
     const epoch = this.epoch;
     const current = () => this.epoch === epoch && this.worker === worker && this.calc === plan;
     for (;;) {
+      // Text a formula reads was written meanwhile: the bounds first.
+      if (!this.calcJudged && (!(await this.calcRenew()) || !current())) return;
       const entry = this.calcStale()[0];
       if (!entry) return;
       if (this.calcBroken(entry)) continue;
@@ -1107,38 +1178,74 @@ export class Pipeline {
         if (!current() || !complete) return;
         deps.push(id);
       }
-      const result = await new Promise<CoreCalcResult | 'capped' | null>((resolve) => {
-        const id = ++this.calcSeq;
-        this.calcWaiting.set(id, { rows: null, rowCount: source.rowCount, resolve });
-        worker.postMessage({
-          t: 'calc',
-          id,
-          spec: {
-            ast: entry.ast as CoreCalcNode,
-            deps,
-            type: entry.col.type,
-            rowCount: source.rowCount,
-            cap: GRID_FORMULA_TEXT - this.calcChars,
-          } satisfies CoreCalc,
-        });
-      });
-      if (!current() || !result) return;
-      // Cells were written while the Worker computed from what it had: once more, from the
-      // rows as they are now (the Worker's copies were brought up to date with each write).
-      if (edits !== this.calcEdits) continue;
-      if (result === 'capped') {
-        this.calcRefuse(entry, 'text');
-        continue;
-      }
+      // A stretch of rows at a time, sized by what it turns out to take: between two of them
+      // the Worker answers what else was asked of it (a sort, a filter), and new data or a new
+      // plan ends the work here.
+      const n = source.rowCount;
+      const text = entry.col.type === 'text';
+      let data: Float64Array | Array<string | null>;
+      if (text) {
+        // Made for all rows at once: an array that grows stretch by stretch is copied as it grows.
+        data = [];
+        data.length = n;
+      } else data = new Float64Array(n);
+      let codes: Uint8Array | null = null;
       let chars = 0;
-      if (Array.isArray(result.data)) {
-        const rows = result.data;
-        for (let j = 0; j < rows.length; j++) {
-          const text = rows[j];
-          if (text !== null) chars += text.length;
+      let size = CALC_CHUNK_ROWS;
+      let outcome: 'done' | 'again' | 'capped' = 'done';
+      for (let at = 0; at < n;) {
+        const to = Math.min(n, at + size);
+        const asked = performance.now();
+        const part = await new Promise<CoreCalcResult | 'capped' | null>((resolve) => {
+          const id = ++this.calcSeq;
+          this.calcWaiting.set(id, resolve);
+          worker.postMessage({
+            t: 'calc',
+            id,
+            spec: {
+              ast: entry.ast as CoreCalcNode,
+              deps,
+              type: entry.col.type,
+              rowCount: n,
+              from: at,
+              to,
+              cap: GRID_FORMULA_TEXT - this.calcChars - chars,
+            } satisfies CoreCalc,
+          });
+        });
+        if (!current() || !part) return;
+        // Cells were written while the Worker computed from what it had: once more, from the
+        // rows as they are now (the Worker's copies were brought up to date with each write).
+        if (edits !== this.calcEdits || !this.calcJudged) {
+          outcome = 'again';
+          break;
         }
+        if (part === 'capped') {
+          outcome = 'capped';
+          break;
+        }
+        if (Array.isArray(data)) {
+          const rows = part.data as Array<string | null>;
+          for (let j = 0; j < rows.length; j++) {
+            const value = rows[j];
+            if (value !== null) chars += value.length;
+            data[at + j] = value;
+          }
+        } else data.set(part.data as Float64Array, at);
+        if (part.codes) {
+          if (!codes) codes = new Uint8Array(n);
+          codes.set(part.codes, at);
+        }
+        at = to;
+        const took = performance.now() - asked;
+        if (took < CALC_CHUNK_MS / 2) {
+          size = Math.min(size * 2, text ? CALC_CHUNK_TEXT_ROWS : CALC_CHUNK_MAX_ROWS);
+        } else if (took > CALC_CHUNK_MS) size = Math.max(size >> 1, 16);
       }
-      this.calcStore(entry, result.data, result.codes, null, false, chars);
+      if (outcome === 'again') continue;
+      // (The estimate keeps a set below the bound; this holds if it was ever too low.)
+      if (outcome === 'capped') this.calcRefuse(entry, 'text');
+      else this.calcStore(entry, data, codes, null, false, chars);
     }
   }
 
@@ -1163,13 +1270,10 @@ export class Pipeline {
       // What `run()` is about to answer is painted first, and timers that are due run.
       await timerPause();
       if (this.source !== source || this.calc !== plan) return;
-      if (!this.calcJudged) {
-        // Large data: the text columns the formulas read are measured in slices; then the
-        // plan is held against the bounds, before anything is computed.
-        if (!(await this.calcMeasure(this.calcUnsized(), true))) return;
-        if (this.source !== source || this.calc !== plan) return;
-        this.calcJudge();
-      }
+      // Large data: the text columns the formulas read are measured in slices; then the plan
+      // is held against the bounds, before anything is computed.
+      if (!this.calcJudged && !(await this.calcRenew())) return;
+      if (this.source !== source || this.calc !== plan) return;
       const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
       if (worker) await this.calcRemote(worker, plan);
       if (this.source !== source || this.calc !== plan) return;
@@ -1239,12 +1343,8 @@ export class Pipeline {
       if (cell) {
         cell.s = this.calcStamp;
       } else {
-        // While painting: nothing before the plan was held against the bounds (the column may
-        // be refused), and nothing once the paint has used its time.
-        if (
-          this.calcDeadline !== 0 &&
-          (!this.calcJudged || performance.now() >= this.calcDeadline)
-        ) {
+        // While painting: nothing once the paint has used its time.
+        if (this.calcDeadline !== 0 && performance.now() >= this.calcDeadline) {
           this.calcSkips++;
           return undefined;
         }
@@ -1254,7 +1354,6 @@ export class Pipeline {
         // All of them are read before any is handed to the core: reading a calculated column
         // may compute its cell the same way, with the same one-row columns.
         const values: Array<number | string | null> = [];
-        let chars = 0;
         for (const dep of entry.deps) {
           if (this.calcResults.get(dep.id)?.marker) return ISSUE_MARKERS['depends-on-error'];
           if (dep.type === 'number' && this.bigFields.has(dep.field)) {
@@ -1265,14 +1364,19 @@ export class Pipeline {
           // beyond 2^53 is for the whole column to decide.
           if (this.calcSkips !== skips) return undefined;
           if (dep.type === 'number' && toBigInt(value) !== null) return undefined;
-          const key = keyValue(dep.type, value);
-          // Before the plan was held against the bounds, a row is computed only from text no
-          // formula can take long over.
-          if (!this.calcJudged && typeof key === 'string') {
-            chars += key.length;
-            if (chars > MAX_RESULT_LENGTH) return ISSUE_MARKERS['too-expensive'];
+          values.push(keyValue(dep.type, value));
+        }
+        // Before the plan was held against the bounds (text is being measured, or was just
+        // written), a row is computed only if this row, as it is, is within the bound for one.
+        if (!this.calcJudged && entry.shape) {
+          const sizeOf = (ref: string) => {
+            const value = values[entry.deps.findIndex((dep) => dep.id === ref)];
+            const length = typeof value === 'string' ? value.length : SCALAR_LENGTH;
+            return { longest: length, total: length };
+          };
+          if (formulaWork(entry.shape, 1, sizeOf).steps > GRID_FORMULA_ROW_STEPS) {
+            return ISSUE_MARKERS['too-expensive'];
           }
-          values.push(key);
         }
         const deps: string[] = [];
         for (let k = 0; k < entry.deps.length; k++) {
@@ -1339,10 +1443,16 @@ export class Pipeline {
       // Not computed yet: the next run computes it from the new values.
       if (!result) continue;
       const big = entry.deps.some((dep) => dep.type === 'number' && this.bigFields.has(dep.field));
-      if (big || !result.data || indices.length > PATCH_LIMIT) {
+      // Following row by row is work done here and now: only as much as takes no time to
+      // speak of, by the steps a row of the column takes at most.
+      const steps = (this.calcRowSteps.get(entry.col.id) ?? Infinity) * indices.length;
+      const left = this.calcFollowLeft ?? 0;
+      const affordable = result.data !== null && steps <= left;
+      if (affordable) this.calcFollowLeft = left - steps;
+      if (big || !result.data || !affordable || indices.length > PATCH_LIMIT) {
         // An integer beyond 2^53 was typed into a column the formula reads, or too many rows
-        // changed to follow one by one: this column and the ones that read it are settled by
-        // the next run.
+        // changed to follow one by one, or following them would take too long: this column and
+        // the ones that read it are settled by the next run.
         if (big && result.runtime === 'big-integer') continue;
         const dropped = new Set<string>([entry.col.id]);
         for (const later of this.calc) {
@@ -2094,45 +2204,23 @@ export class Pipeline {
     res?: DistinctValues;
     // Calculated columns slice
     c?: number;
-    data?: Float64Array;
+    data?: Float64Array | Array<string | null>;
     codes?: Uint8Array | null;
-    at?: number;
-    rows?: Array<string | null>;
-    done?: number;
   }) {
     if (message.c !== undefined) {
       // Calculated columns slice: a column's result, text in parts.
-      const waiting = this.calcWaiting.get(message.c);
-      if (!waiting) {
-        // Nobody waits for it any more: the Worker need not keep the rest.
-        if (message.rows) this.worker?.postMessage({ t: 'calc-drop', id: message.c });
-        return;
-      }
-      if (message.rows) {
-        const rows = message.rows;
-        const at = message.at ?? 0;
-        let all = waiting.rows;
-        if (!all) {
-          // Made for all rows at once: an array that grows part by part is copied as it grows.
-          all = [];
-          all.length = waiting.rowCount;
-          waiting.rows = all;
-        }
-        for (let j = 0; j < rows.length; j++) all[at + j] = rows[j];
-        // The next part is asked for only now, so that it arrives as a task of its own, after
-        // the frames and timers of the page that are due.
-        this.worker?.postMessage({ t: 'calc-next', id: message.c });
-        return;
-      }
+      const resolve = this.calcWaiting.get(message.c);
+      if (!resolve) return;
       this.calcWaiting.delete(message.c);
-      const data = message.done ? (waiting.rows ?? []) : message.data;
       if (message.error !== undefined && message.error.includes(CALC_TEXT_CAP)) {
         // The column's text is more than a page should hold: refused, not a failure.
-        waiting.resolve('capped');
+        resolve('capped');
         return;
       }
-      waiting.resolve(
-        message.error !== undefined || !data ? null : { data, codes: message.codes ?? null },
+      resolve(
+        message.error !== undefined || !message.data
+          ? null
+          : { data: message.data, codes: message.codes ?? null },
       );
       return;
     }
@@ -2185,7 +2273,7 @@ export class Pipeline {
     // Calculated columns slice: what waited for the Worker is computed here by `run()`.
     const calcWaiting = [...this.calcWaiting.values()];
     this.calcWaiting.clear();
-    for (const entry of calcWaiting) entry.resolve(null);
+    for (const resolve of calcWaiting) resolve(null);
     const waiting = [...this.distinctWaiting.values()];
     this.distinctWaiting.clear();
     for (const entry of waiting) {
