@@ -3,7 +3,7 @@
  * grid as it was packed.
  */
 import { expect } from '@open-wc/testing';
-import type { AeGrid, AeGridColumn } from '../src/index';
+import type { AeGrid, AeGridColumn, AeGridPivot, AeGridSortItem } from '../src/index';
 import { columnar, mount, press, root, row, viewport } from './helpers';
 import { media } from './input';
 
@@ -704,5 +704,201 @@ describe('ae-grid fixes: fitting the columns to the viewport', () => {
     } finally {
       late.remove();
     }
+  });
+});
+
+describe('ae-grid fixes: one sort list for the table and the pivot', () => {
+  const tripColumns: AeGridColumn[] = [
+    { id: 'zone', header: 'Zone' },
+    { id: 'vendor', header: 'Vendor' },
+    { id: 'tripFare', header: 'Fare', type: 'number' },
+    { id: 'tripTip', header: 'Tip', type: 'number' },
+  ];
+  const trips = Array.from({ length: 60 }, (_, i) => ({
+    zone: `Zone ${i % 5}`,
+    vendor: `Vendor ${i % 3}`,
+    tripFare: (i * 37) % 101,
+    tripTip: (i * 11) % 17,
+  }));
+  const tripPivot: AeGridPivot = {
+    rows: [{ column: 'zone' }],
+    columns: [{ column: 'vendor' }],
+    values: [{ column: 'tripFare', aggregate: 'sum' }],
+  };
+  const settle = async (grid: AeGrid) => {
+    await grid.whenIdle();
+    await wait(30);
+    await grid.whenIdle();
+  };
+  /** Run with `console.warn` recorded. */
+  async function warnings(run: () => Promise<void>): Promise<string[]> {
+    const seen: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => {
+      seen.push(args.map(String).join(' '));
+    };
+    try {
+      await run();
+    } finally {
+      console.warn = original;
+    }
+    return seen;
+  }
+  const column = (grid: AeGrid, id: string) =>
+    [...Array(grid.rowCount).keys()].map(
+      (i) => (grid.getCellElement(i, id) as HTMLElement | null)?.textContent ?? '',
+    );
+  const sortedHeaders = (grid: AeGrid) =>
+    [...root(grid).querySelectorAll<HTMLElement>('[role="columnheader"][aria-sort]')]
+      .filter((el) => el.getAttribute('aria-sort') !== 'none')
+      .map((el) => `${el.dataset.columnId}:${el.getAttribute('aria-sort')}`);
+
+  it('keeps a sort of the other side without a warning and applies it when its columns are back', async () => {
+    const grid = await mount({ columns: tripColumns, data: trips }, { width: 900, height: 500 });
+    const events: AeGridSortItem[][] = [];
+    grid.addEventListener('ae-grid-sort', (event) =>
+      events.push((event as CustomEvent<{ sort: AeGridSortItem[] }>).detail.sort),
+    );
+    const fareSort: AeGridSortItem = { column: 'tripFare', direction: 'desc' };
+    const rowsSort: AeGridSortItem = { column: 'pivot:rows', direction: 'desc' };
+    const plainOrder = () => column(grid, 'tripFare').slice(0, 8);
+
+    const seen = await warnings(async () => {
+      grid.sort = [fareSort];
+      await settle(grid);
+      const sortedByFare = plainOrder();
+      expect(sortedByFare[0]).to.equal('100');
+      expect(sortedHeaders(grid)).to.deep.equal(['tripFare:descending']);
+      expect(events.length).to.equal(1);
+
+      // To the pivot: the sort stays in the list and is not applied.
+      grid.pivot = tripPivot;
+      await settle(grid);
+      expect(grid.sort).to.deep.equal([fareSort]);
+      expect(grid.view.sort).to.deep.equal([fareSort]);
+      expect(sortedHeaders(grid)).to.deep.equal([]);
+      expect(column(grid, 'pivot:rows').slice(0, 2)).to.deep.equal(['Zone 0', 'Zone 1']);
+
+      // A sort of the pivot joins it.
+      grid.sort = [fareSort, rowsSort];
+      await settle(grid);
+      expect(column(grid, 'pivot:rows').slice(0, 2)).to.deep.equal(['Zone 4', 'Zone 3']);
+      expect(sortedHeaders(grid)).to.deep.equal(['pivot:rows:descending']);
+      expect(grid.sort).to.deep.equal([fareSort, rowsSort]);
+
+      // Back to the table: the first is applied again, the pivot's waits.
+      grid.pivot = null as never;
+      await settle(grid);
+      expect(plainOrder()).to.deep.equal(sortedByFare);
+      expect(sortedHeaders(grid)).to.deep.equal(['tripFare:descending']);
+      expect(grid.sort).to.deep.equal([fareSort, rowsSort]);
+      expect(grid.view.sort).to.deep.equal([fareSort, rowsSort]);
+
+      // And to the pivot again.
+      grid.pivot = tripPivot;
+      await settle(grid);
+      expect(column(grid, 'pivot:rows').slice(0, 2)).to.deep.equal(['Zone 4', 'Zone 3']);
+      grid.pivot = null as never;
+      await settle(grid);
+    });
+    expect(seen, 'no warning for a sort of the other side').to.deep.equal([]);
+    // The list changed twice (two assignments); switching sides is not a change of the sort.
+    expect(events).to.deep.equal([[fareSort], [fareSort, rowsSort]]);
+  });
+
+  it('keeps the waiting entries when a header is clicked, and drops them when the sort is assigned', async () => {
+    const grid = await mount(
+      { columns: tripColumns, data: trips, sort: [{ column: 'tripTip', direction: 'asc' }] },
+      { width: 900, height: 500 },
+    );
+    grid.pivot = tripPivot;
+    await settle(grid);
+    // A click on the header of the row labels sorts the pivot; the table's sort waits.
+    (grid.getCellElement(-1, 'pivot:rows') as HTMLElement).click();
+    await settle(grid);
+    expect(grid.sort).to.deep.equal([
+      { column: 'pivot:rows', direction: 'asc' },
+      { column: 'tripTip', direction: 'asc' },
+    ]);
+    grid.pivot = null as never;
+    await settle(grid);
+    expect(sortedHeaders(grid)).to.deep.equal(['tripTip:ascending']);
+    // A click in the table replaces the table's sort only.
+    (grid.getCellElement(-1, 'zone') as HTMLElement).click();
+    await settle(grid);
+    expect(grid.sort).to.deep.equal([
+      { column: 'zone', direction: 'asc' },
+      { column: 'pivot:rows', direction: 'asc' },
+    ]);
+    grid.sort = [];
+    await settle(grid);
+    expect(grid.sort).to.deep.equal([]);
+    grid.pivot = tripPivot;
+    await settle(grid);
+    expect(sortedHeaders(grid)).to.deep.equal([]);
+  });
+
+  it('carries both sides through a JSON round trip of the view, in either mode', async () => {
+    const sort: AeGridSortItem[] = [
+      { column: 'tripTip', direction: 'desc' },
+      { column: 'pivot:rows', direction: 'desc' },
+    ];
+    const first = await mount({ columns: tripColumns, data: trips, sort, pivot: tripPivot });
+    await settle(first);
+    const pivoted = JSON.parse(JSON.stringify(first.view));
+    expect(pivoted.sort).to.deep.equal(sort);
+    first.pivot = null as never;
+    await settle(first);
+    const plain = JSON.parse(JSON.stringify(first.view));
+    expect(plain.sort).to.deep.equal(sort);
+    const tips = column(first, 'tripTip').slice(0, 6);
+
+    const seen = await warnings(async () => {
+      // The pivoted view on a fresh grid: the pivot is sorted; without it, the table is.
+      const second = await mount({ columns: tripColumns, data: trips });
+      second.view = pivoted;
+      await settle(second);
+      expect(column(second, 'pivot:rows').slice(0, 2)).to.deep.equal(['Zone 4', 'Zone 3']);
+      expect(second.view.sort).to.deep.equal(sort);
+      second.pivot = null as never;
+      await settle(second);
+      expect(column(second, 'tripTip').slice(0, 6)).to.deep.equal(tips);
+
+      // The plain view on a fresh grid: the table is sorted; with a pivot, the pivot is.
+      const third = await mount({ columns: tripColumns, data: trips });
+      third.view = plain;
+      await settle(third);
+      expect(column(third, 'tripTip').slice(0, 6)).to.deep.equal(tips);
+      expect(third.view.sort).to.deep.equal(sort);
+      third.pivot = tripPivot;
+      await settle(third);
+      expect(column(third, 'pivot:rows').slice(0, 2)).to.deep.equal(['Zone 4', 'Zone 3']);
+    });
+    expect(seen).to.deep.equal([]);
+  });
+
+  it('warns for a sort that names a column of neither side', async () => {
+    const grid = await mount({ columns: tripColumns, data: trips });
+    const plain = await warnings(async () => {
+      grid.sort = [{ column: 'noSuchColumnOne', direction: 'asc' }];
+      await settle(grid);
+    });
+    expect(plain.length).to.equal(1);
+    expect(plain[0]).to.contain('unknown column noSuchColumnOne');
+    expect(grid.sort).to.deep.equal([]);
+    grid.pivot = tripPivot;
+    await settle(grid);
+    const pivoted = await warnings(async () => {
+      grid.sort = [
+        { column: 'noSuchColumnTwo', direction: 'asc' },
+        { column: 'pivot:nothing:of:the:kind', direction: 'asc' },
+        { column: 'zone', direction: 'asc' },
+      ];
+      await settle(grid);
+    });
+    expect(pivoted.length).to.equal(2);
+    expect(pivoted[0]).to.contain('unknown column noSuchColumnTwo');
+    expect(pivoted[1]).to.contain('unknown column pivot:nothing:of:the:kind');
+    expect(grid.sort).to.deep.equal([{ column: 'zone', direction: 'asc' }]);
   });
 });

@@ -64,21 +64,44 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** A clean copy of a sort model: known sortable columns, one entry per column, valid directions. */
-export function normalizeSort(input: unknown, columns: Pick<ColumnModel, 'get'>): AeGridSortItem[] {
-  if (input === undefined || input === null) return [];
+/** A sort list as it was given (cleaned), and the part of it that orders the rows on display. */
+export interface ResolvedSort {
+  /** Every valid entry, in the order given: what `sort` and `view.sort` return. */
+  all: AeGridSortItem[];
+  /** The entries whose column is on display now. */
+  applied: AeGridSortItem[];
+}
+
+/**
+ * A clean copy of a sort model: known sortable columns, one entry per column, valid directions.
+ *
+ * The list is one for the table and the pivot. An entry names a column of the displayed set
+ * (`columns`) or of the other one (`waiting`: the columns of the data while a pivot is shown,
+ * a generated `pivot:` column while it is not). An entry of the other set is kept, without a
+ * warning, and is not applied until its columns are displayed. Only an entry that names a
+ * column of neither set is dropped with a warning.
+ */
+export function resolveSort(
+  input: unknown,
+  columns: Pick<ColumnModel, 'get'>,
+  waiting: (id: string) => { id: string; sortable: boolean } | undefined = () => undefined,
+): ResolvedSort {
+  const all: AeGridSortItem[] = [];
+  const out: AeGridSortItem[] = [];
+  if (input === undefined || input === null) return { all, applied: out };
   if (!Array.isArray(input)) {
     warn('sort must be an array of { column, direction } and was ignored');
-    return [];
+    return { all, applied: out };
   }
-  const out: AeGridSortItem[] = [];
   const seen = new Set<string>();
+  let kept = 0;
   for (const entry of input.slice(0, MAX_COLUMNS)) {
     if (!isObject(entry) || typeof entry.column !== 'string') {
       warn(`sort entry ${describe(entry)} was ignored`);
       continue;
     }
-    const col = columns.get(entry.column);
+    const shown = columns.get(entry.column);
+    const col = shown ?? waiting(entry.column);
     if (!col) {
       warn(`sort refers to unknown column ${describe(entry.column)}`);
       continue;
@@ -92,9 +115,11 @@ export function normalizeSort(input: unknown, columns: Pick<ColumnModel, 'get'>)
       warn(`sort direction for "${col.id}" must be "asc" or "desc"; the entry was ignored`);
       continue;
     }
-    if (out.length >= MAX_SORT_KEYS) {
+    // The limit holds for each side: the keys of the table and those of the pivot.
+    if ((shown ? out.length : kept) >= MAX_SORT_KEYS) {
       warn(`only the first ${MAX_SORT_KEYS} sort keys are used`);
-      break;
+      if (shown) break;
+      continue;
     }
     seen.add(col.id);
     const item: AeGridSortItem = { column: col.id, direction: entry.direction };
@@ -102,9 +127,11 @@ export function normalizeSort(input: unknown, columns: Pick<ColumnModel, 'get'>)
     else if (entry.nulls !== undefined && entry.nulls !== 'last') {
       warn(`sort nulls for "${col.id}" must be "first" or "last"`);
     }
-    out.push(item);
+    all.push(item);
+    if (shown) out.push(item);
+    else kept++;
   }
-  return out;
+  return { all, applied: out };
 }
 
 /** A clean copy of one filter. A filter that cannot be understood becomes `{ kind: 'invalid' }`. */

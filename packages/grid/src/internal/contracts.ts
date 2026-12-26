@@ -70,6 +70,9 @@ export interface Col {
   readonly tooltip: boolean;
 }
 
+/** Every id of a generated pivot column starts with this; no column of the data should. */
+export const PIVOT_ID_PREFIX = 'pivot:';
+
 export const REGION_LEFT = 0;
 export const REGION_CENTER = 1;
 export const REGION_RIGHT = 2;

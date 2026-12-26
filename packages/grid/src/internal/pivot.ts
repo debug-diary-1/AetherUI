@@ -47,7 +47,7 @@ import type {
   RowSource,
   RowView,
 } from './contracts.js';
-import { ROW_DATA } from './contracts.js';
+import { PIVOT_ID_PREFIX, ROW_DATA } from './contracts.js';
 import { defaultEditor } from './edit-spec.js';
 import { groupKey, keyToken } from './grouping.js';
 import { describe, warn } from './warn.js';
@@ -280,7 +280,7 @@ function normalizePivot(input: unknown, columns: ColumnLookup): Resolved | null 
 /** What a generated column id means under a pivot, or null when it is not one of its ids. */
 function parseId(id: string, pivot: Resolved): Ref | null {
   if (id === PIVOT_ROWS_ID) return { kind: 'rows' };
-  if (!id.startsWith('pivot:') || id.length > 20_000) return null;
+  if (!id.startsWith(PIVOT_ID_PREFIX) || id.length > 20_000) return null;
   const rest = id.slice(6);
   if (rest.startsWith('total:')) {
     const value = pivot.values.findIndex((entry) => valueSuffix(entry) === rest.slice(6));

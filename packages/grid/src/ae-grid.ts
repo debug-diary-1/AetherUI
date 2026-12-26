@@ -29,7 +29,13 @@ import type {
   RowView,
   SortSpec,
 } from './internal/contracts.js';
-import { REGION_CENTER, ROW_GROUP, ROW_REMOTE_ERROR, ROW_TOTAL } from './internal/contracts.js';
+import {
+  PIVOT_ID_PREFIX,
+  REGION_CENTER,
+  ROW_GROUP,
+  ROW_REMOTE_ERROR,
+  ROW_TOTAL,
+} from './internal/contracts.js';
 import type { DetailLayer } from './internal/detail.js';
 import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
@@ -50,7 +56,7 @@ import { SelectionModel } from './internal/selection.js';
 import {
   normalizeFilters,
   normalizeQuickFilter,
-  normalizeSort,
+  resolveSort,
   sameJson,
 } from './internal/view-state.js';
 import { FixedRowMetrics, ScrollScale } from './internal/viewport.js';
@@ -543,7 +549,13 @@ export class AeGrid extends LitElement {
   // Requested (raw) and resolved (validated against the columns) sort and filters
   private _sortInput: unknown = [];
   private _filtersInput: unknown = {};
+  /** The sort entries that order the rows on display. */
   private _sort: AeGridSortItem[] = [];
+  /**
+   * The whole sort list: `_sort` and the entries that wait for the other set of columns (a sort
+   * of the table while a pivot is shown, a sort of the pivot while it is not).
+   */
+  private _sortAll: AeGridSortItem[] = [];
   private _filters: AeGridFilters = {};
   private _quickFilter = '';
   private _sortIndex = new Map<string, number>();
@@ -815,7 +827,7 @@ export class AeGrid extends LitElement {
   /** Sort keys in order of precedence. Assigning validates against the columns. */
   get sort(): AeGridSortItem[] {
     this._resolveModels();
-    return this._sort.map((item) => ({ ...item }));
+    return this._sortAll.map((item) => ({ ...item }));
   }
 
   set sort(value: AeGridSortItem[]) {
@@ -1544,7 +1556,7 @@ export class AeGrid extends LitElement {
   getView(options?: { selection?: boolean; ranges?: boolean }): AeGridView {
     this._resolveModels();
     const view: AeGridView = {
-      sort: this._sort.map((item) => ({ ...item })),
+      sort: this._sortAll.map((item) => ({ ...item })),
       filters: JSON.parse(JSON.stringify(this._filters)) as AeGridFilters,
       quickFilter: this._quickFilter,
       ...this._columns.getState(),
@@ -2068,7 +2080,17 @@ export class AeGrid extends LitElement {
     this._modelsDirty = false;
     // Pivot slice: a sort names displayed columns (generated ones in pivot mode); filters always
     // name the application's columns and apply before pivoting.
-    const sort = normalizeSort(this._sortInput, { get: (id) => this._sortColumn(id) });
+    // The list is one for both: an entry of the side that is not on display waits, unapplied.
+    const pivoting = this._pivoting.active(this._userColumns);
+    const resolved = resolveSort(this._sortInput, { get: (id) => this._sortColumn(id) }, (id) =>
+      pivoting
+        ? this._userColumns.get(id)
+        : id.startsWith(PIVOT_ID_PREFIX)
+          ? { id, sortable: true }
+          : undefined,
+    );
+    const sort = resolved.applied;
+    this._sortAll = resolved.all;
     const filters = normalizeFilters(this._filtersInput, this._userColumns);
     if (!sameJson(sort, this._sort)) {
       this._sort = sort;
@@ -2118,8 +2140,14 @@ export class AeGrid extends LitElement {
     this.requestUpdate();
   }
 
+  /** A sort chosen in the grid (a header, a column menu): it replaces the applied entries. */
   private _setSort(sort: AeGridSortItem[], source: AeGridChangeSource): void {
-    this._sortInput = sort;
+    this._resolveModels();
+    // The entries that wait for the other set of columns were not the user's to change here.
+    const applied = new Set(this._sort.map((item) => item.column));
+    const waiting = this._sortAll.filter((item) => !applied.has(item.column));
+    const held = new Set(waiting.map((item) => item.column));
+    this._sortInput = [...sort.filter((item) => !held.has(item.column)), ...waiting];
     this._modelsDirty = true;
     this._sortFlag = source;
     this.requestUpdate();
@@ -2285,7 +2313,9 @@ export class AeGrid extends LitElement {
     if (this._pending) return;
     let reason: ViewChangeReason | null = null;
     let source: AeGridChangeSource = 'api';
-    const sortJson = JSON.stringify(this._sort);
+    // The list, not what is applied of it: switching between the table and a pivot changes
+    // which entries apply, not the sort.
+    const sortJson = JSON.stringify(this._sortAll);
     if (sortJson !== this._sortBaseline) {
       this._sortBaseline = sortJson;
       reason = 'sort';
