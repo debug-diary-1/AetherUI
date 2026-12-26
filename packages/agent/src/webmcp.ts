@@ -67,6 +67,8 @@ const STATE_PROPERTIES = new Set([
   'expanded',
   'open',
   'currentPage',
+  'selectedRowIds',
+  'view',
 ]);
 const MAX_QUEUED_ACTIONS = 20;
 const DEFAULT_WAIT_SECONDS = 60;
@@ -148,12 +150,28 @@ export async function registerAgentUiTools(
       properties: contract.properties.map(({ name, type }) => ({ name, type })),
       events: contract.events.map(({ name }) => name),
       slots: guide?.slots ?? [],
+      ...(guide?.notes.length ? { notes: guide.notes } : {}),
     };
   });
   const inputSchema = structuredClone(agentUiSchema) as unknown as {
-    $defs: { node: { properties: { component: { enum: string[] } } } };
+    $defs: Record<string, unknown> & {
+      node: {
+        properties: { component: { enum: string[] } };
+        allOf?: Array<{ if: { properties: { component: { const: string } } } }>;
+      };
+    };
   };
-  inputSchema.$defs.node.properties.component.enum = tagNames;
+  const { node } = inputSchema.$defs;
+  node.properties.component.enum = tagNames;
+  // Keep the structured-property schemas of allowed components only.
+  const propertyRules = (node.allOf ?? []).filter((rule) => {
+    const tagName = rule.if.properties.component.const;
+    if (allowed.has(tagName)) return true;
+    delete inputSchema.$defs[`${tagName}.props`];
+    return false;
+  });
+  if (propertyRules.length > 0) node.allOf = propertyRules;
+  else delete node.allOf;
 
   const stateProperties = new Map<string, readonly string[]>(
     componentCatalog.map((component) => [

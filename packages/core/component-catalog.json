@@ -1,9 +1,13 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "source": "packages/core/custom-elements.json",
+  "sources": [
+    "packages/core/custom-elements.json"
+  ],
   "components": [
     {
       "tagName": "ae-accordion",
+      "package": "@aetherui-kit/core",
       "className": "AeAccordion",
       "module": "src/accordion/ae-accordion.ts",
       "description": "A collapsible disclosure component that shows or hides content panels.",
@@ -86,6 +90,7 @@
     },
     {
       "tagName": "ae-accordion-item",
+      "package": "@aetherui-kit/core",
       "className": "AeAccordionItem",
       "module": "src/accordion/ae-accordion-item.ts",
       "description": "An individual collapsible panel within an accordion.",
@@ -193,6 +198,7 @@
     },
     {
       "tagName": "ae-alert",
+      "package": "@aetherui-kit/core",
       "className": "AeAlert",
       "module": "src/alert/ae-alert.ts",
       "description": "",
@@ -248,6 +254,7 @@
     },
     {
       "tagName": "ae-autocomplete",
+      "package": "@aetherui-kit/core",
       "className": "AeAutocomplete",
       "module": "src/autocomplete/ae-autocomplete.ts",
       "description": "Aether UI Autocomplete Component\n\nA text input with dropdown suggestions as users type, helping them quickly\nfind and select from a list of options.\n\nKeyboard and focus: the input keeps focus while the list is open and exposes the\nhighlighted option through `aria-activedescendant`. Arrow keys move the highlight,\nEnter selects it, and Escape closes the list.",
@@ -391,6 +398,7 @@
     },
     {
       "tagName": "ae-badge",
+      "package": "@aetherui-kit/core",
       "className": "AeBadge",
       "module": "src/badge/ae-badge.ts",
       "description": "A badge component for displaying small labels, tags, counts, or status indicators.\nSupports multiple variants, sizes, closable option, dot indicators, and outline styles.",
@@ -470,6 +478,7 @@
     },
     {
       "tagName": "ae-breadcrumb",
+      "package": "@aetherui-kit/core",
       "className": "AeBreadcrumb",
       "module": "src/breadcrumb/ae-breadcrumb.ts",
       "description": "A breadcrumb navigation component for showing the current page's location in the site hierarchy.",
@@ -510,6 +519,7 @@
     },
     {
       "tagName": "ae-breadcrumb-item",
+      "package": "@aetherui-kit/core",
       "className": "AeBreadcrumbItem",
       "module": "src/breadcrumb/ae-breadcrumb-item.ts",
       "description": "A breadcrumb item component to be used within ae-breadcrumb. The host carries the\nlistitem role.",
@@ -561,6 +571,7 @@
     },
     {
       "tagName": "ae-button",
+      "package": "@aetherui-kit/core",
       "className": "AeButton",
       "module": "src/button/ae-button.ts",
       "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).",
@@ -732,6 +743,7 @@
     },
     {
       "tagName": "ae-checkbox",
+      "package": "@aetherui-kit/core",
       "className": "AeCheckbox",
       "module": "src/checkbox/ae-checkbox.ts",
       "description": "A checkbox input component with support for checked, unchecked, and indeterminate states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the checkbox role and receives focus itself.\nAn enabled checkbox sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
@@ -862,6 +874,7 @@
     },
     {
       "tagName": "ae-combo",
+      "package": "@aetherui-kit/core",
       "className": "AeCombo",
       "module": "src/combo/ae-combo.ts",
       "description": "Aether UI Combobox Component\n\nAn autocomplete dropdown that allows free-text input or selection\nfrom a filtered list, following the ARIA Listbox Combobox pattern.",
@@ -990,6 +1003,7 @@
     },
     {
       "tagName": "ae-drawer",
+      "package": "@aetherui-kit/core",
       "className": "AeDrawer",
       "module": "src/drawer/ae-drawer.ts",
       "description": "A drawer component that slides in from the edge of the screen.",
@@ -1093,6 +1107,7 @@
     },
     {
       "tagName": "ae-dropdown",
+      "package": "@aetherui-kit/core",
       "className": "AeDropdown",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "Dropdown menu component",
@@ -1194,6 +1209,7 @@
     },
     {
       "tagName": "ae-dropdown-item",
+      "package": "@aetherui-kit/core",
       "className": "AeDropdownItem",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "",
@@ -1227,6 +1243,7 @@
     },
     {
       "tagName": "ae-input",
+      "package": "@aetherui-kit/core",
       "className": "AeInput",
       "module": "src/input/ae-input.ts",
       "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.",
@@ -1451,6 +1468,7 @@
     },
     {
       "tagName": "ae-menu",
+      "package": "@aetherui-kit/core",
       "className": "AeMenu",
       "module": "src/menu/ae-menu.ts",
       "description": "A menu container component for grouping menu items.",
@@ -1472,6 +1490,7 @@
     },
     {
       "tagName": "ae-menu-divider",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuDivider",
       "module": "src/menu/ae-menu-divider.ts",
       "description": "A menu divider component for separating menu items.",
@@ -1488,6 +1507,7 @@
     },
     {
       "tagName": "ae-menu-item",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuItem",
       "module": "src/menu/ae-menu-item.ts",
       "description": "A menu item component to be used within ae-menu.",
@@ -1550,6 +1570,7 @@
     },
     {
       "tagName": "ae-menu-section",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuSection",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "",
@@ -1569,6 +1590,7 @@
     },
     {
       "tagName": "ae-menu-separator",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuSeparator",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "",
@@ -1580,6 +1602,7 @@
     },
     {
       "tagName": "ae-modal",
+      "package": "@aetherui-kit/core",
       "className": "AeModal",
       "module": "src/modal/ae-modal.ts",
       "description": "A modal dialog component with backdrop, focus management, and accessibility features.",
@@ -1725,6 +1748,7 @@
     },
     {
       "tagName": "ae-pagination",
+      "package": "@aetherui-kit/core",
       "className": "AePagination",
       "module": "src/pagination/ae-pagination.ts",
       "description": "A pagination component for navigating through pages of content.",
@@ -1813,6 +1837,7 @@
     },
     {
       "tagName": "ae-popover",
+      "package": "@aetherui-kit/core",
       "className": "AePopover",
       "module": "src/popover/ae-popover.ts",
       "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself. Escape closes an open\npopover and, when focus is in its content, returns focus to the trigger.",
@@ -1907,6 +1932,7 @@
     },
     {
       "tagName": "ae-progress",
+      "package": "@aetherui-kit/core",
       "className": "AeProgress",
       "module": "src/progress/ae-progress.ts",
       "description": "A progress indicator component for showing task completion or loading states.",
@@ -2006,6 +2032,7 @@
     },
     {
       "tagName": "ae-radio",
+      "package": "@aetherui-kit/core",
       "className": "AeRadio",
       "module": "src/radio/ae-radio.ts",
       "description": "A radio button input component that participates in native form submission.\nShould be used within an ae-radio-group for proper grouping.\n\nKeyboard and focus: the host carries the radio role and receives focus itself.\nA standalone enabled radio sets `tabindex=\"0\"` unless one is provided, and Space\nor Enter selects it. Inside an ae-radio-group the group owns the host `tabindex`\n(roving tab stop) and arrow-key navigation.",
@@ -2107,6 +2134,7 @@
     },
     {
       "tagName": "ae-radio-group",
+      "package": "@aetherui-kit/core",
       "className": "AeRadioGroup",
       "module": "src/radio/ae-radio-group.ts",
       "description": "A container component that manages a group of radio buttons and their selection state.\n\nKeyboard and focus (WAI-ARIA radio group pattern):\n- The group is a single tab stop. Tab focuses the checked radio, or the first\n  enabled radio when none is checked, without selecting it. A disabled group\n  has no tab stop.\n- ArrowDown/ArrowRight select and focus the next enabled radio, ArrowUp/ArrowLeft\n  the previous one, wrapping at the ends. Home and End select the first and last.\n- Space selects the focused radio.\n- The group manages the `tabindex` attribute of its `ae-radio` children.",
@@ -2165,6 +2193,7 @@
     },
     {
       "tagName": "ae-select",
+      "package": "@aetherui-kit/core",
       "className": "AeSelect",
       "module": "src/select/ae-select.ts",
       "description": "A select dropdown component with support for single/multiple selection and form participation.\nParticipates in native form submission via ElementInternals API.",
@@ -2304,6 +2333,7 @@
     },
     {
       "tagName": "ae-spinner",
+      "package": "@aetherui-kit/core",
       "className": "AeSpinner",
       "module": "src/spinner/ae-spinner.ts",
       "description": "A loading spinner component for indicating loading or processing states.",
@@ -2350,6 +2380,7 @@
     },
     {
       "tagName": "ae-switch",
+      "package": "@aetherui-kit/core",
       "className": "AeSwitch",
       "module": "src/switch/ae-switch.ts",
       "description": "A toggle switch component for boolean on/off states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the switch role and receives focus itself.\nAn enabled switch sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
@@ -2450,6 +2481,7 @@
     },
     {
       "tagName": "ae-tab",
+      "package": "@aetherui-kit/core",
       "className": "AeTab",
       "module": "src/tabs/ae-tab.ts",
       "description": "Individual tab for use with ae-tabs. The host carries the tab role and receives\nfocus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.",
@@ -2497,6 +2529,7 @@
     },
     {
       "tagName": "ae-tab-panel",
+      "package": "@aetherui-kit/core",
       "className": "AeTabPanel",
       "module": "src/tabs/ae-tab-panel.ts",
       "description": "Content panel for use with ae-tabs. The host carries the tabpanel role and is\nfocusable; ae-tabs labels it with its tab.",
@@ -2540,6 +2573,7 @@
     },
     {
       "tagName": "ae-tabs",
+      "package": "@aetherui-kit/core",
       "className": "AeTabs",
       "module": "src/tabs/ae-tabs.ts",
       "description": "A tabbed interface component with keyboard navigation and ARIA compliant behavior.\n\nKeyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.\nArrow keys, Home, and End move between tabs. With `activation=\"manual\"`, Enter or\nSpace selects the focused tab.",
@@ -2621,6 +2655,7 @@
     },
     {
       "tagName": "ae-textarea",
+      "package": "@aetherui-kit/core",
       "className": "AeTextarea",
       "module": "src/textarea/ae-textarea.ts",
       "description": "A textarea component with support for auto-resize, character counting, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named textareas submit empty strings.",
@@ -2806,6 +2841,7 @@
     },
     {
       "tagName": "ae-toast",
+      "package": "@aetherui-kit/core",
       "className": "AeToast",
       "module": "src/toast/ae-toast.ts",
       "description": "",
@@ -2908,6 +2944,7 @@
     },
     {
       "tagName": "ae-tooltip",
+      "package": "@aetherui-kit/core",
       "className": "AeTooltip",
       "module": "src/tooltip/ae-tooltip.ts",
       "description": "A lightweight tooltip component that shows contextual information on hover/focus",
@@ -3012,6 +3049,7 @@
     },
     {
       "tagName": "ae-tree-item",
+      "package": "@aetherui-kit/core",
       "className": "AeTreeItem",
       "module": "src/treeview/ae-tree-item.ts",
       "description": "",
@@ -3122,6 +3160,7 @@
     },
     {
       "tagName": "ae-treeview",
+      "package": "@aetherui-kit/core",
       "className": "AeTreeView",
       "module": "src/treeview/ae-treeview.ts",
       "description": "",

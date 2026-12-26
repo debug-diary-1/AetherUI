@@ -1,4 +1,6 @@
 import { expect } from '@open-wc/testing';
+import { defineAeGrid } from '@aetherui-kit/grid';
+import type { AeGrid } from '@aetherui-kit/grid';
 import { registerAgentUiTools } from '../src/webmcp';
 import type { AgentUiAction } from '../src/index';
 
@@ -90,6 +92,67 @@ describe('@aetherui-kit/agent/webmcp', () => {
     };
     expect(schema.required).to.deep.equal(['version', 'root']);
     expect(schema.$defs.node.properties.component.enum).to.deep.equal(['ae-alert', 'ae-button']);
+  });
+
+  it('offers structured property schemas only for allowed components', async () => {
+    type Schema = { $defs: Record<string, unknown> & { node: { allOf?: unknown[] } } };
+    await registerAgentUiTools(surface, { allowedComponents: ['ae-button'] });
+    const plain = modelContext.tools.get('aetherui_render_ui')!.inputSchema as Schema;
+    expect(plain.$defs.node).to.not.have.property('allOf');
+    expect(plain.$defs).to.not.have.property('ae-grid.props');
+
+    await registerAgentUiTools(surface, { allowedComponents: ['ae-grid'], toolPrefix: 'grid' });
+    const withGrid = modelContext.tools.get('grid_render_ui')!.inputSchema as Schema;
+    expect(withGrid.$defs.node.allOf).to.have.length(1);
+    expect(withGrid.$defs['ae-grid.props']).to.have.nested.property(
+      'properties.columns.maxItems',
+      200,
+    );
+
+    const [grid] = (await modelContext.call('grid_list_components', {})) as Array<{
+      tagName: string;
+      properties: Array<{ name: string }>;
+      events: string[];
+      notes: string[];
+    }>;
+    expect(grid.tagName).to.equal('ae-grid');
+    expect(grid.properties.map((property) => property.name)).to.include.members([
+      'ariaLabel',
+      'columns',
+      'data',
+      'view',
+    ]);
+    expect(grid.events).to.include('ae-grid-select').and.not.include('ae-grid-render');
+    expect(grid.notes.join(' ')).to.match(/5,000 rows/);
+  });
+
+  it('applies grid limits to documents an in-browser agent renders', async () => {
+    await registerAgentUiTools(surface, { allowedComponents: ['ae-grid'] });
+    const columns = [{ id: 'n', type: 'number' }];
+
+    const rejected = (await modelContext.call('aetherui_render_ui', {
+      version: '1',
+      root: {
+        component: 'ae-grid',
+        props: { columns, data: Array.from({ length: 5001 }, (_, n) => ({ n })) },
+      },
+    })) as { ok: boolean; issues: Array<{ path: string; code: string }> };
+    expect(rejected.ok).to.equal(false);
+    expect(rejected.issues.map(({ code, path }) => `${code} ${path}`)).to.deep.equal([
+      'limit-exceeded $.root.props.data',
+    ]);
+    expect(surface.textContent).to.equal('existing content');
+
+    expect(
+      await modelContext.call('aetherui_render_ui', {
+        version: '1',
+        root: {
+          component: 'ae-grid',
+          props: { ariaLabel: 'Numbers', columns, data: [{ n: 1 }, { n: 2 }] },
+        },
+      }),
+    ).to.deep.equal({ ok: true, nodeCount: 1 });
+    expect(surface.querySelector('ae-grid')).to.have.property('ariaLabel', 'Numbers');
   });
 
   it('describes only the allowed components, including their slots and events', async () => {
@@ -350,6 +413,55 @@ describe('@aetherui-kit/agent/webmcp two-way tools', () => {
         submit: { component: 'ae-button', state: {} },
       },
     });
+  });
+
+  it('shares the selection and view of a rendered grid as state', async () => {
+    defineAeGrid();
+    document.body.append(surface);
+    try {
+      await registerAgentUiTools(surface, { allowedComponents: ['ae-grid'], shareState: true });
+      await modelContext.call('aetherui_render_ui', {
+        version: '1',
+        root: {
+          component: 'ae-grid',
+          id: 'people',
+          props: {
+            ariaLabel: 'People',
+            rowId: 'name',
+            selectionMode: 'multiple',
+            columns: [{ id: 'name', width: 120 }],
+            data: [{ name: 'Ada' }, { name: 'Grace' }],
+            sort: [{ column: 'name', direction: 'desc' }],
+          },
+        },
+      });
+      const grid = surface.querySelector('ae-grid') as AeGrid;
+      grid.selectedRowIds = ['Grace'];
+      await grid.whenIdle();
+
+      expect(await modelContext.call('aetherui_get_ui_state', {})).to.deep.equal({
+        ok: true,
+        components: {
+          people: {
+            component: 'ae-grid',
+            state: {
+              selectedRowIds: ['Grace'],
+              view: {
+                sort: [{ column: 'name', direction: 'desc' }],
+                filters: {},
+                quickFilter: '',
+                columnOrder: ['name'],
+                columnWidths: { name: 120 },
+                pinned: { left: [], right: [] },
+                hidden: [],
+              },
+            },
+          },
+        },
+      });
+    } finally {
+      surface.remove();
+    }
   });
 
   it('returns an action that happened before the agent asked, with JSON-safe detail', async () => {

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkAgentContract } from './agent-contract-rules.mjs';
 import {
   collectTypeAliases,
   compareText,
@@ -11,70 +12,172 @@ import {
 } from './artifact-helpers.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const manifestPath = resolve(root, 'packages/core/custom-elements.json');
 const checkOnly = process.argv.includes('--check');
-const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+/**
+ * Packages whose custom elements join the agent catalog. `agentContract` is an optional
+ * hand-written module that declares what a model-written document may set on the package's
+ * elements: property schemas, limits, guidance and an example (see `packages/grid/agent-contract.mjs`).
+ */
+const sources = [
+  { package: '@aetherui-kit/core', directory: 'packages/core' },
+  {
+    package: '@aetherui-kit/grid',
+    directory: 'packages/grid',
+    register: "import '@aetherui-kit/grid/define'",
+    agentContract: 'packages/grid/agent-contract.mjs',
+  },
+];
 
 const clean = (value) => (typeof value === 'string' ? value.trim() : '');
 
-const typeAliases = collectTypeAliases(resolve(root, 'packages/core/src'));
+const readManifest = (source) => {
+  const path = resolve(root, source.directory, 'custom-elements.json');
+  if (!existsSync(path)) {
+    console.error(
+      `Missing ${relative(root, path)}. Run pnpm --filter ${source.package} analyze first.`,
+    );
+    process.exit(1);
+  }
+  return JSON.parse(readFileSync(path, 'utf8'));
+};
 
-const publicProperties = (declaration, modulePath) =>
-  (declaration.members ?? [])
-    .filter(
-      (member) =>
-        member.kind === 'field' &&
-        !member.static &&
-        member.privacy !== 'private' &&
-        member.privacy !== 'protected' &&
-        !member.name.startsWith('_') &&
-        typeof member.attribute === 'string',
-    )
-    .map((member) => ({
-      name: member.name,
-      attribute: member.attribute ?? null,
-      type: resolveTypeAlias(member.type?.text ?? 'unknown', typeAliases, new Set(), modulePath),
-      default: member.default ?? null,
-      description: clean(member.description),
-    }))
-    .sort((a, b) => compareText(a.name, b.name));
+const loadContracts = async (source) => {
+  if (!source.agentContract) return new Map();
+  const module = await import(pathToFileURL(resolve(root, source.agentContract)).href);
+  const contracts = [module.default].flat();
+  for (const contract of contracts) checkAgentContract(contract, source.agentContract);
+  return new Map(contracts.map((contract) => [contract.tagName, contract]));
+};
 
-const components = manifest.modules
-  .flatMap((module) =>
+const collectComponents = async (source) => {
+  const manifest = readManifest(source);
+  const typeAliases = collectTypeAliases(resolve(root, source.directory, 'src'));
+  const contracts = await loadContracts(source);
+
+  const publicProperties = (declaration, modulePath, contract) => {
+    const schemas = contract?.properties ?? {};
+    const properties = (declaration.members ?? [])
+      .filter(
+        (member) =>
+          member.kind === 'field' &&
+          !member.static &&
+          !member.readonly &&
+          member.privacy !== 'private' &&
+          member.privacy !== 'protected' &&
+          !member.name.startsWith('_') &&
+          // Property-only fields often hold functions or live objects. They join the
+          // contract only when the package declares a schema for their JSON value.
+          (typeof member.attribute === 'string' || Object.hasOwn(schemas, member.name)),
+      )
+      .map((member) => ({
+        name: member.name,
+        attribute: member.attribute ?? null,
+        type: resolveTypeAlias(member.type?.text ?? 'unknown', typeAliases, new Set(), modulePath),
+        default: member.default ?? null,
+        description: clean(member.description),
+        ...(Object.hasOwn(schemas, member.name) ? { schema: schemas[member.name] } : {}),
+      }));
+    for (const hostProperty of contract?.hostProperties ?? []) {
+      properties.push({ default: null, ...hostProperty });
+    }
+    const names = new Set(properties.map((property) => property.name));
+    for (const name of Object.keys(schemas)) {
+      if (!names.has(name)) {
+        throw new Error(
+          `${source.agentContract}: "${name}" is not a public writable property of <${contract.tagName}>.`,
+        );
+      }
+    }
+    return properties.sort((a, b) => compareText(a.name, b.name));
+  };
+
+  const components = manifest.modules.flatMap((module) =>
     (module.declarations ?? [])
       .filter((declaration) => declaration.kind === 'class' && declaration.tagName)
-      .map((declaration) => ({
-        tagName: declaration.tagName,
-        className: declaration.name,
-        module: module.path,
-        description: clean(declaration.description),
-        properties: publicProperties(declaration, resolve(root, 'packages/core', module.path)),
-        events: (declaration.events ?? [])
-          .filter(isLiteralPublicEvent)
-          .map((event) => ({
-            name: event.name,
-            type: event.type?.text ?? 'CustomEvent<unknown>',
-            description: clean(event.description),
-          }))
-          .sort((a, b) => compareText(a.name, b.name)),
-        slots: (declaration.slots ?? [])
-          .map((slot) => ({ name: slot.name ?? '', description: clean(slot.description) }))
-          .sort((a, b) => compareText(a.name, b.name)),
-        cssParts: (declaration.cssParts ?? [])
-          .map((part) => ({ name: part.name, description: clean(part.description) }))
-          .sort((a, b) => compareText(a.name, b.name)),
-        cssProperties: (declaration.cssProperties ?? [])
-          .map((property) => ({ name: property.name, description: clean(property.description) }))
-          .sort((a, b) => compareText(a.name, b.name)),
-      })),
-  )
-  .sort((a, b) => compareText(a.tagName, b.tagName));
+      .map((declaration) => {
+        const contract = contracts.get(declaration.tagName);
+        const nonActionEvents = new Set(contract?.nonActionEvents ?? []);
+        return {
+          tagName: declaration.tagName,
+          package: source.package,
+          className: declaration.name,
+          module: module.path,
+          description: clean(declaration.description),
+          properties: publicProperties(
+            declaration,
+            resolve(root, source.directory, module.path),
+            contract,
+          ),
+          events: (declaration.events ?? [])
+            .filter(isLiteralPublicEvent)
+            .map((event) => ({
+              name: event.name,
+              type: event.type?.text ?? 'CustomEvent<unknown>',
+              description: clean(event.description),
+              ...(nonActionEvents.has(event.name) ? { action: false } : {}),
+            }))
+            .sort((a, b) => compareText(a.name, b.name)),
+          slots: (declaration.slots ?? [])
+            .map((slot) => ({ name: slot.name ?? '', description: clean(slot.description) }))
+            .sort((a, b) => compareText(a.name, b.name)),
+          cssParts: (declaration.cssParts ?? [])
+            .map((part) => ({ name: part.name, description: clean(part.description) }))
+            .sort((a, b) => compareText(a.name, b.name)),
+          cssProperties: (declaration.cssProperties ?? [])
+            .map((property) => ({ name: property.name, description: clean(property.description) }))
+            .sort((a, b) => compareText(a.name, b.name)),
+          ...(contract
+            ? {
+                agent: {
+                  register: source.register ?? null,
+                  eventDetail: contract.eventDetail ?? null,
+                  limits: contract.limits ?? {},
+                  notes: contract.notes ?? [],
+                  example: contract.example ?? null,
+                },
+              }
+            : {}),
+        };
+      }),
+  );
 
-const catalog = {
-  schemaVersion: '1.0.0',
-  source: 'packages/core/custom-elements.json',
-  components,
+  for (const tagName of contracts.keys()) {
+    if (!components.some((component) => component.tagName === tagName)) {
+      throw new Error(
+        `${source.agentContract}: <${tagName}> is not in the ${source.package} manifest.`,
+      );
+    }
+  }
+  return components;
 };
+
+const byTagName = (a, b) => compareText(a.tagName, b.tagName);
+const componentsBySource = [];
+for (const source of sources) componentsBySource.push(await collectComponents(source));
+const components = componentsBySource.flat().sort(byTagName);
+
+const manifestOf = (source) => `${source.directory}/custom-elements.json`;
+const catalogOf = (catalogSources, catalogComponents) => ({
+  schemaVersion: '1.1.0',
+  source: manifestOf(catalogSources[0]),
+  sources: catalogSources.map(manifestOf),
+  components: catalogComponents,
+});
+/** Shipped inside `@aetherui-kit/core`: the elements of that package only. */
+const coreCatalog = catalogOf([sources[0]], [...componentsBySource[0]].sort(byTagName));
+/** Shipped with the agent, MCP and docs packages: every element a document may use. */
+const catalog = catalogOf(sources, components);
+
+/** Property schemas by component, for the components that declare any. */
+const propertySchemas = components
+  .map(({ tagName, properties }) => ({
+    tagName,
+    properties: Object.fromEntries(
+      properties.filter(({ schema }) => schema).map(({ name, schema }) => [name, schema]),
+    ),
+  }))
+  .filter(({ properties }) => Object.keys(properties).length > 0);
 
 const agentUiSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -114,15 +217,46 @@ const agentUiSchema = {
           items: { anyOf: [{ type: 'string' }, { $ref: '#/$defs/node' }] },
         },
       },
+      // Structured properties of the components that declare schemas for them.
+      ...(propertySchemas.length > 0
+        ? {
+            allOf: propertySchemas.map(({ tagName }) => ({
+              if: { required: ['component'], properties: { component: { const: tagName } } },
+              then: { properties: { props: { $ref: `#/$defs/${tagName}.props` } } },
+            })),
+          }
+        : {}),
     },
+    ...Object.fromEntries(
+      propertySchemas.map(({ tagName, properties }) => [
+        `${tagName}.props`,
+        {
+          description: `Structured properties of <${tagName}>. "x-maxValues" caps the number of strings, numbers, booleans and nulls inside a value; "x-keyPath" marks a field name whose dot-separated parts must not be __proto__, constructor or prototype.`,
+          type: 'object',
+          properties,
+        },
+      ]),
+    ),
   },
 };
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
-const compactContracts = components.map(({ tagName, properties, events }) => ({
+const compactContracts = components.map(({ tagName, properties, events, agent }) => ({
   tagName,
-  properties: properties.map(({ name, attribute, type }) => ({ name, attribute, type })),
-  events: events.map(({ name, type }) => ({ name, type })),
+  properties: properties.map(({ name, attribute, type, schema }) => ({
+    name,
+    attribute,
+    type,
+    ...(schema ? { schema } : {}),
+  })),
+  // Events a document may map to an action identifier.
+  events: events
+    .filter((event) => event.action !== false)
+    .map(({ name, type }) => ({
+      name,
+      type,
+      ...(agent?.eventDetail ? { detail: agent.eventDetail } : {}),
+    })),
 }));
 const generatedTypeScript = `/* AUTO-GENERATED by scripts/generate-agent-artifacts.mjs. */
 import type { AgentUiComponentContract } from './types.js';
@@ -130,10 +264,11 @@ import type { AgentUiComponentContract } from './types.js';
 export const componentCatalog = ${JSON.stringify(compactContracts, null, 2)} as const satisfies readonly AgentUiComponentContract[];
 `;
 
-const componentGuide = components.map(({ tagName, description, slots }) => ({
+const componentGuide = components.map(({ tagName, description, slots, agent }) => ({
   tagName,
   description,
   slots: slots.map(({ name, description }) => ({ name, description })),
+  notes: agent?.notes ?? [],
 }));
 const generatedWebMcpTypeScript = `/* AUTO-GENERATED by scripts/generate-agent-artifacts.mjs. */
 
@@ -144,9 +279,28 @@ export const componentGuide = ${JSON.stringify(componentGuide, null, 2)} as cons
 
 const renderList = (items, render) =>
   items.length ? items.map(render).join('\n') : '- None documented';
+const renderAgentNotes = ({ agent }) =>
+  agent
+    ? `
+In agent documents (\`@aetherui-kit/agent\`):
+${renderList(agent.notes, (note) => `- ${note}`)}
+${
+  agent.example
+    ? `
+Example agent document:
+
+\`\`\`json
+${JSON.stringify(agent.example, null, 2)}
+\`\`\`
+`
+    : ''
+}`
+    : '';
 const renderComponent = (component) => `## \`<${component.tagName}>\`
 
 ${component.description || `${component.className} custom element.`}
+
+Package: \`${component.package}\`
 
 Properties:
 ${renderList(component.properties, (property) => `- \`${property.name}\` (${property.type}${property.default ? `, default ${property.default}` : ''}): ${property.description || 'No description.'}`)}
@@ -159,7 +313,21 @@ ${renderList(component.slots, (slot) => `- \`${slot.name || 'default'}\`: ${slot
 
 CSS parts:
 ${renderList(component.cssParts, (part) => `- \`${part.name}\`: ${part.description || 'No description.'}`)}
-`;
+${renderAgentNotes(component)}`;
+
+const count = (value) => value.toLocaleString('en-US');
+/** One llms.txt rule per element that lives outside @aetherui-kit/core. */
+const packageRules = components
+  .filter((component) => component.package !== sources[0].package)
+  .map((component) => {
+    const register = component.agent?.register;
+    const limits = component.agent?.limits ?? {};
+    const inline =
+      limits.maxColumns && limits.maxInlineRows && limits.maxCells
+        ? ` In model-generated documents it takes at most ${count(limits.maxColumns)} columns, ${count(limits.maxInlineRows)} inline rows and ${count(limits.maxCells)} cell values; llms-full.txt lists every limit.`
+        : '';
+    return `- \`<${component.tagName}>\` comes from ${component.package}${register ? `; register it with \`${register}\`` : ''}.${inline}`;
+  });
 
 const llms = `# AetherUI
 
@@ -180,12 +348,12 @@ const llms = `# AetherUI
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
-`;
+${packageRules.join('\n')}${packageRules.length ? '\n' : ''}`;
 
 const llmsFull = `${llms}\n# Complete component catalog\n\n${components.map(renderComponent).join('\n')}`;
 
 const artifacts = new Map([
-  ['packages/core/component-catalog.json', json(catalog)],
+  ['packages/core/component-catalog.json', json(coreCatalog)],
   ['packages/docs/public/component-catalog.json', json(catalog)],
   ['packages/agent/component-catalog.json', json(catalog)],
   ['packages/mcp/component-catalog.json', json(catalog)],

@@ -17,12 +17,15 @@
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
+- `<ae-grid>` comes from @aetherui-kit/grid; register it with `import '@aetherui-kit/grid/define'`. In model-generated documents it takes at most 200 columns, 5,000 inline rows and 100,000 cell values; llms-full.txt lists every limit.
 
 # Complete component catalog
 
 ## `<ae-accordion>`
 
 A collapsible disclosure component that shows or hides content panels.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `defaultValue` (string[], default []): Initial panel IDs to open (uncontrolled mode)
@@ -43,6 +46,8 @@ CSS parts:
 ## `<ae-accordion-item>`
 
 An individual collapsible panel within an accordion.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `disabled` (boolean, default false): Whether this accordion item is disabled
@@ -66,6 +71,8 @@ CSS parts:
 ## `<ae-alert>`
 
 AeAlert custom element.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `closable` (boolean, default false): Whether the alert can be closed
@@ -93,6 +100,8 @@ find and select from a list of options.
 Keyboard and focus: the input keeps focus while the list is open and exposes the
 highlighted option through `aria-activedescendant`. Arrow keys move the highlight,
 Enter selects it, and Escape closes the list.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the input (falls back to placeholder)
@@ -126,6 +135,8 @@ CSS parts:
 A badge component for displaying small labels, tags, counts, or status indicators.
 Supports multiple variants, sizes, closable option, dot indicators, and outline styles.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `closable` (boolean, default false): Whether to show a close button
 - `dot` (boolean, default false): Whether to display as a dot indicator
@@ -150,6 +161,8 @@ CSS parts:
 
 A breadcrumb navigation component for showing the current page's location in the site hierarchy.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `ariaLabel` (string, default 'Breadcrumb'): No description.
 - `separator` (string, default '/'): The separator character or icon between items (default: '/')
@@ -168,6 +181,8 @@ CSS parts:
 
 A breadcrumb item component to be used within ae-breadcrumb. The host carries the
 listitem role.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the breadcrumb item link
@@ -188,6 +203,8 @@ CSS parts:
 ## `<ae-button>`
 
 Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaExpanded` (string | null, default null): Expanded state of the popup this button controls, exposed on the inner button
@@ -222,6 +239,8 @@ Keyboard and focus: the host carries the checkbox role and receives focus itself
 An enabled checkbox sets `tabindex="0"` unless one is provided and has none while
 disabled. Space or Enter toggles it.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `checked` (boolean, default false): Whether the checkbox is checked
 - `defaultChecked` (boolean, default false): Initial checked state for uncontrolled usage
@@ -252,6 +271,8 @@ Aether UI Combobox Component
 An autocomplete dropdown that allows free-text input or selection
 from a filtered list, following the ARIA Listbox Combobox pattern.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the input (falls back to placeholder)
 - `disabled` (boolean, default false): Whether the input is disabled
@@ -278,6 +299,8 @@ CSS parts:
 ## `<ae-drawer>`
 
 A drawer component that slides in from the edge of the screen.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string | null, default null): No description.
@@ -308,6 +331,8 @@ CSS parts:
 
 Dropdown menu component
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `defaultOpen` (boolean, default false): Initial open state (uncontrolled)
 - `disabled` (boolean, default false): Whether the dropdown trigger is disabled
@@ -331,6 +356,8 @@ CSS parts:
 
 AeDropdownItem custom element.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `disabled` (boolean, default false): Whether this item is disabled
 - `hasSubmenu` (boolean, default false): Whether this item has a submenu (will show an indicator)
@@ -345,11 +372,227 @@ Slots:
 CSS parts:
 - None documented
 
+## `<ae-grid>`
+
+A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of
+millions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard
+model keeps working. Columns, formats, filters, sort and the whole view are plain JSON.
+
+Keyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,
+Home/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header
+row; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a
+header resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in
+the DOM while scrolled out of view, so focus is never lost to the document.
+
+Package: `@aetherui-kit/grid`
+
+Properties:
+- `ariaLabel` (string): Accessible name of the grid. Required for assistive technology.
+- `checkboxSelection` (boolean): Show a checkbox column; rows are then selected only through it
+- `columns` (AeGridColumn[]): Column definitions as JSON (also accepted as a JSON attribute)
+- `data` (ReadonlyArray<Record<string, unknown>> | AeGridColumnarData): Row objects, or `{ columns, rowCount }` with one array per field
+- `filters` (Record<string, AeGridFilter>): Column filters keyed by column id
+- `headerHeight` (number): Header height in CSS pixels, 16–400 (default 36)
+- `loading` (boolean, default false): Show the loading state and set `aria-busy`
+- `locale` (string): BCP 47 tag for formatting and text sorting
+- `quickFilter` (string): Words that every row must contain in some column
+- `rowHeight` (number): Row height in CSS pixels, 16–400 (default 32)
+- `rowId` (string): Field that identifies a row; default is the row's index in `data`
+- `selectedRowIds` (AeGridRowId[]): Ids of selected rows
+- `selectionMode` ('none'|'single'|'multiple'): Row selection (default `none`)
+- `sort` (AeGridSortItem[]): Sort keys in order of precedence
+- `view` (AeGridView): The complete serializable view; assign to restore
+
+Events:
+- `ae-grid-cell-click` (CustomEvent<AeGridCellClickEventDetail>): A body cell was clicked
+- `ae-grid-cell-focus` (CustomEvent<AeGridCellFocusEventDetail>): The active cell changed
+- `ae-grid-column-resize` (CustomEvent<AeGridColumnResizeEventDetail>): A column was resized
+- `ae-grid-filter` (CustomEvent<AeGridFilterEventDetail>): Filters or the quick filter changed and were applied
+- `ae-grid-render` (CustomEvent<AeGridRenderEventDetail>): The rendered window or its content changed
+- `ae-grid-select` (CustomEvent<AeGridSelectEventDetail>): The row selection changed
+- `ae-grid-sort` (CustomEvent<AeGridSortEventDetail>): The sort changed and was applied
+- `ae-grid-view-change` (CustomEvent<AeGridViewChangeEventDetail>): Any part of `view` changed
+
+Slots:
+- `empty`: Content shown when there are no rows (default: "No rows to show")
+- `loading`: Content shown while `loading` is set (default: "Loading…")
+
+CSS parts:
+- `base`: Root wrapper
+- `body`: Body row group
+- `cell`: A data cell
+- `checkbox`: Row and select-all checkboxes
+- `empty`: Empty-state overlay
+- `header`: Sticky header row group
+- `header-cell`: A column header
+- `header-label`: Text of a column header
+- `header-row`: The header row
+- `loading`: Loading overlay
+- `resize-handle`: Drag handle at the inline end of a header
+- `row`: A data row
+- `sort-indicator`: Sort arrow and, for multi-sort, the key's position
+- `viewport`: The scroll container
+
+In agent documents (`@aetherui-kit/agent`):
+- Register the element in the host page with `import "@aetherui-kit/grid/define"`; `@aetherui-kit/agent` does not load it.
+- Always set `ariaLabel`: a grid needs an accessible name.
+- Every column needs a unique `id`. `field` (default: the id) names the key read from each row. Sort, filters and view refer to columns by id; ids that no column has are ignored.
+- Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.
+- Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.
+- Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.
+- At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters; there are no regular expressions.
+- Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype`.
+- Formatting is data: `format: { kind: "currency", currency: "USD" }`, `{ kind: "number" }`, `{ kind: "percent" }`, `{ kind: "date" }` or `{ kind: "boolean" }`.
+- `view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden). Set either `view` or the separate `sort`, `filters` and `quickFilter` properties.
+- Event details delivered to actions are reduced to bounded JSON. `ae-grid-render` fires while scrolling and cannot be mapped to an action.
+
+Example agent document:
+
+```json
+{
+  "version": "1",
+  "root": {
+    "component": "ae-grid",
+    "id": "sales",
+    "props": {
+      "ariaLabel": "Sales by region, first quarter",
+      "rowId": "order",
+      "selectionMode": "single",
+      "columns": [
+        {
+          "id": "order",
+          "header": "Order",
+          "type": "number",
+          "width": 90
+        },
+        {
+          "id": "region",
+          "header": "Region",
+          "width": 140
+        },
+        {
+          "id": "rep",
+          "header": "Sales rep",
+          "width": 180
+        },
+        {
+          "id": "closed",
+          "header": "Closed",
+          "type": "date",
+          "format": {
+            "kind": "date",
+            "dateStyle": "medium"
+          }
+        },
+        {
+          "id": "amount",
+          "header": "Amount",
+          "type": "number",
+          "format": {
+            "kind": "currency",
+            "currency": "USD"
+          }
+        },
+        {
+          "id": "won",
+          "header": "Won",
+          "type": "boolean",
+          "format": {
+            "kind": "boolean",
+            "trueText": "Yes",
+            "falseText": "No"
+          }
+        }
+      ],
+      "data": [
+        {
+          "order": 1001,
+          "region": "North",
+          "rep": "Ada Lovelace",
+          "closed": "2025-01-14",
+          "amount": 18400,
+          "won": true
+        },
+        {
+          "order": 1002,
+          "region": "South",
+          "rep": "Grace Hopper",
+          "closed": "2025-01-22",
+          "amount": 9200.5,
+          "won": false
+        },
+        {
+          "order": 1003,
+          "region": "North",
+          "rep": "Alan Turing",
+          "closed": "2025-02-03",
+          "amount": 31250,
+          "won": true
+        },
+        {
+          "order": 1004,
+          "region": "West",
+          "rep": "Katherine Johnson",
+          "closed": "2025-02-19",
+          "amount": 12780,
+          "won": true
+        },
+        {
+          "order": 1005,
+          "region": "North",
+          "rep": "Edsger Dijkstra",
+          "closed": "2025-03-08",
+          "amount": 4300,
+          "won": false
+        }
+      ],
+      "view": {
+        "sort": [
+          {
+            "column": "amount",
+            "direction": "desc"
+          }
+        ],
+        "filters": {
+          "won": {
+            "kind": "set",
+            "values": [
+              true
+            ]
+          },
+          "amount": {
+            "kind": "number",
+            "op": "gte",
+            "value": 10000
+          }
+        },
+        "pinned": {
+          "left": [
+            "order"
+          ],
+          "right": [
+            "amount"
+          ]
+        }
+      }
+    },
+    "actions": {
+      "ae-grid-select": "sale-selected",
+      "ae-grid-cell-click": "sale-cell-clicked",
+      "ae-grid-sort": "sales-sorted",
+      "ae-grid-filter": "sales-filtered"
+    }
+  }
+}
+```
+
 ## `<ae-input>`
 
 A text input component with support for various input types, validation, and form participation.
 Participates in native form submission via ElementInternals API.
 Enabled, named inputs submit empty strings. Validity follows changes to native constraints.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the input (used when no visible label)
@@ -399,6 +642,8 @@ CSS parts:
 
 A menu container component for grouping menu items.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - None documented
 
@@ -415,6 +660,8 @@ CSS parts:
 
 A menu divider component for separating menu items.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - None documented
 
@@ -430,6 +677,8 @@ CSS parts:
 ## `<ae-menu-item>`
 
 A menu item component to be used within ae-menu.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `disabled` (boolean, default false): Whether the menu item is disabled
@@ -453,6 +702,8 @@ CSS parts:
 
 AeMenuSection custom element.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `title` (string, default ''): Optional title for the section
 
@@ -469,6 +720,8 @@ CSS parts:
 
 AeMenuSeparator custom element.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - None documented
 
@@ -484,6 +737,8 @@ CSS parts:
 ## `<ae-modal>`
 
 A modal dialog component with backdrop, focus management, and accessibility features.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string | null, default null): No description.
@@ -513,6 +768,8 @@ CSS parts:
 ## `<ae-pagination>`
 
 A pagination component for navigating through pages of content.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default 'Pagination'): No description.
@@ -546,6 +803,8 @@ cannot receive focus, such as a `span`, becomes a button that Enter or Space
 activates; a custom element trigger must be focusable itself. Escape closes an open
 popover and, when focus is in its content, returns focus to the trigger.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `ariaLabel` (string, default ''): Accessible name for the popover content (defaults to the trigger text)
 - `arrow` (boolean, default true): Whether to show an arrow pointing to the trigger
@@ -571,6 +830,8 @@ CSS parts:
 ## `<ae-progress>`
 
 A progress indicator component for showing task completion or loading states.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `animated` (boolean, default false): Whether to animate the stripes
@@ -606,6 +867,8 @@ A standalone enabled radio sets `tabindex="0"` unless one is provided, and Space
 or Enter selects it. Inside an ae-radio-group the group owns the host `tabindex`
 (roving tab stop) and arrow-key navigation.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `checked` (boolean, default false): Whether the radio is checked
 - `disabled` (boolean, default false): Whether the radio is disabled
@@ -638,6 +901,8 @@ Keyboard and focus (WAI-ARIA radio group pattern):
 - Space selects the focused radio.
 - The group manages the `tabindex` attribute of its `ae-radio` children.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `disabled` (boolean, default false): Whether all radio buttons in the group are disabled
 - `name` (string, default ''): The name attribute for all radio buttons in the group
@@ -656,6 +921,8 @@ CSS parts:
 
 A select dropdown component with support for single/multiple selection and form participation.
 Participates in native form submission via ElementInternals API.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the select (used when no visible label)
@@ -690,6 +957,8 @@ CSS parts:
 
 A loading spinner component for indicating loading or processing states.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `label` (string, default 'Loading...'): Accessible label for screen readers
 - `size` (string, default 'md'): The size of the spinner (xs, sm, md, lg, xl)
@@ -714,6 +983,8 @@ Participates in native form submission via ElementInternals API.
 Keyboard and focus: the host carries the switch role and receives focus itself.
 An enabled switch sets `tabindex="0"` unless one is provided and has none while
 disabled. Space or Enter toggles it.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the switch (used when no visible label)
@@ -743,6 +1014,8 @@ CSS parts:
 Individual tab for use with ae-tabs. The host carries the tab role and receives
 focus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `ariaControls` (string, default ''): ID of the panel this tab controls
 - `ariaSelected` (string, default 'false'): Whether tab is selected
@@ -762,6 +1035,8 @@ CSS parts:
 
 Content panel for use with ae-tabs. The host carries the tabpanel role and is
 focusable; ae-tabs labels it with its tab.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabelledby` (string, default ''): ID of the tab that controls this panel
@@ -784,6 +1059,8 @@ A tabbed interface component with keyboard navigation and ARIA compliant behavio
 Keyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.
 Arrow keys, Home, and End move between tabs. With `activation="manual"`, Enter or
 Space selects the focused tab.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `activation` ('auto' | 'manual', default 'auto'): How tab selection works with keyboard navigation (auto: selects on focus, manual: selects on Enter/Space)
@@ -808,6 +1085,8 @@ CSS parts:
 A textarea component with support for auto-resize, character counting, and form participation.
 Participates in native form submission via ElementInternals API.
 Enabled, named textareas submit empty strings.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `ariaLabel` (string, default ''): Accessible label for the textarea (used when no visible label)
@@ -851,6 +1130,8 @@ CSS parts:
 
 AeToast custom element.
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `duration` (number, default 5000): Auto-dismiss duration in milliseconds (0 = sticky)
 - `message` (string, default ''): Toast message (falls back to slot content if not provided)
@@ -879,6 +1160,8 @@ CSS parts:
 
 A lightweight tooltip component that shows contextual information on hover/focus
 
+Package: `@aetherui-kit/core`
+
 Properties:
 - `animation` ('fade' | 'scale', default 'fade'): Animation type (fade or scale)
 - `disabled` (boolean, default false): Whether the tooltip is disabled
@@ -905,6 +1188,8 @@ CSS parts:
 ## `<ae-tree-item>`
 
 AeTreeItem custom element.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `disabled` (boolean, default false): Whether the tree item is disabled
@@ -934,6 +1219,8 @@ CSS parts:
 ## `<ae-treeview>`
 
 AeTreeView custom element.
+
+Package: `@aetherui-kit/core`
 
 Properties:
 - `data` (TreeNode[], default []): Nodes to display in the tree view (data-driven mode)

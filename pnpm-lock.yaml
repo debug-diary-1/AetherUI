@@ -319,6 +319,9 @@ importers:
         specifier: workspace:^0.4.1
         version: link:../core
     devDependencies:
+      '@aetherui-kit/grid':
+        specifier: workspace:^
+        version: link:../grid
       '@open-wc/testing':
         specifier: 'catalog:'
         version: 5.0.0(supports-color@10.2.2)
@@ -455,6 +458,9 @@ importers:
         specifier: 'catalog:'
         version: 3.3.3
     devDependencies:
+      '@custom-elements-manifest/analyzer':
+        specifier: 'catalog:'
+        version: 0.11.0
       '@open-wc/testing':
         specifier: 'catalog:'
         version: 5.0.0(supports-color@10.2.2)

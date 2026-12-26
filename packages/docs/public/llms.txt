@@ -17,3 +17,4 @@
 - Listen for documented ae-* CustomEvents; read payloads from event.detail.
 - Treat accessibility and keyboard behavior as part of each element's interface.
 - For model-generated interfaces, emit the JSON schema and validate it with @aetherui-kit/agent before rendering.
+- `<ae-grid>` comes from @aetherui-kit/grid; register it with `import '@aetherui-kit/grid/define'`. In model-generated documents it takes at most 200 columns, 5,000 inline rows and 100,000 cell values; llms-full.txt lists every limit.

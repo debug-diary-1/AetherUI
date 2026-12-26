@@ -1,9 +1,14 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
   "source": "packages/core/custom-elements.json",
+  "sources": [
+    "packages/core/custom-elements.json",
+    "packages/grid/custom-elements.json"
+  ],
   "components": [
     {
       "tagName": "ae-accordion",
+      "package": "@aetherui-kit/core",
       "className": "AeAccordion",
       "module": "src/accordion/ae-accordion.ts",
       "description": "A collapsible disclosure component that shows or hides content panels.",
@@ -86,6 +91,7 @@
     },
     {
       "tagName": "ae-accordion-item",
+      "package": "@aetherui-kit/core",
       "className": "AeAccordionItem",
       "module": "src/accordion/ae-accordion-item.ts",
       "description": "An individual collapsible panel within an accordion.",
@@ -193,6 +199,7 @@
     },
     {
       "tagName": "ae-alert",
+      "package": "@aetherui-kit/core",
       "className": "AeAlert",
       "module": "src/alert/ae-alert.ts",
       "description": "",
@@ -248,6 +255,7 @@
     },
     {
       "tagName": "ae-autocomplete",
+      "package": "@aetherui-kit/core",
       "className": "AeAutocomplete",
       "module": "src/autocomplete/ae-autocomplete.ts",
       "description": "Aether UI Autocomplete Component\n\nA text input with dropdown suggestions as users type, helping them quickly\nfind and select from a list of options.\n\nKeyboard and focus: the input keeps focus while the list is open and exposes the\nhighlighted option through `aria-activedescendant`. Arrow keys move the highlight,\nEnter selects it, and Escape closes the list.",
@@ -391,6 +399,7 @@
     },
     {
       "tagName": "ae-badge",
+      "package": "@aetherui-kit/core",
       "className": "AeBadge",
       "module": "src/badge/ae-badge.ts",
       "description": "A badge component for displaying small labels, tags, counts, or status indicators.\nSupports multiple variants, sizes, closable option, dot indicators, and outline styles.",
@@ -470,6 +479,7 @@
     },
     {
       "tagName": "ae-breadcrumb",
+      "package": "@aetherui-kit/core",
       "className": "AeBreadcrumb",
       "module": "src/breadcrumb/ae-breadcrumb.ts",
       "description": "A breadcrumb navigation component for showing the current page's location in the site hierarchy.",
@@ -510,6 +520,7 @@
     },
     {
       "tagName": "ae-breadcrumb-item",
+      "package": "@aetherui-kit/core",
       "className": "AeBreadcrumbItem",
       "module": "src/breadcrumb/ae-breadcrumb-item.ts",
       "description": "A breadcrumb item component to be used within ae-breadcrumb. The host carries the\nlistitem role.",
@@ -561,6 +572,7 @@
     },
     {
       "tagName": "ae-button",
+      "package": "@aetherui-kit/core",
       "className": "AeButton",
       "module": "src/button/ae-button.ts",
       "description": "Primary action trigger with variants (primary, secondary, ghost, icon‑only) and sizes (sm, md, lg).",
@@ -732,6 +744,7 @@
     },
     {
       "tagName": "ae-checkbox",
+      "package": "@aetherui-kit/core",
       "className": "AeCheckbox",
       "module": "src/checkbox/ae-checkbox.ts",
       "description": "A checkbox input component with support for checked, unchecked, and indeterminate states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the checkbox role and receives focus itself.\nAn enabled checkbox sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
@@ -862,6 +875,7 @@
     },
     {
       "tagName": "ae-combo",
+      "package": "@aetherui-kit/core",
       "className": "AeCombo",
       "module": "src/combo/ae-combo.ts",
       "description": "Aether UI Combobox Component\n\nAn autocomplete dropdown that allows free-text input or selection\nfrom a filtered list, following the ARIA Listbox Combobox pattern.",
@@ -990,6 +1004,7 @@
     },
     {
       "tagName": "ae-drawer",
+      "package": "@aetherui-kit/core",
       "className": "AeDrawer",
       "module": "src/drawer/ae-drawer.ts",
       "description": "A drawer component that slides in from the edge of the screen.",
@@ -1093,6 +1108,7 @@
     },
     {
       "tagName": "ae-dropdown",
+      "package": "@aetherui-kit/core",
       "className": "AeDropdown",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "Dropdown menu component",
@@ -1194,6 +1210,7 @@
     },
     {
       "tagName": "ae-dropdown-item",
+      "package": "@aetherui-kit/core",
       "className": "AeDropdownItem",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "",
@@ -1226,7 +1243,1263 @@
       "cssProperties": []
     },
     {
+      "tagName": "ae-grid",
+      "package": "@aetherui-kit/grid",
+      "className": "AeGrid",
+      "module": "src/ae-grid.ts",
+      "description": "A virtualized data grid. Only the visible rows and columns exist in the DOM, so data sets of\nmillions of rows and hundreds of columns scroll smoothly, while the full ARIA grid keyboard\nmodel keeps working. Columns, formats, filters, sort and the whole view are plain JSON.\n\nKeyboard and focus: the grid is one tab stop (roving tabindex on the active cell). Arrow keys,\nHome/End, Ctrl+Home/Ctrl+End and PageUp/PageDown move the active cell, including into the header\nrow; Enter or Space on a header sorts (Shift adds a sort key); Alt+ArrowLeft/ArrowRight on a\nheader resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in\nthe DOM while scrolled out of view, so focus is never lost to the document.",
+      "properties": [
+        {
+          "default": null,
+          "name": "ariaLabel",
+          "attribute": "aria-label",
+          "type": "string",
+          "description": "Accessible name of the grid. Required for assistive technology.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "checkboxSelection",
+          "attribute": "checkbox-selection",
+          "type": "boolean",
+          "default": null,
+          "description": "Show a checkbox column; rows are then selected only through it"
+        },
+        {
+          "name": "columns",
+          "attribute": "columns",
+          "type": "AeGridColumn[]",
+          "default": null,
+          "description": "Column definitions as JSON (also accepted as a JSON attribute)",
+          "schema": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-keyPath": true
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-keyPath": true
+                },
+                "header": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": {
+                  "enum": [
+                    "text",
+                    "number",
+                    "date",
+                    "boolean"
+                  ]
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 24,
+                  "maximum": 4000
+                },
+                "minWidth": {
+                  "type": "number",
+                  "minimum": 24,
+                  "maximum": 4000
+                },
+                "maxWidth": {
+                  "type": "number",
+                  "minimum": 24,
+                  "maximum": 4000
+                },
+                "pin": {
+                  "enum": [
+                    "left",
+                    "right"
+                  ]
+                },
+                "align": {
+                  "enum": [
+                    "left",
+                    "center",
+                    "right",
+                    "start",
+                    "end"
+                  ]
+                },
+                "sortable": {
+                  "type": "boolean"
+                },
+                "filterable": {
+                  "type": "boolean"
+                },
+                "resizable": {
+                  "type": "boolean"
+                },
+                "hidden": {
+                  "type": "boolean"
+                },
+                "format": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "number"
+                        },
+                        "minimumFractionDigits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "maximumFractionDigits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "useGrouping": {
+                          "type": "boolean"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "currency"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "currency"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 3
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ]
+                        },
+                        "minimumFractionDigits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "maximumFractionDigits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "percent"
+                        },
+                        "minimumFractionDigits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "maximumFractionDigits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "date"
+                        },
+                        "dateStyle": {
+                          "enum": [
+                            "full",
+                            "long",
+                            "medium",
+                            "short"
+                          ]
+                        },
+                        "timeStyle": {
+                          "enum": [
+                            "full",
+                            "long",
+                            "medium",
+                            "short"
+                          ]
+                        },
+                        "timeZone": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "boolean"
+                        },
+                        "trueText": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "falseText": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      }
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind"
+                  }
+                },
+                "collation": {
+                  "enum": [
+                    "natural",
+                    "locale",
+                    "binary"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "data",
+          "attribute": null,
+          "type": "ReadonlyArray<Record<string, unknown>> | AeGridColumnarData",
+          "default": null,
+          "description": "Row objects, or `{ columns, rowCount }` with one array per field",
+          "schema": {
+            "type": [
+              "array",
+              "object"
+            ],
+            "x-maxValues": 100000,
+            "maxItems": 5000,
+            "items": {
+              "type": "object",
+              "maxProperties": 200,
+              "propertyNames": {
+                "maxLength": 200
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ],
+                "maxLength": 2000
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "columns"
+            ],
+            "properties": {
+              "columns": {
+                "type": "object",
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "maxItems": 5000,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  }
+                }
+              },
+              "rowCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              }
+            }
+          }
+        },
+        {
+          "name": "filters",
+          "attribute": null,
+          "type": "Record<string, AeGridFilter>",
+          "default": null,
+          "description": "Column filters keyed by column id",
+          "schema": {
+            "type": "object",
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "op"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "text"
+                    },
+                    "op": {
+                      "enum": [
+                        "contains",
+                        "notContains",
+                        "equals",
+                        "notEquals",
+                        "startsWith",
+                        "endsWith",
+                        "blank",
+                        "notBlank"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "caseSensitive": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "op"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "number"
+                    },
+                    "op": {
+                      "enum": [
+                        "equals",
+                        "notEquals",
+                        "lt",
+                        "lte",
+                        "gt",
+                        "gte",
+                        "between",
+                        "blank",
+                        "notBlank"
+                      ]
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "valueTo": {
+                      "type": "number"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "op"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "date"
+                    },
+                    "op": {
+                      "enum": [
+                        "equals",
+                        "notEquals",
+                        "before",
+                        "after",
+                        "between",
+                        "blank",
+                        "notBlank"
+                      ]
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 64
+                    },
+                    "valueTo": {
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "maxLength": 64
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "values"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "set"
+                    },
+                    "values": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ],
+                        "maxLength": 1000
+                      }
+                    }
+                  }
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind"
+              }
+            }
+          }
+        },
+        {
+          "name": "headerHeight",
+          "attribute": "header-height",
+          "type": "number",
+          "default": null,
+          "description": "Header height in CSS pixels, 16–400 (default 36)",
+          "schema": {
+            "type": "number",
+            "minimum": 16,
+            "maximum": 400
+          }
+        },
+        {
+          "name": "loading",
+          "attribute": "loading",
+          "type": "boolean",
+          "default": "false",
+          "description": "Show the loading state and set `aria-busy`"
+        },
+        {
+          "name": "locale",
+          "attribute": "locale",
+          "type": "string",
+          "default": null,
+          "description": "BCP 47 tag for formatting and text sorting",
+          "schema": {
+            "type": "string",
+            "maxLength": 35
+          }
+        },
+        {
+          "name": "quickFilter",
+          "attribute": "quick-filter",
+          "type": "string",
+          "default": null,
+          "description": "Words that every row must contain in some column",
+          "schema": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        {
+          "name": "rowHeight",
+          "attribute": "row-height",
+          "type": "number",
+          "default": null,
+          "description": "Row height in CSS pixels, 16–400 (default 32)",
+          "schema": {
+            "type": "number",
+            "minimum": 16,
+            "maximum": 400
+          }
+        },
+        {
+          "name": "rowId",
+          "attribute": "row-id",
+          "type": "string",
+          "default": null,
+          "description": "Field that identifies a row; default is the row's index in `data`",
+          "schema": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 200,
+            "x-keyPath": true
+          }
+        },
+        {
+          "name": "selectedRowIds",
+          "attribute": null,
+          "type": "AeGridRowId[]",
+          "default": null,
+          "description": "Ids of selected rows",
+          "schema": {
+            "type": "array",
+            "maxItems": 5000,
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "maxLength": 200
+            }
+          }
+        },
+        {
+          "name": "selectionMode",
+          "attribute": "selection-mode",
+          "type": "'none'|'single'|'multiple'",
+          "default": null,
+          "description": "Row selection (default `none`)"
+        },
+        {
+          "name": "sort",
+          "attribute": null,
+          "type": "AeGridSortItem[]",
+          "default": null,
+          "description": "Sort keys in order of precedence",
+          "schema": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column",
+                "direction"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "direction": {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                },
+                "nulls": {
+                  "enum": [
+                    "first",
+                    "last"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "view",
+          "attribute": null,
+          "type": "AeGridView",
+          "default": null,
+          "description": "The complete serializable view; assign to restore",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sort": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "column",
+                    "direction"
+                  ],
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "direction": {
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ]
+                    },
+                    "nulls": {
+                      "enum": [
+                        "first",
+                        "last"
+                      ]
+                    }
+                  }
+                }
+              },
+              "filters": {
+                "type": "object",
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "op"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "text"
+                        },
+                        "op": {
+                          "enum": [
+                            "contains",
+                            "notContains",
+                            "equals",
+                            "notEquals",
+                            "startsWith",
+                            "endsWith",
+                            "blank",
+                            "notBlank"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "caseSensitive": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "op"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "number"
+                        },
+                        "op": {
+                          "enum": [
+                            "equals",
+                            "notEquals",
+                            "lt",
+                            "lte",
+                            "gt",
+                            "gte",
+                            "between",
+                            "blank",
+                            "notBlank"
+                          ]
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "valueTo": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "op"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "date"
+                        },
+                        "op": {
+                          "enum": [
+                            "equals",
+                            "notEquals",
+                            "before",
+                            "after",
+                            "between",
+                            "blank",
+                            "notBlank"
+                          ]
+                        },
+                        "value": {
+                          "type": [
+                            "string",
+                            "number"
+                          ],
+                          "maxLength": 64
+                        },
+                        "valueTo": {
+                          "type": [
+                            "string",
+                            "number"
+                          ],
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "values"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "set"
+                        },
+                        "values": {
+                          "type": "array",
+                          "maxItems": 1000,
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ],
+                            "maxLength": 1000
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind"
+                  }
+                }
+              },
+              "quickFilter": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "columnOrder": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "columnWidths": {
+                "type": "object",
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 200
+                },
+                "additionalProperties": {
+                  "type": "number",
+                  "minimum": 24,
+                  "maximum": 4000
+                }
+              },
+              "pinned": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "left": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "right": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                }
+              },
+              "hidden": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "selection": {
+                "type": "array",
+                "maxItems": 5000,
+                "items": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "maxLength": 200
+                }
+              }
+            }
+          }
+        }
+      ],
+      "events": [
+        {
+          "name": "ae-grid-cell-click",
+          "type": "CustomEvent<AeGridCellClickEventDetail>",
+          "description": "A body cell was clicked"
+        },
+        {
+          "name": "ae-grid-cell-focus",
+          "type": "CustomEvent<AeGridCellFocusEventDetail>",
+          "description": "The active cell changed"
+        },
+        {
+          "name": "ae-grid-column-resize",
+          "type": "CustomEvent<AeGridColumnResizeEventDetail>",
+          "description": "A column was resized"
+        },
+        {
+          "name": "ae-grid-filter",
+          "type": "CustomEvent<AeGridFilterEventDetail>",
+          "description": "Filters or the quick filter changed and were applied"
+        },
+        {
+          "name": "ae-grid-render",
+          "type": "CustomEvent<AeGridRenderEventDetail>",
+          "description": "The rendered window or its content changed",
+          "action": false
+        },
+        {
+          "name": "ae-grid-select",
+          "type": "CustomEvent<AeGridSelectEventDetail>",
+          "description": "The row selection changed"
+        },
+        {
+          "name": "ae-grid-sort",
+          "type": "CustomEvent<AeGridSortEventDetail>",
+          "description": "The sort changed and was applied"
+        },
+        {
+          "name": "ae-grid-view-change",
+          "type": "CustomEvent<AeGridViewChangeEventDetail>",
+          "description": "Any part of `view` changed"
+        }
+      ],
+      "slots": [
+        {
+          "name": "empty",
+          "description": "Content shown when there are no rows (default: \"No rows to show\")"
+        },
+        {
+          "name": "loading",
+          "description": "Content shown while `loading` is set (default: \"Loading…\")"
+        }
+      ],
+      "cssParts": [
+        {
+          "name": "base",
+          "description": "Root wrapper"
+        },
+        {
+          "name": "body",
+          "description": "Body row group"
+        },
+        {
+          "name": "cell",
+          "description": "A data cell"
+        },
+        {
+          "name": "checkbox",
+          "description": "Row and select-all checkboxes"
+        },
+        {
+          "name": "empty",
+          "description": "Empty-state overlay"
+        },
+        {
+          "name": "header",
+          "description": "Sticky header row group"
+        },
+        {
+          "name": "header-cell",
+          "description": "A column header"
+        },
+        {
+          "name": "header-label",
+          "description": "Text of a column header"
+        },
+        {
+          "name": "header-row",
+          "description": "The header row"
+        },
+        {
+          "name": "loading",
+          "description": "Loading overlay"
+        },
+        {
+          "name": "resize-handle",
+          "description": "Drag handle at the inline end of a header"
+        },
+        {
+          "name": "row",
+          "description": "A data row"
+        },
+        {
+          "name": "sort-indicator",
+          "description": "Sort arrow and, for multi-sort, the key's position"
+        },
+        {
+          "name": "viewport",
+          "description": "The scroll container"
+        }
+      ],
+      "cssProperties": [
+        {
+          "name": "--ae-grid-accent-color",
+          "description": "Focus ring, sort indicator, selection tint and checkboxes"
+        },
+        {
+          "name": "--ae-grid-bg",
+          "description": "Background"
+        },
+        {
+          "name": "--ae-grid-border-color",
+          "description": "Outer and row border color"
+        },
+        {
+          "name": "--ae-grid-border-width",
+          "description": "Outer border width"
+        },
+        {
+          "name": "--ae-grid-cell-border-color",
+          "description": "Border between columns (default transparent)"
+        },
+        {
+          "name": "--ae-grid-cell-padding-x",
+          "description": "Inline padding of cells"
+        },
+        {
+          "name": "--ae-grid-checkbox-border-color",
+          "description": "Checkbox border"
+        },
+        {
+          "name": "--ae-grid-checkbox-fg",
+          "description": "Checkbox mark color"
+        },
+        {
+          "name": "--ae-grid-fg",
+          "description": "Text color"
+        },
+        {
+          "name": "--ae-grid-focus-ring-color",
+          "description": "Outline of the active cell"
+        },
+        {
+          "name": "--ae-grid-font-family",
+          "description": "Font family"
+        },
+        {
+          "name": "--ae-grid-font-size",
+          "description": "Font size"
+        },
+        {
+          "name": "--ae-grid-header-bg",
+          "description": "Header background"
+        },
+        {
+          "name": "--ae-grid-header-border-color",
+          "description": "Border under the header"
+        },
+        {
+          "name": "--ae-grid-header-fg",
+          "description": "Header text color"
+        },
+        {
+          "name": "--ae-grid-header-font-weight",
+          "description": "Header font weight"
+        },
+        {
+          "name": "--ae-grid-height",
+          "description": "Height of the grid when the host has none (default 24rem)"
+        },
+        {
+          "name": "--ae-grid-loading-bg",
+          "description": "Backdrop of the loading state"
+        },
+        {
+          "name": "--ae-grid-overlay-fg",
+          "description": "Text color of the empty and loading states"
+        },
+        {
+          "name": "--ae-grid-pinned-border-color",
+          "description": "Border at the edge of pinned columns"
+        },
+        {
+          "name": "--ae-grid-radius",
+          "description": "Outer corner radius"
+        },
+        {
+          "name": "--ae-grid-resize-handle-color",
+          "description": "Resize handle color"
+        },
+        {
+          "name": "--ae-grid-row-alt-bg",
+          "description": "Background of every second row"
+        },
+        {
+          "name": "--ae-grid-row-bg",
+          "description": "Row background"
+        },
+        {
+          "name": "--ae-grid-row-border-color",
+          "description": "Border between rows"
+        },
+        {
+          "name": "--ae-grid-row-hover-bg",
+          "description": "Hovered row background"
+        },
+        {
+          "name": "--ae-grid-row-selected-bg",
+          "description": "Selected row background"
+        },
+        {
+          "name": "--ae-grid-sort-indicator-color",
+          "description": "Sort indicator color"
+        }
+      ],
+      "agent": {
+        "register": "import '@aetherui-kit/grid/define'",
+        "eventDetail": "bounded-json",
+        "limits": {
+          "maxColumns": 200,
+          "maxInlineRows": 5000,
+          "maxCells": 100000,
+          "maxCellTextLength": 2000,
+          "maxNameLength": 200,
+          "maxFilterTextLength": 1000,
+          "maxSetFilterValues": 1000,
+          "maxSortKeys": 16,
+          "minColumnWidth": 24,
+          "maxColumnWidth": 4000,
+          "minRowHeight": 16,
+          "maxRowHeight": 400
+        },
+        "notes": [
+          "Register the element in the host page with `import \"@aetherui-kit/grid/define\"`; `@aetherui-kit/agent` does not load it.",
+          "Always set `ariaLabel`: a grid needs an accessible name.",
+          "Every column needs a unique `id`. `field` (default: the id) names the key read from each row. Sort, filters and view refer to columns by id; ids that no column has are ignored.",
+          "Inline at most 200 columns, 5,000 rows and 100,000 cell values. For more rows, the host application assigns `data` itself.",
+          "Cell values are strings (at most 2,000 characters), numbers, booleans or null: no nested objects, arrays, HTML or functions. Text is always rendered as text.",
+          "Column widths are 24–4000 CSS pixels; `rowHeight` and `headerHeight` are 16–400.",
+          "At most 16 sort keys, one filter per column, and 1,000 values in a set filter. Filter text is at most 1,000 characters; there are no regular expressions.",
+          "Unknown keys are rejected, as are the keys `__proto__`, `constructor` and `prototype`.",
+          "Formatting is data: `format: { kind: \"currency\", currency: \"USD\" }`, `{ kind: \"number\" }`, `{ kind: \"percent\" }`, `{ kind: \"date\" }` or `{ kind: \"boolean\" }`.",
+          "`view` replaces the whole view (sort, filters, quickFilter, columnOrder, columnWidths, pinned, hidden). Set either `view` or the separate `sort`, `filters` and `quickFilter` properties.",
+          "Event details delivered to actions are reduced to bounded JSON. `ae-grid-render` fires while scrolling and cannot be mapped to an action."
+        ],
+        "example": {
+          "version": "1",
+          "root": {
+            "component": "ae-grid",
+            "id": "sales",
+            "props": {
+              "ariaLabel": "Sales by region, first quarter",
+              "rowId": "order",
+              "selectionMode": "single",
+              "columns": [
+                {
+                  "id": "order",
+                  "header": "Order",
+                  "type": "number",
+                  "width": 90
+                },
+                {
+                  "id": "region",
+                  "header": "Region",
+                  "width": 140
+                },
+                {
+                  "id": "rep",
+                  "header": "Sales rep",
+                  "width": 180
+                },
+                {
+                  "id": "closed",
+                  "header": "Closed",
+                  "type": "date",
+                  "format": {
+                    "kind": "date",
+                    "dateStyle": "medium"
+                  }
+                },
+                {
+                  "id": "amount",
+                  "header": "Amount",
+                  "type": "number",
+                  "format": {
+                    "kind": "currency",
+                    "currency": "USD"
+                  }
+                },
+                {
+                  "id": "won",
+                  "header": "Won",
+                  "type": "boolean",
+                  "format": {
+                    "kind": "boolean",
+                    "trueText": "Yes",
+                    "falseText": "No"
+                  }
+                }
+              ],
+              "data": [
+                {
+                  "order": 1001,
+                  "region": "North",
+                  "rep": "Ada Lovelace",
+                  "closed": "2025-01-14",
+                  "amount": 18400,
+                  "won": true
+                },
+                {
+                  "order": 1002,
+                  "region": "South",
+                  "rep": "Grace Hopper",
+                  "closed": "2025-01-22",
+                  "amount": 9200.5,
+                  "won": false
+                },
+                {
+                  "order": 1003,
+                  "region": "North",
+                  "rep": "Alan Turing",
+                  "closed": "2025-02-03",
+                  "amount": 31250,
+                  "won": true
+                },
+                {
+                  "order": 1004,
+                  "region": "West",
+                  "rep": "Katherine Johnson",
+                  "closed": "2025-02-19",
+                  "amount": 12780,
+                  "won": true
+                },
+                {
+                  "order": 1005,
+                  "region": "North",
+                  "rep": "Edsger Dijkstra",
+                  "closed": "2025-03-08",
+                  "amount": 4300,
+                  "won": false
+                }
+              ],
+              "view": {
+                "sort": [
+                  {
+                    "column": "amount",
+                    "direction": "desc"
+                  }
+                ],
+                "filters": {
+                  "won": {
+                    "kind": "set",
+                    "values": [
+                      true
+                    ]
+                  },
+                  "amount": {
+                    "kind": "number",
+                    "op": "gte",
+                    "value": 10000
+                  }
+                },
+                "pinned": {
+                  "left": [
+                    "order"
+                  ],
+                  "right": [
+                    "amount"
+                  ]
+                }
+              }
+            },
+            "actions": {
+              "ae-grid-select": "sale-selected",
+              "ae-grid-cell-click": "sale-cell-clicked",
+              "ae-grid-sort": "sales-sorted",
+              "ae-grid-filter": "sales-filtered"
+            }
+          }
+        }
+      }
+    },
+    {
       "tagName": "ae-input",
+      "package": "@aetherui-kit/core",
       "className": "AeInput",
       "module": "src/input/ae-input.ts",
       "description": "A text input component with support for various input types, validation, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named inputs submit empty strings. Validity follows changes to native constraints.",
@@ -1451,6 +2724,7 @@
     },
     {
       "tagName": "ae-menu",
+      "package": "@aetherui-kit/core",
       "className": "AeMenu",
       "module": "src/menu/ae-menu.ts",
       "description": "A menu container component for grouping menu items.",
@@ -1472,6 +2746,7 @@
     },
     {
       "tagName": "ae-menu-divider",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuDivider",
       "module": "src/menu/ae-menu-divider.ts",
       "description": "A menu divider component for separating menu items.",
@@ -1488,6 +2763,7 @@
     },
     {
       "tagName": "ae-menu-item",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuItem",
       "module": "src/menu/ae-menu-item.ts",
       "description": "A menu item component to be used within ae-menu.",
@@ -1550,6 +2826,7 @@
     },
     {
       "tagName": "ae-menu-section",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuSection",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "",
@@ -1569,6 +2846,7 @@
     },
     {
       "tagName": "ae-menu-separator",
+      "package": "@aetherui-kit/core",
       "className": "AeMenuSeparator",
       "module": "src/dropdown/ae-dropdown.ts",
       "description": "",
@@ -1580,6 +2858,7 @@
     },
     {
       "tagName": "ae-modal",
+      "package": "@aetherui-kit/core",
       "className": "AeModal",
       "module": "src/modal/ae-modal.ts",
       "description": "A modal dialog component with backdrop, focus management, and accessibility features.",
@@ -1725,6 +3004,7 @@
     },
     {
       "tagName": "ae-pagination",
+      "package": "@aetherui-kit/core",
       "className": "AePagination",
       "module": "src/pagination/ae-pagination.ts",
       "description": "A pagination component for navigating through pages of content.",
@@ -1813,6 +3093,7 @@
     },
     {
       "tagName": "ae-popover",
+      "package": "@aetherui-kit/core",
       "className": "AePopover",
       "module": "src/popover/ae-popover.ts",
       "description": "A popover component for displaying floating content relative to a trigger element.\n\nKeyboard and focus: the slotted trigger is the tab stop and carries the popup state\n(`aria-expanded`, and `aria-haspopup` unless `trigger=\"hover\"`). A plain trigger that\ncannot receive focus, such as a `span`, becomes a button that Enter or Space\nactivates; a custom element trigger must be focusable itself. Escape closes an open\npopover and, when focus is in its content, returns focus to the trigger.",
@@ -1907,6 +3188,7 @@
     },
     {
       "tagName": "ae-progress",
+      "package": "@aetherui-kit/core",
       "className": "AeProgress",
       "module": "src/progress/ae-progress.ts",
       "description": "A progress indicator component for showing task completion or loading states.",
@@ -2006,6 +3288,7 @@
     },
     {
       "tagName": "ae-radio",
+      "package": "@aetherui-kit/core",
       "className": "AeRadio",
       "module": "src/radio/ae-radio.ts",
       "description": "A radio button input component that participates in native form submission.\nShould be used within an ae-radio-group for proper grouping.\n\nKeyboard and focus: the host carries the radio role and receives focus itself.\nA standalone enabled radio sets `tabindex=\"0\"` unless one is provided, and Space\nor Enter selects it. Inside an ae-radio-group the group owns the host `tabindex`\n(roving tab stop) and arrow-key navigation.",
@@ -2107,6 +3390,7 @@
     },
     {
       "tagName": "ae-radio-group",
+      "package": "@aetherui-kit/core",
       "className": "AeRadioGroup",
       "module": "src/radio/ae-radio-group.ts",
       "description": "A container component that manages a group of radio buttons and their selection state.\n\nKeyboard and focus (WAI-ARIA radio group pattern):\n- The group is a single tab stop. Tab focuses the checked radio, or the first\n  enabled radio when none is checked, without selecting it. A disabled group\n  has no tab stop.\n- ArrowDown/ArrowRight select and focus the next enabled radio, ArrowUp/ArrowLeft\n  the previous one, wrapping at the ends. Home and End select the first and last.\n- Space selects the focused radio.\n- The group manages the `tabindex` attribute of its `ae-radio` children.",
@@ -2165,6 +3449,7 @@
     },
     {
       "tagName": "ae-select",
+      "package": "@aetherui-kit/core",
       "className": "AeSelect",
       "module": "src/select/ae-select.ts",
       "description": "A select dropdown component with support for single/multiple selection and form participation.\nParticipates in native form submission via ElementInternals API.",
@@ -2304,6 +3589,7 @@
     },
     {
       "tagName": "ae-spinner",
+      "package": "@aetherui-kit/core",
       "className": "AeSpinner",
       "module": "src/spinner/ae-spinner.ts",
       "description": "A loading spinner component for indicating loading or processing states.",
@@ -2350,6 +3636,7 @@
     },
     {
       "tagName": "ae-switch",
+      "package": "@aetherui-kit/core",
       "className": "AeSwitch",
       "module": "src/switch/ae-switch.ts",
       "description": "A toggle switch component for boolean on/off states.\nParticipates in native form submission via ElementInternals API.\n\nKeyboard and focus: the host carries the switch role and receives focus itself.\nAn enabled switch sets `tabindex=\"0\"` unless one is provided and has none while\ndisabled. Space or Enter toggles it.",
@@ -2450,6 +3737,7 @@
     },
     {
       "tagName": "ae-tab",
+      "package": "@aetherui-kit/core",
       "className": "AeTab",
       "module": "src/tabs/ae-tab.ts",
       "description": "Individual tab for use with ae-tabs. The host carries the tab role and receives\nfocus itself; ae-tabs manages its `tabindex`, `aria-selected`, and `aria-controls`.",
@@ -2497,6 +3785,7 @@
     },
     {
       "tagName": "ae-tab-panel",
+      "package": "@aetherui-kit/core",
       "className": "AeTabPanel",
       "module": "src/tabs/ae-tab-panel.ts",
       "description": "Content panel for use with ae-tabs. The host carries the tabpanel role and is\nfocusable; ae-tabs labels it with its tab.",
@@ -2540,6 +3829,7 @@
     },
     {
       "tagName": "ae-tabs",
+      "package": "@aetherui-kit/core",
       "className": "AeTabs",
       "module": "src/tabs/ae-tabs.ts",
       "description": "A tabbed interface component with keyboard navigation and ARIA compliant behavior.\n\nKeyboard and focus: the selected `ae-tab` is the tab stop and receives focus itself.\nArrow keys, Home, and End move between tabs. With `activation=\"manual\"`, Enter or\nSpace selects the focused tab.",
@@ -2621,6 +3911,7 @@
     },
     {
       "tagName": "ae-textarea",
+      "package": "@aetherui-kit/core",
       "className": "AeTextarea",
       "module": "src/textarea/ae-textarea.ts",
       "description": "A textarea component with support for auto-resize, character counting, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named textareas submit empty strings.",
@@ -2806,6 +4097,7 @@
     },
     {
       "tagName": "ae-toast",
+      "package": "@aetherui-kit/core",
       "className": "AeToast",
       "module": "src/toast/ae-toast.ts",
       "description": "",
@@ -2908,6 +4200,7 @@
     },
     {
       "tagName": "ae-tooltip",
+      "package": "@aetherui-kit/core",
       "className": "AeTooltip",
       "module": "src/tooltip/ae-tooltip.ts",
       "description": "A lightweight tooltip component that shows contextual information on hover/focus",
@@ -3012,6 +4305,7 @@
     },
     {
       "tagName": "ae-tree-item",
+      "package": "@aetherui-kit/core",
       "className": "AeTreeItem",
       "module": "src/treeview/ae-tree-item.ts",
       "description": "",
@@ -3122,6 +4416,7 @@
     },
     {
       "tagName": "ae-treeview",
+      "package": "@aetherui-kit/core",
       "className": "AeTreeView",
       "module": "src/treeview/ae-treeview.ts",
       "description": "",
