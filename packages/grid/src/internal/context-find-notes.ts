@@ -53,9 +53,10 @@ export function contextFindNotesLayer(): ContextFindNotesLayer {
       );
     },
 
-    // Escape for the find bar: only when no layer took the key (a tooltip, a cell range).
+    // Escape for an export from the menu, then for the find bar: only when no layer took the
+    // key (a tooltip, a cell range).
     fallbackKey(event: KeyboardEvent): boolean {
-      return finder.fallbackKey(event);
+      return menu.fallbackKey(event) || finder.fallbackKey(event);
     },
 
     afterPaint(window: RenderWindow) {

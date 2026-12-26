@@ -1,0 +1,279 @@
+/**
+ * An export that a person started from the grid's own menu: what it is doing, and a way to stop
+ * it. A page that exports from code has the `signal` option and the progress events and shows
+ * what it likes; the person who chose "Export" in the menu has only the grid, so the grid shows
+ * the progress itself, for every format alike.
+ *
+ * The notice appears when an export is still running after a moment (a small one never shows
+ * it): the format, the rows written so far, a progress bar and a Cancel button. Escape from a
+ * cell cancels too. It takes no focus. An export that a limit cut short leaves the notice open
+ * with what was written, until it is closed: a file that is not whole is said where it is seen,
+ * not only to assistive technology. See INTERNALS.md, "Exports from the menu".
+ */
+import type { AeGridExportEventDetail, AeGridExportProgressEventDetail } from '../types.js';
+import { announce } from './announce.js';
+import type { GridHost } from './contracts.js';
+import { h as make, openPopup } from './popup.js';
+import type { Popup } from './popup.js';
+
+/** An export that ends sooner than this shows no notice (ms). */
+export const EXPORT_NOTICE_DELAY = 400;
+
+type Format = AeGridExportEventDetail['format'];
+
+interface Running {
+  format: Format;
+  abort: AbortController;
+  timer: number;
+  /** When it began (`performance.now()`). */
+  since: number;
+  rowsDone: number;
+  rowCount: number;
+  /** What `ae-grid-export` said when the file was written. */
+  done: AeGridExportEventDetail | null;
+}
+
+export interface ExportNotice {
+  /**
+   * Run an export for the person at the grid: `start` gets the signal that Cancel aborts. An
+   * export that still runs is stopped first: the menu writes one file at a time.
+   */
+  run(format: Format, start: (signal: AbortSignal) => Promise<unknown>): void;
+  /** Escape from a cell while an export runs or its notice shows. */
+  escape(): boolean;
+  /** The grid leaves the document: the export stops with it. */
+  disconnect(): void;
+}
+
+export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
+  let running: Running | null = null;
+  let popup: Popup | null = null;
+  let text: HTMLElement | null = null;
+  let bar: HTMLProgressElement | null = null;
+  let button: HTMLButtonElement | null = null;
+  /** The notice shows the end of an export (cut short), not one that runs. */
+  let ended = false;
+  let listening: HTMLElement | null = null;
+
+  const label = (format: Format) => format.toUpperCase();
+
+  function number(h: GridHost, value: number): string {
+    return value.toLocaleString(h.locale || undefined);
+  }
+
+  function close(): void {
+    const open = popup;
+    popup = null;
+    text = bar = button = null;
+    ended = false;
+    open?.close(false);
+  }
+
+  function progressText(h: GridHost, run: Running): string {
+    return run.rowCount > 0
+      ? h.msg('exportProgress', {
+          format: label(run.format),
+          done: number(h, run.rowsDone),
+          total: number(h, run.rowCount),
+        })
+      : h.msg('exportStarting', { format: label(run.format) });
+  }
+
+  function paint(): void {
+    const h = hostOf();
+    const run = running;
+    if (!h || !run || !text || !bar) return;
+    text.textContent = progressText(h, run);
+    bar.max = Math.max(1, run.rowCount);
+    bar.value = Math.min(run.rowsDone, bar.max);
+  }
+
+  /** A header cell owns the popup: the grid may only own rows and cells. */
+  function ownerCell(h: GridHost): HTMLElement | null {
+    const layout = h.layout;
+    for (const laid of [...layout.left, ...layout.right, ...layout.center]) {
+      const cell = h.cellElement(-1, laid.col.id);
+      if (cell) return cell;
+    }
+    return null;
+  }
+
+  function show(run: Running, said = true): void {
+    const h = hostOf();
+    if (!h || popup) return;
+    const cell = ownerCell(h);
+    if (!cell) return;
+    const content = make('div', 'export-notice-content');
+    text = make('span', 'export-notice-text', { part: 'export-progress-text' });
+    bar = make('progress', 'export-notice-bar', {
+      part: 'export-progress-bar',
+      'aria-label': h.msg('exportProgressLabel'),
+    });
+    button = make(
+      'button',
+      'popup-button export-notice-button',
+      { part: 'popup-button export-cancel', type: 'button' },
+      h.msg('exportCancel'),
+    );
+    button.addEventListener('click', () => {
+      if (ended) close();
+      else cancel();
+    });
+    content.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      escape();
+      const active = h.active;
+      if (active) h.setActive(active.row, active.col.col.id, true, false);
+    });
+    content.append(text, bar, button);
+    const grid = h.element;
+    popup = openPopup({
+      hostCell: cell,
+      // Over the last rows of the grid, at its inline end.
+      anchor: () => {
+        const box = grid.getBoundingClientRect();
+        const height = popup ? popup.el.offsetHeight : 40;
+        return new DOMRect(box.left + 8, box.bottom - height - 12, Math.max(0, box.width - 16), 0);
+      },
+      role: 'dialog',
+      label: h.msg('exportProgressLabel'),
+      part: 'export-progress',
+      content,
+      rtl: getComputedStyle(grid).direction === 'rtl',
+      persistent: true,
+      alignEnd: true,
+      maxWidth: () => grid.getBoundingClientRect().width,
+      onClose: () => {
+        popup = null;
+        text = bar = button = null;
+      },
+    });
+    popup.el.classList.add('export-notice');
+    paint();
+    popup.reposition();
+    if (said) announce(h.msg('exportProgressAnnounce', { format: label(run.format) }));
+  }
+
+  /** The person stops the export: its promise rejects, and no file is saved. */
+  function cancel(): void {
+    const run = running;
+    if (!run) return;
+    run.abort.abort();
+  }
+
+  function escape(): boolean {
+    if (running && popup) {
+      cancel();
+      return true;
+    }
+    if (popup && ended) {
+      close();
+      return true;
+    }
+    return false;
+  }
+
+  const onProgress = (event: Event): void => {
+    const detail = (event as CustomEvent<AeGridExportProgressEventDetail>).detail;
+    const run = running;
+    if (!run || !detail || detail.operation !== run.format) return;
+    run.rowsDone = detail.rowsDone;
+    run.rowCount = detail.rowCount;
+    // The export's own tasks can keep a timer waiting: the progress shows the notice as well.
+    if (!popup && performance.now() - run.since >= EXPORT_NOTICE_DELAY) show(run);
+    paint();
+  };
+
+  const onExport = (event: Event): void => {
+    const detail = (event as CustomEvent<AeGridExportEventDetail>).detail;
+    if (running && detail && detail.format === running.format) running.done = detail;
+  };
+
+  function listen(h: GridHost): void {
+    if (listening === h.element) return;
+    listening?.removeEventListener('ae-grid-export-progress', onProgress);
+    listening?.removeEventListener('ae-grid-export', onExport);
+    listening = h.element;
+    listening.addEventListener('ae-grid-export-progress', onProgress);
+    listening.addEventListener('ae-grid-export', onExport);
+  }
+
+  function settle(run: Running, error: unknown): void {
+    if (running !== run) return;
+    running = null;
+    clearTimeout(run.timer);
+    const h = hostOf();
+    if (!h) {
+      close();
+      return;
+    }
+    if (error !== undefined) {
+      close();
+      // Stopped by the person: said as that. Stopped by the page (`ae-grid-export-start` was
+      // cancelled): the page says what it wants. Anything else is a failure.
+      if (run.abort.signal.aborted) announce(h.msg('exportCancelled'));
+      else if (!(error instanceof Error && error.name === 'AbortError')) {
+        announce(h.msg('contextExportFailed'));
+      }
+      return;
+    }
+    const done = run.done;
+    if (!done || !done.truncated) {
+      close();
+      return;
+    }
+    // A file that a limit cut short: the notice stays, and says so where it can be seen.
+    // (What it says was announced when the file was written.)
+    show(run, false);
+    if (!popup || !text || !bar || !button) return;
+    ended = true;
+    text.textContent = h.msg('exportTruncated', {
+      count: number(h, done.rowCount),
+      format: label(run.format),
+    });
+    bar.hidden = true;
+    button.textContent = h.msg('exportClose');
+    popup.reposition();
+  }
+
+  return {
+    run(format, start) {
+      const h = hostOf();
+      if (!h) return;
+      if (running) running.abort.abort();
+      close();
+      listen(h);
+      const run: Running = {
+        format,
+        abort: new AbortController(),
+        timer: 0,
+        since: performance.now(),
+        rowsDone: 0,
+        rowCount: 0,
+        done: null,
+      };
+      running = run;
+      run.timer = window.setTimeout(() => {
+        if (running === run) show(run);
+      }, EXPORT_NOTICE_DELAY);
+      start(run.abort.signal).then(
+        () => settle(run, undefined),
+        (error: unknown) => settle(run, error ?? new Error('export failed')),
+      );
+    },
+
+    escape,
+
+    disconnect() {
+      const run = running;
+      running = null;
+      if (run) {
+        clearTimeout(run.timer);
+        run.abort.abort();
+      }
+      close();
+    },
+  };
+}

@@ -16,6 +16,7 @@ import type {
   AeGridCutResult,
   AeGridExportEventDetail,
   AeGridExportProgressEventDetail,
+  AeGridExportStartEventDetail,
   AeGridPasteChange,
   AeGridPasteEventDetail,
   AeGridPasteOptions,
@@ -30,7 +31,7 @@ import { rowNumberColumn } from './columns.js';
 import { distinctCells, distinctParts } from './range-parts.js';
 import type { Block, CellSnapshot } from './cell-io.js';
 import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
-import { Slicer } from './chunked.js';
+import { Slicer, abortError } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
   CellNote,
@@ -47,7 +48,14 @@ import { MAX_CLEAR_CELLS } from './contracts.js';
 import { indicesOfIds } from './row-source.js';
 import { CsvWriter } from './export-csv.js';
 import { withNotesColumn } from './export-extras.js';
-import { PDF_MAX_SIDE, PDF_MIN_SIDE, PDF_PAGE_SIZES, PdfWriter } from './pdf.js';
+import {
+  PDF_DEFAULT_MAX_PAGES,
+  PDF_MAX_PAGES,
+  PDF_MAX_SIDE,
+  PDF_MIN_SIDE,
+  PDF_PAGE_SIZES,
+  PdfWriter,
+} from './pdf.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
@@ -1737,6 +1745,9 @@ export function rangesLayer(): GridLayer & RangesApi {
     extra?: Partial<AeGridExportEventDetail>,
   ): Blob {
     const h = host as GridHost;
+    // Stopped while the last parts of the file were written (after the last pause of the walk):
+    // an export that was cancelled never reports a file and never saves one.
+    if (plan.signal?.aborted) throw abortError();
     const detail: AeGridExportEventDetail = {
       format,
       rowCount: rows,
@@ -1757,6 +1768,27 @@ export function rangesLayer(): GridLayer & RangesApi {
     return blob;
   }
 
+  /**
+   * Say that a file is about to be built, before any row is read for it: how many rows and
+   * columns, for a PDF about how many pages, and whether a limit will cut it. A listener that
+   * calls `preventDefault()` stops the export, which then rejects like an aborted one.
+   */
+  function startExport(
+    format: 'csv' | 'xlsx' | 'pdf',
+    plan: ExportPlan,
+    maxRows: number,
+    pages?: { count: number; max: number },
+  ): void {
+    const detail: AeGridExportStartEventDetail = {
+      format,
+      rowCount: plan.rows,
+      columnCount: plan.columns,
+      truncated: plan.rows > maxRows || (!!pages && pages.count > pages.max),
+      ...(pages ? { pageCount: pages.count } : {}),
+    };
+    if (!(host as GridHost).emit('ae-grid-export-start', detail, true)) throw abortError();
+  }
+
   async function exportCsv(input?: AeGridCsvExportOptions): Promise<Blob> {
     if (!host) throw new Error('[ae-grid] the grid has not rendered yet');
     const what = 'exportCsv options';
@@ -1769,8 +1801,9 @@ export function rangesLayer(): GridLayer & RangesApi {
       headers: plan.headers,
     });
     const slicer = new Slicer(plan.signal);
-    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const maxRows = Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns)));
+    startExport('csv', plan, maxRows);
+    if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const walked = await walkChunked(
       plan.shot,
       writer,
@@ -1799,6 +1832,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       XLSX_MAX_ROWS,
       Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns))),
     );
+    startExport('xlsx', plan, maxRows);
     await writer.prepare(slicer, maxRows);
     if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const walked = await walkChunked(
@@ -1876,7 +1910,12 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (typeof raw.title === 'string') title = raw.title.slice(0, 200);
     else if (raw.title !== undefined) warn(`${what}.title must be a string`);
     const groupBreaks = flag(raw, 'groupPageBreaks', false, what);
+    // A file holds 2,000 pages unless more are asked for; the format's own limit is 50,000.
+    const maxPages = Math.floor(
+      measureOption(raw, 'maxPages', PDF_DEFAULT_MAX_PAGES, 1, PDF_MAX_PAGES, what),
+    );
     const writer = new PdfWriter(plan.shot, {
+      maxPages,
       width,
       height,
       margin: measureOption(raw, 'margin', 36, 0, Math.min(width, height) / 4, what),
@@ -1903,6 +1942,8 @@ export function rangesLayer(): GridLayer & RangesApi {
     const slicer = new Slicer(plan.signal);
     if (plan.shot.blocks.length > 0) writer.header(plan.shot.blocks[0]);
     const maxRows = Math.max(1, Math.floor(MAX_EXPORT_CELLS / Math.max(1, plan.columns)));
+    // The size is known before the first row is written: the page is laid out, the rows counted.
+    startExport('pdf', plan, maxRows, { count: writer.estimatePages(plan.rows), max: maxPages });
     const walked = await walkChunked(
       plan.shot,
       writer,

@@ -2798,6 +2798,43 @@ export const gridStyles = css`
     outline-offset: 0;
   }
 
+  /* An export from the menu: what it does, a bar and Cancel, over the last rows. */
+  .export-notice {
+    min-width: 0;
+    padding: 0.375rem 0.5rem;
+  }
+
+  .export-notice-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+  }
+
+  .export-notice-text {
+    flex: 1 1 12rem;
+    min-width: 0;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .export-notice-bar {
+    flex: 1 1 6rem;
+    min-width: 4rem;
+    max-width: 12rem;
+    height: 0.5rem;
+    accent-color: var(--_accent);
+  }
+
+  .export-notice-bar[hidden] {
+    display: none;
+  }
+
+  .export-notice-button {
+    flex: none;
+  }
+
   .find-bar {
     min-width: 0;
     padding: 0.25rem 0.375rem;

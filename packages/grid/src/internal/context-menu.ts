@@ -19,6 +19,7 @@ import type {
   AeGridTree,
 } from '../types.js';
 import { announce } from './announce.js';
+import { exportNotice } from './export-notice.js';
 import { autoSizeColumns, setColumnPinned, setColumnsHidden } from './column-ops.js';
 import { menuItemContent } from './component-parts.js';
 import { normalizeRef, refJson } from './components.js';
@@ -384,11 +385,14 @@ export interface ContextMenuPart {
   connect(host: GridHost): void;
   disconnect(): void;
   keydown(event: KeyboardEvent, active: CellRef | null): boolean;
+  /** Escape for an export from the menu, asked after every layer declined the key. */
+  fallbackKey(event: KeyboardEvent): boolean;
   afterPaint(window: RenderWindow): void;
 }
 
 export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
   let host: GridHost | null = null;
+  const exporting = exportNotice(() => host);
   let config: false | null | Item[] = null;
   let current: Open | null = null;
   let lastWindow: RenderWindow = { firstRow: -1, lastRow: -1, firstCol: 0, lastCol: -1 };
@@ -867,17 +871,17 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
   function exportWith(format: 'csv' | 'xlsx' | 'pdf', t: Target): void {
     const h = host as GridHost;
     const g = grid();
-    const options = {
-      scope: exportsRange(t) ? 'range' : 'view',
-      downloadFileName: h.msg('contextExportFileName'),
-    };
-    const done =
-      format === 'csv'
+    const scope = exportsRange(t) ? 'range' : 'view';
+    const downloadFileName = h.msg('contextExportFileName');
+    // The person at the grid sees what the export does and can stop it (export-notice.ts).
+    exporting.run(format, (signal) => {
+      const options = { scope, downloadFileName, signal };
+      return format === 'csv'
         ? g.exportCsv(options)
         : format === 'pdf'
           ? g.exportPdf(options)
           : g.exportXlsx(options);
-    done.catch(() => announce(h.msg('contextExportFailed')));
+    });
   }
 
   function run(id: BuiltIn, t: Target): void {
@@ -1245,6 +1249,19 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     disconnect() {
       endPress();
       close(false);
+      exporting.disconnect();
+    },
+
+    fallbackKey(event) {
+      // Escape from a cell stops an export from the menu whose notice shows.
+      return (
+        event.key === 'Escape' &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        exporting.escape()
+      );
     },
 
     keydown(event, active) {

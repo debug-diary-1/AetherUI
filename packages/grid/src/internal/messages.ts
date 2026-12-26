@@ -298,6 +298,14 @@ export const DEFAULT_MESSAGES = {
   exported: 'Exported {count} rows to {format}',
   'exported#one': 'Exported {count} row to {format}',
   exportTruncated: 'Exported the first {count} rows to {format}; the rest did not fit',
+  /** An export from the grid's menu that takes a while: what it does, and how to stop it. */
+  exportProgressLabel: 'Export',
+  exportStarting: 'Exporting to {format}…',
+  exportProgress: 'Exporting to {format}: {done} of {total} rows',
+  exportProgressAnnounce: 'Exporting to {format}. Press Escape to cancel.',
+  exportCancel: 'Cancel',
+  exportCancelled: 'Export cancelled',
+  exportClose: 'Close',
   // ---- PDF export
   /** The line under every page of a PDF. */
   pdfPage: 'Page {page} of {pages}',

@@ -5,14 +5,16 @@
 import { expect } from '@open-wc/testing';
 import type {
   AeGrid,
+  AeGridExportEventDetail,
+  AeGridExportStartEventDetail,
   AeGridFilterValuesRequestEventDetail,
   AeGridStatusEventDetail,
   AeGridRowsCancelEventDetail,
   AeGridRowsRequestEventDetail,
 } from '../src/index';
 import { accessibleNode } from './accessibility';
-import { mount, root, row, rows } from './helpers';
-import { mouseClick as mouse } from './input';
+import { mount, press, root, row, rows } from './helpers';
+import { keyPress, mouseClick as mouse } from './input';
 import {
   saleColumns,
   sales,
@@ -1144,6 +1146,344 @@ describe('ae-grid fourth-round fixes', () => {
       expect((row(pivot.grid, 0) as HTMLElement).getAttribute('aria-expanded')).to.equal('true');
       // The countries of the region cannot be opened.
       expect(toggleOf(pivot.grid, 1, 'pivot:rows') === null).to.equal(true);
+    });
+  });
+
+  describe('an export of any size', () => {
+    type Format = 'csv' | 'xlsx' | 'pdf';
+    const FORMATS: Format[] = ['csv', 'xlsx', 'pdf'];
+    const MENU = {
+      csv: 'CSV (current view)',
+      xlsx: 'Excel (current view)',
+      pdf: 'PDF (current view)',
+    };
+    const columns = [
+      { id: 'id', header: 'Id', type: 'number' as const, width: 90 },
+      { id: 'city', header: 'City', width: 160 },
+    ];
+    const plain = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ id: i + 1, city: `City ${i % 7}` }));
+
+    /** Rows that take a quarter of a millisecond each to read while `slow.on`: an export that lasts. */
+    function slowRows(count: number) {
+      const slow = { on: false };
+      const data = Array.from({ length: count }, (_, i) => {
+        const record = { id: i + 1 } as { id: number; city: string };
+        Object.defineProperty(record, 'city', {
+          enumerable: true,
+          get() {
+            if (slow.on) {
+              const until = performance.now() + 0.25;
+              while (performance.now() < until);
+            }
+            return `City ${i % 7}`;
+          },
+        });
+        return record;
+      });
+      return { slow, data };
+    }
+
+    /** Stand in for the browser's download: record the files a link would have saved. */
+    function downloads(): { saved: string[]; restore(): void } {
+      const saved: string[] = [];
+      const capture = (event: MouseEvent) => {
+        const link = event.target;
+        if (!(link instanceof HTMLAnchorElement) || !link.hasAttribute('download')) return;
+        saved.push(link.download);
+        event.preventDefault();
+      };
+      document.addEventListener('click', capture, true);
+      return { saved, restore: () => document.removeEventListener('click', capture, true) };
+    }
+
+    function exportsOf(grid: AeGrid) {
+      const log: string[] = [];
+      const starts: AeGridExportStartEventDetail[] = [];
+      const done: AeGridExportEventDetail[] = [];
+      grid.addEventListener('ae-grid-export-start', (event) => {
+        log.push('start');
+        starts.push((event as CustomEvent<AeGridExportStartEventDetail>).detail);
+      });
+      grid.addEventListener('ae-grid-export', (event) => {
+        log.push('export');
+        done.push((event as CustomEvent<AeGridExportEventDetail>).detail);
+      });
+      return { log, starts, done };
+    }
+
+    const run = (grid: AeGrid, format: Format, options: Record<string, unknown> = {}) =>
+      format === 'csv'
+        ? grid.exportCsv(options)
+        : format === 'xlsx'
+          ? grid.exportXlsx(options)
+          : grid.exportPdf(options);
+
+    const live = () => document.querySelector('[data-ae-grid-announcer]')?.textContent ?? '';
+    const notice = (grid: AeGrid) =>
+      root(grid).querySelector<HTMLElement>('[part~="export-progress"]');
+    const noticeText = (grid: AeGrid) =>
+      root(grid).querySelector('[part~="export-progress-text"]')?.textContent ?? '';
+    const cancelButton = (grid: AeGrid) =>
+      root(grid).querySelector<HTMLButtonElement>('[part~="export-cancel"]');
+
+    /** Choose an item of the Export submenu, as a person does from a cell. */
+    async function fromMenu(grid: AeGrid, format: Format): Promise<void> {
+      const target = grid.getCellElement(1, grid.columns[grid.columns.length - 1].id) as HTMLElement;
+      const box = target.getBoundingClientRect();
+      target.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          button: 2,
+          clientX: box.left + 6,
+          clientY: box.top + 6,
+        }),
+      );
+      await grid.whenIdle();
+      const item = (label: string) =>
+        [...root(grid).querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (el) => el.querySelector('.menu-label')?.textContent === label,
+        ) as HTMLElement;
+      item('Export').focus();
+      press(grid, 'ArrowRight');
+      item(MENU[format]).click();
+    }
+
+    async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
+      const end = performance.now() + ms;
+      while (!check()) {
+        if (performance.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await wait(20);
+      }
+    }
+
+    it('stops a PDF at 2,000 pages unless more are asked for, and says so beforehand', async () => {
+      // A small sheet of paper: a few rows a page, so thousands of pages are a few thousand rows.
+      const grid = await mount({ columns: [columns[0]], data: plain(9000), rowId: 'id' });
+      const seen = exportsOf(grid);
+      const paper = { pageSize: { width: 144, height: 144 } };
+
+      await grid.exportPdf({ ...paper, maxPages: 50_000 });
+      const pages = seen.done[0].pageCount as number;
+      expect(pages).to.be.greaterThan(2000);
+      expect(seen.done[0]).to.include({ rowCount: 9000, truncated: false });
+      // Known before a row is written: the page count of the start is the one of the file.
+      expect(seen.starts[0]).to.deep.equal({
+        format: 'pdf',
+        rowCount: 9000,
+        columnCount: 1,
+        truncated: false,
+        pageCount: pages,
+      });
+
+      await grid.exportPdf(paper);
+      expect(seen.starts[1]).to.include({ pageCount: pages, truncated: true });
+      expect(seen.done[1]).to.include({ pageCount: 2000, truncated: true });
+      const perPage = 9000 / pages;
+      expect(seen.done[1].rowCount).to.be.within(2000 * perPage - 10, 2000 * perPage + 10);
+      expect(live()).to.match(/^Exported the first [\d,]+ rows to PDF; the rest did not fit$/);
+
+      await grid.exportPdf({ ...paper, maxPages: 3 });
+      expect(seen.done[2]).to.include({ pageCount: 3, truncated: true });
+      // Not a number of pages: the default, with a warning in the console.
+      await grid.exportPdf({ ...paper, maxPages: 'all' as never });
+      expect(seen.done[3]).to.include({ pageCount: 2000, truncated: true });
+      // More than a file can hold: the most it can.
+      await grid.exportPdf({ ...paper, maxPages: 1e9 });
+      expect(seen.done[4]).to.include({ pageCount: pages, truncated: false });
+    });
+
+    for (const format of FORMATS) {
+      it(`says what a ${format} file will hold before it is built, and can be stopped there`, async () => {
+        const grid = await mount({ columns, data: plain(120), rowId: 'id' });
+        const seen = exportsOf(grid);
+        const files = downloads();
+        try {
+          const blob = await run(grid, format, { downloadFileName: 'rows' });
+          expect(seen.log).to.deep.equal(['start', 'export']);
+          const start = { ...seen.starts[0] };
+          if (format === 'pdf') {
+            expect(start.pageCount).to.equal(seen.done[0].pageCount);
+            delete start.pageCount;
+          }
+          expect(start).to.deep.equal({ format, rowCount: 120, columnCount: 2, truncated: false });
+          expect(blob.size).to.equal(seen.done[0].size);
+          expect(files.saved).to.deep.equal([`rows.${format}`]);
+
+          // A page that does not want the file says so: nothing is read, written or saved.
+          let reads = 0;
+          const data = plain(120).map((record) => ({
+            id: record.id,
+            get city() {
+              reads++;
+              return record.city;
+            },
+          }));
+          grid.data = data;
+          await grid.whenIdle();
+          const before = reads;
+          grid.addEventListener('ae-grid-export-start', (event) => event.preventDefault(), {
+            once: true,
+          });
+          let error: unknown;
+          let late: Blob | undefined;
+          try {
+            late = await run(grid, format, { downloadFileName: 'rows' });
+          } catch (caught) {
+            error = caught;
+          }
+          expect(late === undefined).to.equal(true);
+          expect((error as Error).name).to.equal('AbortError');
+          expect(seen.log).to.deep.equal(['start', 'export', 'start']);
+          expect(files.saved).to.deep.equal([`rows.${format}`]);
+          expect(reads - before).to.equal(0);
+        } finally {
+          files.restore();
+        }
+      });
+
+      it(`reports no ${format} file when the export is stopped while its last part is written`, async () => {
+        const grid = await mount({ columns, data: plain(40), rowId: 'id' });
+        const seen = exportsOf(grid);
+        const files = downloads();
+        const stop = new AbortController();
+        // Stand in for the Blob the file is collected in: the last step before it is reported.
+        const RealBlob = window.Blob;
+        let built = 0;
+        window.Blob = class extends RealBlob {
+          constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+            super(parts, options);
+            built++;
+            stop.abort();
+          }
+        };
+        let error: unknown;
+        try {
+          await run(grid, format, { downloadFileName: 'rows', signal: stop.signal });
+        } catch (caught) {
+          error = caught;
+        } finally {
+          window.Blob = RealBlob;
+          files.restore();
+        }
+        expect(built).to.equal(1);
+        expect((error as Error | undefined)?.name).to.equal('AbortError');
+        expect(seen.log).to.deep.equal(['start']);
+        expect(files.saved).to.deep.equal([]);
+      });
+
+      it(`shows a ${format} export from the menu while it runs, and Cancel stops it`, async () => {
+        const { slow, data } = slowRows(8000);
+        const grid = await mount({ columns, data, rowId: 'id', locale: 'en-US' });
+        const seen = exportsOf(grid);
+        const files = downloads();
+        try {
+          slow.on = true;
+          await fromMenu(grid, format);
+          await until(() => /\d of 8,000 rows$/.test(noticeText(grid)), 'the progress of the export');
+          const label = format.toUpperCase();
+          expect(noticeText(grid)).to.match(new RegExp(`^Exporting to ${label}: [\\d,]+ of 8,000 rows$`));
+          const box = (notice(grid) as HTMLElement).getBoundingClientRect();
+          const within = grid.getBoundingClientRect();
+          expect(box.left).to.be.at.least(within.left);
+          expect(box.right).to.be.at.most(within.right);
+          expect(box.bottom).to.be.at.most(within.bottom);
+          const bar = root(grid).querySelector('[part~="export-progress-bar"]') as HTMLProgressElement;
+          expect(bar.max).to.equal(8000);
+          expect(bar.value).to.be.greaterThan(0);
+          const button = cancelButton(grid) as HTMLButtonElement;
+          expect(await accessibleNode(button)).to.deep.include({ role: 'button', name: 'Cancel' });
+          // Nothing was taken from the cell: the notice does not move focus.
+          expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
+
+          const at = button.getBoundingClientRect();
+          await mouse(at.left + at.width / 2, at.top + at.height / 2);
+          await until(() => notice(grid) === null, 'the notice to close');
+          slow.on = false;
+          await wait(150);
+          expect(live()).to.equal('Export cancelled');
+          expect(seen.log).to.deep.equal(['start']);
+          expect(files.saved).to.deep.equal([]);
+        } finally {
+          slow.on = false;
+          files.restore();
+        }
+      });
+    }
+
+    it('stops an export from the menu on Escape in a cell', async () => {
+      const { slow, data } = slowRows(8000);
+      const grid = await mount({ columns, data, rowId: 'id', locale: 'en-US' });
+      const seen = exportsOf(grid);
+      const files = downloads();
+      try {
+        slow.on = true;
+        await fromMenu(grid, 'csv');
+        await until(() => notice(grid) !== null, 'the notice');
+        expect(live()).to.equal('Exporting to CSV. Press Escape to cancel.');
+        expect(root(grid).activeElement?.getAttribute('role')).to.equal('gridcell');
+        await keyPress('Escape');
+        await until(() => notice(grid) === null, 'the notice to close');
+        slow.on = false;
+        await wait(150);
+        expect(live()).to.equal('Export cancelled');
+        expect(seen.log).to.deep.equal(['start']);
+        expect(files.saved).to.deep.equal([]);
+      } finally {
+        slow.on = false;
+        files.restore();
+      }
+    });
+
+    it('shows no notice for an export from the menu that is done at once', async () => {
+      const grid = await mount({ columns, data: plain(50), rowId: 'id', locale: 'en-US' });
+      const seen = exportsOf(grid);
+      const files = downloads();
+      try {
+        await fromMenu(grid, 'csv');
+        await until(() => seen.done.length === 1, 'the export');
+        await wait(600);
+        expect(notice(grid) === null).to.equal(true);
+        expect(files.saved).to.deep.equal(['export.csv']);
+        expect(live()).to.equal('Exported 50 rows to CSV');
+      } finally {
+        files.restore();
+      }
+    });
+
+    it('says where it is seen that a PDF from the menu does not hold every row', async () => {
+      // 2,000 sheets of A4 hold some 90,000 rows of one line.
+      const count = 100_000;
+      const grid = await mount({
+        columns: [columns[0]],
+        data: { rowCount: count, columns: { id: Float64Array.from({ length: count }, (_, i) => i) } },
+        locale: 'en-US',
+      });
+      const seen = exportsOf(grid);
+      const files = downloads();
+      try {
+        await fromMenu(grid, 'pdf');
+        await until(() => seen.done.length === 1, 'the export', 20_000);
+        expect(seen.starts[0].truncated).to.equal(true);
+        expect(seen.starts[0].pageCount).to.be.greaterThan(2000);
+        expect(seen.done[0]).to.include({ pageCount: 2000, truncated: true });
+        const written = seen.done[0].rowCount.toLocaleString('en-US');
+        const text = `Exported the first ${written} rows to PDF; the rest did not fit`;
+        expect(noticeText(grid)).to.equal(text);
+        expect(live()).to.equal(text);
+        expect(files.saved).to.deep.equal(['export.pdf']);
+        // It stays until it is closed.
+        await wait(700);
+        const button = cancelButton(grid) as HTMLButtonElement;
+        expect(button.textContent).to.equal('Close');
+        const at = button.getBoundingClientRect();
+        await mouse(at.left + at.width / 2, at.top + at.height / 2);
+        await until(() => notice(grid) === null, 'the notice to close');
+      } finally {
+        files.restore();
+      }
     });
   });
 });

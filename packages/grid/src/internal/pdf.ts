@@ -224,8 +224,14 @@ export const PDF_PAGE_SIZES: Readonly<Record<string, readonly [number, number]>>
 /** Smallest and largest side of a page, in points (the largest is the limit of the format). */
 export const PDF_MIN_SIDE = 144;
 export const PDF_MAX_SIDE = 14400;
-/** Pages a file holds at most; the export stops there and says so. */
+/** Pages a file can be asked to hold at most (`maxPages`); the export stops there and says so. */
 export const PDF_MAX_PAGES = 50_000;
+/**
+ * Pages a file holds unless `maxPages` asks for more. A PDF is read and printed: a file of tens
+ * of thousands of pages is tens of megabytes and many seconds of work that nobody asked for by
+ * choosing "PDF" in a menu over a large table.
+ */
+export const PDF_DEFAULT_MAX_PAGES = 2000;
 /** With `fit: "width"` the table is made smaller down to this share of its size, then it is split. */
 const MIN_SCALE = 0.5;
 /** Narrowest column, in points before scaling. */
@@ -234,6 +240,8 @@ const MIN_COLUMN = 18;
 const PX = 0.75;
 
 export interface PdfWriterOptions {
+  /** Pages the file holds at most; a row that would need one more is refused (`full`). */
+  maxPages: number;
   /** Page size in points, orientation applied. */
   width: number;
   height: number;
@@ -363,6 +371,23 @@ export class PdfWriter implements RowSink {
     }
     this.canDeflate = deflate;
     this.put(bytesOf('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n'));
+  }
+
+  /**
+   * About how many pages `rows` rows of the table that was started with `header()` take, before
+   * any of them is written: the rows of one line that fit a page, times the pages a row is
+   * split over. Exact for rows of one line; a lower bound with `wrap` or group page breaks.
+   */
+  estimatePages(rows: number): number {
+    const table = this.table;
+    if (!table) return rows > 0 ? 1 : 0;
+    const { options } = this;
+    const rowHeight = table.lineHeight + 2 * table.padY;
+    const limit =
+      options.height - options.margin - (options.pageNumbers ? options.fontSize * 2 : 0);
+    // The room under what the first page has above its rows (header lines, and the title once).
+    const perPage = Math.max(1, Math.floor((limit - this.y) / rowHeight));
+    return Math.max(1, Math.ceil(rows / perPage)) * table.bands.length;
   }
 
   /** Characters written as `?` because the fonts do not have them. */
@@ -695,7 +720,7 @@ export class PdfWriter implements RowSink {
   row(sourceIndex: number, block: Block, viewIndex = -1): boolean {
     const { snapshot, options } = this;
     if (!this.table || this.table.block !== block) {
-      if (this.pageCount >= PDF_MAX_PAGES) {
+      if (this.pageCount >= this.options.maxPages) {
         this.full = true;
         return false;
       }
@@ -759,7 +784,7 @@ export class PdfWriter implements RowSink {
       options.height - options.margin - (options.pageNumbers ? options.fontSize * 2 : 0);
     const forced = summary && this.dataRows > 0 && !!options.breakBefore?.(viewIndex);
     if (forced || (this.y + height > limit && this.dataRows > 0)) {
-      if (this.pageCount + table.bands.length > PDF_MAX_PAGES) {
+      if (this.pageCount + table.bands.length > this.options.maxPages) {
         this.full = true;
         return false;
       }

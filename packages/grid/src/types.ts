@@ -1322,6 +1322,12 @@ export interface AeGridPdfExportOptions extends AeGridExportOptions {
    * pixel = 0.75 points).
    */
   fit?: 'width' | 'split';
+  /**
+   * Pages the file holds at most. Default 2,000; a whole number from 1 to 50,000. Rows that
+   * would need more pages are left out: `truncated` is `true` in `ae-grid-export`, and it is
+   * announced. `ae-grid-export-start` says beforehand how many pages the rows take.
+   */
+  maxPages?: number;
   /** Break long text into lines instead of cutting it with an ellipsis. Default `false`. */
   wrap?: boolean;
   /** With `wrap`: lines a cell has at most. Default 4; between 1 and 20. */
@@ -1354,6 +1360,25 @@ export interface AeGridExportEventDetail {
   /** Size of the file in bytes. */
   size: number;
   /** Whether rows were left out because a limit of the format or of the grid was reached. */
+  truncated: boolean;
+}
+
+/**
+ * Detail of the cancelable `ae-grid-export-start`: a file is about to be built and nothing has
+ * been read for it yet. `preventDefault()` stops the export; its promise rejects with an
+ * `AbortError`.
+ */
+export interface AeGridExportStartEventDetail {
+  format: 'csv' | 'xlsx' | 'pdf';
+  /** Rows the export is about to read (data rows, and group rows with `groupRows`). */
+  rowCount: number;
+  columnCount: number;
+  /**
+   * PDF only: about how many pages those rows take (exact for rows of one line, a lower bound
+   * with `wrap` or `groupPageBreaks`), whatever `maxPages` is.
+   */
+  pageCount?: number;
+  /** Whether a limit (cells, rows of a sheet, `maxPages`) will cut the file short. */
   truncated: boolean;
 }
 
