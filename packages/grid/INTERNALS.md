@@ -36,6 +36,14 @@ src/
     context-menu.ts     part: the cell context menu as data, its items and actions
     find.ts             part: find in grid (sliced count, lazy next/previous, marks, the find bar)
     notes.ts            part: cell notes (index by row id, marker, popover, editor)
+    sheet.ts            layer: forwards to the fill handle, batch editing marks and cell renderers
+    cell-spec.ts        column.cell -> a validated renderer description; URL and sparkline rules
+    cell-render.ts      cell renderers: one recycled widget per cell element, cell actions, custom registry
+    editors-spec.ts     richer editors as data: richSelect, datetime, time, checkbox, spinner, optionsFrom
+    editor-widgets.ts   their controls: combobox list, calendar dialog, spinner, on the editing layer's input
+    batch.ts            batch editing: the store of staged cells, commit and discard, the mark on staged cells
+    fill.ts             fill handle, preview, Ctrl+D / Ctrl+R and the fill as user edits
+    fill-series.ts      what a filled source continues with: copy, linear series, pattern
     busy.ts             layer: the visible busy indicator while the pipeline works
     conditional.ts      column.conditional -> rules with a compiled test (filter semantics, one value at a time)
     column-menu.ts      layer: header menu, filter panel and filter row, column reordering, column chooser
@@ -537,6 +545,62 @@ A listener may assign `data` during that event. With sorting or filtering active
 ### The active cell while data is replaced
 
 Not part of this layer, but found by it: `_setSource()` shows an empty stand-in view while a sort, filter or grouping has yet to run on new data (`_placeholder`). `_validateActive()` then has no row to keep the active cell on and parks it on the header; it now remembers where it was (`_heldActive`: view row and source index, remapped by row id when the source is replaced again), and `_adoptView()` puts it back unless `_setActive()` moved it meanwhile. The editing layer's own `settle()` (for a listener that assigns `data` during a commit) is unchanged and still decides where Enter or Tab leads.
+
+## Fill, batch editing, richer editors and cell renderers
+
+One layer, `sheetLayer()` in `sheet.ts`, forwards to the parts of this slice; it is the last entry of `layerFactories` (after `rangesLayer` and `touchLayer`, because the fill handle is placed from the ranges resolved in the same paint, and because no layer before it answers its keys). The element reaches the parts through it (`_sheet`).
+
+### Fill
+
+`fill.ts` (handle, preview, drag, keys, the fill) and `fill-series.ts` (what a run of values continues with; pure).
+
+- **Source.** The last range of the element's public `ranges`, else the active cell, as `Bounds` of view rows and layout column indices.
+- **Handle and preview** are role-less, `aria-hidden` children of `host.body`, placed in `afterPaint` from metrics and the column layout (`columnEdge`, `boxStyle`: the arithmetic of the touch handles and of the range overlay), never from rendered cells. The handle takes its own `pointerdown` and stops it; the drag runs on `window` listeners; the pointer is mapped to a cell by `cellAt` (row from `metrics.indexAt`, column by binary search in the region under the pointer); auto-scroll is `host.scrollBy` once per frame. `.body:has(.editor) > .fill-handle` hides the handle while an editor is open, so no paint is needed for that.
+- **A fill is user edits.** `run()` first turns the whole target into `{ source index, column, value }` (so a pipeline run caused by the first write cannot move rows under a positional range), asking `GridHost.checkUserEdit` for every cell: the editing layer's `check()`, which is `canEdit` plus the editor's rules, exactly what `applyUser` would decide. Then one cancelable `ae-grid-fill`; then `detail.changes`, as the listeners left it, goes to `GridHost.applyUserEdits` in chunks of 2,000.
+- **One undo step across chunks.** `applyUser(edits, { join: true })` adds its changes to the step the previous call recorded (`openStep` in `editing.ts`), if that step is still the latest.
+- **Slicing.** Above 5,000 cells both the computation and the writes yield through a `Slicer` (8 ms slices). `stale()` ends the fill when the source or the view was replaced while it waited.
+- **Series values** go through `checkUserEdit` like any value, so an editor's `step`, `min` and `max` apply; numbers are rounded to the decimals of the source values and of the step; a month step keeps the day of the month by clamping.
+
+### Batch editing
+
+`batch.ts` is a store, not a layer of its own: `Map<source index, Map<column id, { value, rowId, field }>>` plus a count. The element owns it through the sheet layer and puts it behind three seams:
+
+- **Reading.** `GridHost.value()` (and the element's `_text`, which the renderer and `host.text()` use) return `batch.value(sourceIndex, col, source)`: the staged value while one is pending, else `source.value`. With nothing staged that is one comparison. `GridHost.source` stays the stored data, so the pipeline, the grouping layer (which reads `GroupData.source`) and everything that compares sources by identity are untouched. `GridHost.shownSource` is `Object.create(source)` with `value` overridden, built only while something is staged; `ranges.ts` hands it to the snapshot of a copy or export.
+- **Writing.** `write()` in `editing.ts`, the single write path, starts with `h.stageEdits(items)`: non-null while the batch is on, and then nothing is written and `cellsChanged` is not called (which is what keeps sort, filter and aggregates on committed values). The staged changes come back in the shape of the history (`before`/`after` are staged-or-stored values), so `record()`, undo and redo work on staged values with no further code. `applyEdits()` and a commit pass `direct` and bypass it. The places that asked `editMode === 'apply'` before writing a user change (`request()`, `clearCells()`, the host's `applyUserEdits`) also accept `h.staging`.
+- **Reads inside editing** that decide what the user sees or changes (`begin`, `resolve`, `replay`, `validated`, `clearCells`) use `h.value()`; with the batch off that is `source.value()`, as before. `readOnlyField` flags are read from the stored data.
+
+Re-staging the stored value removes the entry. `commit()` asks the open editor to stop, fires `ae-grid-edits-commit`, calls `GridHost.resetEditHistory()` (`EditingLayer.forget`), and in apply mode clears the store and writes through `applyUserEdits(list, { direct: true })`: validated again like a paste, one undo step; refused cells are put back into the store.
+
+The mark is not a renderer hook: `afterPaint` sweeps the rendered rows (the render window plus the active row), looks each row's source index up in the store, and marks or unmarks the cells through `host.cellElement()`. A `Set` of marked elements makes recycled cells lose the mark in the same paint. `aria-describedby` is shared with the conditional tones of `row-features.ts`: the sweep adds and removes only its own id and re-adds it when the other layer rewrote the attribute.
+
+`rebase()` runs when `host.source` is no longer the source the entries were staged against (in `stage`, `pending`, `commit`, `afterPaint`): by row id when the element has `rowId`, otherwise the entries are dropped.
+
+Contract additions of the fill: `GridHost.checkUserEdit`, the `options` of `GridHost.applyUserEdits` (`join`), `EditingLayer.check`.
+
+### Richer editors
+
+`editors-spec.ts` (data and rules) and `editor-widgets.ts` (controls). The editing layer stays the one that owns the editor: there is still one box in the active cell, one commit path, one validation message.
+
+- **A richer editor is a base editor with `extra`.** `columns.ts` calls `richEditor()`, which maps the new kinds to a base kind (`richSelect` → `select`, `datetime` → `date`, `time` → `text`, `checkbox` → `boolean`), lets `normalizeEditor` validate the shared keys and attaches `EditorSpec.extra` (the only field added to the interface). Code that has never heard of the slice therefore still treats the column sensibly, and a plain editor has no `extra` at all, so its path is unchanged. Number columns with a percent or currency `format` get `extra` without an `editor`, for the parse.
+- **Seams in `editing.ts`** (all marked "Richer editors slice"): `EditState.spec` and `.widget`; `begin()` asks `specOf()` for the row's editor (`optionsFrom` → `rowSpec()`, read through `host.value`, so a staged country picks the staged country's cities) and calls `openWidget()`; `readRaw()`, `resolve()` and `seedControl()` ask the widget first; `close()` closes it; `validated()` asks `validateRich()` first, which is how pastes, fills, Delete and batch commits get the same rules; Space on a `checkbox` cell goes to `toggle()`, which is `request()` without an editor (so the event, `editMode`, staging and undo are those of any edit).
+- **Widgets work on the layer's own `<input>`.** They change its `type`, give it a role (`combobox`, `spinbutton`) and add siblings inside the editor box (chips, the calendar button, spin buttons, the popup). So the control still is `[part="editor-input"]`, focus-out of the box still commits, and a popup that takes focus (the calendar) is inside the box and does not commit. Widget key handling is a capturing listener on the box, which runs before the layer's `onEditorKey`: a key the widget uses stops there (ArrowDown in a combobox, Escape with the list open), anything else goes on (Enter after a choice commits). `close()` undoes every attribute and removes every node, because the input is shared with the next editor.
+- **Popups** are children of the box with `popover="manual"`, so they are in the top layer above pinned columns and the header, yet inside the box for focus. They are placed from the box's rectangle (inline-start aligned, flipped above when there is no room below) and follow it through a capturing `scroll` listener and a `resize` listener on `window`, added when a popup opens and removed when it closes; `disconnect()` of the editing layer closes the editor, which closes the widget. A paint that moves the box to another cell element closes a popover; `place()` shows it again.
+- **The combobox list is virtualized**: `rows` is an `Int32Array` of option indices (negative entries are group headings), the listbox has a sizer of `rows × 28px`, and `draw()` keeps about a dozen absolutely positioned option elements for the scroll position, recycling them. Filtering is one pass of `indexOf` over pre-lowered labels. `aria-setsize`/`aria-posinset` count options without headings.
+- **Async options**: `request()` debounces 150 ms, registers `{ id, take }` for the grid element in a `WeakMap` and emits the event; `provideOptions()` (the element's `provideEditorOptions`) hands the list to the registered taker only when the id matches, so late answers are dropped. Closing the widget clears the timer and the registration.
+- **Values**: `choiceValue()` maps a value or label to an option's value (or a custom one); `multipleValue()` returns the old array itself when the same values are chosen, since `sameValue` compares arrays by identity; `parseRichNumber()` only prepares the text (strips the column currency's marks, moves a percent sign to the end) and hands it to the base `parseEdit`, so bounds, step, storage and whatever else the number branch does apply unchanged, then rounds to `precision`; `dateTimeValue()` keeps the form of the old value as the date editor does.
+- **Calendar**: one `table[role=grid]` of 42 `td`s built once per editor and redrawn per month; roving `tabindex` on the day with the focus; keys handled on the dialog and stopped there, so the editor's Enter/Escape/Tab do not fire while the dialog has the focus.
+
+### Cell renderers
+
+`cell-spec.ts` (validation and the pure rules: `safeHref`, `safeImageSrc`, `fillTemplate`, `sparkValues`, `sparkPath`) and `cell-render.ts` (the DOM). `columns.ts` stores `normalizeCell(raw.cell)` as `Col.cell` (null for text).
+
+- **One hook in the renderer.** `RenderState.cellWidget` (set through `host.setCellWidget`) is called from `fillRow` for a cell whose column has a `cell`, or whose element had a widget last time (`CellRec.widget`), so that a recycled element is cleaned. It returns whether a widget shows the value; the renderer then writes `''` into the cell's own text node and keeps its `shown` cache true. `cellDecor` (row features) stays a separate slot.
+- **Widgets belong to cell elements.** A `WeakMap<cell element, WidgetRec>` holds the widget's root and the few inner nodes that change. `update()` compares one key string per kind and touches the DOM only when it differs, so a recycled row costs a string comparison per widget cell and scrolling creates no elements (tested by counting `createElement` calls during sweeps). A widget is rebuilt only when the element is handed to a column with another `CellSpec` (horizontal virtualization, new `columns`). A value the kind cannot show detaches the root and returns false: the cell shows its text.
+- **Values come through `host.value`**, so a staged value (batch editing) is what the widget shows; other fields (`hrefField`, `srcField`, `altField`, template placeholders) are read with a stand-in column per field, as the editing layer does.
+- **Nothing is parsed as markup**: text is set with `textContent`, addresses are checked after `new URL()` resolution, SVG is built with `createElementNS` and one `<path>` whose `d` is computed from numbers.
+- **Activation.** A delegated `click` listener on the body turns a press on `.cell-button` into `ae-grid-cell-action`. The sheet layer's `keydown` (the last layer, so the editing layer has had Enter first) presses a button cell directly and clicks a link cell's `<a>`; that synthetic click is stopped at the body so the grid does not take it for a click on the row.
+- **Custom renderers** live in a module-level registry (`registerRenderer`); a grid runs them only while its `allowCustomCells` property is true, which has no attribute and is not part of any JSON.
+- **Formula guard.** Renderers add no text to copies: `cell-io.ts` reads values. The one change there is that a boolean shown through the column's `trueText`/`falseText` counts as text and is guarded.
 
 ## Testing
 

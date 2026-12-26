@@ -1332,6 +1332,611 @@ export const gridStyles = css`
     border: 2px solid var(--_bg);
   }
 
+  /* --------------------------------------------------------------- batch editing slice */
+
+  /* A staged cell: a corner mark and slanted text, so the cue is shape as well as colour. */
+  .cell[data-pending] {
+    font-style: italic;
+    background-color: color-mix(
+      in srgb,
+      var(--ae-grid-pending-color, var(--ae-color-warning, #b54708))
+        var(--ae-grid-pending-strength, 10%),
+      transparent
+    );
+  }
+
+  .cell[data-pending]::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    border: 4px solid var(--ae-grid-pending-color, var(--ae-color-warning, #b54708));
+    border-block-end-color: transparent;
+    border-inline-start-color: transparent;
+    pointer-events: none;
+  }
+
+  @media (forced-colors: active) {
+    .cell[data-pending] {
+      background-color: transparent;
+    }
+
+    .cell[data-pending]::after {
+      forced-color-adjust: none;
+      border-block-start-color: Highlight;
+      border-inline-end-color: Highlight;
+    }
+  }
+
+  /* ------------------------------------------------------------------------ fill slice */
+
+  /* The fill handle: a small square on the end corner of the selected cells. */
+  .fill-handle {
+    position: absolute;
+    z-index: 4;
+    box-sizing: border-box;
+    width: 9px;
+    height: 9px;
+    background: var(--ae-grid-fill-handle-color, var(--ae-grid-range-border-color, var(--_accent)));
+    border: 1px solid var(--_bg);
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  /* An open editor has the cell: the handle would sit on its corner. */
+  .body:has(.editor) > .fill-handle {
+    display: none !important;
+  }
+
+  /* Fingers get a 44px target with the square in its middle. */
+  .fill-handle[data-coarse] {
+    width: 44px;
+    height: 44px;
+    background: none;
+    border: 0;
+  }
+
+  .fill-handle[data-coarse]::before {
+    content: '';
+    position: absolute;
+    inset: 15px;
+    box-sizing: border-box;
+    background: var(--ae-grid-fill-handle-color, var(--ae-grid-range-border-color, var(--_accent)));
+    border: 2px solid var(--_bg);
+  }
+
+  /* The cells a drag would fill: a dashed outline, so it differs from a range by more than colour. */
+  .fill-preview {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+    pointer-events: none;
+    border: 2px dashed
+      var(--ae-grid-fill-preview-color, var(--ae-grid-range-border-color, var(--_accent)));
+  }
+
+  [data-filling],
+  [data-filling] .cell {
+    cursor: crosshair;
+    user-select: none;
+  }
+
+  @media (forced-colors: active) {
+    .fill-handle,
+    .fill-handle[data-coarse]::before {
+      forced-color-adjust: none;
+      background: Highlight;
+      border-color: Canvas;
+    }
+
+    .fill-preview {
+      border-color: Highlight;
+    }
+  }
+
+  /* --- cell renderers slice: widgets inside body cells (cell-render.ts) */
+
+  .cell-widget {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    max-width: 100%;
+    line-height: normal;
+    vertical-align: middle;
+  }
+
+  .cell-link {
+    display: inline;
+    line-height: inherit;
+    color: var(--ae-grid-link-color, var(--ae-color-primary, LinkText));
+    text-decoration: underline;
+    vertical-align: baseline;
+  }
+
+  .cell-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .cell-badge {
+    --_tone: var(--ae-grid-badge-color, color-mix(in srgb, var(--_fg) 55%, var(--_bg)));
+    padding: 0.125rem 0.5rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--_tone) 16%, transparent);
+    border: 1px solid var(--_tone);
+    border-radius: 999px;
+  }
+
+  .cell-badge[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+  }
+
+  .cell-badge[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+  }
+
+  .cell-badge[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+  }
+
+  .cell-badge[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+  }
+
+  .cell-badge[data-tone='muted'] {
+    border-style: dashed;
+  }
+
+  .cell-progress {
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .cell-progress-track {
+    flex: 1 1 auto;
+    min-width: 1.5rem;
+    height: 0.5rem;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--_fg) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+    border-radius: 999px;
+  }
+
+  .cell-progress-bar {
+    display: block;
+    height: 100%;
+    background: var(--ae-grid-progress-color, var(--_accent));
+  }
+
+  .cell-progress-text {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cell-rating {
+    letter-spacing: 0.05em;
+    color: var(--ae-grid-rating-color, currentColor);
+  }
+
+  .cell-boolean {
+    font-weight: 700;
+  }
+
+  .cell-boolean[data-value='false'] {
+    color: color-mix(in srgb, var(--_fg) 60%, var(--_bg));
+  }
+
+  .cell-image {
+    display: inline-block;
+    object-fit: cover;
+    border-radius: var(--ae-grid-image-radius, 0.25rem);
+  }
+
+  .cell-sparkline {
+    display: inline-block;
+    width: 100%;
+    max-width: 8rem;
+    height: min(1.5rem, calc(var(--_rh) - 8px));
+    overflow: visible;
+    color: var(--ae-grid-sparkline-color, var(--_accent));
+  }
+
+  .cell-sparkline path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+  }
+
+  .cell-sparkline-bar path {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .cell-sparkline-area path {
+    fill: color-mix(in srgb, currentColor 22%, transparent);
+  }
+
+  .cell-button {
+    height: min(1.75rem, calc(var(--_rh) - 6px));
+    margin: 0;
+    padding: 0 0.625rem;
+    overflow: hidden;
+    font: inherit;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    background: color-mix(in srgb, var(--_accent) 10%, transparent);
+    border: 1px solid var(--ae-grid-button-border-color, var(--_accent));
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .cell-button:hover {
+    background: color-mix(in srgb, var(--_accent) 20%, transparent);
+  }
+
+  @media (forced-colors: active) {
+    .cell-badge,
+    .cell-progress-track,
+    .cell-button {
+      border-color: CanvasText;
+    }
+
+    .cell-progress-bar {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .cell-sparkline {
+      color: CanvasText;
+    }
+  }
+
+  /* --- richer editors slice: combobox list, chips, calendar, spinner (editor-widgets.ts) */
+
+  .editor-popup {
+    position: fixed;
+    inset: auto;
+    z-index: 10;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0.25rem;
+    overflow: visible;
+    font-weight: normal;
+    line-height: 1.4;
+    text-align: start;
+    text-indent: 0;
+    white-space: normal;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-popup-bg, var(--_bg));
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: var(--ae-grid-popup-radius, 0.375rem);
+    box-shadow: var(--ae-grid-popup-shadow, 0 6px 24px rgb(0 0 0 / 0.22));
+    cursor: default;
+  }
+
+  .editor-popup[hidden],
+  .editor-popup [hidden] {
+    display: none;
+  }
+
+  .editor-list {
+    position: relative;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-width: min(28rem, 90vw);
+  }
+
+  .editor-list-size {
+    position: relative;
+  }
+
+  .editor-option,
+  .editor-group {
+    position: absolute;
+    inset-inline: 0;
+    box-sizing: border-box;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    height: 28px;
+    padding: 0 0.5rem;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .editor-option {
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .editor-group {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ae-grid-editor-group-fg, color-mix(in srgb, var(--_fg) 72%, var(--_bg)));
+  }
+
+  .editor-option-label {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .editor-option-description {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    color: color-mix(in srgb, currentColor 72%, transparent);
+  }
+
+  /* A check mark, not colour alone, says which choices are taken. */
+  .editor-option::before {
+    content: '';
+    flex: none;
+    width: 0.75rem;
+  }
+
+  .editor-option[aria-selected='true']::before {
+    content: '✓';
+  }
+
+  .editor-option:hover {
+    background: color-mix(in srgb, var(--_accent) 10%, transparent);
+  }
+
+  .editor-option.active {
+    background: color-mix(in srgb, var(--_accent) 20%, transparent);
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  .editor-option[data-tone]::after {
+    content: '';
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-inline-start: auto;
+    border-radius: 50%;
+    background: var(--_tone, currentColor);
+  }
+
+  .editor-option[data-tone='positive'] {
+    --_tone: var(--ae-grid-tone-positive-color, var(--ae-color-success, #1a7f37));
+  }
+
+  .editor-option[data-tone='negative'] {
+    --_tone: var(--ae-grid-tone-negative-color, var(--ae-color-error, #d92d20));
+  }
+
+  .editor-option[data-tone='warning'] {
+    --_tone: var(--ae-grid-tone-warning-color, var(--ae-color-warning, #b54708));
+  }
+
+  .editor-option[data-tone='info'] {
+    --_tone: var(--ae-grid-tone-info-color, var(--ae-color-info, #1570ef));
+  }
+
+  .editor-option[data-tone='muted'] {
+    --_tone: color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+  }
+
+  .editor-list-status {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8125rem;
+    color: color-mix(in srgb, var(--_fg) 72%, var(--_bg));
+  }
+
+  .editor-chips {
+    display: flex;
+    flex: 0 1 auto;
+    gap: 0.25rem;
+    align-items: center;
+    max-width: 70%;
+    padding-inline-start: 0.25rem;
+    overflow: hidden;
+  }
+
+  .editor-chips:empty {
+    display: none;
+  }
+
+  .editor-chip {
+    flex: none;
+    max-width: 8rem;
+    padding: 0 0.375rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: 999px;
+  }
+
+  .editor-chips + .editor-input {
+    min-width: 3rem;
+    padding-inline-start: 0.25rem;
+  }
+
+  .editor-picker-button,
+  .editor-spin-button {
+    flex: none;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .editor-picker-button {
+    align-self: stretch;
+    width: 1.75rem;
+  }
+
+  /* A calendar drawn with borders, so it survives forced colours. */
+  .editor-picker-button::before {
+    content: '';
+    display: block;
+    box-sizing: border-box;
+    width: 0.875rem;
+    height: 0.8125rem;
+    margin: 0 auto;
+    border: 1.5px solid currentColor;
+    border-top-width: 4px;
+    border-radius: 2px;
+  }
+
+  /* The grid's own calendar replaces the browser's. */
+  .editor:has(.editor-picker-button) .editor-input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+
+  .editor-spin {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-self: stretch;
+    width: 1.25rem;
+  }
+
+  .editor-spin-button {
+    flex: 1 1 0;
+    font-size: 0.5rem;
+    line-height: 1;
+  }
+
+  .editor-picker-button:hover,
+  .editor-spin-button:hover {
+    background: color-mix(in srgb, var(--_accent) 14%, transparent);
+  }
+
+  .calendar-head {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    padding-bottom: 0.25rem;
+  }
+
+  .calendar-title {
+    flex: 1 1 auto;
+    order: 1;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .calendar-nav {
+    order: 0;
+    box-sizing: border-box;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .calendar-nav:last-of-type {
+    order: 2;
+  }
+
+  :host(:dir(rtl)) .calendar-nav {
+    transform: scaleX(-1);
+  }
+
+  .calendar-grid {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .calendar-grid th {
+    padding: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .calendar-day {
+    box-sizing: border-box;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    text-align: center;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .calendar-day.outside {
+    color: color-mix(in srgb, var(--_fg) 60%, var(--_bg));
+  }
+
+  .calendar-day[aria-current='date'] {
+    font-weight: 700;
+    text-decoration: underline;
+  }
+
+  .calendar-day[aria-selected='true'] {
+    color: var(--ae-grid-calendar-selected-fg, var(--_bg));
+    background: var(--ae-grid-calendar-selected-bg, var(--_accent));
+  }
+
+  .calendar-day[aria-disabled='true'] {
+    text-decoration: line-through;
+    color: color-mix(in srgb, var(--_fg) 45%, var(--_bg));
+    cursor: default;
+  }
+
+  .calendar-day:hover:not([aria-disabled='true']),
+  .calendar-nav:hover {
+    border-color: var(--ae-grid-popup-border-color, var(--_border));
+  }
+
+  .calendar-day:focus-visible,
+  .calendar-nav:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  @media (forced-colors: active) {
+    .editor-popup {
+      border-color: CanvasText;
+    }
+
+    .editor-option.active {
+      outline-color: Highlight;
+    }
+
+    .editor-option[data-tone]::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+
+    .calendar-day[aria-selected='true'] {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+    }
+
+    .calendar-day[aria-disabled='true'] {
+      color: GrayText;
+    }
+  }
+
   /* While a finger drags a range, a column or a row, nothing under it is selected or called out. */
   .base[data-touch-select],
   .base[data-reordering],

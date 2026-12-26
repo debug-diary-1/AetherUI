@@ -151,6 +151,9 @@ await grid.whenIdle();
 | `contextMenu` | – | `boolean \| AeGridContextMenu` | `true` | The menu of body cells: `true` for the default items, `false` for none (the browser's menu shows), or `{ items: [...] }`. See [Cell context menu](#cell-context-menu). |
 | `find` | – | `AeGridFind \| null` | `null` | What is being searched for: `{ query, matchCase?, wholeCell?, columns?, expandGroups? }`. See [Find in grid](#find-in-grid). |
 | `notes` | – | `AeGridNote[]` | `[]` | Notes on cells: `[{ rowId, columnId, text, author?, time? }]`. See [Cell notes](#cell-notes). |
+| `editBatch` | `edit-batch` | `boolean` | `false` | Stages the user's edits until `commitEdits()` or `discardEdits()`. See [Batch editing](#batch-editing). |
+| `fillHandle` | `fill-handle` | `boolean` | `false` | Shows a fill handle at the end corner of the selected cells and enables Ctrl/⌘+D and Ctrl/⌘+R. See [Fill handle](#fill-handle). |
+| `allowCustomCells` | – | `boolean` | `false` | Lets `cell: { kind: 'custom', name }` columns run renderers registered with `AeGrid.registerCellRenderer`. A property only. See [Cell renderers](#cell-renderers). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -196,6 +199,9 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `undo()` / `redo()` | `boolean` | Reverts / repeats the latest write the grid made. `false` when there is nothing to undo or redo. |
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
+| `commitEdits()` | `{ committed, rejected, canceled }` | Commits the staged edits of [batch editing](#batch-editing): one cancelable `ae-grid-edits-commit`, then (with `editMode="apply"`) one write as one undo step. |
+| `discardEdits()` | `number` | Drops the staged edits; returns how many cells were staged. |
+| `provideEditorOptions(requestId, options)` | `boolean` | Answers an `ae-grid-editor-options-request`. `false` when that request is no longer the latest or its editor has closed. See [Richer editors](#richer-editors). |
 | `setColumnGroupCollapsed(groupId, collapsed)` | `boolean` | Collapses a collapsible column group to its `collapsedShows` columns, or expands it. `false` for an unknown or not collapsible group and when nothing changed. |
 | `openContextMenu(rowIndex, columnId)` | `boolean` | Opens the cell context menu on a body cell of the current view, as Shift+F10 does. `false` when there is no such cell, the menu is off, an open editor holds an invalid value, or a listener cancelled `ae-grid-context-menu`. |
 | `closeContextMenu()` | `void` | Closes the cell context menu. |
@@ -232,6 +238,7 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `readOnlyField` | `string` | – | Field holding a boolean per row; where it is `true`, this column's cell is read-only. |
 | `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
 | `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
+| `cell` | `AeGridCell` | text | How the values are shown: `{ kind: 'link' \| 'badge' \| 'progress' \| 'rating' \| 'boolean' \| 'image' \| 'sparkline' \| 'button' \| 'custom' \| 'text', … }`, see [Cell renderers](#cell-renderers). |
 
 ### Value types
 
@@ -896,6 +903,64 @@ A `pattern` is checked on the main thread, so a pattern that could take too long
 
 Bad editor JSON never fails: unknown kinds and keys of the wrong type are ignored or clamped with one console warning each.
 
+### Richer editors
+
+More kinds and keys of `column.editor`, all plain data:
+
+```js
+grid.columns = [
+  { id: 'country', editable: true, editor: { kind: 'richSelect', options: [
+      { value: 'NO', label: 'Norway', description: 'Kingdom', group: 'Nordic', tone: 'positive' },
+      { value: 'SE', label: 'Sweden', group: 'Nordic' },
+  ] } },
+  { id: 'city', editable: true, editor: { kind: 'richSelect',
+      optionsFrom: { field: 'country', map: { NO: ['Oslo', 'Bergen'], SE: ['Stockholm'] } } } },
+  { id: 'tags', editable: true, editor: { kind: 'richSelect', multiple: true, allowCustom: true, options: ['red', 'blue'] } },
+  { id: 'due', type: 'date', editable: true, editor: { min: '2024-01-01' } }, // calendar included
+  { id: 'at', type: 'date', editable: true, editor: { kind: 'datetime' } },
+  { id: 'start', editable: true, editor: { kind: 'time', min: '08:00', max: '18:00' } },
+  { id: 'share', type: 'number', editable: true, format: { kind: 'percent' }, editor: { spinner: true, precision: 3 } },
+  { id: 'done', type: 'boolean', editable: true, editor: { kind: 'checkbox' } },
+];
+```
+
+| `kind` | Control | Value produced |
+| --- | --- | --- |
+| `richSelect` | A combobox: a text field with a list of choices that is filtered as you type (the ARIA combobox pattern with a listbox popup). The list is virtualized: up to 100,000 choices. | The chosen option's `value` in its own type; `null` when emptied. With `multiple`, an array of values (an empty array when the cell held an array and all are removed). |
+| `datetime` | `<input type="datetime-local">` plus the calendar. Date and time are UTC, like the grid's date formats. | The instant in the form the cell had: epoch milliseconds if the old value was a number (or the data is a typed array), a `Date` if it was a `Date`, otherwise an ISO 8601 string (`2024-06-01T08:15:00.000Z`); `null` when emptied. `min` and `max` are instants. |
+| `time` | `<input type="time">` | The text `HH:mm` (or `HH:mm:ss`), `''` when emptied. `min` and `max` are such texts. |
+| `checkbox` | The `boolean` editor, and **Space on the cell toggles the value in place** without opening an editor. | As `boolean`. |
+
+| `editor` key | Type | Used by | Meaning |
+| --- | --- | --- | --- |
+| `options` | `{ value, label?, description?, group?, tone? }[]` | `richSelect` | At most 100,000. `description` is a second text beside the label, `group` a heading the choice is listed under (give the choices of a group one after the other), `tone` one of the [conditional formatting](#conditional-formatting) tones, shown as a dot. Labels are filtered by "contains", case-insensitively. |
+| `allowCustom` | `boolean` | `richSelect` | Text that is not a choice is stored as typed (trimmed, at most 1,000 characters). |
+| `multiple` | `boolean` | `richSelect` | Several choices. The cell holds an array (at most 200 values) and shows it comma-separated; the editor shows the chosen ones as chips. Needs array or object rows: a typed-array column cannot hold a list. |
+| `asyncOptions` | `boolean` | `richSelect` | The page supplies the choices; see below. |
+| `optionsFrom` | `{ field, map }` | `select`, `richSelect` | Dependent choices: `map[row[field]]` is the list for a row (at most 1,000 keys and 100,000 choices in all; 1,000 per list for `select`). A row whose value has no list uses `options`. |
+| `spinner` | `boolean` | `number` | The field is a spin button: ArrowUp/ArrowDown step by `step` (default 1; 0.01 in a percent column), PageUp/PageDown by ten steps, inside `min` and `max`; two small buttons do the same for the pointer. |
+| `precision` | `number` 0–15 | `number` | The stored number is rounded to that many fraction digits (typed, pasted and filled values alike). |
+
+**Combobox keys.** ArrowDown or typing opens the list; ArrowDown/ArrowUp and PageDown/PageUp move the active choice (focus stays in the field, the active choice is `aria-activedescendant`); Enter takes the active choice and commits; Escape closes the list, a second Escape discards the edit; Alt+ArrowUp closes the list. Typing filters, the first match becomes active, an exact label wins. With `multiple`, Enter toggles the active choice and keeps the list open, Backspace in the empty field removes the last chosen value, typed text that matches a choice (or any text with `allowCustom`) is added with Enter; Escape closes the list and Enter then commits, as Tab or a press elsewhere does.
+
+**Options from the page.** With `asyncOptions: true` the editor asks instead of filtering: 150 ms after the list opens or the text changes it fires `ae-grid-editor-options-request` with `{ requestId, columnId, rowId, query }` and shows "Loading…". Answer with the choices for that query:
+
+```js
+grid.addEventListener('ae-grid-editor-options-request', async (event) => {
+  const { requestId, query } = event.detail;
+  const found = await searchCustomers(query); // [{ value, label }, …]
+  grid.provideEditorOptions(requestId, found); // false when the editor has moved on
+});
+```
+
+At most 10,000 choices of an answer are used; only the answer to the latest request is taken. Until a first answer arrives the editor cannot tell which values are choices, so it accepts the text as typed; after that, text must match a provided choice unless `allowCustom` is set. The cell shows the stored value: store what you want shown, or give the column a formatter of your own in the data.
+
+**Calendar.** Every `date` and `datetime` editor has a button after the field (and Alt+ArrowDown or F4 in the field) that opens a calendar: a modal dialog with one month as a grid (the ARIA date picker dialog pattern). Arrow keys move by day and week, Home/End to the start and end of the week, PageUp/PageDown by month, Shift+PageUp/PageDown by year, Enter or Space chooses the day and returns to the field, Escape closes the calendar only, Tab cycles through previous month, next month and the day grid. Days outside `min`/`max` are `aria-disabled` and cannot be reached with the keyboard. The week starts on the first day of `grid.locale` (`Intl.Locale` week information where the browser has it; otherwise Monday, or Sunday for a short list of regions). Days are UTC calendar days.
+
+**Percent and currency.** In a `number` column a percent sign, as the locale writes it and wherever it stands, divides by 100: with `locale="de-DE"`, `12,5 %` stores 0.125. In a column whose `format` is `{ kind: 'currency', currency }`, that currency's symbol, code or name may stand before or after the number (`1.234,50 €`, `EUR 8,5`); another currency's sign is not a number. A bare number is stored as typed (`0,25` is 0.25 in a percent column too), and the editor keeps showing the stored number.
+
+Pastes, fills, Delete and batch commits hold values to the same rules: a pasted label or value must be one of the row's choices (comma-separated for `multiple`), a pasted instant or time must be inside `min`/`max`, numbers are rounded to `precision`.
+
 ### Starting, committing, cancelling
 
 | Input | Action |
@@ -1102,6 +1167,124 @@ Every change fires the cancelable `ae-grid-note-change` with `{ rowId, columnId,
 - `editMode="apply"`: unless a listener called `preventDefault()`, the grid changes the array (the assigned one, or its own) in place (a new entry is appended as `{ rowId, columnId, text }`; an edited one keeps its other fields) and announces "Note saved" / "Note deleted". A frozen array is left alone and `grid.notes` becomes a changed copy. Note changes are not part of undo and redo.
 
 Notes are not copied, pasted or exported: [`copy()`](#copy), CSV and XLSX carry cell values only.
+## Batch editing
+
+```js
+grid.editBatch = true; // off by default; works with either editMode
+
+saveButton.onclick = () => grid.commitEdits();
+cancelButton.onclick = () => grid.discardEdits();
+grid.addEventListener('ae-grid-pending-change', (e) => (saveButton.disabled = e.detail.count === 0));
+```
+
+`editBatch` is a switch of its own rather than a third `editMode`, because `editMode` keeps its meaning: it still says who writes, now at commit time.
+
+While `editBatch` is on, everything the user changes is **staged** instead of written into `data` or left to the page: a committed editor, a [paste](#paste), a [fill](#fill-handle), [Delete](#delete), and undo and redo of those.
+
+- **What a staged cell looks like.** It shows the pending value, formatted like any value, with a mark: `data-pending` on the cell, `part="cell cell-pending"`, slanted text and a corner triangle (a cue that is not colour alone; `--ae-grid-pending-color`, `--ae-grid-pending-strength`), and `aria-describedby` pointing at the text "Pending change". Conditional tones, tooltips, an editor opened on the cell, a fill from it, [copy and export](#cell-ranges-clipboard-and-export) all use the pending value: they read what the cell shows.
+- **What does not change.** `data` is untouched, so **sorting, filtering, the quick filter, grouping and aggregates use the committed values until the commit**: a staged cell keeps its row where it is, and group and total rows show committed sums.
+- **Events while staging.** The cancelable events still fire, so you can veto or adjust: `ae-grid-cell-edit` (with `staged: true` in its detail, so a listener that persists single edits can skip it), `ae-grid-paste`, `ae-grid-fill`. Then `ae-grid-pending-change` fires with `{ count, reason }` (`reason`: `'stage' | 'commit' | 'discard' | 'data'`).
+- **Reading the batch.** `grid.pendingCount`, and `grid.pendingEdits`: `[{ rowId, columnId, oldValue, value }]`, where `oldValue` is what `data` holds now. At most 100,000 cells can be staged; further edits are refused and that is announced. Warning the user who leaves the page with pending edits is the page's job: check `pendingCount`.
+- **Undo and redo** (Ctrl/⌘+Z, Ctrl/⌘+Y, `undo()`, `redo()`) walk the staged steps, one user action per step. Staging the value `data` already holds removes the cell from the batch.
+- **`commitEdits()`** first commits an open editor (an invalid one stops the commit), then fires **one cancelable `ae-grid-edits-commit`** with `{ edits, count }`, `edits` being the whole batch in the shape of `pendingEdits`. If a listener cancels it, the edits stay staged. Otherwise:
+  - `editMode="apply"`: the grid writes the batch into `data` through the same path as a paste, as **one undo step**; sort, filter and aggregates follow. A cell that became read-only or invalid since it was staged is not written, stays staged and is listed in `rejected`.
+  - `editMode="request"`: the grid writes nothing and lets go of the batch: persist `detail.edits` and update `data` (for example with `applyEdits(detail.edits)`).
+  
+  It returns `{ committed, rejected, canceled }`. A commit of many thousands of cells is validated and written in one task.
+- **`discardEdits()`** drops the batch; cells show `data` again.
+- **History.** The undo steps recorded while staging describe staged values, so a commit and a discard clear the history; the commit itself is then the one step. With `editBatch` still on, undoing that step stages the reversal (turn `editBatch` off first to write it).
+- **`applyEdits()`** is your code's write and is never staged, also while a batch is open.
+- **New `data`.** With `rowId` set, staged cells follow their rows into the new data and those whose rows are gone are dropped (`reason: 'data'`). Without `rowId` a row is its index, so all staged edits are dropped. Moving a row (`rowDrag`) replaces the data in the same way.
+- Turning `editBatch` off discards staged edits, with a console warning: call `commitEdits()` first.
+
+## Fill handle
+
+```js
+grid.fillHandle = true; // off by default
+grid.editMode = 'apply'; // or apply `event.detail.changes` yourself, or stage them with `editBatch`
+```
+
+With `fillHandle` on, a small square (`part="fill-handle"`) sits on the end corner of the selected cells: the last cell range, else the active cell. It is shown while the grid has an editable column and no editor is open. Dragging it along the rows or along the columns fills the cells it passes from the selected ones; whichever way the pointer went further (in pixels) decides between rows and columns. While dragging, a dashed outline (`part="fill-preview"`) shows the cells that would be filled, the grid scrolls when the pointer is held at an edge, and Escape cancels. Releasing fills.
+
+What the new cells get, per column of a fill along rows (per row of a fill along columns):
+
+| Selected cells | Filled with | With Ctrl, ⌘ or Alt held at release |
+| --- | --- | --- |
+| One cell | A copy | Numbers count up by 1, dates by one day; anything else is still copied |
+| Two or more numbers in one constant step (`1, 2` or `10, 7.5`) | The series continued (`3, 4, …`), rounded to the decimals of the source so `0.1, 0.2` goes on with `0.3` | The cells repeated as a pattern |
+| Two or more dates a constant number of days apart (`type: 'date'` columns) | The series continued by that many days (a week is seven) | The pattern |
+| Two or more dates a constant number of months apart on the same day of the month | The series continued by months; the day is kept, or the month's last day when it is shorter (`31 Jan, 29 Feb` → `31 Mar, 30 Apr`) | The pattern |
+| Anything else (text, booleans, numbers without a step, equal numbers) | The cells repeated as a pattern (`a, b` → `a, b, a, …`) | The same |
+
+Filling upwards or towards the first column continues a series backwards. A fill across columns reads a row as a series only when all selected columns have the same `type`. Group rows, the total row and rows that are not loaded take no value and no step of the series; with filters on, only the rows in the view are filled.
+
+Keyboard, the spreadsheet convention: **Ctrl/⌘+D** copies the first row of the selected range into the rest of it, **Ctrl/⌘+R** the first column. On a single row (or cell) Ctrl/⌘+D copies the data row above; on a single column Ctrl/⌘+R copies the column before. These two always copy and leave the selection as it is. The handle itself is not in the accessibility tree; the keys are the keyboard path. Both keys are the grid's only while `fillHandle` is on and the active cell is a body cell.
+
+Touch: the handle is a 44 px target below the middle of the selection, clear of the range handles at its corners.
+
+Every filled cell is a user edit, held to the same rules as a paste:
+
+- Cells the user may not edit ([read-only cells](#read-only-cells), columns without `editable`) and values the cell's editor refuses (not one of a `select`'s choices, outside `min`/`max`, off the `step`, text in a number column) are skipped and reported.
+- One **cancelable** `ae-grid-fill` event carries the whole fill: `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }`. `source` and `target` are ranges (`{ startRow, endRow, startColumn, endColumn }`), `direction` is `'down' | 'up' | 'right' | 'left'` in column order (`right` is towards the last column, also in a right-to-left grid), `mode` is `'copy' | 'series' | 'pattern' | 'mixed'`, `trigger` is `'drag' | 'keyboard'`. `changes` lists every cell to change as `{ rowId, rowIndex, columnId, value }` with the value validated and in the form it is stored; `skipped` lists the first 1,000 skipped cells as `{ rowId, rowIndex, columnId, reason: 'read-only' | 'invalid' }`, `skippedCount` counts all of them.
+- Listeners may edit `detail.changes`. Unless the event is canceled, `editMode="apply"` writes the changes as **one undo step** and sets `detail.applied`; with [batch editing](#batch-editing) they are staged as one step; with `editMode="request"` alone the grid writes nothing and you apply `detail.changes`.
+- A fill changes at most 100,000 cells. A larger target is cut to whole rows (or columns), `truncated` is `true`, and that is announced. Up to 5,000 cells are filled before the release (or key) returns; larger fills are computed and written in slices so the page stays responsive, and `detail.applied` is set when the last slice is written. A fill that is under way is abandoned when `data` is replaced.
+- After a drag, the selected range is the source and the filled cells together.
+
+The result is announced ("Filled 12 cells", "Filled 10 cells; 2 skipped because they are read-only or the value is not allowed").
+
+Not done: series in text ("Item 1, Item 2"), a custom list series (weekdays), a `fill()` method, and fill by double-clicking the handle.
+
+## Cell renderers
+
+`column.cell` says how a column shows its values. It is data: no HTML and no callbacks.
+
+```js
+grid.columns = [
+  { id: 'name', cell: { kind: 'link', hrefTemplate: 'https://crm.example.com/people/{id}', target: '_blank' } },
+  { id: 'status', cell: { kind: 'badge', toneMap: { open: 'info', closed: 'positive', blocked: 'negative' } } },
+  { id: 'done', type: 'number', cell: { kind: 'progress', min: 0, max: 100 } },
+  { id: 'score', type: 'number', cell: { kind: 'rating', max: 5 } },
+  { id: 'active', type: 'boolean', cell: { kind: 'boolean' } },
+  { id: 'photo', cell: { kind: 'image', srcField: 'photoUrl', altField: 'name', size: 24 } },
+  { id: 'trend', cell: { kind: 'sparkline', variant: 'area' } }, // [3, 5, 4, 8] or "3,5,4,8"
+  { id: 'open', cell: { kind: 'button', label: 'Open', action: 'open-order' } },
+];
+grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); // { rowId, columnId, action }
+```
+
+| `kind` | Options | What is shown | For assistive technology |
+| --- | --- | --- | --- |
+| `text` | – | The text (the default). | – |
+| `link` | `hrefField`, `hrefTemplate`, `target` (`'_blank'` or `'_self'`) | The cell's text as a link. The address is the value of `hrefField` (default: the cell's own value), or `hrefTemplate` with `{field}` placeholders, each value percent-encoded. Only addresses that resolve to `http:`, `https:` or `mailto:` (at most 2,048 characters) become links, always with `rel="noopener noreferrer"`; anything else (`javascript:`, `data:`, …) stays plain text. | A link. |
+| `badge` | `toneMap: { value: tone }` (at most 200), `tone` (default tone) | The text in a pill. Tones are those of [conditional formatting](#conditional-formatting); the pill always carries its text, so the tone is never the only cue. | The text. |
+| `progress` | `min` (0), `max` (100) | A bar and the text. Values outside the range are drawn clamped. | `role="progressbar"` with `aria-valuenow/min/max`, `aria-valuetext` (the cell's text) and the column header as its name. |
+| `rating` | `max` (1–10, default 5) | Filled and empty stars for the rounded value. | An image named `3 of 5`. |
+| `boolean` | – | ✓ or ✗ for `true`/`false` (also `1`/`0`, `'true'`/`'false'`). | An image named `Yes` / `No`, or the column's `trueText` / `falseText`. |
+| `image` | `srcField` (default: the cell's value), `altField`, `size` (12–96, default 24) | A square image of fixed size. Loaded only from `http:`/`https:` or a `data:image/png|jpeg|gif|webp|avif;base64,…` URL of at most 32,768 characters (no SVG); with `referrerpolicy="no-referrer"`. | The image with `altField`'s value as its text (decorative when there is none). |
+| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'` | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`. |
+| `button` | `label` (default: the cell's text), `action` (default: the column id; at most 64 characters) | A button. Pressing it fires `ae-grid-cell-action` with `{ rowId, columnId, action }`. | A button. |
+
+- **The value is untouched.** Sorting, filtering, grouping, copy, paste, fill, CSV and XLSX work on the cell's value exactly as for a text column; a copy of a rating is `4`, of a sparkline `3, 5, 4, 8`. Conditional tones, tooltips (of the cell's text), ranges, the fill handle and the pending mark of batch editing apply as usual, and an editable column opens its editor over the widget.
+- **A value the renderer cannot show is shown as text**: a refused address, a progress or rating value that is not a number, a sparkline without numbers, an empty badge.
+- **Keyboard** (the ARIA grid pattern for a cell with one widget): the cell is the stop; Enter on a `link` cell follows the link and on a `button` cell presses the button, and focus stays on the cell. Space presses a button too where rows cannot be selected (`selectionMode="none"`); otherwise Space selects the row. In an `editable` column Enter opens the editor, so do not make a link or button column editable.
+- **Performance.** A cell's widget belongs to its cell element and is updated in place when the row is recycled: scrolling a million rows creates no elements. Images are requested as rows scroll in; give the server sensible cache headers.
+- **Bad JSON never fails**: an unknown `kind` or a wrong option is ignored or clamped with one console warning and the cell shows text.
+
+### Renderers in code
+
+When data is not enough, register a function once and name it in the column. This is code, not data, and it is off unless the page turns it on for a grid, so a column description alone (a saved view, an AI-written document) can never run code:
+
+```js
+import { AeGrid } from '@aetherui-kit/grid';
+
+AeGrid.registerCellRenderer('initials', ({ element, value, text, rowId, columnId }) => {
+  element.textContent = text.split(' ').map((word) => word[0]).join(''); // set content; never innerHTML from data
+});
+grid.allowCustomCells = true; // a property; there is no attribute
+grid.columns = [{ id: 'name', cell: { kind: 'custom', name: 'initials' } }];
+```
+
+The function is called every time a cell is filled, with an `element` (`part="cell-custom"`) that is reused from row to row: set its content, keep no reference to it, and keep the work small. A renderer that throws, or a name that is not registered, leaves the cell as text. `AeGrid.registerCellRenderer(name, null)` removes a name.
 
 ## Localisation
 
@@ -1391,6 +1574,36 @@ grid.messages = {
 | `noteBy` | `{author}, {time}` |
 | `noteSaved` | `Note saved` |
 | `noteDeleted` | `Note deleted` |
+| **Fill** | |
+| `filled` | `Filled {cells}` |
+| `filledSkipped` | `Filled {cells}; {count} skipped because they are read-only or the value is not allowed` |
+| `fillSkipped` | `{count} cells cannot be filled` |
+| `fillSkipped#one` | `{count} cell cannot be filled` |
+| `fillLimited` | `Only the first {count} cells were filled` |
+| **Batch editing** | |
+| `pendingCell` | `Pending change` |
+| `batchFull` | `No more than {max} cells can be pending; commit or discard the pending changes first` |
+| `batchCommitted` | `{cells} committed` |
+| `batchCommittedRefused` | `{cells} committed; {count} could not be written and are still pending` |
+| `batchDiscarded` | `Pending changes discarded: {cells}` |
+| **Cell renderers** | |
+| `cellRating` | `{value} of {max}` |
+| `cellYes` | `Yes` |
+| `cellNo` | `No` |
+| `cellSparkline` | `Trend of {count} values: lowest {min}, highest {max}, latest {last}` |
+| `cellSparkline#one` | `Trend of {count} value: {last}` |
+| **Richer editors** | |
+| `editTime` | `Enter a time` |
+| `calendarOpen` | `Choose a date` |
+| `calendarLabel` | `Choose a date` |
+| `calendarPrevious` | `Previous month` |
+| `calendarNext` | `Next month` |
+| `editorNoMatches` | `No matches` |
+| `editorLoading` | `Loading…` |
+| `editorOptions` | `{count} options` |
+| `editorOptions#one` | `{count} option` |
+| `editorChosen` | `{label} selected` |
+| `editorRemoved` | `{label} removed` |
 
 </details>
 
@@ -1502,6 +1715,11 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-column-group-toggle` | `{ groupId, collapsed, collapsedColumnGroups, source }` | A column group was collapsed or expanded; `collapsedColumnGroups` lists all collapsed group ids afterwards. |
+| `ae-grid-editor-options-request` | `{ requestId, columnId, rowId, query }` | A `richSelect` editor with `asyncOptions` needs its choices. Answer with `grid.provideEditorOptions(requestId, options)`. |
+| `ae-grid-pending-change` | `{ count, reason }` | The staged edits of [batch editing](#batch-editing) changed. |
+| `ae-grid-edits-commit` | `{ edits, count }` | `commitEdits()` is about to commit the batch. **Cancelable.** |
+| `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
+| `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter (or Space, where rows cannot be selected) on its cell. |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 | `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |
 | `ae-grid-context-menu-action` | `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }` | An item of the cell context menu was chosen. **Cancelable** (for a built-in item, the grid then does nothing). |
@@ -1574,6 +1792,11 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Cell context menu: `context-menu` (in addition to `popup menu`), `submenu`, `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
+Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a staged cell, next to `cell`).
+
+Cell renderers: `cell-link`, `cell-badge`, `cell-progress` (with `cell-progress-track` and `cell-progress-bar`), `cell-rating`, `cell-boolean`, `cell-image`, `cell-sparkline`, `cell-button`, `cell-custom`.
+
+Richer editors: `editor-popup` (with `editor-listbox-popup` or `editor-calendar`), `editor-listbox`, `editor-option`, `editor-option-group`, `editor-list-status`, `editor-chips`, `editor-chip`, `editor-spin`, `editor-spin-button`, `editor-calendar-button`, `calendar-title`, `calendar-nav`, `calendar-day`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -1628,6 +1851,13 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-find-current-bg`, `--ae-grid-find-current-fg` | The current match (default: the accent color with inverse text; it also has an outline, so it does not differ by colour alone) |
 | `--ae-grid-note-marker-color`, `--ae-grid-note-marker-size` | Corner marker of a cell with a note (default `--ae-color-warning`, `7px`) |
 | `--ae-grid-note-bg`, `--ae-grid-note-fg`, `--ae-grid-note-border-color` | Note popover (default: the popup colors) |
+| `--ae-grid-pending-color`, `--ae-grid-pending-strength` | Corner mark and background tint of a staged cell (batch editing); default: the warning color at 10% |
+| `--ae-grid-fill-handle-color`, `--ae-grid-fill-preview-color` | Fill handle and the outline of the cells a drag would fill (default: the range border color) |
+| `--ae-grid-link-color` | Link cells (default: the primary color) |
+| `--ae-grid-badge-color` | Border and tint of a badge without a tone |
+| `--ae-grid-progress-color`, `--ae-grid-sparkline-color`, `--ae-grid-rating-color` | Progress bar, sparkline and stars (default: the accent color; stars: the text color) |
+| `--ae-grid-image-radius`, `--ae-grid-button-border-color` | Corner radius of image cells; border of button cells |
+| `--ae-grid-editor-group-fg`, `--ae-grid-calendar-selected-bg`, `--ae-grid-calendar-selected-fg` | Group headings of a `richSelect` list; the selected day of the calendar |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 
@@ -1663,6 +1893,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 ## Not yet supported
 
 Cut and a fill handle for cell ranges, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered or grouped, text wrapping with automatic row heights, conditional formats in exports, server-side or infinite row sources, master/detail and variable row heights. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 

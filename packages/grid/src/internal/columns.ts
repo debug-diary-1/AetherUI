@@ -1,8 +1,10 @@
 import type { AeGridAggregate, AeGridColumnType } from '../types.js';
 import type { Col, ColumnLayout, LaidCol } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, REGION_RIGHT } from './contracts.js';
+import { normalizeCell } from './cell-spec.js';
 import { normalizeConditional } from './conditional.js';
-import { defaultEditor, normalizeEditor } from './edit-spec.js';
+import { defaultEditor } from './edit-spec.js';
+import { richEditor } from './editors-spec.js';
 import { normalizeFormat } from './format.js';
 import { describe, warn } from './warn.js';
 
@@ -163,11 +165,14 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     aggregate,
     editable,
     // The editor description only matters, and is only validated, for editable columns.
-    editor: editable ? normalizeEditor(raw.editor, id, type) : defaultEditor(type),
+    // Richer editors slice: `richEditor` is `normalizeEditor` plus the kinds of editors-spec.ts.
+    editor: editable ? richEditor(raw.editor, id, type, raw.format) : defaultEditor(type),
     readOnlyField,
     // --- row features slice
     conditional: normalizeConditional(raw.conditional, id, type),
     tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
+    // --- cell renderers slice
+    cell: normalizeCell(raw.cell, id),
   };
 }
 
@@ -195,6 +200,7 @@ const SELECT_COLUMN: Col = {
   readOnlyField: null,
   conditional: [],
   tooltip: false,
+  cell: null,
 };
 
 /** Row features slice: the row number column, for an export that asks for row numbers. */

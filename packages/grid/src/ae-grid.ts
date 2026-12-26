@@ -14,6 +14,7 @@ import type { ContextFindNotesLayer } from './internal/context-find-notes.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
   CellDecor,
+  CellWidget,
   CellRef,
   CellSelectedTest,
   Col,
@@ -29,12 +30,15 @@ import type {
 } from './internal/contracts.js';
 import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
 import type { EditingLayer } from './internal/editing.js';
+import { provideOptions } from './internal/editor-widgets.js';
+import { registerRenderer } from './internal/cell-render.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
 import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
+import type { SheetLayer } from './internal/sheet.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
@@ -52,6 +56,10 @@ import { warn } from './internal/warn.js';
 import { gridStyles } from './styles.js';
 import type {
   AeGridApplyEditsResult,
+  AeGridCommitResult,
+  AeGridCustomCellContext,
+  AeGridEditorOption,
+  AeGridPendingEdit,
   AeGridCellClickEventDetail,
   AeGridCellFocusEventDetail,
   AeGridCellPosition,
@@ -172,6 +180,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean|AeGridContextMenu} contextMenu - The cell context menu: `true` (default) for the built-in menu, `false` for none, or `{ items }` as JSON
  * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
  * @property {AeGridNote[]} notes - Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
+ * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
+ * @property {boolean} allowCustomCells - Let columns with `cell: { kind: 'custom', name }` run renderers registered with `AeGrid.registerCellRenderer` (default `false`; a property only, there is no attribute)
+ * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -198,6 +209,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridContextMenuActionEventDetail>} ae-grid-context-menu-action - An item of the context menu was chosen; cancelable (a built-in item then does nothing)
  * @fires {CustomEvent<AeGridFindEventDetail>} ae-grid-find - A find finished, or its current match changed
  * @fires {CustomEvent<AeGridNoteChangeEventDetail>} ae-grid-note-change - The user added, changed or deleted a note; cancelable. With `editMode="apply"` the grid then updates `notes`
+ * @fires {CustomEvent<AeGridEditorOptionsRequestEventDetail>} ae-grid-editor-options-request - A `richSelect` editor with `asyncOptions` asks for its choices; answer with `provideEditorOptions(detail.requestId, options)`
+ * @fires {CustomEvent<AeGridPendingChangeEventDetail>} ae-grid-pending-change - The staged edits of batch editing changed; `detail.count` is how many cells are staged
+ * @fires {CustomEvent<AeGridEditsCommitEventDetail>} ae-grid-edits-commit - `commitEdits()` is about to commit the staged edits in `detail.edits`; cancelable. With `editMode="apply"` the grid then writes them as one undo step; otherwise persist them yourself
+ * @fires {CustomEvent<AeGridCellActionEventDetail>} ae-grid-cell-action - The button of a `cell: { kind: 'button' }` column was pressed (click, or Enter or Space on its cell)
+ * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -274,6 +290,27 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart note-text - Text of a note
  * @csspart note-editor - The note editor popup (also has `popup`)
  * @csspart note-input - Text area of the note editor
+ * @csspart editor-popup - Popup of an editor: the list of a `richSelect` (`editor-listbox-popup`) or the calendar (`editor-calendar`)
+ * @csspart editor-listbox - The listbox of a `richSelect` editor
+ * @csspart editor-option - A choice in that listbox; `editor-option-group` is a group heading
+ * @csspart editor-list-status - "No matches" or "Loading…" in that popup
+ * @csspart editor-chips - The chosen values of a `multiple` editor; each is an `editor-chip`
+ * @csspart editor-calendar-button - Button of a date editor that opens the calendar
+ * @csspart calendar-title - Month and year of the calendar; `calendar-nav` are its previous and next buttons
+ * @csspart calendar-day - A day of the calendar
+ * @csspart editor-spin - The two step buttons of a number editor with `spinner`; each is an `editor-spin-button`
+ * @csspart cell-link - Link of a `link` cell
+ * @csspart cell-badge - Pill of a `badge` cell
+ * @csspart cell-progress - Progress bar of a `progress` cell (`cell-progress-track`, `cell-progress-bar` inside)
+ * @csspart cell-rating - Stars of a `rating` cell
+ * @csspart cell-boolean - Mark of a `boolean` cell
+ * @csspart cell-image - Image of an `image` cell
+ * @csspart cell-sparkline - Chart of a `sparkline` cell
+ * @csspart cell-button - Button of a `button` cell
+ * @csspart cell-custom - Element a registered renderer fills
+ * @csspart cell-pending - A body cell with a staged change (batch editing), in addition to `cell`
+ * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
+ * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -417,6 +454,10 @@ export class AeGrid extends LitElement {
     // Row features slice
     rowNumbers: { type: Boolean, attribute: 'row-numbers', noAccessor: true },
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
+    // Fill, batch editing, richer editors and cell renderers slice
+    fillHandle: { type: Boolean, attribute: 'fill-handle', noAccessor: true },
+    editBatch: { type: Boolean, attribute: 'edit-batch', noAccessor: true },
+    allowCustomCells: { attribute: false, noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
     // Context menu, find and notes slice
@@ -549,6 +590,9 @@ export class AeGrid extends LitElement {
     this._cellDecor?.(cell, viewIndex, sourceIndex, col, text);
     for (const decor of this._extraDecor) decor(cell, viewIndex, sourceIndex, col, text);
   };
+  // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
+  private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
+  private _cellWidget: CellWidget | null = null;
 
   constructor() {
     super();
@@ -934,6 +978,102 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end column groups slice
+
+  // ------------------------------------------- fill, batch editing, editors and renderers slice
+
+  /**
+   * Show a fill handle at the end corner of the selected cells (the last cell range, else the
+   * active cell) and enable Ctrl/⌘+D (fill down) and Ctrl/⌘+R (fill right). Dragging the handle
+   * along rows or columns fills the cells it passes from the selected ones; every filled cell is
+   * a user edit. Fires a cancelable `ae-grid-fill`. Default `false`.
+   */
+  get fillHandle(): boolean {
+    return this._sheet.fill.enabled;
+  }
+
+  set fillHandle(value: boolean) {
+    const old = this._sheet.fill.enabled;
+    this._sheet.fill.enabled = !!value;
+    this.requestUpdate('fillHandle', old);
+  }
+
+  /**
+   * Batch editing. While `true`, what the user changes (editor commits, pastes, fills, Delete,
+   * and undo and redo of those) is staged instead of written or left to the application: staged
+   * cells show the pending value and a mark, sorting, filtering and grouping keep using the
+   * committed values, and `commitEdits()` or `discardEdits()` ends the batch. Turning it off
+   * discards staged edits. Default `false`.
+   */
+  get editBatch(): boolean {
+    return this._sheet.batch.on;
+  }
+
+  set editBatch(value: boolean) {
+    const old = this._sheet.batch.on;
+    this._sheet.batch.on = !!value;
+    this.requestUpdate('editBatch', old);
+  }
+
+  /**
+   * Register a cell renderer under a name, for columns with `cell: { kind: 'custom', name }`.
+   * This is code, not data: the function is given `{ element, value, text, rowId, columnId }`
+   * each time a cell is filled and sets the content of `element`, which is reused as rows
+   * scroll. It only runs in grids whose `allowCustomCells` is `true`. `null` removes the name.
+   */
+  static registerCellRenderer(
+    name: string,
+    render: ((context: AeGridCustomCellContext) => void) | null,
+  ): boolean {
+    return registerRenderer(name, render);
+  }
+
+  /**
+   * Whether `cell: { kind: 'custom' }` columns run their registered renderer. Off by default,
+   * and a property only: column JSON alone (an agent document, a saved view) cannot run code.
+   */
+  get allowCustomCells(): boolean {
+    return this._sheet.cells.custom;
+  }
+
+  set allowCustomCells(value: boolean) {
+    const old = this._sheet.cells.custom;
+    this._sheet.cells.custom = value === true;
+    this.requestUpdate('allowCustomCells', old);
+  }
+
+  /** The staged cells of batch editing as `{ rowId, columnId, oldValue, value }`, at most 100,000. */
+  get pendingEdits(): AeGridPendingEdit[] {
+    return this._sheet.batch.pending();
+  }
+
+  /** Number of staged cells (batch editing). */
+  get pendingCount(): number {
+    return this._sheet.batch.count;
+  }
+
+  /**
+   * Commit the staged edits of batch editing. Fires one cancelable `ae-grid-edits-commit` with
+   * all of them. Unless it is canceled: with `editMode="apply"` they are written into `data` as
+   * one undo step; with `"request"` they are handed over to the listener and no longer staged.
+   * Returns `{ committed, rejected, canceled }`.
+   */
+  commitEdits(): AeGridCommitResult {
+    return this._sheet.batch.commit();
+  }
+
+  /** Drop the staged edits of batch editing; the cells show the data again. Returns how many were dropped. */
+  discardEdits(): number {
+    return this._sheet.batch.discard();
+  }
+
+  /**
+   * Answer an `ae-grid-editor-options-request` of a `richSelect` editor with `asyncOptions`:
+   * `options` are choices as in `editor.options` (at most 10,000 are used), already filtered by
+   * the request's `query`. False when the request is no longer the latest one or the editor closed.
+   */
+  provideEditorOptions(requestId: string, options: AeGridEditorOption[]): boolean {
+    return provideOptions(this, requestId, options);
+  }
 
   // ---------------------------------------------------------------- row features slice
 
@@ -2413,7 +2553,8 @@ export class AeGrid extends LitElement {
         return grid._activeRef();
       },
       text: grid._text,
-      value: (sourceIndex, col) => grid._source.value(sourceIndex, col),
+      // Batch editing slice: the staged value while one is pending.
+      value: (sourceIndex, col) => grid._sheet.batch.value(sourceIndex, col, grid._source),
       cellElement: (row, colId) => renderer.cellElement(row, colId),
       setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
@@ -2491,8 +2632,11 @@ export class AeGrid extends LitElement {
         grid.requestUpdate();
       },
       // --- cell editing (it also uses `column` above)
-      applyUserEdits: (edits) =>
-        grid._editing && grid._editMode === 'apply' ? grid._editing.applyUser(edits) : null,
+      applyUserEdits: (edits, options) =>
+        // Batch editing slice: staged edits are taken in either edit mode.
+        grid._editing && (grid._editMode === 'apply' || grid._sheet.batch.on)
+          ? grid._editing.applyUser(edits, options)
+          : null,
       suspendKeys: (suspended) => {
         grid._keysSuspended = suspended;
       },
@@ -2542,11 +2686,43 @@ export class AeGrid extends LitElement {
         grid._working = working;
         grid.requestUpdate();
       },
+      // Fill, batch editing, richer editors and cell renderers slice
+      checkUserEdit: (edit) =>
+        grid._editing ? grid._editing.check(edit) : { ok: false, reason: 'read-only', message: '' },
+      get staging() {
+        return grid._sheet.batch.on;
+      },
+      stageEdits: (items) => grid._sheet.batch.stage(items),
+      resetEditHistory: () => grid._editing?.forget(),
+      get shownSource() {
+        return grid._shownSource();
+      },
+      setCellWidget: (widget) => {
+        grid._cellWidget = widget;
+      },
     };
   }
 
   private _text = (sourceIndex: number, col: Col): string =>
-    this._formatter.text(this._source.value(sourceIndex, col), col);
+    // Batch editing slice: a staged value is what the cell shows.
+    this._formatter.text(this._sheet.batch.value(sourceIndex, col, this._source), col);
+
+  /** Batch editing slice: the rows with staged values over stored ones, for copy and export. */
+  private _shown: { base: RowSource; view: RowSource } | null = null;
+
+  private _shownSource(): RowSource {
+    const base = this._source;
+    if (this._sheet.batch.count === 0) return base;
+    if (!this._shown || this._shown.base !== base) {
+      const batch = this._sheet.batch;
+      const view = Object.create(base) as RowSource;
+      Object.defineProperty(view, 'value', {
+        value: (sourceIndex: number, col: Col) => batch.value(sourceIndex, col, base),
+      });
+      this._shown = { base, view };
+    }
+    return this._shown.view;
+  }
 
   private _isSelected = (sourceIndex: number): boolean => this._selection.has(sourceIndex);
 
@@ -2627,6 +2803,7 @@ export class AeGrid extends LitElement {
       specialText: this._specialText,
       // (Context menu, find and notes slice: further decorators run after the first.)
       cellDecor: this._extraDecor.length > 0 ? this._decorAll : this._cellDecor,
+      cellWidget: this._cellWidget,
     };
   }
 

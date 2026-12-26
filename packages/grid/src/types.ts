@@ -71,7 +71,7 @@ export interface AeGridEditorOption {
 /** How a cell is edited and what it accepts, as data. There are no validator callbacks. */
 export interface AeGridEditor {
   /** Default: the column's `type`. */
-  kind?: AeGridEditorKind;
+  kind?: AeGridEditorKind | AeGridRichEditorKind;
   /** Choices of a `select` editor (at most 1,000). */
   options?: AeGridEditorOption[];
   /** Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. */
@@ -780,6 +780,8 @@ export interface AeGridCellEditEventDetail {
   newValue: unknown;
   /** `user`: an editor was committed. `undo` / `redo`: an earlier write is being reverted or repeated. */
   source: 'user' | 'undo' | 'redo';
+  /** Batch editing: `true` when the change will be staged (`grid.editBatch`), not written or left to you. */
+  staged?: boolean;
 }
 
 /** A change for `applyEdits()`. */
@@ -965,4 +967,256 @@ export interface AeGridNoteChangeEventDetail {
   text: string | null;
   /** The text before, or `null` when there was no note. */
   previous: string | null;
+}
+
+// ---------------------------------------------------------------- end context menu, find and notes slice
+
+// ---------------------------------------------------------------- richer editors slice
+
+/**
+ * Editor kinds beyond the base ones. `richSelect`: a combobox with a filtered, virtualized list.
+ * `datetime` / `time`: date with time of day, and time of day alone. `checkbox`: a `boolean`
+ * editor whose cell also toggles with Space without opening an editor.
+ */
+export type AeGridRichEditorKind = 'richSelect' | 'datetime' | 'time' | 'checkbox';
+
+/** Further keys of a choice (`richSelect`). */
+export interface AeGridEditorOption {
+  /** A second line of text shown next to the label. */
+  description?: string;
+  /** Heading the choice is listed under; choices of one group should follow each other. */
+  group?: string;
+  /** A tone mark, in the colors of conditional formatting. */
+  tone?: AeGridConditionalTone;
+}
+
+/** Further keys of `column.editor`. */
+export interface AeGridEditor {
+  /** `number`: ArrowUp/ArrowDown and two buttons step the value by `step` (default 1; 0.01 in a percent column). */
+  spinner?: boolean;
+  /** `number`: fraction digits the stored number is rounded to (0–15). */
+  precision?: number;
+  /** `richSelect`: accept text that is not one of the choices. */
+  allowCustom?: boolean;
+  /** `richSelect`: several choices; the cell holds an array of their values (at most 200). */
+  multiple?: boolean;
+  /**
+   * `richSelect`: the choices come from the page: the editor fires
+   * `ae-grid-editor-options-request` and shows what `grid.provideEditorOptions()` is given.
+   */
+  asyncOptions?: boolean;
+  /**
+   * `select` and `richSelect`: the choices depend on another field of the row. `map` has one
+   * list per value of `field` (at most 1,000 values and 100,000 choices in all); rows whose value
+   * has no list use `options`.
+   */
+  optionsFrom?: {
+    field: string;
+    map: Record<string, Array<AeGridEditorOption | string | number | boolean | null>>;
+  };
+}
+
+/** Detail of `ae-grid-editor-options-request`. */
+export interface AeGridEditorOptionsRequestEventDetail {
+  /** Pass it to `grid.provideEditorOptions(requestId, options)`. */
+  requestId: string;
+  columnId: string;
+  rowId: AeGridRowId;
+  /** What the user typed (at most 200 characters); `''` when the list was just opened. */
+  query: string;
+}
+
+// ---------------------------------------------------------------- cell renderers slice
+
+/**
+ * How a column shows its values, as data. The value itself is untouched: sorting, filtering,
+ * copies and exports work on it as for a text cell.
+ */
+export type AeGridCell =
+  | { kind: 'text' }
+  | {
+      /**
+       * A link whose text is the cell's text. The address is the value of `hrefField` (default:
+       * the cell's own value) or `hrefTemplate` with `{field}` placeholders (each value is
+       * percent-encoded). Only http, https and mailto addresses become links.
+       */
+      kind: 'link';
+      hrefField?: string;
+      hrefTemplate?: string;
+      target?: '_blank' | '_self';
+    }
+  | {
+      /** The text in a pill. `toneMap` picks a tone by value (at most 200 entries); `tone` is the default. */
+      kind: 'badge';
+      toneMap?: Record<string, AeGridConditionalTone>;
+      tone?: AeGridConditionalTone;
+    }
+  | {
+      /** A bar from `min` (default 0) to `max` (default 100) with the text beside it. */
+      kind: 'progress';
+      min?: number;
+      max?: number;
+    }
+  | {
+      /** Stars out of `max` (1–10, default 5). */
+      kind: 'rating';
+      max?: number;
+    }
+  | {
+      /** A check mark or a cross. */
+      kind: 'boolean';
+    }
+  | {
+      /**
+       * An image of `size` × `size` CSS pixels (12–96, default 24). The address is the value of
+       * `srcField` (default: the cell's own value): http, https, or a `data:image/…;base64` URL
+       * of PNG, JPEG, GIF, WebP or AVIF up to 32,768 characters. `altField` names its text.
+       */
+      kind: 'image';
+      srcField?: string;
+      altField?: string;
+      size?: number;
+    }
+  | {
+      /**
+       * A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces
+       * between them (the first 200 are drawn).
+       */
+      kind: 'sparkline';
+      variant?: 'line' | 'bar' | 'area';
+    }
+  | {
+      /**
+       * A button; pressing it fires `ae-grid-cell-action` with `action` (default: the column id).
+       * `label` defaults to the cell's text.
+       */
+      kind: 'button';
+      label?: string;
+      action?: string;
+    }
+  | {
+      /**
+       * A renderer registered in code with `AeGrid.registerCellRenderer(name, fn)`. Runs only
+       * when `grid.allowCustomCells` is `true`.
+       */
+      kind: 'custom';
+      name: string;
+    };
+
+export interface AeGridColumn {
+  /** How the column shows its values. Default: text. */
+  cell?: AeGridCell;
+}
+
+/** Detail of `ae-grid-cell-action`. */
+export interface AeGridCellActionEventDetail {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The `action` of the column's button (the column id when it has none). */
+  action: string;
+}
+
+/** What a renderer registered with `AeGrid.registerCellRenderer` is called with. */
+export interface AeGridCustomCellContext {
+  /** An element inside the cell, reused from row to row: set its content; do not keep it. */
+  element: HTMLElement;
+  value: unknown;
+  /** The value as the grid would show it. */
+  text: string;
+  rowId: AeGridRowId;
+  columnId: string;
+}
+
+// ---------------------------------------------------------------- batch editing slice
+
+/** One staged cell of `grid.pendingEdits` and of `ae-grid-edits-commit`. */
+export interface AeGridPendingEdit {
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The value `data` holds for the cell now. */
+  oldValue: unknown;
+  /** The staged value, validated and in the form it is stored. */
+  value: unknown;
+}
+
+/** Detail of `ae-grid-pending-change`. */
+export interface AeGridPendingChangeEventDetail {
+  /** Number of staged cells afterwards. */
+  count: number;
+  /**
+   * `stage`: the user changed, undid or redid something. `commit` / `discard`: `commitEdits()` or
+   * `discardEdits()`. `data`: `data` was replaced and staged cells whose rows are gone were dropped.
+   */
+  reason: 'stage' | 'commit' | 'discard' | 'data';
+}
+
+/** Detail of `ae-grid-edits-commit`. Cancelable: a canceled commit leaves the edits staged. */
+export interface AeGridEditsCommitEventDetail {
+  /** Every staged cell, at most 100,000. */
+  edits: AeGridPendingEdit[];
+  count: number;
+}
+
+/** A staged cell `commitEdits()` could not write; it stays staged. */
+export interface AeGridRejectedPending {
+  rowId: AeGridRowId;
+  columnId: string;
+  value: unknown;
+  reason: 'read-only' | 'invalid';
+  message: string;
+}
+
+export interface AeGridCommitResult {
+  /** `editMode="apply"`: cells written into `data`. `"request"`: staged cells handed to the event. */
+  committed: number;
+  /** Cells that became read-only or invalid after they were staged (`editMode="apply"`). */
+  rejected: AeGridRejectedPending[];
+  /** The commit did not happen: the event was canceled, or an open editor holds an invalid value. */
+  canceled: boolean;
+}
+
+// ---------------------------------------------------------------- fill slice
+
+/** One cell a fill changes. */
+export interface AeGridFillChange {
+  rowId: AeGridRowId;
+  /** Position of the row in the view when the fill was made. */
+  rowIndex: number;
+  columnId: string;
+  /** The value, validated and in the form it is stored. */
+  value: unknown;
+}
+
+/** A cell a fill left alone. */
+export interface AeGridFillSkipped {
+  rowId: AeGridRowId;
+  /** Position of the row in the view, or -1 when the cell was refused while writing. */
+  rowIndex: number;
+  columnId: string;
+  /** `read-only`: the user may not edit the cell. `invalid`: the cell's editor refuses the value. */
+  reason: 'read-only' | 'invalid';
+}
+
+/** Detail of `ae-grid-fill`. Cancelable; listeners may edit `changes` before the grid applies them. */
+export interface AeGridFillEventDetail {
+  /** The cells the values come from. */
+  source: AeGridResolvedRange;
+  /** The cells that are filled (cut to 100,000 cells; see `truncated`). */
+  target: AeGridResolvedRange;
+  /** `right` and `left` follow the column order (`right` is towards the last column). */
+  direction: 'down' | 'up' | 'right' | 'left';
+  /** What the source was read as; `mixed` when columns (or rows) differ. */
+  mode: 'copy' | 'series' | 'pattern' | 'mixed';
+  /** Every cell to change, at most 100,000. */
+  changes: AeGridFillChange[];
+  /** Cells that are read-only or whose editor refuses the value: the first 1,000. */
+  skipped: AeGridFillSkipped[];
+  /** Number of skipped cells, also beyond those listed. */
+  skippedCount: number;
+  /** The target was cut at the limit of 100,000 cells. */
+  truncated: boolean;
+  /** `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. */
+  trigger: 'drag' | 'keyboard';
+  /** Cells whose value changed; present when the grid applied or staged the fill. */
+  applied?: number;
 }
