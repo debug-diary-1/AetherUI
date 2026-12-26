@@ -358,7 +358,7 @@ export interface CoreCalc {
   to?: number;
   /**
    * For a text column: stop with the error `CALC_TEXT_CAP` when the results add up to more
-   * characters than this.
+   * bytes than this (see `CoreCalcResult.size`).
    */
   cap?: number;
 }
@@ -371,6 +371,11 @@ export interface CoreCalcResult {
   data: Float64Array | Array<string | null>;
   /** Per row why it failed (1 division by zero, 2 wrong kind of value, 3 not finite); null when no row failed. */
   codes: Uint8Array | null;
+  /**
+   * For a text column, what the results take in memory: a byte for a character of text that
+   * is stored narrow, two for text with a character beyond U+00FF, and 16 bytes a cell.
+   */
+  size?: number;
 }
 
 // ---------------------------------------------------------------- end calculated columns slice
@@ -2963,6 +2968,15 @@ export function pipelineCore(): PipelineCore {
   const CALC_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
   const CALC_DAY = 86400000;
   const CALC_MAX_TEXT = 32767;
+  /** What a cell of text takes besides its characters (`CELL_TEXT` of formula-cost.ts). */
+  const CALC_CELL_TEXT = 16;
+  /**
+   * Text that takes two bytes a character in memory (`plainText` of formula-cost.ts says the
+   * opposite). For text stored narrow the engine answers without reading it.
+   */
+  const CALC_WIDE = /[\u0100-\uffff]/;
+  /** A piece of at least this many characters is cut from text without being copied. */
+  const CALC_SHARED = 13;
 
   function calcNumber(v: unknown): number {
     if (typeof v === 'number') return v;
@@ -2984,7 +2998,10 @@ export function pipelineCore(): PipelineCore {
     if (v === true || v === false) return v;
     if (v === null) return false;
     if (typeof v === 'number') return v !== 0;
-    const text = (v as string).trim().toLowerCase();
+    // (Only short text can say yes or no, and no text gets shorter in small letters: long
+    // text is not read.)
+    const trimmed = (v as string).trim();
+    const text = trimmed.length > 5 ? '' : trimmed.toLowerCase();
     if (text === 'true') return true;
     if (text === 'false') return false;
     calcError = 2;
@@ -3001,6 +3018,16 @@ export function pipelineCore(): PipelineCore {
       return 0;
     }
     return t;
+  }
+
+  /**
+   * A piece of text as text of its own. A piece that is cut from a longer text shares that
+   * text's characters and keeps all of them alive: a short piece of long text made in passing
+   * would hold the long text for as long as the piece is kept. Joined to one more character and
+   * cut again, the characters of the piece are copied, and the copy is all that is kept.
+   */
+  function calcOwn(piece: string): string {
+    return piece.length < CALC_SHARED ? piece : (piece + '\u0000').slice(0, -1);
   }
 
   function calcCapped(text: string): string {
@@ -3156,7 +3183,8 @@ export function pipelineCore(): PipelineCore {
             calcError = 2;
             return null;
           }
-          return left ? text.slice(0, n) : n === 0 ? '' : text.slice(-n);
+          if (n >= text.length) return text;
+          return calcOwn(left ? text.slice(0, n) : n === 0 ? '' : text.slice(-n));
         };
       }
       case 'MID':
@@ -3168,7 +3196,8 @@ export function pipelineCore(): PipelineCore {
             calcError = 2;
             return null;
           }
-          return text.slice(start - 1, start - 1 + n);
+          if (start === 1 && n >= text.length) return text;
+          return calcOwn(text.slice(start - 1, start - 1 + n));
         };
       case 'YEAR':
       case 'MONTH':
@@ -3418,13 +3447,14 @@ export function pipelineCore(): PipelineCore {
         }
         if (calcError) fail(i);
         else if (text !== null) {
-          size += text.length;
+          size += (CALC_WIDE.test(text) ? 2 * text.length : text.length) + CALC_CELL_TEXT;
           // More text than a page should hold: the caller refuses the column.
           if (size > cap) throw new Error('calc-text-cap');
         }
         out.push(calcError ? null : text);
       }
       result.data = out;
+      result.size = size;
       return result;
     }
     const out = new Float64Array(n);
@@ -3686,7 +3716,7 @@ export function workerSource(): string {
     // id of the request; numbers are transferred. The page asks for a stretch of rows at a
     // time, so a sort or filter asked for meanwhile is answered between two stretches.
     'else if(m.t==="calc"){try{var q=core.calc(m.spec),u=q.data,k=q.codes,x=[];' +
-    'if(u.buffer)x.push(u.buffer);if(k)x.push(k.buffer);postMessage({c:m.id,data:u,codes:k},x)}' +
+    'if(u.buffer)x.push(u.buffer);if(k)x.push(k.buffer);postMessage({c:m.id,data:u,codes:k,size:q.size},x)}' +
     'catch(err){postMessage({c:m.id,error:String(err)})}}' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
     'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +

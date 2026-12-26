@@ -11235,7 +11235,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["limit-exceeded"],
-      "issuePaths": ["$.root.props.columns[1].formula"],
+      "issuePaths": ["$.root.props.columns[14].formula"],
       "issueCount": 1
     }
   },
@@ -11316,7 +11316,7 @@
   },
   {
     "id": "reject-grid-formula-row-work",
-    "prompt": "In a single row, join a long text sixteen times and change its case five times over.",
+    "prompt": "In a single row, join a long text sixteen times and change its case seventeen times over.",
     "document": {
       "version": "1",
       "root": {
@@ -11334,7 +11334,7 @@
             },
             {
               "id": "deep",
-              "formula": "LEN(UPPER(LOWER(UPPER(LOWER(UPPER([long]))))))"
+              "formula": "LEN(UPPER(LOWER(UPPER(LOWER(UPPER(LOWER(UPPER(LOWER(UPPER(LOWER(UPPER(LOWER(UPPER(LOWER(UPPER(LOWER(UPPER([long]))))))))))))))))))"
             }
           ],
           "data": [
@@ -11342,7 +11342,7 @@
               "t": {
                 "$text": {
                   "count": 2000,
-                  "value": "x"
+                  "value": "ж"
                 }
               }
             }
@@ -11359,7 +11359,7 @@
   },
   {
     "id": "reject-grid-formula-case-work",
-    "prompt": "Show a long note in capitals in fifteen columns, for five thousand rows.",
+    "prompt": "Show a long note in Cyrillic in capitals in fifteen columns, for five thousand rows.",
     "document": {
       "version": "1",
       "root": {
@@ -11452,8 +11452,8 @@
               "value": {
                 "note": {
                   "$text": {
-                    "count": 400,
-                    "value": "x"
+                    "count": 1000,
+                    "value": "ж"
                   }
                 }
               }
@@ -11465,7 +11465,7 @@
     "expected": {
       "valid": false,
       "issueCodes": ["limit-exceeded"],
-      "issuePaths": ["$.root.props.columns[15].formula"],
+      "issuePaths": ["$.root.props.columns[14].formula"],
       "issueCount": 1
     }
   },

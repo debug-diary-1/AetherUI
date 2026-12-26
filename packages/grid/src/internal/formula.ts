@@ -9,6 +9,7 @@ import type { AeGridFormulaIssue } from '../types.js';
 import type { Col } from './contracts.js';
 import { lex } from './expr-lex.js';
 import type { Token } from './expr-lex.js';
+import { formulaCall, formulaNumber, formulaOperator, formulaText } from './formula-cost.js';
 import type { FormulaShape } from './formula-cost.js';
 import type { CoreCalcNode } from './pipeline-core.js';
 
@@ -307,45 +308,25 @@ export interface CalcColumn {
   shape: FormulaShape | null;
 }
 
-const SAME_LENGTH = new Set(['TRIM', 'LEFT', 'RIGHT', 'MID']);
-const CASES = new Set(['UPPER', 'LOWER']);
-const PICKS = new Set(['IF', 'COALESCE', 'MIN', 'MAX']);
-const DATES = new Set(['YEAR', 'MONTH', 'DAY', 'DATEDIFF']);
-
 /** The shape of a parsed formula, for the estimate of what it costs. `refs` are its column ids. */
 export function formulaShape(ast: CoreCalcNode, refs: readonly string[]): FormulaShape {
   const shape = (node: CoreCalcNode): FormulaShape => {
     switch (node[0]) {
       case 'n':
+        return formulaNumber(node[1] as number);
       case 'b':
         return { kind: 'fixed', args: [] };
       case 's':
-        return { kind: 'fixed', length: String(node[1]).length, args: [] };
+        return formulaText(String(node[1]));
       case 'r':
         return { kind: 'ref', ref: refs[node[1] as number], args: [] };
-      case 'f': {
-        const name = node[1] as string;
-        return {
-          kind:
-            name === 'CONCAT'
-              ? 'concat'
-              : SAME_LENGTH.has(name)
-                ? 'same'
-                : CASES.has(name)
-                  ? 'case'
-                  : PICKS.has(name)
-                    ? 'pick'
-                    : DATES.has(name)
-                      ? 'date'
-                      : 'scalar',
-          args: (node[2] as CoreCalcNode[]).map(shape),
-        };
-      }
+      case 'f':
+        return formulaCall(node[1] as string, (node[2] as CoreCalcNode[]).map(shape));
       case 'o':
-        return {
-          kind: 'scalar',
-          args: [shape(node[2] as CoreCalcNode), shape(node[3] as CoreCalcNode)],
-        };
+        return formulaOperator(node[1] as string, [
+          shape(node[2] as CoreCalcNode),
+          shape(node[3] as CoreCalcNode),
+        ]);
       case '&':
       case '|':
         return {

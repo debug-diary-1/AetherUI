@@ -690,13 +690,38 @@ test("third-wave limits for agent documents are the grid's, or lower where a doc
   );
   assert.match(columnRules, /\btext: DOCUMENT_FORMULA_TEXT,/);
   assert.doesNotMatch(columnRules, /GRID_FORMULA_TEXT/);
-  // The validator sorts the functions into the kinds of the estimate as the grid does.
-  const kinds = (text) =>
-    ['SAME_LENGTH', 'CASES', 'PICKS', 'DATES'].map(
-      (name) => text.match(new RegExp(`^const ${name} = new Set\\(.*$`, 'm'))?.[0],
-    );
-  assert.deepEqual(kinds(check), kinds(await source('formula.ts')));
-  assert.ok(kinds(check).every((line) => typeof line === 'string'));
+  // What a function reads and gives is one table, in the file both packages carry: the grid
+  // and the validator build the shape of a call from it, and every function either of them
+  // reads has a row.
+  const tableOf = (text, declaration) => {
+    const start = text.indexOf(declaration);
+    assert.ok(start >= 0, `${declaration} has moved; update this test`);
+    const table = text.slice(start, text.indexOf('\n]);', start));
+    return [...table.matchAll(/^\s*\['([A-Z]+)',/gm)].map((match) => match[1]).sort();
+  };
+  const formulaSource = await source('formula.ts');
+  const priced = tableOf(cost, 'export const FORMULA_FUNCTIONS');
+  assert.ok(priced.length >= 21);
+  assert.deepEqual(tableOf(formulaSource, 'const FUNCTIONS = new Map'), priced);
+  assert.deepEqual(tableOf(check, 'const FUNCTIONS = new Map'), priced);
+  for (const [name, text] of [
+    ['formula.ts', formulaSource],
+    ['formula-check.ts', check],
+  ]) {
+    assert.match(text, /\bformulaCall\(/, `${name} builds the shape of a call from the table`);
+    assert.match(text, /\bformulaText\(/, name);
+    assert.doesNotMatch(text, /kind: '(?:concat|same|cut|case|pick|measure|date)'/, name);
+  }
+  // A number written in a formula is read the same way by both: a piece of text is cut to a
+  // count only when the count is such a number.
+  assert.match(formulaSource, /node\('n', Number\(token\.text\)\)/);
+  assert.match(formulaSource, /formulaNumber\(node\[1\] as number\)/);
+  assert.match(check, /formulaNumber\(Number\(token\.text\)\)/);
+  // A cell of text counts the same where the grid counts the text itself.
+  assert.equal(
+    constant(await source('pipeline-core.ts'), 'CALC_CELL_TEXT'),
+    constant(cost, 'CELL_TEXT'),
+  );
   const formula = grid.properties.find((property) => property.name === 'columns').schema.items
     .properties.formula;
   assert.equal(formula['x-formula'], true);
