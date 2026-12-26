@@ -255,7 +255,6 @@ export function groupingLayer(): GroupingLayer {
   const treeCells = new Set<HTMLElement>();
   let swallowClick = false;
   /** The element that carries this layer's listeners while connected. */
-  let listening: HTMLElement | null = null;
   /** The click that ends a press on a tree toggle must not select the row. */
   const onClickCapture = (event: Event): void => {
     if (!swallowClick) return;
@@ -872,13 +871,6 @@ export function groupingLayer(): GroupingLayer {
       h.setRowPainter(ROW_TOTAL, { paint });
       h.body.addEventListener('dblclick', onDoubleClick);
       h.body.addEventListener('click', onClickCapture, true);
-      listening = h.body;
-    },
-
-    disconnect() {
-      listening?.removeEventListener('dblclick', onDoubleClick);
-      listening?.removeEventListener('click', onClickCapture, true);
-      listening = null;
     },
 
     extendQuery(query: PipelineQuery, columns: ColumnLookup) {

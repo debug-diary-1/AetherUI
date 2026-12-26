@@ -84,11 +84,11 @@ export class ClipboardWriter implements RowSink {
     if (options.headers && this.headed === null) {
       // Headers come from the first block; later blocks are stacked under it.
       this.headed = block;
-      this.cellTexts = block.cols.map((col) => col.header);
-      this.line(
-        this.cellTexts.map((header) => tsvField(options.guard ? guardFormula(header) : header)),
-        'th',
+      // The HTML table is written from `cellTexts`, so the guard applies to both flavours.
+      this.cellTexts = block.cols.map((col) =>
+        options.guard ? guardFormula(col.header) : col.header,
       );
+      this.line(this.cellTexts.map(tsvField), 'th');
     }
     const fields: string[] = [];
     const texts: string[] = [];
