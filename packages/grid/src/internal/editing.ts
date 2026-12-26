@@ -40,6 +40,7 @@ import { toBigInt } from './format.js';
 import { openWidget } from './editor-widgets.js';
 import type { EditorWidget } from './editor-widgets.js';
 import { rowSpec, validateRich } from './editors-spec.js';
+import { indicesOfIds } from './row-source.js';
 import { warn } from './warn.js';
 
 /** Undo steps kept; the oldest are dropped. */
@@ -914,16 +915,25 @@ export function editingLayer(): EditingLayer {
     const origin = new Map<Item, { rowId: unknown; columnId: unknown }>();
     const idField = props(h).rowId;
     const count = Math.min(input.length, MAX_BULK_EDITS);
+    // The rows of all edits are found together: while the id index of a large source is still
+    // being built, that is one pass over its rows instead of one per edit.
+    const raws: Array<Record<string, unknown>> = [];
+    const rowIds: unknown[] = [];
     for (let i = 0; i < count; i++) {
       const entry = input[i] as unknown;
       const raw = (entry !== null && typeof entry === 'object' ? entry : {}) as Record<
         string,
         unknown
       >;
-      const rowId = raw.rowId;
+      raws.push(raw);
+      rowIds.push(raw.rowId);
+    }
+    const sources = indicesOfIds(h.source, rowIds);
+    for (let i = 0; i < count; i++) {
+      const raw = raws[i];
+      const rowId = rowIds[i];
       const columnId = typeof raw.columnId === 'number' ? String(raw.columnId) : raw.columnId;
-      const source =
-        typeof rowId === 'string' || typeof rowId === 'number' ? h.source.indexOfId(rowId) : -1;
+      const source = sources[i];
       if (source < 0) {
         reject(rowId, columnId, 'unknown-row');
         continue;

@@ -59,7 +59,7 @@ import type { RemoteLayer } from './internal/remote.js';
 import type { SheetLayer } from './internal/sheet.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
-import { createRowSource } from './internal/row-source.js';
+import { createRowSource, shareIdLookup } from './internal/row-source.js';
 import { IndexView } from './internal/row-view.js';
 import { SelectionModel } from './internal/selection.js';
 import {
@@ -634,6 +634,8 @@ export class AeGrid extends LitElement {
   private _userColumns = new ColumnModel();
   private _formatter = new CellFormatter();
   private _source: RowSource = createRowSource([], '');
+  /** The source made from `data` itself, under whatever wraps it in `_source`; null with remote rows. */
+  private _memory: RowSource | null = null;
   private _view: RowView = new IndexView(null, 0);
   private _pipeline = new Pipeline();
   private _selection = new SelectionModel();
@@ -2490,9 +2492,17 @@ export class AeGrid extends LitElement {
     // Server-side rows slice: the remote layer is the source, the pipeline gets nothing to work
     // on, and rows are selected by id because most of them are not here.
     const remote = this._remote.source(this._rowId);
+    // The id index of the data that is replaced stops being built; the one of the new data is
+    // built in slices, from its first lookup or when the page is idle (`MemorySource` in
+    // row-source.ts).
+    this._memory?.release?.();
+    this._memory = remote ? null : createRowSource(this._dataInput, this._rowId);
+    this._memory?.prepare?.();
     // Calculated columns slice: the source also answers for columns that have a formula. Rows
     // that a server supplies are not computed here (see "Not supported together" in the README).
-    this._source = remote ?? this._formulas.wrap(createRowSource(this._dataInput, this._rowId));
+    this._source =
+      remote ??
+      shareIdLookup(this._memory as RowSource, this._formulas.wrap(this._memory as RowSource));
     this._pipeline.setSource(remote ? createRowSource([], '') : this._source);
     if (!!remote !== this._selection instanceof IdSelection) {
       this._selection = remote ? new IdSelection(() => this._source) : new SelectionModel();
@@ -3417,6 +3427,7 @@ export class AeGrid extends LitElement {
     super.connectedCallback();
     if (!this.hasAttribute('role')) this.setAttribute('role', 'grid');
     if (this._viewport && !this._resizeObserver) this._observe();
+    this._memory?.prepare?.();
     // Master/detail slice: back in the document, paint again; the details were let go on the way
     // out and are built again by the paint.
     if (this._pipelineDirty || this._viewport) this.requestUpdate();
@@ -3434,6 +3445,7 @@ export class AeGrid extends LitElement {
       this._pipelineDirty = true;
     }
     this._pipeline.dispose();
+    this._memory?.release?.();
     for (const layer of this._layers) layer.disconnect?.();
   }
 
