@@ -885,8 +885,10 @@ export class AeGrid extends LitElement {
     }
     if (next === old) return;
     this._selectionMode = next;
-    if (next === 'none') this._selection.clear();
-    else if (next === 'single' && this._selection.count > 1) {
+    if (next === 'none') {
+      this._selection.clear();
+      this._pendingSelection = null;
+    } else if (next === 'single' && this._selection.count > 1) {
       const first = this._selection.indices()[0];
       this._selection.clear();
       this._selection.set(first, true);
@@ -919,11 +921,15 @@ export class AeGrid extends LitElement {
       if (value !== null && value !== undefined) warn('selectedRowIds must be an array');
       value = [];
     }
-    if (this._source.rowCount === 0 && value.length > 0) {
+    // Server-side rows are selected by id, loaded or not: nothing to wait for there.
+    const byId = this._selection instanceof IdSelection;
+    if (!byId && this._source.rowCount === 0 && value.length > 0) {
       // Data may be assigned after the selection.
       this._pendingSelection = value;
       return;
     }
+    // A later assignment replaces one that was still waiting for data.
+    this._pendingSelection = null;
     this._setSelectedIds(value);
   }
 
@@ -1645,6 +1651,7 @@ export class AeGrid extends LitElement {
 
   /** Deselect every row. */
   clearSelection(): void {
+    this._pendingSelection = null;
     if (this._selection.clear()) this._selectionChanged(null, false, 'api');
   }
 
@@ -1977,9 +1984,19 @@ export class AeGrid extends LitElement {
     }
     this._selection.resize(this._source.rowCount);
     if (selectedIds) this._selection.setIds(this._source, selectedIds);
-    if (this._pendingSelection && this._source.rowCount > 0) {
-      this._selection.setIds(this._source, this._pendingSelection);
+    if (this._pendingSelection && (this._source.rowCount > 0 || remote)) {
+      // The mode may have been assigned after the selection: it decides what is kept. With
+      // server-side rows the ids are kept as they are, whether their rows are loaded or not.
+      const pending = this._pendingSelection;
       this._pendingSelection = null;
+      if (this._selectionMode === 'none') {
+        warn('selectedRowIds needs selectionMode "single" or "multiple"');
+      } else {
+        this._selection.setIds(
+          this._source,
+          this._selectionMode === 'single' ? pending.slice(0, 1) : pending,
+        );
+      }
     }
     this._selectionVersion++;
     if (activeId !== null) this._activeSource = this._source.indexOfId(activeId);

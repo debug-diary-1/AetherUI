@@ -81,6 +81,7 @@ export default defineConfig({
             { label: 'Combo', slug: 'components/combo' },
             { label: 'Drawer', slug: 'components/drawer' },
             { label: 'Dropdown', slug: 'components/dropdown' },
+            { label: 'Grid', slug: 'components/grid' },
             { label: 'Input', slug: 'components/input' },
             { label: 'Menu', slug: 'components/menu' },
             { label: 'Modal', slug: 'components/modal' },

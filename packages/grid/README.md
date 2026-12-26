@@ -134,7 +134,7 @@ await grid.whenIdle();
 | `view` | – | `AeGridView` | – | The complete view. See [View state](#view-state). |
 | `selectionMode` | `selection-mode` | `'none' \| 'single' \| 'multiple'` | `'none'` | See [Selection](#selection). |
 | `checkboxSelection` | `checkbox-selection` | `boolean` | `false` | Adds a pinned checkbox column (when `selectionMode` is not `none`). |
-| `selectedRowIds` | – | `(string \| number)[]` | `[]` | Reading lists the ids in `data` order; assigning replaces the selection. |
+| `selectedRowIds` | – | `(string \| number)[]` | `[]` | Reading lists the ids in `data` order; assigning replaces the selection. Ids assigned before `data` are applied when the rows arrive, by the rules of `selectionMode` at that time, unless the selection was cleared in between. |
 | `loading` | `loading` | `boolean` | `false` | Shows the loading state and sets `aria-busy="true"`. |
 | `filterRow` | `filter-row` | `boolean` | `false` | Shows a compact filter under every column header. See [Filter row](#filter-row). |
 | `cellSelection` | `cell-selection` | `'range' \| 'none'` | `'range'` | Whether the keyboard and the pointer select cell ranges. See [Cell ranges](#cell-ranges). |
@@ -1038,7 +1038,7 @@ Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`gri
 | `values` | `'formatted'` | `'formatted'`: the text shown in the cells. `'raw'`: unformatted values: numbers as digits (`-1234.5`), booleans as `true`/`false`, dates as ISO 8601, text as stored. |
 | `headers` | `false` | Put the column headers in the first line. |
 | `html` | `true` | Also write the `text/html` table. |
-| `guardFormulas` | `false` | Prefix text cells that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`. |
+| `guardFormulas` | `false` | Prefix text cells and copied headers that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`, in the plain-text and the HTML flavour alike. A boolean shown through `format.trueText` / `falseText` counts as text. |
 | `groupRows` | `false` | Also copy the group rows and the total row inside the selection (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 
 How the clipboard is reached:
@@ -1138,7 +1138,7 @@ CSV (`exportCsv`), following RFC 4180: records end with CRLF, a field is quoted 
 | --- | --- | --- |
 | `delimiter` | `','` | `','`, `';'` or `'\t'` |
 | `bom` | `false` | Start with a UTF-8 byte order mark. Excel needs it to read non-ASCII text from a CSV file. |
-| `guardFormulas` | `true` | Prefix text cells (and headers) that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`, following the OWASP guidance on CSV injection. Cells that hold a number, date or boolean are never prefixed, so `-5` stays a number. |
+| `guardFormulas` | `true` | Prefix text cells (and headers) that start with `=`, `+`, `-`, `@`, tab or carriage return with `'`, following the OWASP guidance on CSV injection. Cells that hold a number, date or boolean are never prefixed, so `-5` stays a number; a boolean written with the labels of `format.trueText` / `falseText` is text and is prefixed. |
 
 XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP container with one worksheet, inline strings, and styles.
 

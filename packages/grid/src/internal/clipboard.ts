@@ -87,11 +87,10 @@ export class ClipboardWriter implements RowSink {
       const lines = snapshot.groupLines ? snapshot.groupLines(block) : [];
       if (options.headers) lines.push(block.cols.map((col) => col.header));
       for (const texts of lines) {
-        this.cellTexts = texts;
-        this.line(
-          texts.map((header) => tsvField(options.guard ? guardFormula(header) : header)),
-          'th',
-        );
+        // Group headers and column headers are text from column definitions or, in a pivot, from
+        // the data. The HTML table is written from `cellTexts`, so the guard covers both flavours.
+        this.cellTexts = texts.map((text) => (options.guard ? guardFormula(text) : text));
+        this.line(this.cellTexts.map(tsvField), 'th');
       }
     }
     const fields: string[] = [];

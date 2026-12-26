@@ -760,8 +760,6 @@ export function remoteLayer(): RemoteLayer {
     connect(h) {
       host = h;
       h.setRowPainter(ROW_REMOTE_ERROR, { paint: paintError });
-      // Requests that were open when the grid left the document still expire.
-      if (!expiry && pending.size > 0) expiry = window.setTimeout(onExpiry, answerLimit());
     },
 
     disconnect() {
@@ -960,6 +958,8 @@ export function remoteLayer(): RemoteLayer {
     afterPaint(rendered: RenderWindow) {
       const s = live();
       if (!s) return;
+      // `disconnect` stopped the timer; requests that were open then still expire.
+      if (!expiry && pending.size > 0) expiry = window.setTimeout(onExpiry, answerLimit());
       const first = rendered.firstRow;
       const last = rendered.lastRow;
       const blocks: number[] = [];

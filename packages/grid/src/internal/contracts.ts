@@ -809,6 +809,11 @@ export interface GridLayer {
   afterPaint?(window: RenderWindow): void;
   /** Called when a header cell is created, to add controls such as a menu button. */
   headerCell?(cell: HTMLElement, col: LaidCol): void;
+  /**
+   * Called every time the element leaves the document; `connect` runs once only. Release what must
+   * not outlive the document (timers, open popups, drags, listeners on `document` or `window`) and
+   * keep listeners on the grid's own elements, or they are gone when the element is inserted again.
+   */
   disconnect?(): void;
   // Grouping slice: hooks for layers whose state is part of the pipeline query and of the view.
   /** Add to the query before the pipeline runs (possibly before `connect`). */

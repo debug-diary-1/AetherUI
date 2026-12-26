@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@aetherui-kit/core": "workspace:*",
+    "@aetherui-kit/grid": "workspace:*",
     "@aetherui-kit/tokens": "workspace:*",
     "@astrojs/starlight": "catalog:",
     "astro": "catalog:"

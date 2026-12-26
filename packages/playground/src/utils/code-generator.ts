@@ -20,7 +20,7 @@ export function generateCSS(component: ComponentConfig, values: Record<string, s
   return `/* Custom styles for ${component.name} */\n${component.tag} {\n${cssVars}\n}`;
 }
 
-export function generateHTML(component: ComponentConfig, selectedVariant?: string): string {
+function getMarkup(component: ComponentConfig, selectedVariant?: string): string {
   if (selectedVariant) {
     const variant = component.variants?.find((v) => v.name === selectedVariant);
     if (variant) return variant.html;
@@ -28,12 +28,35 @@ export function generateHTML(component: ComponentConfig, selectedVariant?: strin
   return component.defaultHtml;
 }
 
+const indent = (code: string, spaces: number) =>
+  code
+    .split('\n')
+    .map((line) => (line ? ' '.repeat(spaces) + line : line))
+    .join('\n');
+
+/** Registration code: core's components, plus the component's own package when it has one. */
+function registration(component: ComponentConfig): string {
+  const core = `import { defineAll } from '@aetherui-kit/core';`;
+  return component.registerImport ? `${core}\n${component.registerImport}` : core;
+}
+
+export function generateHTML(component: ComponentConfig, selectedVariant?: string): string {
+  const html = getMarkup(component, selectedVariant);
+  if (!component.script) return html;
+  // Properties such as a grid's columns and rows are assigned from a script.
+  return `${html}
+
+<script type="module">
+${indent(`${registration(component)}\ndefineAll();\n\n${component.script}`, 2)}
+</script>`;
+}
+
 export function generateReact(
   component: ComponentConfig,
   values: Record<string, string>,
   selectedVariant?: string,
 ): string {
-  const html = generateHTML(component, selectedVariant);
+  const html = getMarkup(component, selectedVariant);
 
   const styleObj = component.cssVariables
     .map((v) => {
@@ -43,11 +66,19 @@ export function generateReact(
     })
     .join(',\n');
 
+  const effect = component.script
+    ? `useEffect(() => {
+    defineAll();
+
+${indent(component.script, 4)}
+  }, []);`
+    : `useEffect(() => { defineAll(); }, []);`;
+
   return `import { useEffect } from 'react';
-import { defineAll } from '@aetherui-kit/core';
+${registration(component)}
 
 export default function ${component.name}Example() {
-  useEffect(() => { defineAll(); }, []);
+  ${effect}
 
   const style = {
 ${styleObj}
@@ -66,7 +97,14 @@ export function generateVue(
   values: Record<string, string>,
   selectedVariant?: string,
 ): string {
-  const html = generateHTML(component, selectedVariant);
+  const html = getMarkup(component, selectedVariant);
+  const mounted = component.script
+    ? `onMounted(() => {
+  defineAll();
+
+${indent(component.script, 2)}
+});`
+    : `onMounted(() => { defineAll(); });`;
 
   return `<template>
   <div class="${component.tag}-wrapper">
@@ -76,9 +114,9 @@ export function generateVue(
 
 <script setup>
 import { onMounted } from 'vue';
-import { defineAll } from '@aetherui-kit/core';
+${registration(component)}
 
-onMounted(() => { defineAll(); });
+${mounted}
 </script>
 
 <style scoped>
@@ -99,8 +137,15 @@ export function generateFullExample(
   values: Record<string, string>,
   selectedVariant?: string,
 ): string {
-  const html = generateHTML(component, selectedVariant);
+  const html = getMarkup(component, selectedVariant);
   const css = generateCSS(component, values);
+  const script = component.script
+    ? `
+
+  <script type="module">
+${indent(component.script, 4)}
+  </script>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -111,7 +156,7 @@ export function generateFullExample(
 
   <!-- AetherUI Core -->
   <script type="module">
-    import { defineAll } from '@aetherui-kit/core';
+${indent(registration(component), 4)}
     defineAll();
   </script>
 
@@ -139,7 +184,7 @@ ${css
   ${html
     .split('\n')
     .map((line, i) => (i === 0 ? line : '  ' + line))
-    .join('\n')}
+    .join('\n')}${script}
 </body>
 </html>`;
 }

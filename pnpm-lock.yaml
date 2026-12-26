@@ -512,6 +512,9 @@ importers:
       '@aetherui-kit/core':
         specifier: workspace:*
         version: link:../core
+      '@aetherui-kit/grid':
+        specifier: workspace:*
+        version: link:../grid
       '@aetherui-kit/tokens':
         specifier: workspace:*
         version: link:../tokens
@@ -636,6 +639,9 @@ importers:
       '@aetherui-kit/core':
         specifier: workspace:*
         version: link:../core
+      '@aetherui-kit/grid':
+        specifier: workspace:*
+        version: link:../grid
       '@aetherui-kit/tokens':
         specifier: workspace:*
         version: link:../tokens
@@ -661,12 +667,18 @@ importers:
 
   packages/storybook:
     dependencies:
+      '@aetherui-kit/agent':
+        specifier: workspace:*
+        version: link:../agent
       '@aetherui-kit/core':
         specifier: workspace:*
         version: link:../core
       '@aetherui-kit/datatable':
         specifier: workspace:*
         version: link:../datatable
+      '@aetherui-kit/grid':
+        specifier: workspace:*
+        version: link:../grid
       '@aetherui-kit/tokens':
         specifier: workspace:*
         version: link:../tokens

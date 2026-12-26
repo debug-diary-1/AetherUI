@@ -182,4 +182,49 @@ describe('ae-grid selection', () => {
     grid.clearSelection();
     expect(grid.selectedCount).to.equal(0);
   });
+
+  it('applies a selection assigned before data by the rules of the mode', async () => {
+    // Single mode keeps one row of a selection that was waiting for data.
+    const single = await mount({ columns: peopleColumns, rowId: 'id', selectionMode: 'single' });
+    single.selectedRowIds = ['p3', 'p5'];
+    expect(single.selectedRowIds).to.deep.equal([]);
+    single.data = people(20);
+    await single.whenIdle();
+    expect(single.selectedRowIds).to.deep.equal(['p3']);
+
+    // The mode may be assigned after the selection.
+    const late = await mount({ columns: peopleColumns, rowId: 'id' });
+    late.selectedRowIds = ['p1', 'p2'];
+    late.selectionMode = 'multiple';
+    late.data = people(20);
+    await late.whenIdle();
+    expect(late.selectedRowIds).to.deep.equal(['p1', 'p2']);
+
+    // Without a selection mode nothing is selected.
+    const none = await mount({ columns: peopleColumns, rowId: 'id' });
+    none.selectedRowIds = ['p1'];
+    none.data = people(20);
+    await none.whenIdle();
+    expect(none.selectedRowIds).to.deep.equal([]);
+    expect(none.selectedCount).to.equal(0);
+  });
+
+  it('forgets a selection that was cleared before data arrived', async () => {
+    const cleared = async (clear: (grid: Awaited<ReturnType<typeof mount>>) => void) => {
+      const grid = await mount({ columns: peopleColumns, rowId: 'id', selectionMode: 'multiple' });
+      grid.selectedRowIds = ['p1', 'p2'];
+      clear(grid);
+      grid.data = people(20);
+      await grid.whenIdle();
+      return grid.selectedRowIds;
+    };
+    expect(await cleared((grid) => (grid.selectedRowIds = []))).to.deep.equal([]);
+    expect(await cleared((grid) => grid.clearSelection())).to.deep.equal([]);
+    expect(
+      await cleared((grid) => {
+        grid.selectionMode = 'none';
+        grid.selectionMode = 'multiple';
+      }),
+    ).to.deep.equal([]);
+  });
 });

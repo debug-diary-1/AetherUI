@@ -202,6 +202,59 @@ describe('ae-grid clipboard: copy', () => {
     );
   });
 
+  it('guards boolean labels and headers in both clipboard flavours and in CSV', async () => {
+    const grid = await mount({
+      columns: [
+        { id: 'id', header: '=SUM(A1)' },
+        {
+          id: 'active',
+          header: '@Active',
+          type: 'boolean',
+          format: { kind: 'boolean', trueText: '=1+1', falseText: '-no' },
+        },
+        { id: 'plain', header: 'Plain', type: 'boolean' },
+      ],
+      data: [
+        { id: 'a', active: true, plain: true },
+        { id: 'b', active: false, plain: false },
+      ],
+    });
+    grid.ranges = [{ startRow: 0, endRow: 1, startColumn: 'id', endColumn: 'plain' }];
+    const clipboard = fakeClipboard('ok');
+    try {
+      const guarded = await grid.copy({ headers: true, guardFormulas: true });
+      expect(guarded.text).to.equal(
+        ["'=SUM(A1)\t'@Active\tPlain", "a\t'=1+1\ttrue", "b\t'-no\tfalse"].join('\n'),
+      );
+      const table = new DOMParser()
+        .parseFromString(clipboard.written.html as string, 'text/html')
+        .querySelector('table') as HTMLTableElement;
+      const cellsOf = (selector: string) =>
+        [...table.querySelectorAll(selector)].map((el) => el.textContent);
+      expect(cellsOf('th')).to.deep.equal(["'=SUM(A1)", "'@Active", 'Plain']);
+      expect(cellsOf('td')).to.deep.equal(['a', "'=1+1", 'true', 'b', "'-no", 'false']);
+
+      // Without the guard the text is copied as it is shown.
+      const open = await grid.copy({ headers: true, guardFormulas: false });
+      expect(open.text.split('\n')[1]).to.equal('a\t=1+1\ttrue');
+    } finally {
+      clipboard.restore();
+    }
+    // A CSV file is guarded by default; raw booleans are not text and stay as they are.
+    const lines = async (options?: Parameters<typeof grid.exportCsv>[0]) =>
+      (await (await grid.exportCsv(options)).text()).split(/\r?\n/).slice(0, 3);
+    expect(await lines({ values: 'formatted' })).to.deep.equal([
+      "'=SUM(A1),'@Active,Plain",
+      "a,'=1+1,true",
+      "b,'-no,false",
+    ]);
+    expect(await lines()).to.deep.equal([
+      "'=SUM(A1),'@Active,Plain",
+      'a,true,true',
+      'b,false,false',
+    ]);
+  });
+
   it('copies raw values, headers and guarded formulas on request', async () => {
     const grid = await mount({
       columns: usColumns,

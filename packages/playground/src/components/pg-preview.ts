@@ -4,6 +4,7 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { ComponentConfig } from '../data/component-configs';
 import type { DeviceSize } from './pg-device-frame';
 import { formatVariableValue } from '../utils/code-generator';
+import { wireGridDemo } from '../utils/grid-demo';
 import './pg-device-frame';
 
 @customElement('pg-preview')
@@ -126,6 +127,8 @@ export class PgPreview extends LitElement {
         };
       }
     }
+
+    if (name === 'Grid') wireGridDemo(wrapper);
 
     if (name === 'Toast') {
       const trigger = wrapper.querySelector('#toast-trigger') as HTMLElement;

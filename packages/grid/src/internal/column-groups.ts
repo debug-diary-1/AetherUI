@@ -571,6 +571,18 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
         if (i < first) first = i;
         last = i;
       }
+      if (last < first && list.length > 0 && list.every((run) => run.region === REGION_CENTER)) {
+        // No cell of this level is near the viewport. A row must own a cell (ARIA), so the one
+        // nearest to the viewport stays rendered.
+        let nearest = list.length - 1;
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].x > to) {
+            nearest = i;
+            break;
+          }
+        }
+        first = last = nearest;
+      }
       windows.push([first, last]);
       key += `|${first}-${last}`;
     }

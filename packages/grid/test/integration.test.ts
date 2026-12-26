@@ -4954,3 +4954,244 @@ describe('ae-grid integration: every text of every layer is a message', () => {
     expect(heard.said.filter(latin), 'announcements').to.deep.equal([]);
   });
 });
+
+describe('ae-grid integration: survives removal and re-insertion', () => {
+  // `connect` runs once per layer, `disconnect` every time the element leaves the document:
+  // whatever a layer lets go there must be back, exactly once, when the grid is inserted again.
+  const count = (grid: AeGrid, name: string) => {
+    const seen = { n: 0 };
+    grid.addEventListener(name, () => seen.n++);
+    return seen;
+  };
+  async function reinsert(grid: AeGrid): Promise<void> {
+    const parent = grid.parentElement as HTMLElement;
+    grid.remove();
+    await wait(30);
+    parent.append(grid);
+    await grid.whenIdle();
+    await wait(30);
+    await grid.whenIdle();
+  }
+  const dataRow = (grid: AeGrid, from = 0): number => {
+    let index = from;
+    while (grid.getRowKind(index) !== 'data') index++;
+    return index;
+  };
+
+  it('keeps groups, details, pinned rows, column groups, ranges, editing, the filter row, the status bar and touch working', async function () {
+    this.timeout(60000);
+    const grid = await mount(
+      {
+        columns: saleColumns.map((column) =>
+          column.id === 'qty' ? { ...column, editable: true } : column,
+        ),
+        data: sales(400),
+        rowId: 'id',
+        editMode: 'apply',
+        group: [{ column: 'region' }],
+        grandTotal: true,
+        filterRow: true,
+        statusBar: true,
+        pinnedRows: { top: [3], bottom: [5] },
+        detail: { template: 'keyValue', fields: ['region', 'product'], height: 80 },
+        columnGroups: [
+          {
+            id: 'numbers',
+            header: 'Numbers',
+            children: ['amount', 'qty'],
+            collapsible: true,
+            collapsedShows: ['amount'],
+          },
+        ],
+      },
+      { width: 1000, height: 460 },
+    );
+    await grid.whenIdle();
+    const expands = count(grid, 'ae-grid-expand');
+    const details = count(grid, 'ae-grid-detail-toggle');
+    const edits = count(grid, 'ae-grid-cell-edit');
+    const toggles = count(grid, 'ae-grid-column-group-toggle');
+    const filters = count(grid, 'ae-grid-filter');
+    const sorts = count(grid, 'ae-grid-sort');
+    const status = statusOf(grid);
+
+    await reinsert(grid);
+    await reinsert(grid);
+    expect(root(grid).querySelectorAll('[part="status-bar"]').length).to.equal(1);
+    expect(root(grid).querySelectorAll('[part="header-group-row"]').length).to.equal(1);
+    // One filter cell per column of the data (the detail column has none).
+    expect(root(grid).querySelectorAll('.filter-cell').length).to.equal(saleColumns.length);
+    expect(grid.getPinnedCellElement('top', 0, 'id')?.textContent).to.equal('3');
+    expect(grid.getPinnedCellElement('bottom', 0, 'id')?.textContent).to.equal('5');
+
+    // A double click on a group row opens it, once.
+    const before = grid.rowCount;
+    expect(grid.getRowKind(0)).to.equal('group');
+    (grid.getCellElement(0, 'region') as HTMLElement).dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, composed: true }),
+    );
+    await grid.whenIdle();
+    expect(expands.n).to.equal(1);
+    expect(grid.rowCount).to.be.greaterThan(before);
+
+    // The detail toggle of a row, once.
+    const first = dataRow(grid);
+    const id = grid.getRow(first)?.rowId as number;
+    const cellOf = (index: number) => grid.getCellElement(index, 'id') as HTMLElement;
+    const toggle = (cellOf(first).parentElement as HTMLElement).querySelector<HTMLElement>(
+      '[part="detail-toggle"]',
+    ) as HTMLElement;
+    toggle.click();
+    await grid.whenIdle();
+    expect(details.n).to.equal(1);
+    expect(grid.isDetailExpanded(id)).to.equal(true);
+    expect(grid.getDetailElement(id) !== null).to.equal(true);
+    expect(root(grid).querySelectorAll('[part="detail"]').length).to.equal(1);
+
+    // A column menu from the keyboard: one popup; a sort chosen in it: one event.
+    grid.focusCell(-1, 'product');
+    press(grid, 'ArrowDown', { altKey: true });
+    await grid.whenIdle();
+    expect(root(grid).querySelectorAll('[part~="popup"]').length).to.equal(1);
+    menuItem(grid, 'Sort ascending').click();
+    await grid.whenIdle();
+    expect(sorts.n).to.equal(1);
+    expect(isOpen(grid)).to.equal(false);
+
+    // A drag over cells: one range, and the status bar reports it.
+    const from = dataRow(grid, first + 2);
+    const a = grid.getCellElement(from, 'amount') as HTMLElement;
+    const b = grid.getCellElement(from + 2, 'qty') as HTMLElement;
+    pointer('pointerdown', a, ...center(a));
+    pointer('pointermove', window, ...center(b));
+    pointer('pointerup', window, ...center(b));
+    await grid.whenIdle();
+    expect(grid.ranges).to.deep.equal([
+      { startRow: from, endRow: from + 2, startColumn: 'amount', endColumn: 'qty' },
+    ]);
+    expect(shownRanges(grid).length).to.equal(1);
+    await until(() =>
+      status.some((detail) => detail.range !== null && detail.range.cellCount === 6),
+    );
+    expect(root(grid).querySelector('[part="status-range"]')?.textContent).to.not.equal('');
+
+    // An edit, once.
+    grid.focusCell(from, 'qty');
+    press(grid, 'F2');
+    await grid.whenIdle();
+    expect(editing(grid)).to.equal(true);
+    typeInEditor(grid, '77');
+    press(grid, 'Enter');
+    await grid.whenIdle();
+    expect(edits.n).to.equal(1);
+    expect(grid.getRow(from)?.data?.qty).to.equal(77);
+
+    // A column group collapses, once, by its toggle.
+    (root(grid).querySelector('[part="header-group-toggle"]') as HTMLElement).click();
+    await grid.whenIdle();
+    expect(toggles.n).to.equal(1);
+    expect(headerIds(grid)).to.not.include('qty');
+    grid.setColumnGroupCollapsed('numbers', false);
+
+    // The filter row filters, once.
+    await typeAndEnter(grid, filterInput(grid, 'product'), 'a');
+    await grid.whenIdle();
+    expect(filters.n).to.equal(1);
+    grid.filters = {};
+    await grid.whenIdle();
+
+    // A long press with a finger starts a range and shows its handles.
+    grid.expandAll();
+    await grid.whenIdle();
+    const target = grid.getCellElement(dataRow(grid, 2), 'product') as HTMLElement;
+    pointer('pointerdown', target, ...center(target), { pointerType: 'touch', isPrimary: true });
+    await wait(600);
+    pointer('pointerup', window, ...center(target), { pointerType: 'touch', isPrimary: true });
+    await grid.whenIdle();
+    expect(grid.ranges.length).to.equal(1);
+    expect(grid.ranges[0].startColumn).to.equal('product');
+    expect(root(grid).querySelectorAll('.range-handle').length).to.equal(2);
+
+    // The grid follows its size again: fewer columns fit, fewer are rendered.
+    const wide = headerCells(grid).length;
+    grid.style.width = '260px';
+    await until(() => headerCells(grid).length < wide);
+    await expect(grid).to.be.accessible();
+  });
+
+  it('keeps a pivot working: its header groups, a sort by a generated column, one pivot event', async () => {
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data: sales(600),
+        pivot: {
+          rows: ['region'],
+          columns: ['year'],
+          values: [{ column: 'amount', aggregate: 'sum' }],
+        },
+      },
+      { width: 900, height: 360 },
+    );
+    await grid.whenIdle();
+    const pivots = count(grid, 'ae-grid-pivot');
+    const sorts = count(grid, 'ae-grid-sort');
+    const texts = () =>
+      cells((grid.getCellElement(0, 'pivot:rows') as HTMLElement).parentElement as Element).map(
+        (cell) => cell.textContent,
+      );
+    const shown = texts();
+    await reinsert(grid);
+    expect(pivots.n, 'the same pivot is not reported again').to.equal(0);
+    expect(root(grid).querySelectorAll('[part="header-group-row"]').length).to.equal(1);
+    expect(texts()).to.deep.equal(shown);
+    const column = grid.getPivotColumns()[1].id;
+    (grid.getCellElement(-1, column) as HTMLElement).click();
+    await grid.whenIdle();
+    expect(sorts.n).to.equal(1);
+    expect(grid.sort).to.deep.equal([{ column, direction: 'asc' }]);
+    grid.pivot = null;
+    await grid.whenIdle();
+    expect(pivots.n).to.equal(1);
+    expect(root(grid).querySelectorAll('[part="header-group-row"]').length).to.equal(0);
+  });
+
+  it('keeps server-side rows working: one request per block, answers accepted, open requests still expire', async function () {
+    this.timeout(30000);
+    const grid = await mount({ columns: saleColumns, rowId: 'id', statusBar: true });
+    const requests: RowsRequest[] = [];
+    let answer = true;
+    grid.addEventListener('ae-grid-rows-request', (event) => {
+      const request = (event as CustomEvent<RowsRequest>).detail;
+      requests.push(request);
+      if (!answer) return;
+      setTimeout(() => {
+        const rows = [];
+        for (let i = request.startRow; i < Math.min(request.endRow, 5000); i++)
+          rows.push(saleAt(i));
+        grid.provideRows(request.requestId, { rows, rowCount: 5000 });
+      }, 2);
+    });
+    grid.remote = { rowCount: 5000, blockSize: 50, timeout: 1000, debounce: 0 };
+    await until(() => grid.getRowKind(0) === 'data');
+    // Leave while a request is open, come back: it still expires, and its rows offer Retry.
+    answer = false;
+    grid.scrollToRow(2000);
+    await until(() => requests.some((request) => request.startRow === 2000));
+    await reinsert(grid);
+    await until(() => grid.getRowKind(2000) === 'error');
+    answer = true;
+    const asked = requests.length;
+    const retry = root(grid).querySelector<HTMLElement>('[part="retry-button"]') as HTMLElement;
+    retry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    retry.click();
+    await until(() => grid.getRowKind(2000) === 'data');
+    expect(requests.length - asked, 'one request for the block').to.be.at.most(2);
+    // A scroll asks for the new block once.
+    grid.scrollToRow(4000);
+    await until(() => grid.getRowKind(4000) === 'data');
+    const starts = requests.slice(asked).map((request) => request.startRow);
+    expect(new Set(starts).size, `each block once: ${starts.join()}`).to.equal(starts.length);
+    expect(root(grid).querySelectorAll('[part="status-bar"]').length).to.equal(1);
+    expect(root(grid).querySelector('[data-item="loaded"]') !== null).to.equal(true);
+  });
+});

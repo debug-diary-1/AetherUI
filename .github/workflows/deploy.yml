@@ -52,8 +52,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The Grid page renders live <ae-grid> examples, so the docs bundle the built grid.
       - name: Build dependencies
-        run: pnpm exec turbo build --filter=@aetherui-kit/core --filter=@aetherui-kit/tokens
+        run: pnpm exec turbo build --filter=@aetherui-kit/core --filter=@aetherui-kit/tokens --filter=@aetherui-kit/grid
 
       - name: Build docs
         id: build-docs

@@ -62,8 +62,9 @@ export function cell(grid: AeGrid, rowIndex: number, colIndex: number): HTMLElem
   return rowEl?.querySelector<HTMLElement>(`[aria-colindex="${colIndex}"]`) ?? null;
 }
 
+/** Cells of the row of column headers (the last header row when there are header groups). */
 export const headerCells = (grid: AeGrid) =>
-  cells(root(grid).querySelector('[part="header"] [role="row"]') as Element);
+  cells(root(grid).querySelector('[part="header"] > .header-row') as Element);
 
 /** Text of the first column of every rendered row that is inside the visible viewport. */
 export function visibleRows(grid: AeGrid): HTMLElement[] {

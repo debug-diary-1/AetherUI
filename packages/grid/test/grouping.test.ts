@@ -1024,6 +1024,23 @@ describe('ae-grid grouping keyboard, pointer and accessibility', () => {
     expect(row(grid, 0)?.getAttribute('aria-expanded')).to.equal('false');
   });
 
+  it('still toggles by double click after the grid was removed and inserted again', async () => {
+    const grid = await setup();
+    const parent = grid.parentElement as HTMLElement;
+    grid.remove();
+    parent.append(grid);
+    await grid.whenIdle();
+    const label = () => row(grid, 1)?.querySelector('[part="group-label"]') as HTMLElement;
+    const before = row(grid, 1)?.getAttribute('aria-expanded');
+    expect(before).to.equal('false');
+    label().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true }));
+    await grid.whenIdle();
+    expect(row(grid, 1)?.getAttribute('aria-expanded')).to.equal('true');
+    label().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true }));
+    await grid.whenIdle();
+    expect(row(grid, 1)?.getAttribute('aria-expanded')).to.equal('false');
+  });
+
   it('keeps the group label in view while scrolling sideways', async () => {
     const wideColumns = [
       { id: 'city', width: 300 },

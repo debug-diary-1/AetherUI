@@ -348,15 +348,13 @@ export function touchLayer(): GridLayer {
     },
 
     disconnect() {
-      const h = host;
       endPress();
       if (selecting) endSelecting();
+      // The listeners on `window` go; those on the grid itself stay, because `connect` runs
+      // once and they are needed again when the grid is put back. The handles are laid out again
+      // by the next paint.
       listen(false);
       removeHandles();
-      if (h) {
-        h.element.removeEventListener('touchmove', onTouchMove);
-        h.element.removeEventListener('contextmenu', onContextMenu);
-      }
     },
 
     pointerdown(event: PointerEvent, hit: CellRef | null) {

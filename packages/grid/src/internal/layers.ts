@@ -70,8 +70,8 @@ import { touchLayer } from './touch.js';
  *     ranges resolved in the same paint.
  * 12. `statusBarLayer`: no keys, no presses. After ranges by rule C: its `afterPaint` reads the
  *     ranges and the view once every other layer has settled them.
- * 13. `busyLayer`: only `connect` and `disconnect` (it watches `aria-busy`); its place does not
- *     matter, so it is last.
+ * 13. `busyLayer`: no keys, no presses, and it draws from nothing another layer makes (it watches
+ *     `aria-busy`); its place does not matter, so it is last.
  *
  * Layers 2 to 9 are almost disjoint by where the active cell is (group row, failed row, detail
  * cell, data cell, header cell, first or last row); where two overlap, the reason for their

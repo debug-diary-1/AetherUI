@@ -238,7 +238,8 @@ export function formattedText(snapshot: CellSnapshot, value: unknown, col: Col):
   out.typed =
     kind === 'number' ||
     kind === 'bigint' ||
-    kind === 'boolean' ||
+    // A boolean shown through `format.trueText` / `falseText` is text chosen by the column definition.
+    (kind === 'boolean' && out.text === String(value)) ||
     value instanceof Date ||
     (kind === 'string' && col.type === 'number' && NUMERIC.test(value as string));
   return out;

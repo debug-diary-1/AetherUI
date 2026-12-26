@@ -354,9 +354,10 @@ export function statusBarLayer(): GridLayer {
     },
 
     disconnect() {
-      if (host) for (const name of CHANGE_EVENTS) host.element.removeEventListener(name, onChange);
+      // Out of the document: the slices that read the selected cells and the announcement stop.
+      // The host and the listeners on the grid itself stay (`connect` runs once); the bar is
+      // built again by the first paint after the grid is back.
       remove();
-      host = null;
     },
 
     afterPaint() {

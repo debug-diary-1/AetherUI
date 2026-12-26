@@ -16,7 +16,6 @@ interface GridElement extends HTMLElement {
 
 export function busyLayer(): GridLayer {
   let host: GridHost | null = null;
-  let observer: MutationObserver | null = null;
   let timer = 0;
   let indicator: HTMLElement | null = null;
 
@@ -66,15 +65,20 @@ export function busyLayer(): GridLayer {
 
     connect(next) {
       host = next;
-      observer = new MutationObserver(sync);
+      // It watches the grid itself, so it lives exactly as long as the grid and is never released.
+      const observer = new MutationObserver(sync);
       observer.observe(next.element, { attributes: true, attributeFilter: ['aria-busy'] });
       sync();
     },
 
     disconnect() {
-      observer?.disconnect();
-      observer = null;
+      // Only the pending timer and the indicator go: `connect` runs once, so the observer stays.
       hide();
+    },
+
+    afterPaint() {
+      // A grid that is put back while it is still busy shows the indicator again.
+      sync();
     },
   };
 }
