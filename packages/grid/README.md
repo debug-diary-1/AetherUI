@@ -149,6 +149,9 @@ await grid.whenIdle();
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
 | `remote` | – | `AeGridRemote \| null` | `null` | Server-side rows: the page provides rows in blocks on request. See [Server-side rows](#server-side-rows). |
+| `page` | – | `number` | `0` | With `remote.pagination`: the page on display, zero-based. See [Pages](#pages). |
+| `pageSize` | – | `number` | `100` | With `remote.pagination`: rows per page, 1–1000. |
+| `pageInfo` | – | `AeGridPageInfo \| null` | read-only | `{ page, pageSize, pageCount, rowCount, firstRow, lastRow, pageSizes }`; `null` without `remote.pagination`. |
 | `detail` | – | `AeGridDetail \| null` | `null` | Master/detail: what a row shows under its cells when it is opened. See [Master/detail](#masterdetail). |
 | `pinnedRows` | – | `{ top?, bottom? }` | `{ top: [], bottom: [] }` | Rows that stay in view above and below the scrolling rows. See [Pinned rows](#pinned-rows). |
 | `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
@@ -213,7 +216,9 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `applyEdits(edits)` | `{ applied, rejected }` | Writes `[{ rowId, columnId, value }, …]` into `data` in place, as one undo step. See [Changing cells from code](#changing-cells-from-code). |
 | `provideRows(requestId, { rows, rowCount? })` | `boolean` | Server-side rows: answers an `ae-grid-rows-request`. `false` when the request is outdated or unknown. See [Server-side rows](#server-side-rows). |
 | `failRows(requestId, message?)` | `boolean` | Server-side rows: the request failed; its rows show `message` (text, at most 300 characters) and a Retry button. |
-| `refreshRows()` | `void` | Server-side rows: drops every loaded row and asks again for what is in view. |
+| `refreshRows(options?)` | `void` | Server-side rows: drops every loaded row and asks again for what is in view. With `{ groupKeys }` or `{ parentId }` only that level (and the open levels below it) is read again. |
+| `applyRowChanges({ add?, addIndex?, groupKeys?, parentId?, update?, remove?, groups? })` | `{ added, updated, removed, missed }` | Server-side rows: shows changes the server already made in the loaded rows, without a request. See [Changes without reading again](#changes-without-reading-again). |
+| `refreshDetail(rowId?)` | `void` | With `detail.remote`: reads the detail of a row again, or every detail that is kept. |
 | `provideFilterValues(requestId, { values, counts?, truncated? })` | `boolean` | Server-side rows: answers an `ae-grid-filter-values-request`. |
 | `setDetailExpanded(rowId, expanded)` | `boolean` | Opens or closes the detail of a row. `false` when nothing changed. See [Master/detail](#masterdetail). |
 | `isDetailExpanded(rowId)` | `boolean` | Whether the detail of a row is open. |
@@ -1131,9 +1136,162 @@ grid.addEventListener('ae-grid-rows-request', async (event) => {
 
 **Set-filter values.** The value list of a filter panel is asked from the page: `ae-grid-filter-values-request` has `{ requestId, columnId, field, limit, filters, quickFilter, advancedFilter?, rowFilter?, search? }`; answer with `provideFilterValues(requestId, { values, counts?, truncated? })` (`values`: up to `limit` strings, numbers, booleans or `null` for blank; `counts`: one number per value, optional; `truncated`: there are more). When the list was cut and the user searches it, the request carries `search` (the text typed, at most 200 characters): answer with the values that contain it, among all values of the column. When a request is not answered within 30 seconds (or more than 16 are open), the panel says that the values are not available; the condition modes of the panel need no values.
 
-**Not in this mode:** `pivot`, `group`, `tree`, `grandTotal`, `aggregates` and [calculated columns](#calculated-columns) are computed from all rows, which the grid does not have (calculated columns show empty cells; the side bar's Pivot zone says that rows from a server cannot be pivoted). While `remote` is set they are **not applied**: the grid shows the server's rows under the columns as you set them, with no group rows, no total row and no generated columns, and says so once in the console. The settings are kept, reported by their properties and by `view`, and applied again when `remote` is cleared. Sorting is never touched by them: every request carries `grid.sort` as set. See [Not yet supported](#not-yet-supported).
+**Groups, trees, pivots and pages** are the server's to compute, and are off until `remote` says that the server does them: see [What else the server can do](#what-else-the-server-can-do). Without `remote.group` / `remote.pivot` the settings `group`, `grandTotal`, `aggregates` and `pivot` are **not applied**: the grid shows the server's rows under the columns as you set them, with no group rows, no total row and no generated columns, and says so once in the console (the side bar's Pivot zone says that rows from a server cannot be pivoted). `grid.tree` is never applied with `remote` (a server's tree is `remote.tree`). The settings are kept, reported by their properties and by `view`, and applied again when `remote` is cleared. [Calculated columns](#calculated-columns) are computed from all rows, which the grid does not have; they show empty cells. Sorting is never touched by any of this: every request carries `grid.sort` as set.
 
 **`whenIdle()` and loading.** `whenIdle()` resolves when the grid has rendered what it has. It does **not** wait for the page to answer requests: an answer is the page's to give, and may never come. Rows that are still loading are in the DOM with `aria-busy="true"`, and `getRow(index).data` is `null` for them. To wait for rows, await your own answer (`provideRows()` renders them; `await grid.whenIdle()` after it if you read the DOM), or watch `loadedRowCount` in `ae-grid-status-change` with `statusBar` on. A request that is never answered ends after `timeout` as a failed block, so nothing loads for ever.
+
+### What else the server can do
+
+Four more keys of `remote` hand whole features to the server. Each is off by default, so a page that only serves flat rows keeps working as before; with a key on, the matching setting of the grid (`group`, `tree`, `pivot`) is no longer ignored but **sent with the requests**, and the grid shows what the server answers.
+
+| `remote` key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `group` | `boolean` | `false` | The server groups. While `grid.group` (or `grandTotal`) is set, the grid asks for one level of groups at a time and for the rows of a group when it is opened. See [Groups from the server](#groups-from-the-server). |
+| `tree` | `boolean \| { childCountField? }` | `false` | The rows are a tree the server holds; the children of a row are asked for when it is opened. `childCountField` (default `"childCount"`) names the field of a row that says whether it has children. See [A tree from the server](#a-tree-from-the-server). |
+| `pivot` | `boolean` | `false` | The server pivots. While `grid.pivot` is set, the server names the generated columns and the grid builds the header groups. See [A pivot from the server](#a-pivot-from-the-server). |
+| `pagination` | `boolean \| { pageSize?, pageSizes? }` | `false` | Show the result in pages with a pager under the rows. `pageSize` 1–1000 (default 100); `pageSizes` the sizes the pager offers (at most 12; default 25, 50, 100, 250). See [Pages](#pages). |
+
+When more than one applies, a pivot wins over a tree and a tree over groups. All of them go through the one door, `ae-grid-rows-request` → `provideRows()` / `failRows()`; the extra keys of the request say what is asked for:
+
+| Request key | Present | Meaning |
+| --- | --- | --- |
+| `group` | `remote.group`, while the grid groups | The group levels (`[{ column, order?, direction?, nulls?, orderColumn? }]`, as in `grid.group`). |
+| `groupKeys` | `remote.group`, `remote.pivot` | The keys of the groups this level is inside, outermost first. `[]` is the top level. |
+| `aggregates` | `remote.group` | `[{ column, aggregate }]`: the aggregates the group rows show. |
+| `grandTotal` | `remote.group`, while `grandTotal` is on | `true`: answer the top level with `total`. |
+| `parentId`, `parentIds` | `remote.tree` | The row whose children are asked for (`null`: the top rows), and the ids of its ancestors and its own, outermost first. |
+| `pivot`, `pivotSort` | `remote.pivot`, while the grid pivots | The pivot as in `grid.pivot`, and the entries of `sort` that name generated columns, read back as `{ by: 'rows' \| 'value' \| 'total', keys?, column?, aggregate?, direction, nulls }`. |
+| `page`, `pageSize` | `remote.pagination` | The page on display (zero-based) and its size. |
+| `detailOf` | `detail.remote` | The request is for the [detail](#masterdetail) of the row with this id. |
+
+`startRow` and `endRow` always count **inside the level that is asked for**: rows 0 to 100 of the children of one group, of one row, or of the top level. Every level is loaded in blocks like the flat list, so a group with a million rows costs what a flat list of a million rows costs.
+
+The answer may hold, next to `rows` and `rowCount`:
+
+| Response key | For | Meaning |
+| --- | --- | --- |
+| `groups` | a level of groups | `[{ key, count?, childCount?, aggregates?, values? }]` from `startRow` on. `key` is the value the group's rows share; `count` its number of data rows (shown after the label; left out: not shown); `childCount` its direct children (0: cannot be opened; left out: learned when it is opened); `aggregates` by column id (`remote.group`); `values` by pivot column `field` (`remote.pivot`). |
+| `rowCount` | every level | The number of rows, or groups, of **that level**. Left out: the level grows as blocks arrive and ends at the first short one. |
+| `total` | the top level | `{ count?, aggregates?, values? }`: the grand-total row. |
+| `pivotColumns`, `pivotColumnCount` | `remote.pivot` | The generated columns in display order, and how many there are in all when the list was cut. |
+
+Whatever arrives is checked. A level of groups answered with `rows` only (or the reverse) is shown as failed with a Retry button; groups without a usable key, surplus entries, counts that are not whole numbers from 0 to 4,294,967,295, aggregates that are not an object and anything else of the wrong shape are dropped or ignored with one console warning each kind. No answer can make the grid throw, loop or allocate by a count alone.
+
+**Stale requests are cancelled.** When the grid no longer waits for an answer, it fires `ae-grid-rows-cancel` with `{ requestIds, reason }` so that the page can abort its fetches: `reason` is `'view'` (the sort, a filter, the grouping, the pivot or the page changed), `'refresh'` (`refreshRows()`), `'evicted'` (the rows scrolled away and their block was dropped), `'timeout'` or `'removed'` (the rows are gone, or a detail was closed). An answer to a cancelled request is ignored (`provideRows()` returns `false`), so aborting is optional.
+
+```js
+const aborts = new Map();
+grid.addEventListener('ae-grid-rows-request', async (event) => {
+  const { requestId, ...query } = event.detail;       // plain JSON: post it as it is
+  const abort = new AbortController();
+  aborts.set(requestId, abort);
+  try {
+    const response = await fetch('/rows', { method: 'POST', body: JSON.stringify(query), signal: abort.signal });
+    grid.provideRows(requestId, await response.json());
+  } catch (error) {
+    if (!abort.signal.aborted) grid.failRows(requestId, 'The rows could not be loaded');
+  } finally {
+    aborts.delete(requestId);
+  }
+});
+grid.addEventListener('ae-grid-rows-cancel', (event) => {
+  for (const id of event.detail.requestIds) aborts.get(id)?.abort();
+});
+```
+
+**Memory is bounded.** `maxBlocks` holds for all levels together. At most 2,000 groups or tree rows are open at once; opening one more is refused and announced. A closed group keeps its rows while there is room and is asked for again otherwise. Levels nest at most 32 deep.
+
+### Groups from the server
+
+```js
+grid.remote = { group: true };
+grid.group = [{ column: 'country' }, { column: 'city' }];
+grid.grandTotal = true;
+// Request for the top level:   { startRow: 0, endRow: 100, groupKeys: [], group: [...], aggregates: [{ column: 'amount', aggregate: 'sum' }], grandTotal: true, sort, filters, … }
+// Answer:                      { groups: [{ key: 'Finland', count: 5120, childCount: 14, aggregates: { amount: 81234.5 } }, …], rowCount: 37, total: { count: 1000000, aggregates: { amount: 1.2e9 } } }
+// Request when Finland opens:  { startRow: 0, endRow: 100, groupKeys: ['Finland'], … }           → { groups: [{ key: 'Turku', … }], rowCount: 14 }
+// Request when Turku opens:    { startRow: 0, endRow: 100, groupKeys: ['Finland', 'Turku'], … }  → { rows: [...], rowCount: 412 }
+```
+
+- A level with fewer `groupKeys` than `group` has entries is made of groups; the level under the innermost group is made of rows.
+- Group rows look and behave like the grid's own: the same `group-row`, `group-toggle`, `group-label`, `group-count` and `group-aggregate` parts, `role="treegrid"` with `aria-level`, `aria-expanded`, `aria-posinset` and `aria-setsize`, ArrowRight / ArrowLeft / Enter / Space and a press on the toggle, `expandAll()` (opens the loaded groups, and every group that loads afterwards as it arrives), `collapseAll()`, `setGroupExpanded(keys, expanded)` and `getRow(index).group`. Counts, aggregates and the order of the groups are the server's: the request carries each level's `order` and `direction` and the grid's `sort`.
+- The grand-total row stays at the bottom of the viewport and shows `total.count` and `total.aggregates`.
+- Open groups are kept by their key path and round-trip through `view.expansion` (at most 2,000 entries); a group that is open in a view is asked for as soon as its row is loaded. They survive `refreshRows()`, sorting and filtering.
+- `rowCount` and `aria-rowcount` count the rows on display (groups, and the rows of open groups), as with the grid's own grouping; a level that is open-ended makes it `-1`.
+- The header checkbox and `selectAll()` select the loaded data rows; group rows are not selectable.
+
+### A tree from the server
+
+```js
+grid.rowId = 'id';
+grid.remote = { tree: true };   // or { tree: { childCountField: 'kids' } }
+// Top rows:      { startRow: 0, endRow: 100, parentId: null, parentIds: [], … } → { rows: [{ id: 'a', name: 'Europe', childCount: 44 }, …], rowCount: 6 }
+// 'a' is opened: { startRow: 0, endRow: 100, parentId: 'a', parentIds: ['a'], … } → { rows: [...], rowCount: 44 }
+```
+
+A row whose `childCountField` holds a number above 0 has that many children, `true` means "some" (the grid learns how many when the row is opened), anything else is a leaf. Tree rows are data rows: they are selectable, editable and take details, and their first data column shows the indentation and the toggle (`tree-toggle` part). `getRow(index).tree` reports `{ level, expandable, expanded, childCount }`. `setRowExpanded(rowId, expanded)`, `expandAll()` (rows open as they load), `collapseAll()` and `view.expansion` work as with `tree`; the keyboard and ARIA are those of groups. `grid.tree` is not needed and not read: the server holds the hierarchy. Sorting and filtering are sent with every level; how a filter treats ancestors is the server's decision.
+
+### A pivot from the server
+
+```js
+grid.remote = { pivot: true };
+grid.pivot = { rows: ['country'], columns: ['year'], values: [{ column: 'amount', aggregate: 'sum' }], rowTotals: true, grandTotal: true };
+// Request: { startRow: 0, endRow: 100, groupKeys: [], pivot: {...}, pivotSort: [], sort, filters, … }
+// Answer:  {
+//   groups: [{ key: 'Finland', childCount: 0, values: { y24: 120, y25: 180, all: 300 } }, …], rowCount: 37,
+//   pivotColumns: [{ field: 'y24', keys: [2024], column: 'amount', aggregate: 'sum' },
+//                  { field: 'y25', keys: [2025], column: 'amount', aggregate: 'sum' },
+//                  { field: 'all', total: true, column: 'amount', aggregate: 'sum' }],
+//   total: { values: { y24: 5000, y25: 7000, all: 12000 } } }
+```
+
+- `pivotColumns` names the generated columns in display order: `field` is the key of each group's `values` that holds the cell; `keys` has one key per entry of `pivot.columns`; `total: true` marks a row total; `column` and `aggregate` name the entry of `pivot.values`. The grid gives the columns the same ids as its own pivot (`pivot:<keys>:<column>:<aggregate>`, `pivot:total:…`, and `pivot:rows` for the row groups), builds the header groups from the keys, and formats cells like the value column. `getPivotColumns()` and `ae-grid-pivot-change` report them.
+- Send `pivotColumns` with every answer for the top level; until the grid has them it shows the row-group column only. At most `pivot.maxColumns` (and never more than 1,000) are taken; `pivotColumnCount` says how many there are when the list was cut, and the grid then reports the pivot as truncated.
+- With more than one entry in `pivot.rows` the row groups nest: a group with `childCount` above 0 can be opened and its level is asked for with `groupKeys`.
+- A sort on a generated column is sent in `pivotSort` (which cell or total, by keys), so the server does not have to parse column ids.
+- Pivot cells are read-only, as with the grid's own pivot. `applyRowChanges()` does nothing while a pivot is shown; call `refreshRows()` after the data changed.
+
+### Pages
+
+```js
+grid.remote = { rowCount: 1_000_000, pagination: { pageSize: 50 } };
+grid.page = 3;                 // zero-based
+grid.pageInfo;                 // { page: 3, pageSize: 50, pageCount: 20000, rowCount: 1000000, firstRow: 151, lastRow: 200, pageSizes: [25, 50, 100, 250] }
+grid.addEventListener('ae-grid-page-change', (e) => save(e.detail)); // { page, pageSize, pageCount, rowCount, source }
+```
+
+With `pagination` the grid shows only the rows of one page and asks for exactly that page: one request per page with `startRow = page * pageSize`, `endRow = startRow + pageSize`, and `page` and `pageSize` for servers that count that way. A page that was shown is kept (up to `maxBlocks` pages), so going back does not ask again.
+
+- **The pager** is a toolbar under the rows (`pager` part, a labelled `role="group"`): the range shown and the total, a "Rows per page" select, First / Previous / Next / Last buttons and a page number field. It is reached with Tab after the grid's cells; a button that cannot be used is `aria-disabled` and stays focusable, so focus is never lost when the first or last page is reached. A page turn is announced ("Page 4 of 20,000"). `--ae-grid-pager-height` (default `2.5rem`) sets its height.
+- **`page` and `pageSize`** are properties; they are clamped to what exists, and are part of `view` (`view.page` while not 0, `view.pageSize` while it differs from the configured size). `ae-grid-view-change` has the reason `'page'`.
+- **A change of the sort or a filter goes back to the first page.** `refreshRows()` reads the current page again.
+- **Unknown length.** Without `rowCount` the pager shows "Rows 151 to 200", Last is disabled, and Next works until a page comes back short.
+- **With groups, a tree or a pivot** the pages are pages of the **top level**: 50 top-level groups (or top rows) per page, each with all of its children when it is opened.
+- Row numbers (`rowNumbers`) and `aria-rowindex` count within the page. Selection is by row id and survives page turns; `selectAll()` selects the loaded rows of the page on display.
+
+### Changes without reading again
+
+When the page knows what changed on the server (it made the change itself, or it was told), it can show that in the loaded rows without asking for anything:
+
+```js
+const result = grid.applyRowChanges({
+  add: [{ id: 'n1', country: 'Finland', amount: 12 }],
+  addIndex: 0,                       // position in its level; default: at the end
+  groupKeys: ['Finland', 'Turku'],   // remote.group: the group the added rows belong to (remote.tree: parentId)
+  update: [{ id: 's7', country: 'Finland', amount: 99 }],   // whole rows, matched by rowId
+  remove: ['s9', 's10'],
+  groups: [{ groupKeys: ['Finland'], count: 5121, aggregates: { amount: 81246.5 } }],  // [] is the grand-total row
+});
+// → { added: 1, updated: 2, removed: 2, missed: 0 }
+```
+
+- Needs `rowId`. Each list takes at most 10,000 entries. `missed` counts entries that named no loaded row, group or level, or were not objects; they are skipped.
+- **Add** puts rows into one level at `addIndex`; the rows after them move down and the level's count, and the counts of the groups around it, grow. Rows added to a level that is not loaded are counted only (they will be read when it is opened). **Remove** takes rows out wherever they are loaded and lowers the counts on the way up. **Update** replaces loaded rows in place; it does not move a row whose sort or group value changed (remove and add it, or refresh the level).
+- No request is made for what is on display. When a removal pulls rows that were not loaded into view, those rows (and only those) are asked for.
+- The **selection** keeps its rows (removed ids are dropped from it), the **active cell** stays on its row (or on the row that took its place when it was removed), the **scroll position** keeps the top row where it is, and open groups stay open.
+- Aggregates are the server's: pass the new ones in `groups`, or refresh the group.
+- `refreshRows({ groupKeys })` or `refreshRows({ parentId })` reads **one level** again (and the open levels below it), keeping what is open; `refreshRows()` reads everything.
+
 
 ## Master/detail
 
@@ -1169,6 +1327,31 @@ The toggle is a button (`role="button"`, `aria-expanded`, `aria-controls`) in th
 - **Events** of a nested grid and pointer or keyboard events inside a detail stop at the detail; listen on `getDetailElement(rowId)` for them.
 - **A nested grid is a whole grid.** Its `columns` take [renderers](#cell-renderers), [richer editors](#richer-editors) and [formulas](#calculated-columns), and it has its own cell context menu, find, notes, fill handle and batch (set them on `getDetailElement(rowId)`). From the outer grid it takes `locale`, `messages`, `clipboardOptions` (so the formula guard holds in its copies), `emptyValues`, `editMode` and `allowCustomCells`. The outer grid's find, notes, ranges, copies and exports do not reach into details.
 - Group rows, the grand-total row and rows that are not loaded have no toggle. Set `rowId` so that open rows are remembered by id rather than by index.
+
+**Details from the server.** With `remote: true` the content of a detail is not a field of the row: it is asked for when the detail is first shown, through the same event as rows.
+
+```js
+grid.detail = { remote: true, columns: orderColumns, rowId: 'no' };   // or { remote: true, template: 'keyValue', fields: [...] }
+grid.addEventListener('ae-grid-rows-request', async (event) => {
+  const { requestId, detailOf } = event.detail;
+  if (detailOf === undefined) return serveRows(event);            // a block of rows, as before
+  try {
+    grid.provideRows(requestId, { rows: await fetchOrders(detailOf) });  // keyValue: one row whose fields are shown
+  } catch {
+    grid.failRows(requestId, 'Orders are not available');
+  }
+});
+```
+
+| `detail` key | Type | Notes |
+| --- | --- | --- |
+| `remote` | `boolean` | Default `false`. `field` is then not needed. Works with server-side rows and with `data` (the master rows may be local). |
+| `remoteCache` | `number` | Details kept after they were loaded, 1–500, default 50. The least recently shown go first; a detail on display is never dropped. |
+
+- **Loading:** the detail opens at once, 64 px tall, with "Loading details" (`detail-loading` part) and `aria-busy="true"` on the region; the opening is announced as "Loading details". When the rows arrive the detail takes the height they need and "Details loaded" is announced.
+- **Errors:** after `failRows()`, an answer without `rows`, or no answer within `remote.timeout` (30 s by default), the detail shows the message and a Retry button (`detail-error`, `detail-retry` parts). F2 on the toggle cell moves focus to the button; it is also a tab stop. Retry asks again; focus stays in the detail and moves into the nested grid when it has loaded.
+- **Cancelled:** closing a detail that is still loading fires `ae-grid-rows-cancel` (`reason: 'removed'`) and the late answer is ignored.
+- **Kept:** a loaded detail is kept by row id, so closing and opening it, scrolling it away and back, sorting and filtering do not ask again. `refreshDetail(rowId)` reads one again, `refreshDetail()` all that are kept; `refreshRows()` (without options) does that too. A detail takes at most 10,000 rows; more are cut with a console warning.
 
 ## Pinned rows
 
@@ -1217,6 +1400,7 @@ The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row
   // collapsedColumnGroups: ['facts']                            only while a column group is collapsed
   // advancedFilter: { op: 'and', conditions: [...] }           only while an advanced filter is set
   // sideBar: { open: 'columns' }                               only while the side bar shows another panel than `grid.sideBar` says
+  // page: 3, pageSize: 50                                      only with remote.pagination: `page` while not 0, `pageSize` while it differs from the configured size
 }
 ```
 
@@ -1230,7 +1414,7 @@ Columns are displayed as left-pinned, then unpinned, then right-pinned columns, 
 
 Validation: unknown column ids, entries of the wrong type and non-sortable or non-filterable columns are dropped; widths are clamped to the column's limits; long strings and lists are cut; at most 8 group levels and 2,000 toggled groups are used, and key paths that are not arrays of strings, finite numbers, booleans or `null` are dropped. A filter for a filterable column that cannot be understood is kept as `{ kind: 'invalid' }` and matches no rows (see [Filtering](#filtering)). Each problem is reported once with `console.warn`. Nothing in a view can execute code.
 
-`detailExpanded` holds at most 500 row ids and `pinnedRows` at most 50 per band; entries that are not row ids are dropped with a warning. With server-side rows the view is what the requests carry (`sort`, `filters`, `quickFilter`); `remote` itself is a property, not part of the view.
+`detailExpanded` holds at most 500 row ids and `pinnedRows` at most 50 per band; entries that are not row ids are dropped with a warning. With server-side rows the view is what the requests carry (`sort`, `filters`, `quickFilter`); `remote` itself is a property, not part of the view. With `remote.group`, `remote.tree` or `remote.pivot` the open groups and rows are in `expansion` (key paths; for a tree, the ids of the row and its ancestors), and with `remote.pagination` the page is in `page` and `pageSize`; a view that is assigned before `remote` keeps both for when it is set.
 
 Cell ranges are not part of `view` by default, like the row selection. `getView({ ranges: true })` adds `ranges`, and a view that has `ranges` restores them when assigned.
 
@@ -2210,10 +2394,32 @@ grid.messages = {
 | `remoteRetry` | `Retry` |
 | `remoteTimeout` | `The server did not answer in time` |
 | `remoteNoRows` | `The answer held no rows.` |
+| `serverNoGroups` | `The answer held no groups.` |
+| `serverOpenLimit` | `At most {limit} rows can be open at once. Close some first.` |
+| **Pager** | |
+| `pagerLabel` | `Pagination` |
+| `pagerSummary` | `Rows {from} to {to} of {total}` |
+| `pagerSummaryOpen` | `Rows {from} to {to}` |
+| `pagerEmpty` | `Rows 0 of 0` |
+| `pagerSize` | `Rows per page` |
+| `pagerPage` | `Page` |
+| `pagerOf` | `of {pages}` |
+| `pagerFirst` | `First page` |
+| `pagerPrevious` | `Previous page` |
+| `pagerNext` | `Next page` |
+| `pagerLast` | `Last page` |
+| `pagerAnnounce` | `Page {page} of {pages}` |
+| `pagerAnnounceOpen` | `Page {page}` |
 | **Master/detail** | |
 | `detailLabel` | `Details` |
 | `detailShown` | `Details shown` |
 | `detailHidden` | `Details hidden` |
+| `detailLoading` | `Loading details` |
+| `detailLoaded` | `Details loaded` |
+| `detailError` | `The details could not be loaded.` |
+| `detailErrorWith` | `The details could not be loaded: {message}` |
+| `detailRetry` | `Retry` |
+| `detailTimeout` | `The server did not answer in time` |
 | **Cut** | |
 | `cutTooMany` | `Too many cells are selected to cut at once; the limit is {limit}` |
 | `cutFailed` | `Cut failed: the browser did not allow access to the clipboard; nothing was cleared` |
@@ -2504,7 +2710,7 @@ When several features could take a key, the more specific one wins:
 
 A group row and the total row are one cell that spans all columns; ArrowUp/ArrowDown, Home/End, PageUp/PageDown and Ctrl+Home/Ctrl+End move through them like through any other row. When a group closes over the focused row, focus moves to that group row.
 
-Master/detail: Enter or Space on a row's toggle cell opens or closes its detail, F2 there moves focus into the detail, Escape or F6 inside it moves focus back to the toggle cell. Pinned rows: the arrow keys cross from the header and from the first and last row into the bands and back (see [Pinned rows](#pinned-rows)). Server-side rows: Enter or Space on a row that failed to load asks for it again.
+Master/detail: Enter or Space on a row's toggle cell opens or closes its detail, F2 there moves focus into the detail, Escape or F6 inside it moves focus back to the toggle cell. Pinned rows: the arrow keys cross from the header and from the first and last row into the bands and back (see [Pinned rows](#pinned-rows)). Server-side rows: Enter or Space on a row that failed to load asks for it again. Groups and tree rows of the server take the keys of the grid's own groups (ArrowRight opens or moves to the first child, ArrowLeft closes or moves to the parent, Enter or Space toggles a group row). The pager is a tab stop after the cells: Tab moves through its select, buttons and page field, Enter in the page field goes to that page; a detail that failed to load has its Retry button as a tab stop.
 
 When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
 
@@ -2541,7 +2747,9 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
-| `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter? }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive). Answer with `provideRows()` or `failRows()`. |
+| `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter?, group?, groupKeys?, aggregates?, grandTotal?, parentId?, parentIds?, pivot?, pivotSort?, page?, pageSize?, detailOf? }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive) of one level, or (`detailOf`) the detail of a row. Answer with `provideRows()` or `failRows()`. See [What else the server can do](#what-else-the-server-can-do). |
+| `ae-grid-rows-cancel` | `{ requestIds, reason }` | Server-side rows: the grid no longer waits for these requests (`reason`: `'view'`, `'refresh'`, `'evicted'`, `'timeout'`, `'removed'`). Only requests whose event was fired are named. |
+| `ae-grid-page-change` | `{ page, pageSize, pageCount, rowCount, source }` | With `remote.pagination`: the page, the page size or the number of pages changed. |
 | `ae-grid-filter-values-request` | `{ requestId, columnId, field, limit, filters, quickFilter, advancedFilter?, rowFilter?, search? }` | Server-side rows: a filter panel needs the distinct values of a column. Answer with `provideFilterValues()`. |
 | `ae-grid-detail-toggle` | `{ rowId, rowIndex, expanded, source }` | The detail of a row was opened or closed. `rowIndex` is the row's display position, `-1` when it is not on display. |
 
@@ -2650,7 +2858,7 @@ Side bar: `side-bar`, `side-tabs`, `side-tab`, `side-panel`, `side-panel-content
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
-Server-side rows: `row-error`, `retry-button`. Master/detail: `detail-toggle`, `detail`, `detail-grid`, `detail-fields`, `detail-label`, `detail-value`. Pinned rows: `pinned-top`, `pinned-bottom` (the bands), `pinned-row`, `pinned-cell`.
+Server-side rows: `row-error`, `retry-button`; the pager: `pager`, `pager-summary`, `pager-size`, `pager-button`, `pager-page`. Master/detail: `detail-toggle`, `detail`, `detail-grid`, `detail-fields`, `detail-label`, `detail-value`, `detail-loading`, `detail-error`, `detail-retry`. Pinned rows: `pinned-top`, `pinned-bottom` (the bands), `pinned-row`, `pinned-cell`.
 
 ```css
 ae-grid::part(header-cell) { text-transform: uppercase; }
@@ -2724,6 +2932,8 @@ Row backgrounds must be opaque, because pinned cells take their background from 
 | `--ae-grid-detail-bg` | Background of a row's detail |
 | `--ae-grid-detail-padding` | Padding around the content of a detail (default `0.5rem`; automatic detail heights assume the default) |
 | `--ae-grid-detail-label-fg` | Labels of a `keyValue` detail |
+| `--ae-grid-pager-height` | Height of the pager under the rows (default `2.5rem`) |
+| `--ae-grid-pager-bg`, `--ae-grid-pager-fg`, `--ae-grid-pager-font-size` | Background, text color and font size of the pager |
 | `--ae-grid-pinned-row-bg` | Background of pinned rows (must be opaque) |
 | `--ae-grid-pinned-row-fg` | Text color of pinned rows |
 | `--ae-grid-pinned-row-font-weight` | Font weight of pinned rows (default 600) |
@@ -2793,7 +3003,7 @@ The package exports the `AeGrid` class, `defineAeGrid`, and types for everything
 
 ## Not yet supported
 
-Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, server-side grouping, pivoting and tree data (lazy group expansion; `pivot`, `group`, `tree`, `grandTotal` and `aggregates` are not applied with `remote`), details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
+Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, a server's pivot with `applyRowChanges()` (refresh it instead), moving a row to another group or position with an `update` of `applyRowChanges()` (remove and add it), `selectAll()` beyond the loaded rows of a server, a pager for local `data`, details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
 
 ## Not supported together
 
@@ -2802,7 +3012,9 @@ Combinations that are refused cleanly rather than half done. Each says so (a con
 | Combination | What happens |
 | --- | --- |
 | [Calculated columns](#calculated-columns) with [server-side rows](#server-side-rows) | The column is shown with empty cells; one console warning. Formulas are computed over all rows of `data`. Compute the value on the server. |
-| `pivot`, `group`, `tree`, `grandTotal`, `aggregates` with server-side rows | Not applied while `remote` is set, kept for when it is cleared; one console warning. The side bar's Pivot zone shows a note instead of its chooser. |
+| `pivot`, `group`, `grandTotal`, `aggregates` with server-side rows **without** `remote.pivot` / `remote.group`; `tree` with server-side rows | Not applied while `remote` is set, kept for when it is cleared; one console warning. The side bar's Pivot zone shows a note instead of its chooser. With `remote.group`, `remote.pivot` and `remote.tree` the server computes them (see [What else the server can do](#what-else-the-server-can-do)). |
+| `remote.pivot` with `remote.tree` or `remote.group`, `remote.tree` with `remote.group` | One shape at a time: a pivot (while `grid.pivot` is set) wins over a tree, a tree over groups. |
+| `applyRowChanges()` while a server's pivot is shown | Nothing is changed and every entry is `missed`; call `refreshRows()`. |
 | Committing [pending edits](#batch-editing) while a [pivot](#pivot) is on display | `commitEdits()` returns `{ canceled: true }`, warns and announces it; the edits stay pending. Staging, pasting, filling, Delete, cut and notes do nothing on pivot cells. |
 | Pending edits of rows that are not loaded, with `editMode="apply"` | The commit event carries them; the grid does not write them, keeps them pending and reports them in `rejected` (`reason: 'not-loaded'`). |
 | [Find](#find-in-grid) over server-side rows | Searches the loaded rows only and says so (`partial: true`). |
