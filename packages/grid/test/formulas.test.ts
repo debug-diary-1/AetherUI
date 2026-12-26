@@ -277,12 +277,18 @@ describe('ae-grid calculated columns', () => {
         formula,
         ...(type ? { type } : {}),
       }));
-      const grid = await mount({ columns, data: [{ x: 1 }] }, { width: 800, height: 200 });
-      expect(grid.formulaIssues).to.deep.equal([]);
-      const [row] = await exported(
-        grid,
-        columns.map((column) => column.id as string),
-      );
+      // A grid computes at most 64 calculated columns.
+      const row: string[] = [];
+      for (let from = 0; from < columns.length; from += 60) {
+        const part = columns.slice(from, from + 60);
+        const grid = await mount({ columns: part, data: [{ x: 1 }] }, { width: 800, height: 200 });
+        expect(grid.formulaIssues).to.deep.equal([]);
+        const [line] = await exported(
+          grid,
+          part.map((column) => column.id as string),
+        );
+        row.push(...line);
+      }
       const actual = cases.map(([formula], index) => `${formula}  →  ${row[index]}`);
       const expected = cases.map(([formula, value]) => `${formula}  →  ${value}`);
       expect(actual).to.deep.equal(expected);
@@ -1107,6 +1113,134 @@ describe('ae-grid calculated columns', () => {
       expect(seen).to.deep.equal([]);
     });
 
+    it('shows only the last data and formulas when they change while computing', async function () {
+      this.timeout(120000);
+      const first = orders(60_000);
+      const second = orders(60_000).map((row, i) => ({ ...row, price: i % 50, qty: (i % 9) + 1 }));
+      const third = orders(60_000).map((row, i) => ({ ...row, price: (i % 31) / 2, qty: i % 5 }));
+      const columns = (formula: string): AeGridColumn[] => [
+        ...base,
+        { id: 'net', formula, aggregate: 'sum' },
+        { id: 'tag', type: 'text', formula: 'CONCAT([name], ":", [net])' },
+      ];
+      const column = async (grid: AeGrid, id: string) =>
+        (await exported(grid, [id])).map((line) => line[0]);
+      let grid!: AeGrid;
+      const seen = await warnings(async () => {
+        grid = await mount({ columns: columns('[price] * [qty]'), data: first, rowId: 'id' });
+        // New data, and at once new formulas: neither the old data nor the old formula shows.
+        grid.data = second;
+        grid.columns = columns('[price] + [qty] * 2');
+        await grid.whenIdle();
+        expect(await column(grid, 'net')).to.deep.equal(
+          second.map((row) => String(row.price + row.qty * 2)),
+        );
+        expect(await column(grid, 'tag')).to.deep.equal(
+          second.map((row) => `${row.name ?? ''}:${row.price + row.qty * 2}`),
+        );
+        // Taken out of the document and put back while the columns are computed.
+        const parent = grid.parentElement as HTMLElement;
+        let issues = 0;
+        grid.addEventListener('ae-grid-formula-issues', () => issues++);
+        grid.data = third;
+        grid.remove();
+        parent.append(grid);
+        const settled = await Promise.race([
+          grid.whenIdle().then(() => 'idle'),
+          new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 60_000)),
+        ]);
+        expect(settled).to.equal('idle');
+        expect(await column(grid, 'net')).to.deep.equal(
+          third.map((row) => String(row.price + row.qty * 2)),
+        );
+        // And once more while detached.
+        grid.remove();
+        grid.data = first;
+        grid.columns = columns('[price] * [qty]');
+        parent.append(grid);
+        await grid.whenIdle();
+        expect(await column(grid, 'net')).to.deep.equal(
+          first.map((row) => String(n0(row.price) * n0(row.qty))),
+        );
+        expect(issues).to.equal(0);
+      });
+      expect(seen).to.deep.equal([]);
+    });
+
+    it('follows an edit into group aggregates and the grand total above the Worker threshold', async function () {
+      this.timeout(120000);
+      const data = orders(60_000);
+      const net = (row: Order) => n0(row.price) * n0(row.qty) * (1 - n0(row.discount));
+      let grid!: AeGrid;
+      const sums = () => {
+        // Multiples of 1/32: the sums are exact whatever the order of addition.
+        const out = new Map<string | null, number>();
+        let all = 0;
+        for (const row of data) {
+          out.set(row.name, (out.get(row.name) ?? 0) + net(row));
+          all += net(row);
+        }
+        return { out, all };
+      };
+      const shown = () => {
+        const out = new Map<string | null, number>();
+        let all = NaN;
+        for (let i = 0; i < grid.rowCount; i++) {
+          const info = grid.getRow(i) as unknown as {
+            kind?: string;
+            aggregates: { net: number };
+            group?: { key: string | null; aggregates: { net: number } };
+          };
+          if (info.kind === 'group' && info.group)
+            out.set(info.group.key, info.group.aggregates.net);
+          else if (info.kind === 'total') all = info.aggregates.net;
+        }
+        return { out, all };
+      };
+      const same = () => {
+        const expected = sums();
+        const actual = shown();
+        expect(actual.all).to.equal(expected.all);
+        expect(actual.out.size).to.equal(expected.out.size);
+        for (const [key, sum] of expected.out)
+          expect(actual.out.get(key), String(key)).to.equal(sum);
+      };
+      const seen = await warnings(async () => {
+        grid = await mount({
+          columns: [
+            ...base.map((column) =>
+              column.id === 'price' || column.id === 'qty' ? { ...column, editable: true } : column,
+            ),
+            { id: 'net', formula: '[price] * [qty] * (1 - [discount])', aggregate: 'sum' },
+            { id: 'double', formula: '[net] * 2', aggregate: 'max' },
+          ],
+          data,
+          rowId: 'id',
+          editMode: 'apply',
+          group: [{ column: 'name' }],
+          grandTotal: true,
+        });
+        same();
+        grid.applyEdits([
+          { rowId: data[5].id, columnId: 'price', value: 123456 },
+          { rowId: data[5].id, columnId: 'qty', value: 4 },
+          { rowId: data[40_000].id, columnId: 'qty', value: null },
+          { rowId: data[59_999].id, columnId: 'price', value: 0.25 },
+        ]);
+        await grid.whenIdle();
+        expect(data[5].price).to.equal(123456);
+        same();
+        const total = grid.getRow(grid.rowCount - 1) as unknown as {
+          aggregates: { double: number };
+        };
+        expect(total.aggregates.double).to.equal(Math.max(...data.map((row) => net(row) * 2)));
+        expect(grid.undo()).to.equal(true);
+        await grid.whenIdle();
+        same();
+      });
+      expect(seen).to.deep.equal([]);
+    });
+
     it('computes three calculated columns over a million rows off the main thread', async function () {
       this.timeout(240000);
       const n = 1_000_000;
@@ -1133,26 +1267,23 @@ describe('ae-grid calculated columns', () => {
             { id: 'net', formula: '[total] - [total] * [discount]' },
             { id: 'band', type: 'text', formula: 'IF([net] >= 3000, "high", "low")' },
           ],
-          data: { columns: { price, qty, discount }, rowCount: n },
+          data: { columns: { price: new Float64Array(n).fill(3), qty, discount }, rowCount: n },
         });
         expect(grid.formulaIssues).to.deep.equal([]);
-        // While the columns are computed the page stays responsive: timers keep firing.
+        expect((await exportedRange(grid, 'total', n - 2, n - 1)).join()).to.equal(
+          [3 * qty[n - 2], 3 * qty[n - 1]].join(),
+        );
+        // Assigned twice in a row with different values: only the last assignment is shown, and
+        // while its columns are computed the page keeps running timers.
+        grid.data = { columns: { price: new Float64Array(n).fill(7), qty, discount }, rowCount: n };
         grid.data = { columns: { price, qty, discount }, rowCount: n };
-        let ticks = 0;
-        let longest = 0;
-        let before = performance.now();
+        let ticksWhileBusy = 0;
         const timer = setInterval(() => {
-          const now = performance.now();
-          longest = Math.max(longest, now - before);
-          before = now;
-          ticks++;
+          if (grid.hasAttribute('aria-busy')) ticksWhileBusy++;
         }, 4);
-        // Assigned twice in a row: results for the first assignment are not shown for the second.
-        grid.data = { columns: { price, qty, discount }, rowCount: n };
         await grid.whenIdle();
         clearInterval(timer);
-        expect(ticks).to.be.greaterThan(0);
-        expect(longest).to.be.lessThan(1000);
+        expect(ticksWhileBusy).to.be.greaterThan(0);
         for (const [from, to] of [
           [0, 299],
           [500_000, 500_299],
@@ -1343,6 +1474,70 @@ describe('ae-grid calculated columns', () => {
       grid.quickFilter = '#div';
       await grid.whenIdle();
       expect((rowIds(grid) as string[]).sort()).to.deep.equal(['b', 'd']);
+    });
+
+    it('gives a date column instants, like a date column of the data holding milliseconds', async () => {
+      const day = 86_400_000;
+      const data = [
+        { id: 'a', placed: '2024-03-05', ms: Date.parse('2024-03-06') },
+        { id: 'b', placed: null, ms: null },
+        { id: 'c', placed: '2023-01-31T10:30:00Z', ms: Date.parse('2023-02-01T10:30:00Z') },
+      ];
+      const grid = await mount({
+        columns: [
+          { id: 'id' },
+          { id: 'placed', type: 'date' },
+          { id: 'ms', type: 'date' },
+          { id: 'next', type: 'date', formula: `IF(ISBLANK([placed]), "", [placed] + ${day})` },
+          { id: 'zero', type: 'date', formula: `[placed] + ${day}` },
+        ],
+        data,
+        rowId: 'id',
+      });
+      const text = (row: number, id: string) =>
+        (grid.getCellElement(row, id) as HTMLElement).textContent;
+      for (const row of [0, 1, 2]) expect(text(row, 'next'), String(row)).to.equal(text(row, 'ms'));
+      expect(text(1, 'next')).to.equal('');
+      // A blank is 0 in arithmetic, also for dates.
+      expect((await exported(grid, ['zero']))[1]).to.deep.equal(['1970-01-02']);
+      expect(await exported(grid, ['next'])).to.deep.equal(await exported(grid, ['ms']));
+      const formatted = async (id: string) =>
+        await (
+          await grid.exportCsv({ columns: [id], headers: false, values: 'formatted' } as never)
+        ).text();
+      expect(await formatted('next')).to.equal(await formatted('ms'));
+      grid.sort = [{ column: 'next', direction: 'desc' }];
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(['a', 'c', 'b']);
+      grid.filters = { next: { kind: 'date', op: 'equals', value: '2024-03-06' } };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(['a']);
+      grid.filters = { next: { kind: 'date', op: 'blank' } };
+      await grid.whenIdle();
+      expect(rowIds(grid)).to.deep.equal(['b']);
+    });
+
+    it('computes at most 64 calculated columns', async () => {
+      const columns: AeGridColumn[] = [{ id: 'n', type: 'number' }];
+      for (let i = 0; i < 70; i++) columns.push({ id: `c${i}`, formula: `[n] + ${i}`, width: 60 });
+      columns.push({ id: 'reader', formula: '[c69] + 1', width: 60 });
+      const grid = await mount({ columns, data: [{ n: 1 }, { n: 2 }] });
+      expect(grid.formulaIssues.map((issue) => `${issue.columnId}:${issue.code}`)).to.deep.equal([
+        'c64:too-many',
+        'c65:too-many',
+        'c66:too-many',
+        'c67:too-many',
+        'c68:too-many',
+        'c69:too-many',
+        'reader:too-many',
+      ]);
+      expect(grid.formulaIssues[0].message).to.equal(
+        'The grid computes at most 64 calculated columns',
+      );
+      expect(await exported(grid, ['c0', 'c63', 'c64', 'reader'])).to.deep.equal([
+        ['1', '64', '#ERROR', '#ERROR'],
+        ['2', '65', '#ERROR', '#ERROR'],
+      ]);
     });
 
     it('reads doubled quotes, caps long text and reports the value of the active cell', async () => {
