@@ -120,6 +120,12 @@ function countedRows(count: number) {
   };
 }
 
+/**
+ * Most rows that may be read in one turn of the event loop. Slices are sized by time, so the
+ * number depends on the machine; what was wrong before is the whole column in one turn.
+ */
+const SLICED = 500_000;
+
 const countedColumns: AeGridColumn[] = [
   { id: 'id', type: 'number', width: 100 },
   { id: 'price', type: 'number', width: 140, editable: true },
@@ -209,6 +215,38 @@ describe('ae-grid responsiveness', () => {
       expect(busy(grid)).to.equal(null);
     });
 
+    it('sits under a header with column groups and a filter row', async function () {
+      this.timeout(60000);
+      const grid = await mount({
+        columns: orderColumns,
+        columnGroups: [{ id: 'order', header: 'Order', children: ['price', 'qty', 'ordered'] }],
+        filterRow: true,
+        data: orders(400_000),
+      });
+      const header = root(grid).querySelector('[part="header"]') as HTMLElement;
+      expect(root(grid).querySelectorAll('[part~="header-group-row"]').length).to.equal(1);
+      grid.sort = [{ column: 'customer', direction: 'asc' }];
+      let top = -1;
+      let bottom = -2;
+      let rows = 0;
+      let filters = 0;
+      while (grid.hasAttribute('aria-busy') || grid.isUpdatePending) {
+        const indicator = busy(grid);
+        if (indicator && top < 0) {
+          top = indicator.getBoundingClientRect().top;
+          bottom = header.getBoundingClientRect().bottom;
+          rows = header.querySelectorAll('[role="row"]').length;
+          filters = header.querySelectorAll('[part~="filter-cell"]').length;
+        }
+        await frame();
+      }
+      // A group row and the column row with its filter inputs: the bar is below all of it.
+      expect(rows).to.equal(2);
+      expect(filters).to.be.greaterThan(0);
+      expect(bottom - header.getBoundingClientRect().top).to.be.greaterThan(80);
+      expect(Math.abs(top - bottom)).to.be.at.most(1);
+    });
+
     it('stays away for small data and for the loading state, and takes its text from messages', async function () {
       this.timeout(60000);
       const small = await mount({ columns: orderColumns, data: orders(2000) });
@@ -292,7 +330,7 @@ describe('ae-grid responsiveness', () => {
         // Every row was read, but never a large part of them in one turn of the event loop
         // (before, building the request read all one million rows in one task).
         expect(counted.stats.reads).to.be.at.least(1_000_000);
-        expect(counted.stats.maxBurst).to.be.at.most(300_000);
+        expect(counted.stats.maxBurst).to.be.at.most(SLICED);
 
         // The result is the reference order.
         const order = Array.from({ length: 1_000_000 }, (_, i) => i).sort(
@@ -316,8 +354,8 @@ describe('ae-grid responsiveness', () => {
         grid.sort = [{ column: 'customer', direction: 'asc' }];
         await grid.whenIdle();
         expect(counted.stats.reads).to.be.at.least(1_000_000);
-        expect(counted.stats.maxBurst).to.be.at.most(300_000);
-        // And so are the keys of a number filter and of grouping with an aggregate.
+        expect(counted.stats.maxBurst).to.be.at.most(SLICED);
+        // And so are the keys of a number filter.
         grid.sort = [];
         grid.data = counted.rows.slice();
         await grid.whenIdle();
@@ -325,13 +363,68 @@ describe('ae-grid responsiveness', () => {
         grid.filters = { price: { kind: 'number', op: 'gt', value: 9990 } };
         await grid.whenIdle();
         expect(counted.stats.reads).to.be.at.least(1_000_000);
-        expect(counted.stats.maxBurst).to.be.at.most(300_000);
+        expect(counted.stats.maxBurst).to.be.at.most(SLICED);
         let reference = 0;
         for (let i = 0; i < counted.price.length; i++) if (counted.price[i] > 9990) reference++;
         expect(grid.rowCount).to.equal(reference);
       } finally {
         counted.stop();
       }
+    });
+
+    it('ranks integers beyond 2^53 exactly after reading the column in slices', async function () {
+      this.timeout(60000);
+      const count = 120_000;
+      const base = 9007199254740992n; // 2^53
+      const exact = new Map<number, bigint | string>([
+        [17, base + 3n],
+        [40_000, base + 1n],
+        [77_777, (base + 2n).toString()],
+        [119_999, base + 4n],
+        [5, -(base + 1n)],
+        [6, -(base + 2n)],
+      ]);
+      const data = Array.from({ length: count }, (_, i) => ({
+        id: i,
+        amount: exact.get(i) ?? (i * 7919) % 100_000,
+        qty: (i * 31) % 500,
+      }));
+      const grid = await mount({
+        columns: [
+          { id: 'id', type: 'number' },
+          { id: 'amount', type: 'number' },
+          { id: 'qty', type: 'number', aggregate: 'sum' },
+        ],
+        data,
+      });
+      const ids = (rows: number[]) =>
+        rows.map((row) => rowText(grid, row, 'id').replace(/\D/g, ''));
+      grid.sort = [{ column: 'amount', direction: 'desc' }];
+      await grid.updateComplete;
+      expect(grid.getAttribute('aria-busy')).to.equal('true');
+      await grid.whenIdle();
+      // As doubles 2^53+1 … 2^53+4 collapse to two values; the order must be the exact one.
+      expect(ids([0, 1, 2, 3])).to.deep.equal(['119999', '17', '77777', '40000']);
+      grid.sort = [{ column: 'amount', direction: 'asc' }];
+      await grid.whenIdle();
+      expect(ids([0, 1])).to.deep.equal(['6', '5']);
+      // An exact filter on the column, first asked of new data (nothing is cached).
+      grid.sort = [];
+      grid.data = data.slice();
+      await grid.whenIdle();
+      grid.filters = { amount: { kind: 'number', op: 'gt', value: '9007199254740994' } };
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(2);
+      expect(ids([0, 1])).to.deep.equal(['17', '119999']);
+
+      // Grouping with an aggregate asks the same question of its columns.
+      grid.filters = {};
+      grid.data = data.slice();
+      await grid.whenIdle();
+      grid.group = [{ column: 'qty' }];
+      await grid.whenIdle();
+      expect(grid.rowCount).to.equal(500);
+      expect(grid.hasAttribute('aria-busy')).to.equal(false);
     });
 
     it('keeps the result right when cells, the sort or the data change while a column is read', async function () {
@@ -423,10 +516,12 @@ describe('ae-grid responsiveness', () => {
         () => (grid.quickFilter = ''),
         () => (grid.filters = { qty: { kind: 'number', op: 'gt', value: 400 } }),
         () => (grid.getCellElement(-1, 'price') as HTMLElement).click(),
+        () => (grid.filters = {}),
+        () => (grid.group = [{ column: 'qty' }]),
       ];
       for (const step of steps) await inTask(step);
       observer.disconnect();
-      expect(grid.rowCount).to.be.greaterThan(100_000);
+      expect(grid.rowCount).to.equal(500);
       // The budget is 50 ms per task, which is what a long task is. The test machine is shared,
       // so one task is allowed to run up to twice that before this fails; the slicing itself is
       // checked without a clock in the tests above.

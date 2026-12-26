@@ -1154,7 +1154,15 @@ export class Pipeline {
           const proceed = () => {
             if (this.seq !== id || this.settle !== resolve) return;
             this.settle = null;
-            resolve(this.compute(query));
+            try {
+              resolve(this.compute(query));
+            } catch (error) {
+              // Never leave the grid busy: show the rows as they are and report the failure.
+              resolve(new IndexView(null, source.rowCount));
+              setTimeout(() => {
+                throw error;
+              });
+            }
           };
           // An abandoned or failed scan leaves the columns to the request itself, as before.
           this.scan(pending).then(proceed, proceed);
