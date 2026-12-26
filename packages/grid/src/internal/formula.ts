@@ -9,8 +9,23 @@ import type { AeGridFormulaIssue } from '../types.js';
 import type { Col } from './contracts.js';
 import { lex } from './expr-lex.js';
 import type { Token } from './expr-lex.js';
-import { formulaCall, formulaNumber, formulaOperator, formulaText } from './formula-cost.js';
-import type { FormulaShape } from './formula-cost.js';
+import {
+  formulaBudget,
+  formulaCall,
+  formulaColumnCost,
+  formulaNumber,
+  formulaOperator,
+  formulaText,
+  formulaWork,
+  scalarSize,
+} from './formula-cost.js';
+import type {
+  FormulaColumnCost,
+  FormulaShape,
+  FormulaSize,
+  FormulaVerdict,
+  FormulaWork,
+} from './formula-cost.js';
 import type { CoreCalcNode } from './pipeline-core.js';
 
 export const MAX_FORMULA_LENGTH = 1000;
@@ -339,6 +354,72 @@ export function formulaShape(ast: CoreCalcNode, refs: readonly string[]): Formul
     }
   };
   return shape(ast);
+}
+
+/** What the calculated columns of a plan would cost, and what the bounds of the grid say. */
+export interface FormulaJudgement {
+  /** The columns that have a tree, in plan order; `costs` and `verdicts` are in step with it. */
+  entries: CalcColumn[];
+  costs: FormulaColumnCost[];
+  verdicts: FormulaVerdict[];
+}
+
+/**
+ * Hold a plan against the bounds of the grid (internal/formula-cost.ts) for `rows` rows. This is
+ * arithmetic on the shapes of the formulas and on how long the text is that they read:
+ * `measured` gives, for the field of a text column of the data, the longest value, the lengths
+ * of all values added up and whether all of it is plain, or nothing when that is not known (the
+ * column then counts as numbers do). No row is read here, so the answer for a million rows
+ * takes as long as the answer for ten.
+ */
+export function judgeFormulas(
+  plan: readonly CalcColumn[],
+  rows: number,
+  measured: (field: string) => FormulaSize | null | undefined,
+): FormulaJudgement {
+  const scalar = scalarSize(rows);
+  const one = scalarSize(1);
+  // What each calculated column holds: over all rows, and in one row of the longest values.
+  const sizes = new Map<string, FormulaSize>();
+  const longest = new Map<string, FormulaSize>();
+  const entries: CalcColumn[] = [];
+  const costs: FormulaColumnCost[] = [];
+  const cols = new Map<string, Col>();
+  const read = (ref: string): FormulaSize | null => {
+    const dep = cols.get(ref);
+    return (dep && dep.type === 'text' && measured(dep.field)) || null;
+  };
+  const sizeOf = (ref: string): FormulaSize => sizes.get(ref) ?? read(ref) ?? scalar;
+  const longestOf = (ref: string): FormulaSize => {
+    const known = longest.get(ref);
+    if (known) return known;
+    const size = read(ref);
+    return size ? { longest: size.longest, total: size.longest, plain: size.plain } : one;
+  };
+  // Columns with the same formula have the same shape, and the same work.
+  const works = new Map<FormulaShape, [FormulaWork, FormulaWork]>();
+  for (const entry of plan) {
+    if (!entry.shape || !entry.ast) continue;
+    for (const dep of entry.deps) cols.set(dep.id, dep);
+    let known = works.get(entry.shape);
+    if (!known) {
+      known = [formulaWork(entry.shape, rows, sizeOf), formulaWork(entry.shape, 1, longestOf)];
+      works.set(entry.shape, known);
+    }
+    const [work, row] = known;
+    const text = entry.col.type === 'text';
+    // A column that stores numbers reads as a number wherever it is read.
+    sizes.set(entry.col.id, text ? work : scalar);
+    longest.set(entry.col.id, text ? row : one);
+    const reads: number[] = [];
+    for (const dep of entry.deps) {
+      const at = entries.findIndex((other) => other.col.id === dep.id);
+      if (at >= 0) reads.push(at);
+    }
+    entries.push(entry);
+    costs.push(formulaColumnCost(work, row, rows, text, reads));
+  }
+  return { entries, costs, verdicts: formulaBudget(costs) };
 }
 
 /**

@@ -1,19 +1,38 @@
 import { expect } from '@open-wc/testing';
-import type { AeGrid, AeGridFormulaIssue } from '../src/index';
-import { mount } from './helpers';
+import type { AeGrid, AeGridFormulaIssue } from '../../src/index';
+import {
+  CUTS,
+  defs,
+  EIGHT_WHOLE,
+  list,
+  NESTED_CASE,
+  noteOf,
+  SIX_SHORT,
+  SIXTEEN_NUMBERS,
+  tooMuchText,
+  TWO_PIECES,
+  WHOLE_TEXT,
+} from '../formula-shapes';
+import type { CostColumn } from '../formula-shapes';
+import { mount } from '../helpers';
 
 /**
- * Calculated columns over many rows, in both directions: formulas that are cheap for each row
- * are computed however many rows there are, with the rows painted first and the page never
- * kept busy; formulas whose work or whose text would be too much are refused before anything is
- * computed. The same cases run at 250,000 and at 1,000,000 rows (formula-cost-250000.test.ts,
- * formula-cost-1000000.test.ts): what is refused is decided by an estimate that grows with the
- * rows, and a cheap formula must not be refused for their number alone.
+ * The heavy run (`pnpm --filter @aetherui-kit/grid test:heavy`; not part of `pnpm test`, see
+ * INTERNALS.md, "The heavy run"). Calculated columns over 250,000 and 1,000,000 rows, in both
+ * directions: formulas that are cheap for each row are computed however many rows there are,
+ * with the rows painted first and the page never kept busy; formulas whose work or whose text
+ * would be too much are refused before anything is computed. The same cases run at both row
+ * counts (formula-cost-250000.test.ts, formula-cost-1000000.test.ts): what is refused is
+ * decided by an estimate that grows with the rows, and a cheap formula must not be refused for
+ * their number alone.
+ *
+ * These tests hold the page to frames, so they are for a quiet machine: a bound of 100 ms for
+ * the longest task or the longest wait of a timer fails on a machine that is doing something
+ * else, and the last file makes more than a gigabyte of text. The verdicts themselves (what is
+ * computed, with what values, and what is refused, for which reason) are tested without timing
+ * and without the memory in test/formula-cost.test.ts, which every run includes.
  */
 
-const list = <T>(n: number, item: (i: number) => T) => Array.from({ length: n }, (_, i) => item(i));
-const nest = (name: string, depth: number, inner: string) =>
-  `${`${name}(`.repeat(depth)}${inner}${')'.repeat(depth)}`;
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const shown = (grid: AeGrid, row: number, column: string) =>
   grid.getCellElement(row, column)?.textContent ?? null;
@@ -79,24 +98,6 @@ const COLLECT_MS = 250;
 /** A refusal is an estimate: it is there in a moment, whatever the work refused would take. */
 const REFUSED_MS = 2000;
 
-const WORDS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'];
-/** A note of exactly `length` characters, with spaces to trim and capitals to change. */
-export function noteOf(row: number, length: number): string {
-  let text = `  Order ${row}:  `;
-  for (let k = row; text.length < length; k++) {
-    text += `${WORDS[k % 8]} ${WORDS[(k * 7 + 3) % 8].toUpperCase()},  `;
-  }
-  return text.slice(0, length);
-}
-/** What `TRIM` makes of text. */
-const trimmed = (text: string) => text.trim().replace(/ {2,}/g, ' ');
-
-interface Calculated {
-  id: string;
-  type?: 'text';
-  formula: string;
-}
-
 /** The suite, for `rows` rows. */
 export function formulaCostAt(rows: number): void {
   const label = rows.toLocaleString('en-US');
@@ -125,7 +126,7 @@ export function formulaCostAt(rows: number): void {
       { id: 'n', type: 'number' as const, width: 60 },
     ];
     /** Assign the rows and the columns, and wait until the rows are painted. */
-    async function start(calculated: readonly Calculated[], width = 1200) {
+    async function start(calculated: readonly object[], width = 1200) {
       const grid = await mount({}, { width, height: 400 });
       const began = performance.now();
       grid.columns = [...base, ...calculated.map((column) => ({ width: 150, ...column }))] as never;
@@ -140,19 +141,14 @@ export function formulaCostAt(rows: number): void {
      * calculated cells in view follow, nothing is refused and the page is never kept busy for
      * longer than `block`.
      */
-    async function computes(
-      calculated: readonly Calculated[],
-      expected: Record<string, (row: number) => string>,
-      block = BLOCK_MS,
-    ): Promise<AeGrid> {
-      const { grid, began } = await start(calculated);
+    async function computes(calculated: readonly CostColumn[], block = BLOCK_MS): Promise<AeGrid> {
+      const { grid, began } = await start(defs(calculated));
       // The rows first: they are there while the columns are being computed.
       expect(shown(grid, 0, 'note')).to.equal(note[0]);
       expect(shown(grid, 5, 'note')).to.equal(note[5]);
       expect(grid.getAttribute('aria-busy')).to.equal('true');
       const busy = watch();
-      const first = Object.keys(expected)[0];
-      await filled(grid, 0, first);
+      await filled(grid, 0, calculated[0].id);
       const cell = performance.now() - began;
       await grid.whenIdle();
       const idle = performance.now() - began;
@@ -163,9 +159,12 @@ export function formulaCostAt(rows: number): void {
       );
       expect(grid.hasAttribute('aria-busy')).to.equal(false);
       expect(codes(grid.formulaIssues)).to.deep.equal([]);
-      for (const [id, value] of Object.entries(expected)) {
-        for (const row of [0, 5])
-          expect(shown(grid, row, id), `${id}, row ${row}`).to.equal(value(row));
+      for (const column of calculated.slice(0, 8)) {
+        for (const row of [0, 5]) {
+          expect(shown(grid, row, column.id), `${column.id}, row ${row}`).to.equal(
+            column.expect(note[row], n[row]),
+          );
+        }
       }
       expect(blocked.task, 'longest task').to.be.lessThan(block);
       expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(block);
@@ -177,7 +176,7 @@ export function formulaCostAt(rows: number): void {
      * could have been done, and the page was not kept busy.
      */
     async function refuses(
-      calculated: readonly Calculated[],
+      calculated: readonly object[],
       expected: readonly string[],
       bound: RegExp,
     ) {
@@ -194,7 +193,7 @@ export function formulaCostAt(rows: number): void {
       }
     }
     async function refused(
-      calculated: readonly Calculated[],
+      calculated: readonly object[],
       expected: readonly string[],
       bound: RegExp,
       warnings: readonly string[],
@@ -209,7 +208,7 @@ export function formulaCostAt(rows: number): void {
       const blocked = await busy.stop();
       // eslint-disable-next-line no-console
       console.log(
-        `[formula cost] ${label} rows, ${calculated.length} columns (${calculated[0].formula.slice(0, 40)} …): refused after ${Math.round(refused)} ms, longest task ${blocked.task} ms, timer gap ${blocked.timer} ms`,
+        `[formula cost] ${label} rows, ${calculated.length} columns, ${expected.length} issues: refused after ${Math.round(refused)} ms, longest task ${blocked.task} ms, timer gap ${blocked.timer} ms`,
       );
       expect(codes(grid.formulaIssues)).to.deep.equal(expected);
       expect(warnings.filter((text) => text.includes('not computed'))[0]).to.match(bound);
@@ -222,83 +221,30 @@ export function formulaCostAt(rows: number): void {
     describe('formulas that are cheap for each row are computed', () => {
       it('takes a short piece of a long note, in small letters, and trims another', async function () {
         this.timeout(120000);
-        // The two columns that were refused at a million rows when a piece counted as long as
-        // the text it was cut from.
-        await computes(
-          [
-            { id: 'start', type: 'text', formula: 'LOWER(LEFT([note], 20))' },
-            { id: 'middle', type: 'text', formula: 'TRIM(MID([note], 3, 30))' },
-          ],
-          {
-            start: (row) => note[row].slice(0, 20).toLowerCase(),
-            middle: (row) => trimmed(note[row].slice(2, 32)),
-          },
-        );
+        await computes(TWO_PIECES);
       });
 
       it('computes six short text formulas', async function () {
         this.timeout(120000);
-        await computes(
-          [
-            { id: 'a', type: 'text', formula: 'LOWER(LEFT([note], 20))' },
-            { id: 'b', type: 'text', formula: 'TRIM(MID([note], 3, 30))' },
-            { id: 'c', type: 'text', formula: 'UPPER(RIGHT([note], 12))' },
-            { id: 'd', type: 'text', formula: 'CONCAT(LEFT([note], 10), " / ", [n])' },
-            { id: 'e', type: 'text', formula: 'IF([n] > 45, "high", LEFT(TRIM([note]), 5))' },
-            { id: 'f', type: 'text', formula: 'TRIM(LOWER(MID([note], 40, 24)))' },
-          ],
-          {
-            a: (row) => note[row].slice(0, 20).toLowerCase(),
-            b: (row) => trimmed(note[row].slice(2, 32)),
-            c: (row) => note[row].slice(-12).toUpperCase(),
-            d: (row) => `${note[row].slice(0, 10)} / ${n[row]}`,
-            e: (row) => (n[row] > 45 ? 'high' : trimmed(note[row]).slice(0, 5)),
-            f: (row) => trimmed(note[row].slice(39, 63).toLowerCase()),
-          },
-        );
+        await computes(SIX_SHORT);
       });
 
       it('reads all of a long note for numbers, in eight columns', async function () {
         this.timeout(120000);
-        await computes(
-          list(8, (i) => ({
-            id: `c${i}`,
-            formula: `LEN(TRIM([note])) + LEN(LOWER([note])) + ${i}`,
-          })),
-          {
-            c0: (row) => String(trimmed(note[row]).length + 200),
-            c7: (row) => String(trimmed(note[row]).length + 207),
-          },
-        );
+        await computes(EIGHT_WHOLE);
       });
 
       it('computes arithmetic and comparisons in sixteen columns', async function () {
         this.timeout(120000);
-        await computes(
-          list(16, (i) => ({
-            id: `c${i}`,
-            formula: `IF([n] * ${i + 1} >= 90, ROUND([n] / ${i + 2}, 2), [n] + ${i})`,
-          })),
-          {
-            c0: (row) => String(n[row] >= 90 ? n[row] / 2 : n[row]),
-            c1: (row) =>
-              String(n[row] * 2 >= 90 ? Math.round((n[row] / 3) * 100) / 100 : n[row] + 1),
-          },
-        );
+        await computes(SIXTEEN_NUMBERS);
       });
     });
 
     describe('formulas whose work or text would be too much are refused before computing', () => {
       it('refuses 64 columns of nested changes of case over long text', async function () {
         this.timeout(120000);
-        // Each takes 3 × 44 changes of case of 1,000 characters a row: more than the grid
-        // computes for all its calculated columns together, from 76,000 rows on.
-        const formula = list(
-          3,
-          () => `LEN(${nest('UPPER', 22, nest('LOWER', 22, '[long]'))})`,
-        ).join('+');
         const grid = await refuses(
-          list(64, (i) => ({ id: `c${i}`, formula })),
+          list(64, (i) => ({ id: `c${i}`, formula: NESTED_CASE })),
           list(64, (i) => `c${i}: too-expensive`),
           /would take more than 10000000000 steps of work/,
         );
@@ -307,24 +253,11 @@ export function formulaCostAt(rows: number): void {
 
       it('refuses text columns that would fill the memory, however the text is made', async function () {
         this.timeout(120000);
-        const join = (count: number, part: string) =>
-          `CONCAT(${list(count, () => part).join(',')})`;
         // So many thousand characters a row that a column is half over the bound: 7,000 at
         // 250,000 rows and 2,000 at 1,000,000. The work to make them is within the budget.
         const parts = Math.ceil((1.5 * 2 ** 30) / rows / 1000);
         const grid = await refuses(
-          [
-            { id: 'joined', type: 'text', formula: join(parts, '[long]') },
-            // A count far beyond the text cuts nothing off.
-            { id: 'whole', type: 'text', formula: `LEFT(${join(parts, '[long]')}, 1000000)` },
-            // Short pieces, joined again.
-            { id: 'pieces', type: 'text', formula: join(parts * 2, 'LEFT([long], 500)') },
-            // A count that is computed can be anything: the piece counts as the whole text.
-            { id: 'counted', type: 'text', formula: `RIGHT(${join(parts, '[long]')}, [n])` },
-            { id: 'length', formula: 'LEN([joined])' },
-            // What costs little is computed beside them.
-            { id: 'short', type: 'text', formula: 'LEFT([long], 5)' },
-          ],
+          tooMuchText(parts, 1000),
           [
             'joined: too-expensive',
             'whole: too-expensive',
@@ -355,15 +288,7 @@ export function formulaCostHeavy(): void {
         // Refused in 59 of 64 columns at 300,000 rows when a piece counted as long as its text.
         const note = list(rows, (i) => noteOf(i, 80));
         const grid = await mount({}, { width: 1200, height: 400 });
-        grid.columns = [
-          { id: 'note', width: 200 },
-          ...list(64, (i) => ({
-            id: `c${i}`,
-            type: 'text' as const,
-            formula: `MID([note], ${i + 1}, 8)`,
-            width: 90,
-          })),
-        ] as never;
+        grid.columns = [{ id: 'note', width: 200 }, ...defs(CUTS, 90)] as never;
         grid.data = { columns: { note }, rowCount: rows } as never;
         await grid.updateComplete;
         await frame();
@@ -380,7 +305,7 @@ export function formulaCostHeavy(): void {
         for (const k of [0, 1, 7]) {
           for (const row of [0, 5]) {
             expect(shown(grid, row, `c${k}`), `c${k}, row ${row}`).to.equal(
-              note[row].slice(k, k + 8),
+              CUTS[k].expect(note[row], 0),
             );
           }
         }
@@ -395,23 +320,8 @@ export function formulaCostHeavy(): void {
       // A column of 239 characters a row takes 255 bytes a row: four take 1,020,000,000 of the
       // 1,073,741,824 bytes the text of calculated columns may take, and a fifth goes over.
       const note = list(rows, (i) => noteOf(i, 239));
-      const formulas = [
-        'UPPER([note])',
-        'LOWER([note])',
-        'TRIM([note])',
-        'UPPER(LOWER([note]))',
-        'LOWER(UPPER([note]))',
-      ];
       const grid = await mount({}, { width: 1200, height: 400 });
-      grid.columns = [
-        { id: 'note', width: 200 },
-        ...formulas.map((formula, i) => ({
-          id: `c${i}`,
-          type: 'text' as const,
-          formula,
-          width: 150,
-        })),
-      ] as never;
+      grid.columns = [{ id: 'note', width: 200 }, ...defs(WHOLE_TEXT)] as never;
       grid.data = { columns: { note }, rowCount: rows } as never;
       await grid.updateComplete;
       await frame();
@@ -424,10 +334,13 @@ export function formulaCostHeavy(): void {
         `[formula cost] ${rows} rows, text at the bound: longest task ${blocked.task} ms, timer gap ${blocked.timer} ms, frame gap ${blocked.frame} ms`,
       );
       expect(codes(grid.formulaIssues)).to.deep.equal(['c4: too-expensive']);
-      expect(shown(grid, 0, 'c0')).to.equal(note[0].toUpperCase());
-      expect(shown(grid, 5, 'c1')).to.equal(note[5].toLowerCase());
-      expect(shown(grid, 5, 'c2')).to.equal(trimmed(note[5]));
-      expect(shown(grid, 0, 'c3')).to.equal(note[0].toUpperCase());
+      for (const column of WHOLE_TEXT.slice(0, 4)) {
+        for (const row of [0, 5]) {
+          expect(shown(grid, row, column.id), `${column.id}, row ${row}`).to.equal(
+            column.expect(note[row], 0),
+          );
+        }
+      }
       expect(shown(grid, 0, 'c4')).to.equal('#ERROR');
       expect(blocked.task, 'longest task').to.be.lessThan(COLLECT_MS);
       expect(blocked.timer, 'longest wait of a timer').to.be.lessThan(COLLECT_MS);

@@ -15,18 +15,14 @@ import type {
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import {
   CELL_TEXT,
-  formulaBudget,
-  formulaColumnCost,
   formulaWork,
   GRID_FORMULA_ROW_STEPS,
   GRID_FORMULA_STEPS,
   GRID_FORMULA_TEXT,
   plainText,
   SCALAR_LENGTH,
-  scalarSize,
 } from './formula-cost.js';
-import type { FormulaColumnCost, FormulaShape, FormulaSize, FormulaWork } from './formula-cost.js';
-import { ISSUE_MARKERS, ROW_MARKERS } from './formula.js';
+import { ISSUE_MARKERS, judgeFormulas, ROW_MARKERS } from './formula.js';
 import type { CalcColumn, CalcResult, FormulaIssueCode } from './formula.js';
 import { CALC_TEXT_CAP, pipelineCore, workerSource } from './pipeline-core.js';
 // Charts slice
@@ -959,50 +955,9 @@ export class Pipeline {
    */
   private calcJudge(): void {
     const source = this.source as RowSource;
-    const rows = source.rowCount;
-    const scalar = scalarSize(rows);
-    const one = scalarSize(1);
-    // What each calculated column holds: over all rows, and in one row of the longest values.
-    const sizes = new Map<string, FormulaSize>();
-    const longest = new Map<string, FormulaSize>();
-    const entries: CalcColumn[] = [];
-    const costs: FormulaColumnCost[] = [];
-    const cols = new Map<string, Col>();
-    const measured = (ref: string): FormulaSize | null => {
-      const dep = cols.get(ref);
-      return (dep && dep.type === 'text' && this.calcSizes.get(dep.field)) || null;
-    };
-    const sizeOf = (ref: string): FormulaSize => sizes.get(ref) ?? measured(ref) ?? scalar;
-    const longestOf = (ref: string): FormulaSize => {
-      const known = longest.get(ref);
-      if (known) return known;
-      const size = measured(ref);
-      return size ? { longest: size.longest, total: size.longest, plain: size.plain } : one;
-    };
-    // Columns with the same formula have the same shape, and the same work.
-    const works = new Map<FormulaShape, [FormulaWork, FormulaWork]>();
-    for (const entry of this.calc) {
-      if (!entry.shape || !entry.ast) continue;
-      for (const dep of entry.deps) cols.set(dep.id, dep);
-      let known = works.get(entry.shape);
-      if (!known) {
-        known = [formulaWork(entry.shape, rows, sizeOf), formulaWork(entry.shape, 1, longestOf)];
-        works.set(entry.shape, known);
-      }
-      const [work, row] = known;
-      const text = entry.col.type === 'text';
-      // A column that stores numbers reads as a number wherever it is read.
-      sizes.set(entry.col.id, text ? work : scalar);
-      longest.set(entry.col.id, text ? row : one);
-      const reads: number[] = [];
-      for (const dep of entry.deps) {
-        const at = entries.findIndex((other) => other.col.id === dep.id);
-        if (at >= 0) reads.push(at);
-      }
-      entries.push(entry);
-      costs.push(formulaColumnCost(work, row, rows, text, reads));
-    }
-    const verdicts = formulaBudget(costs);
+    const { entries, costs, verdicts } = judgeFormulas(this.calc, source.rowCount, (field) =>
+      this.calcSizes.get(field),
+    );
     for (const why of ['row', 'work', 'text'] as const) {
       const ids = entries.filter((_, k) => verdicts[k] === why).map((entry) => entry.col.id);
       if (ids.length > 0) this.calcWarn(ids, why);
