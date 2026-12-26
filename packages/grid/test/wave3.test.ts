@@ -1736,6 +1736,211 @@ describe('ae-grid third wave together', () => {
       expect(open[all.indexOf('tags')]).to.equal('=a, =b');
     });
   });
-});
 
-export { columnar, headerCells, keyPress, media, pause, wait };
+  describe('at one million rows', () => {
+    const n = 1_000_000;
+    const ROW = 32;
+    /** Renderer columns, three calculated columns (one of them text) and notes over columnar data. */
+    function big() {
+      const { data, columns: defs } = columnar(n, 5);
+      const cells: Array<AeGridColumn['cell']> = [
+        undefined,
+        { kind: 'progress', max: 100000 },
+        { kind: 'rating', max: 5 },
+        { kind: 'badge', tone: 'info' },
+        { kind: 'button', label: 'Go', action: 'go' },
+      ];
+      const all: AeGridColumn[] = [
+        ...defs.map((column, index) => ({
+          ...column,
+          width: 100,
+          editable: index === 3,
+          cell: cells[index],
+        })),
+        { id: 'double', header: 'Double', width: 100, formula: '[c1] * 2' },
+        { id: 'sum', header: 'Sum', width: 100, formula: '[double] + [c2]' },
+        {
+          id: 'band',
+          header: 'Band',
+          type: 'text',
+          width: 80,
+          formula: 'IF([c3] >= 50000, "high", "low")',
+        },
+      ];
+      const notes: AeGridNote[] = [];
+      for (let i = 0; i < 20000; i++) {
+        notes.push({ rowId: i * 50, columnId: i % 2 ? 'c1' : 'sum', text: `Note ${i}` });
+      }
+      return { data, columns: all, notes, c: data.columns as Record<string, Float64Array> };
+    }
+    const scrollTop = async (grid: AeGrid, top: number) => {
+      (root(grid).querySelector('[part="viewport"]') as HTMLElement).scrollTop = top;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await grid.whenIdle();
+    };
+
+    it('keeps the DOM bounded through a long sweep with renderers, notes, find marks and pending cells', async function () {
+      this.timeout(240000);
+      const { data, columns: defs, notes, c } = big();
+      const grid = await mount(
+        { columns: defs, data, notes, editMode: 'apply', editBatch: true, fillHandle: true },
+        { width: 900, height: 400 },
+      );
+      expect(grid.formulaIssues).to.deep.equal([]);
+      const done = finished(grid);
+      grid.find = { query: '7' };
+      expect((await done).matchCount).to.be.greaterThan(1000);
+      for (let i = 0; i < 10; i++) {
+        grid.focusCell(i * 100000, 'c3');
+        grid.paste(String(i));
+      }
+      await grid.whenIdle();
+      expect(grid.pendingCount).to.equal(10);
+      const count = () => root(grid).querySelectorAll('*').length;
+      const sweep = async () => {
+        for (let step = 0; step <= 40; step++)
+          await scrollTop(grid, Math.floor((ROW * n * step) / 40));
+        for (let step = 40; step >= 0; step -= 7)
+          await scrollTop(grid, Math.floor((ROW * n * step) / 40));
+      };
+      await sweep();
+      const before = count();
+      expect(before).to.be.lessThan(1500);
+      await sweep();
+      await sweep();
+      const after = count();
+      console.log(`[wave3 perf] DOM nodes after one sweep ${before}, after three ${after}`);
+      expect(after).to.equal(before);
+      expect(root(grid).querySelectorAll('[role="row"]').length).to.be.lessThan(60);
+      // The far end is right: a calculated cell, its note, a renderer.
+      const last = n - 1;
+      grid.focusCell(last, 'sum');
+      await grid.whenIdle();
+      expect(textAt(grid, last, 'sum')).to.equal(String(c.c1[last] * 2 + c.c2[last]));
+      expect(textAt(grid, last, 'band')).to.equal(c.c3[last] >= 50000 ? 'high' : 'low');
+      grid.focusCell(999_950, 'c1');
+      await grid.whenIdle();
+      expect(cellAt(grid, 999_950, 'c1').querySelector('[part="note-marker"]')).to.not.equal(null);
+      expect(widgetOf(grid, 999_950, 'c1')?.getAttribute('aria-valuenow')).to.equal(
+        String(c.c1[999_950]),
+      );
+    });
+
+    it('keeps main-thread tasks short while it finds, filters and calculates', async function () {
+      this.timeout(300000);
+      const { data, columns: defs, notes, c } = big();
+      const grid = await mount({ columns: defs, data, notes }, { width: 900, height: 400 });
+      await pause(400);
+      const tasks: number[] = [];
+      const marks: Array<[string, number]> = [];
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) tasks.push(entry.duration);
+      });
+      observer.observe({ entryTypes: ['longtask'] });
+      // Each change starts in a task of its own, as a key press or a click would.
+      const inTask = (name: string, change: () => void | Promise<unknown>) =>
+        new Promise<void>((resolve) => {
+          setTimeout(async () => {
+            const from = tasks.length;
+            const start = performance.now();
+            await change();
+            await pause(0);
+            await grid.whenIdle();
+            const took = performance.now() - start;
+            await pause(80);
+            const worst = Math.max(0, ...tasks.slice(from));
+            marks.push([
+              `${name}: ${Math.round(took)} ms, longest task ${Math.round(worst)} ms`,
+              worst,
+            ]);
+            resolve();
+          }, 30);
+        });
+      const found = () => finished(grid);
+      await inTask('find "77" in every column', () => {
+        const done = found();
+        grid.find = { query: '77' };
+        return done;
+      });
+      for (let i = 0; i < 3; i++) await inTask('next match', () => void grid.findNext());
+      await inTask('find in a calculated column', () => {
+        const done = found();
+        grid.find = { query: 'high', columns: ['band'] };
+        return done;
+      });
+      // A text no cell shows: every cell of every column is looked at.
+      let none = -1;
+      await inTask('find a text that is nowhere (8,000,000 cells)', async () => {
+        const done = found();
+        grid.find = { query: 'nowhere-1' };
+        none = (await done).matchCount;
+      });
+      expect(none).to.equal(0);
+      await inTask('close find', () => void (grid.find = null));
+      await inTask('advanced filter over calculated columns', () => {
+        grid.advancedFilter = {
+          op: 'and',
+          conditions: [
+            { column: 'band', kind: 'text', op: 'equals', value: 'high' },
+            {
+              op: 'or',
+              conditions: [
+                { column: 'sum', kind: 'number', op: 'gt', value: 250000 },
+                { column: 'c1', kind: 'number', op: 'lt', value: 1000 },
+              ],
+            },
+          ],
+        };
+      });
+      let expected = 0;
+      for (let i = 0; i < n; i++) {
+        if (c.c3[i] >= 50000 && (c.c1[i] * 2 + c.c2[i] > 250000 || c.c1[i] < 1000)) expected++;
+      }
+      expect(grid.rowCount).to.equal(expected);
+      await inTask('sort by a calculated column', () => {
+        grid.sort = [{ column: 'sum', direction: 'desc' }];
+      });
+      await inTask('find under the filter and the sort', () => {
+        const done = found();
+        grid.find = { query: '99' };
+        return done;
+      });
+      await inTask('clear the filter, the sort and the find', () => {
+        grid.find = null;
+        grid.sort = [];
+        grid.advancedFilter = null;
+      });
+      const ids = new Int32Array(n / 2);
+      for (let i = 0; i < ids.length; i++) ids[i] = i * 2;
+      await inTask('row filter with 500,000 ids', () => {
+        grid.rowFilter = { ids };
+      });
+      expect(grid.rowCount).to.equal(n / 2);
+      await inTask('clear the row filter', () => void (grid.rowFilter = null));
+      // New data: the three calculated columns are computed again.
+      const next = columnar(n, 5).data;
+      await inTask('new data, three calculated columns', () => {
+        grid.data = next;
+      });
+      expect(grid.rowCount).to.equal(n);
+      for (let step = 1; step <= 10; step++) {
+        await inTask(`scroll ${step}`, () => scrollTop(grid, Math.floor((ROW * n * step) / 10)));
+      }
+      observer.disconnect();
+      const worst = Math.max(0, ...tasks);
+      console.log(`[wave3 perf] ${marks.map(([text]) => text).join('; ')}`);
+      console.log(
+        `[wave3 perf] long tasks (> 50 ms): ${tasks.length}, longest ${Math.round(worst)} ms`,
+      );
+      // 50 ms is what a long task is; the test machine is shared, so a task may take up to
+      // twice that before this fails (as in responsiveness.test.ts).
+      expect(
+        worst,
+        marks
+          .filter(([, ms]) => ms >= 50)
+          .map(([text]) => text)
+          .join('; '),
+      ).to.be.lessThan(100);
+    });
+  });
+});
