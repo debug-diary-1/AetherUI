@@ -2462,6 +2462,8 @@ export const gridStyles = css`
     inset-inline-end: 0;
     width: 0;
     height: 0;
+    /* The chrome lets presses through to the grid; a dialog shown from here takes its own. */
+    pointer-events: auto;
   }
 
   .chrome [hidden] {
