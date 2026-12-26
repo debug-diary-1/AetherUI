@@ -947,6 +947,18 @@ export class Pipeline {
               ? { col: keyId(col), kind: input.join === 'and' ? 'all' : 'any', op: '', parts }
               : null;
         }
+      } else if (input.kind === 'number' && (input.op === 'top' || input.op === 'bottom')) {
+        // The N largest or smallest values: decided in the core over the rows the other filters
+        // leave, on the keys the column is sorted by (exact ranks for integers beyond 2^53).
+        filter =
+          col.type === 'number'
+            ? {
+                col: this.isBig(col) ? exactKeyId(col) : keyId(col),
+                kind: 'rank',
+                op: input.op,
+                a: Number(input.value),
+              }
+            : null;
       } else if (
         input.kind === 'number' &&
         col.type === 'number' &&

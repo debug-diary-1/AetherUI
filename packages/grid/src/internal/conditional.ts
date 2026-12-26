@@ -312,6 +312,11 @@ export function normalizeConditional(
       `${what}[${i}].when`,
     );
     if (filter.kind === 'invalid') continue;
+    if (filter.kind === 'number' && (filter.op === 'top' || filter.op === 'bottom')) {
+      // A rule looks at one cell; the N largest values are a statement about a column.
+      warn(`${what}[${i}].when cannot be "${filter.op}"; the rule was ignored`);
+      continue;
+    }
     if (raw.of !== undefined && raw.of !== null) {
       // Measured against another column of the row: one number condition, nothing else.
       const of = raw.of;

@@ -849,3 +849,182 @@ describe('ae-grid evaluation fixes: group keys and sort keys of text come from o
     });
   }
 });
+
+describe('ae-grid evaluation fixes: top N and bottom N number filters', () => {
+  // Scores with ties at the cut: 90 three times, 10 twice; two rows have none.
+  const scores = [50, 90, 10, 90, 70, null, 90, 10, 30, 80, null, 60];
+  const rowsOf = () =>
+    scores.map((score, i) => ({ id: i, team: i % 2 ? 'odd' : 'even', score, name: `row ${i}` }));
+  const scoreColumns: AeGridColumn[] = [
+    { id: 'id', type: 'number' },
+    { id: 'team' },
+    { id: 'score', header: 'Score', type: 'number' },
+    { id: 'name' },
+  ];
+  const ids = (grid: AeGrid) =>
+    Array.from({ length: grid.rowCount }, (_, r) =>
+      Number((grid.getCellElement(r, 'id') as HTMLElement).textContent),
+    );
+
+  it('keeps the rows with the N largest or smallest values, ties included, of the rows the other filters leave', async () => {
+    const grid = await mount(
+      { columns: scoreColumns, data: rowsOf(), rowId: 'id' },
+      { width: 700, height: 600 },
+    );
+    grid.filters = { score: { kind: 'number', op: 'top', value: 2 } };
+    await grid.whenIdle();
+    // The two largest are 90 and 90; the third 90 ties with the last of them and stays.
+    expect(ids(grid)).to.deep.equal([1, 3, 6]);
+    grid.filters = { score: { kind: 'number', op: 'top', value: 4 } };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([1, 3, 6, 9]);
+    grid.filters = { score: { kind: 'number', op: 'bottom', value: 1 } };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([2, 7]);
+    // More than there are: every row that has a value; rows without one never pass.
+    grid.filters = { score: { kind: 'number', op: 'bottom', value: 500 } };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([0, 1, 2, 3, 4, 6, 7, 8, 9, 11]);
+
+    // Over the rows the other filters and the quick filter leave: the top 2 of the even rows.
+    grid.filters = {
+      team: { kind: 'text', op: 'equals', value: 'even' },
+      score: { kind: 'number', op: 'top', value: 2 },
+    };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([4, 6]);
+    grid.filters = { score: { kind: 'number', op: 'top', value: 1 } };
+    grid.quickFilter = 'odd';
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([1, 3]);
+    grid.quickFilter = '';
+    // Two such filters: each is decided over the same rows, and a row has to pass both.
+    grid.filters = {
+      score: { kind: 'number', op: 'top', value: 5 },
+      id: { kind: 'number', op: 'bottom', value: 5 },
+    };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([1, 3, 4]);
+
+    // The filter is data: it is read back as it was set and travels in the view.
+    grid.filters = { score: { kind: 'number', op: 'top', value: 3 } };
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({ score: { kind: 'number', op: 'top', value: 3 } });
+    const view = JSON.parse(JSON.stringify(grid.view));
+    const other = await mount({ columns: scoreColumns, data: rowsOf(), rowId: 'id' });
+    other.view = view;
+    await other.whenIdle();
+    expect(ids(other)).to.deep.equal([1, 3, 6]);
+    // Sorting orders the rows that are left.
+    grid.sort = [{ column: 'id', direction: 'desc' }];
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([6, 3, 1]);
+    // Edits are followed: a new largest value joins, and the 90s stay (ties).
+    grid.sort = [];
+    grid.editMode = 'apply';
+    grid.applyEdits([{ rowId: 8, columnId: 'score', value: 95 }]);
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([1, 3, 6, 8]);
+  });
+
+  it('is shown in words in the header and the filter row, and can be set in the filter panel', async () => {
+    const grid = await mount(
+      { columns: scoreColumns, data: rowsOf(), rowId: 'id', filterRow: true },
+      { width: 700, height: 600 },
+    );
+    grid.filters = { score: { kind: 'number', op: 'top', value: 3 } };
+    await grid.whenIdle();
+    const summary = root(grid).querySelector('[part="filter-summary"]') as HTMLElement;
+    expect(summary.textContent).to.equal('top 3');
+    expect(summary.getAttribute('aria-label')).to.equal('Filter Score: top 3');
+    await expect(grid).to.be.accessible();
+    // The panel: the operator is listed for the first condition, with N as its value.
+    summary.click();
+    await grid.whenIdle();
+    const panel = root(grid).querySelector('[part~="filter-panel"]') as HTMLElement;
+    const selects = [...panel.querySelectorAll<HTMLSelectElement>('.filter-condition-row select')];
+    expect(selects[0].value).to.equal('top');
+    const options = (select: HTMLSelectElement) => [...select.options].map((o) => o.value);
+    expect(options(selects[0])).to.include.members(['top', 'bottom']);
+    // No second condition beside it: the N largest is a statement about the whole column.
+    expect((selects[1].closest('.filter-condition-row') as HTMLElement).hidden).to.equal(true);
+    expect(options(selects[1]).includes('top')).to.equal(false);
+    const input = panel.querySelector('input[type="number"]') as HTMLInputElement;
+    expect(input.value).to.equal('3');
+    selects[0].value = 'bottom';
+    selects[0].dispatchEvent(new Event('change', { bubbles: true }));
+    input.value = '1';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({ score: { kind: 'number', op: 'bottom', value: 1 } });
+    expect(ids(grid)).to.deep.equal([2, 7]);
+    // Half a row or none is not a count: nothing is applied until the number is whole.
+    input.value = '1.5';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({ score: { kind: 'number', op: 'bottom', value: 1 } });
+  });
+
+  it('refuses a count that is not a whole number of at least 1, and a place inside two conditions', async () => {
+    const grid = await mount({ columns: scoreColumns, data: rowsOf(), rowId: 'id' });
+    for (const value of [0, -2, 1.5, 'many', undefined, 2_000_000_000]) {
+      grid.filters = { score: { kind: 'number', op: 'top', value } as never };
+      await grid.whenIdle();
+      expect(grid.filters.score.kind, `top ${String(value)}`).to.equal('invalid');
+      expect(grid.rowCount).to.equal(0);
+    }
+    grid.filters = {
+      score: {
+        kind: 'compound',
+        join: 'and',
+        conditions: [
+          { kind: 'number', op: 'top', value: 3 },
+          { kind: 'number', op: 'gt', value: 5 },
+        ],
+      },
+    };
+    await grid.whenIdle();
+    expect(grid.filters.score.kind).to.equal('invalid');
+    // A whole number given as text is a count.
+    grid.filters = { score: { kind: 'number', op: 'top', value: '2' } };
+    await grid.whenIdle();
+    expect(grid.filters).to.deep.equal({ score: { kind: 'number', op: 'top', value: 2 } });
+    expect(grid.rowCount).to.equal(3);
+  });
+
+  it('is exact in the Worker, for doubles and for integers beyond 2^53', async function () {
+    this.timeout(60000);
+    const count = 120_000;
+    const base = 9007199254740992n; // 2^53
+    const data = Array.from({ length: count }, (_, i) => ({
+      id: i,
+      price: (Math.imul(i + 3, 2654435761) >>> 0) % 5000,
+      // As doubles 2^53+1 and 2^53+2 are one value; as integers they are not.
+      big: i === 77 ? base + 3n : i === 500 ? base + 2n : i === 99_999 ? base + 1n : BigInt(i),
+    }));
+    const grid = await mount({
+      columns: [
+        { id: 'id', type: 'number' },
+        { id: 'price', type: 'number' },
+        { id: 'big', type: 'number' },
+      ],
+      data,
+      rowId: 'id',
+    });
+    grid.filters = { price: { kind: 'number', op: 'top', value: 100 } };
+    await grid.whenIdle();
+    const sorted = data.map((row) => row.price).sort((a, b) => b - a);
+    const cut = sorted[99];
+    expect(grid.rowCount).to.equal(data.filter((row) => row.price >= cut).length);
+    expect(grid.rowCount).to.be.at.least(100);
+    grid.filters = { big: { kind: 'number', op: 'top', value: 2 } };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([77, 500]);
+    grid.filters = {
+      big: { kind: 'number', op: 'bottom', value: 3 },
+      price: { kind: 'number', op: 'gte', value: 0 },
+    };
+    await grid.whenIdle();
+    expect(ids(grid)).to.deep.equal([0, 1, 2]);
+  });
+});

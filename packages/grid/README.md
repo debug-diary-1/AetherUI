@@ -355,7 +355,7 @@ Users sort from the header: click, or Enter/Space on a focused header, cycles as
 | `kind` | `op` values | Other keys |
 | --- | --- | --- |
 | `'text'` | `contains`, `notContains`, `equals`, `notEquals`, `startsWith`, `endsWith`, `blank`, `notBlank` | `value: string`; `caseSensitive: boolean` (default `false`: matching ignores case) |
-| `'number'` | `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `blank`, `notBlank` | `value`; `valueTo` for `between` (inclusive). Each is a number, a numeric string (`"12.5"`, `"1e3"`, `"1234567890123456789"`) or a `BigInt`. |
+| `'number'` | `equals`, `notEquals`, `lt`, `lte`, `gt`, `gte`, `between`, `blank`, `notBlank`, `top`, `bottom` | `value`; `valueTo` for `between` (inclusive). Each is a number, a numeric string (`"12.5"`, `"1e3"`, `"1234567890123456789"`) or a `BigInt`. For `top` and `bottom`, `value` is a count of rows, see [Top N and bottom N](#top-n-and-bottom-n). |
 | `'date'` | `equals`, `notEquals`, `before`, `after`, `between`, `blank`, `notBlank` | `value`, `valueTo`: ISO string or epoch milliseconds. A date without time (`YYYY-MM-DD`) means that whole UTC day. `between` is inclusive. |
 | `'set'` | – | `values: (string \| number \| boolean \| null)[]`; `null` matches empty cells. At most 10,000 values. |
 | `'compound'` | – | `join: 'and' \| 'or'` and `conditions`: two text, number or date filters (the shapes above, both of the same kind) on this one column. See [Two conditions on one column](#two-conditions-on-one-column). |
@@ -416,6 +416,20 @@ The filter model stays plain JSON: reading `grid.filters` or `grid.view` gives a
 **A filter the grid cannot understand matches no rows.** If the entry for a filterable column is not a well-formed filter (an unknown `kind` or `op`, a number operand such as `"ten"`, a date that cannot be parsed, a missing `valueTo`, a value that is not an object), the grid shows no rows and its empty state, warns once on the console, and reports the entry as `{ kind: 'invalid' }` in `grid.filters`, `grid.view` and the `ae-grid-filter` event. It never leaves the rows unfiltered, because unfiltered rows would look like the answer. Replace the entry with a valid filter, or remove it (`null`, or leave the key out), to get rows back. Entries for unknown or non-filterable columns are dropped with a warning, since there is nothing they could apply to.
 
 The quick filter compares the same text: `grid.quickFilter = 'ada 2024'` keeps rows where both words occur somewhere in the row. The text of a cell is its raw value, not its formatted one: a number as JavaScript prints it (`1234.5`), a date as ISO 8601 UTC (`2024-03-05T00:00:00.000Z`), a boolean as `true` or `false`.
+
+#### Top N and bottom N
+
+```js
+grid.filters = { total: { kind: 'number', op: 'top', value: 10 } }; // the 10 largest totals
+grid.filters = { total: { kind: 'number', op: 'bottom', value: 25 } }; // the 25 smallest
+```
+
+- `value` is a count of rows: a whole number from 1 to 1,000,000,000 (a numeric string is accepted and read back as a number). Anything else makes the filter `{ kind: 'invalid' }`, which matches no row.
+- It is decided **over the rows that pass every other filter and the quick filter**: with a filter on `region`, `top 10` keeps the ten largest totals of that region. Several such filters are each decided over those same rows, and a row has to pass all of them.
+- **Ties are kept.** The rows whose value equals the last value that is kept pass too, so more than N rows can pass (three rows share the second largest value: `top 2` keeps four rows when one row is larger). With fewer than N rows that have a value, all of them pass. Rows without a value never pass.
+- It is exact: numbers are compared as numbers, integers beyond 2^53 by their exact value. It only applies to `type: 'number'` columns; on another column it matches no row.
+- It stands alone: it cannot be one of the two conditions of a compound filter (that filter is invalid), and a [conditional format](#conditional-formatting) cannot use it (the rule is ignored with a warning). The [filter panel](#filter-panel) offers "Top (largest values)" and "Bottom (smallest values)" for the first condition and then shows no second one; the [filter row](#filter-row) shows it in words ("top 10") on its summary button.
+- The view follows edits, new data and the other filters: the cut is found again for each result. With [server-side rows](#server-side-rows) the filter travels in the request like every other filter, and the server decides what it means.
 
 ## Column menu, filter UI and column chooser
 
@@ -1497,6 +1511,8 @@ grid.messages = {
 | `filterIsGt` | `> {value}` |
 | `filterIsGte` | `≥ {value}` |
 | `filterIsBetween` | `between {value} and {valueTo}` |
+| `filterIsTop` | `top {value}` |
+| `filterIsBottom` | `bottom {value}` |
 | `filterIsOn` | `on {value}` |
 | `filterIsNotOn` | `not on {value}` |
 | `filterIsBefore` | `before {value}` |
@@ -1514,6 +1530,8 @@ grid.messages = {
 | `opGt` | `Greater than` |
 | `opGte` | `Greater than or equal to` |
 | `opBetween` | `Between` |
+| `opTop` | `Top (largest values)` |
+| `opBottom` | `Bottom (smallest values)` |
 | `opOn` | `On` |
 | `opNotOn` | `Not on` |
 | `opBefore` | `Before` |

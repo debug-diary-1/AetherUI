@@ -30,7 +30,11 @@ const NUMBER_OPS = [
   'between',
   'blank',
   'notBlank',
+  'top',
+  'bottom',
 ];
+/** Most rows a `top` or `bottom` filter can ask for. */
+const MAX_RANK_COUNT = 1_000_000_000;
 const DATE_OPS = ['equals', 'notEquals', 'before', 'after', 'between', 'blank', 'notBlank'];
 
 const NUMERIC_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
@@ -155,6 +159,14 @@ export function normalizeFilter(
     case 'number': {
       if (typeof op !== 'string' || !NUMBER_OPS.includes(op)) break;
       const filter: AeGridFilter = { kind: 'number', op: op as 'equals' };
+      if (op === 'top' || op === 'bottom') {
+        // A count of rows, and a statement about the whole column: not half of two conditions.
+        const count = numberOperand(raw.value);
+        if (quiet || typeof count !== 'number' || !Number.isInteger(count)) break;
+        if (count < 1 || count > MAX_RANK_COUNT) break;
+        filter.value = count;
+        return filter;
+      }
       if (op !== 'blank' && op !== 'notBlank') {
         const value = numberOperand(raw.value);
         if (value === null) break;
