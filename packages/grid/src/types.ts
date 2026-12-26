@@ -904,7 +904,7 @@ export interface AeGridFormulaIssue {
     | 'depends-on-error'
     | 'big-integer';
   message: string;
-  /** Zero-based position in the formula the issue is at, when it has one. */
+  /** The character of the formula the issue is at, counted from 1, when it has one. */
   position?: number;
 }
 
