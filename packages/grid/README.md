@@ -1088,7 +1088,16 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 
 ## AI-generated UI
 
-A model can write a whole grid as data. `@aetherui-kit/agent` validates and renders `ae-grid` in its JSON UI documents, and `@aetherui-kit/mcp` returns the grid's contract to MCP hosts. Columns, data, sort, filters and view are checked against schemas before anything is rendered: unknown keys, functions, nested cell values, prototype keys and oversized input are rejected. A model-written grid may inline at most 200 columns, 5,000 rows and 100,000 cell values; the application can assign more rows itself. The contract is `agent-contract.mjs` in this package's repository folder; see the "Data grids" section of the `@aetherui-kit/agent` README.
+A model can write a whole grid as data. `@aetherui-kit/agent` validates and renders `ae-grid` in its JSON UI documents, and `@aetherui-kit/mcp` returns the grid's contract to MCP hosts. Everything on this page that is plain data can be in such a document: columns with formats, aggregates and editors, data, sort, filters, groups, the grand total, tree data, cell ranges, clipboard options and a whole view. Each value is checked against a schema before anything is rendered: unknown keys, functions, nested cell values, prototype keys and oversized input are rejected, and so is the `{ kind: 'invalid' }` filter that the grid itself reports for a filter it could not read.
+
+- **Limits.** A model-written grid may inline at most 200 columns, 5,000 rows and 100,000 cell values, 8 group levels, 1,000 toggled groups, 64 ranges and 200 options per select editor; the application can assign more rows itself. Every limit is at or below what the grid accepts.
+- **Column ids.** Ids must be unique, and when the document has `columns`, every id used by a sort, filter, group, range or view must be one of them. (The grid alone ignores unknown ids with a warning.)
+- **Editing.** `editMode="request"` is the default and writes nothing; the edit and paste events become actions for the application. A document may set `editMode: 'apply'`: the grid then writes into the document's own inline `data` and nowhere else.
+- **Patterns.** `editor.pattern` goes through the same screen as in [Editors](#editors), plus a refusal of lookarounds and named groups, before the grid sees it.
+- **Copying.** Agent documents are rendered with `clipboardOptions.guardFormulas` on and cannot turn it off, because their cell text is written by a model.
+- **Events.** All events can be mapped to actions except `ae-grid-render`, `ae-grid-export-progress` and `ae-grid-range-change`, which fire many times per gesture. Details reach an action as size-limited JSON copies.
+
+The contract is `agent-contract.mjs` in this package's repository folder; see the "Data grids" section of the `@aetherui-kit/agent` README for the limits, issue codes and decisions in full.
 
 ## TypeScript
 
@@ -1101,7 +1110,7 @@ Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, 
 ## For maintainers
 
 - `packages/grid/INTERNALS.md` describes the modules, the pipeline, the render loop and how to add features.
-- `packages/grid/agent-contract.mjs` is what AI-generated documents may set on the grid. A column, sort, filter, format or view key added to `src/types.ts` needs an entry there (`pnpm check:agent-artifacts` fails without one), followed by `pnpm generate:agent-artifacts`.
+- `packages/grid/agent-contract.mjs` is what AI-generated documents may set on the grid. A column, editor, sort, filter, format, group or view key added to `src/types.ts` needs an entry there, and a new interface or event needs a decision there too (`pnpm check:agent-artifacts` fails without one), followed by `pnpm generate:agent-artifacts`. A change to the pattern screen in `src/internal/edit-spec.ts` has to be mirrored in `packages/agent/src/pattern-screen.ts`, which may be stricter but never looser.
 - The package is not yet in `.github/workflows/publish.yml`. Before the first release, the owner has to create the package on npm and configure trusted publishing for it; then add it to the publish workflow.
 - Tests run in Chromium with `pnpm --filter @aetherui-kit/grid test`.
 

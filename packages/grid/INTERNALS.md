@@ -275,7 +275,15 @@ Layers do not import each other. Where one needs another, it goes through the el
 
 New public surface (properties, events, column or view JSON keys) still has to be added to `ae-grid.ts`, `types.ts`, the README and the tests; keep that part of a slice small and separate from its layer.
 
-Agent contract: `agent-contract.mjs` (next to `package.json`) lists what an AI-generated document may set on the grid, with a type and a size limit for every key, and `@aetherui-kit/agent` rejects everything else. When a slice adds a key to `AeGridColumn`, `AeGridView`, a format, a sort entry or a filter, add it to the matching schema there, or under `notExposed` if models should not set it, and run `pnpm generate:agent-artifacts`. `pnpm check:agent-artifacts` fails while a key of `types.ts` is in neither place. A new JSON property of the element needs an entry under `properties` to become settable from a document; a new event is offered as an action automatically.
+Agent contract: `agent-contract.mjs` (next to `package.json`) lists what an AI-generated document may set on the grid, with a type and a size limit for every key, and `@aetherui-kit/agent` rejects everything else. When a slice adds to the public surface, decide there what a model may do with it, then run `pnpm generate:agent-artifacts`:
+
+- A key of an input type (`AeGridColumn`, `AeGridEditor`, `AeGridView`, a format, a sort entry, a filter, a group level, a range, the copy options): add it to the matching schema, or under `notExposed` if models should not set it. A key that names a column takes the `columnId` schema, so it is checked against the declared columns; a key that names a row field takes `fieldName`, which refuses prototype paths.
+- A new interface: map it under `publicTypes` when a document can send it, or list it under `outputTypes` when only the grid reports it or only a method takes it.
+- A new property of the element: it becomes settable from a document when it has an attribute or an entry under `properties`. Give every property a schema; without one only its type text is checked.
+- A new event: it is offered as an action unless it is listed under `nonActionEvents`. List events that fire many times per gesture. The detail reaches an action as a size-limited JSON copy (5,000 values; plain values before lists), so keep the facts a host needs in plain members next to any long list.
+- A limit in the contract may be lower than the grid's, never higher.
+
+`pnpm check:agent-artifacts` fails while a key or an interface of `types.ts` is in neither place, when a limit exceeds the grid's constant, and when the number of events changes without a decision. The regular-expression screen of `edit-spec.ts` (`isSafePattern`) has a stricter copy in `packages/agent/src/pattern-screen.ts`, because the agent package cannot import the grid; `packages/agent/test/grid.test.ts` checks that the grid keeps every pattern the copy accepts. Change both together.
 
 ### How to add…
 

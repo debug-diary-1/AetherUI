@@ -19,7 +19,9 @@ A property that takes structured JSON (a list of columns, a view object) is only
 
 - a schema for each structured property, in the JSON Schema subset listed in `packages/agent/README.md`, with a size limit on every string, list and object;
 - limits at or below what the element itself accepts, so a validated document renders as written;
-- notes for models, and an example document that the evals validate.
+- notes for models, and an example document that the evals validate;
+- for a value that is a regular expression, `x-safePattern`; for an id other values refer to, `x-defines` on the id and `x-ref` on each reference; for a field name, `x-keyPath`;
+- `nonActionEvents` for events that fire many times per gesture, and `defaults` for values the renderer should set when a document is silent (a safe default the element itself does not have).
 
 Register the module in `sources` in `scripts/generate-agent-artifacts.mjs`. The generator refuses unbounded or unsupported schemas, and a property without an attribute joins the agent contract only when it has a schema. Functions and renderers are never part of a contract.
 

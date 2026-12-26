@@ -112,17 +112,33 @@ The grid's structured properties are assigned as properties and checked in depth
 | Sort keys | 16 |
 | Filter text | 1,000 characters |
 | Values in a set filter | 1,000 |
+| Group levels | 8 |
+| Toggled groups in `view.expansion` | 1,000 |
+| Cell ranges | 64 |
+| Options of a select editor | 200 |
+| Editor `maxLength` | 10,000 |
+| Editor `pattern` | 256 characters |
 
 The validator rejects, with a code and a path such as `$.root.props.columns[2].width`:
 
-- unknown keys in a column, format, sort entry, filter or view (`unknown-property`), so no renderer or formatter code can ride along;
-- wrong types, unknown column types and filter operators, a column without an `id`, and values that are not JSON data (`invalid-property`);
+- unknown keys in a column, editor, format, sort entry, filter, group or view (`unknown-property`), so no renderer, validator or formatter code can ride along;
+- wrong types, unknown column types, aggregates, editor kinds and filter operators, a column without an `id`, the grid's own `{ kind: "invalid" }` filter, and values that are not JSON data (`invalid-property`);
 - sizes and numbers outside the limits above (`limit-exceeded`);
-- the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`).
+- the keys `__proto__`, `constructor` and `prototype`, and field names that pass through them (`unsafe-key`);
+- an editor `pattern` that does not compile or could take long to match, such as `(a+)+$`: no backreferences, lookarounds or named groups, no repeated group that contains a repetition or an alternation, and no more than three open-ended repetitions (`unsafe-pattern`);
+- two columns with the same id (`duplicate-id`), and a sort, filter, group, range or view that names a column the document does not declare (`unknown-reference`).
+
+### Groups, totals and editing
+
+A column's `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) appears on every group row once `group: [{ "column": "region" }]` is set, and on a total row with `grandTotal: true`. `tree: { "parentField": "manager" }` shows rows as a tree.
+
+`editable: true` and an `editor` (`kind`, `options`, `min`, `max`, `step`, `maxLength`, `required`, `pattern`) make a column editable. By default (`editMode: "request"`) the grid writes nothing: map `ae-grid-cell-edit` and `ae-grid-paste` to actions and let the application decide what to store. A document may set `editMode: "apply"`; the grid then writes into the document's own inline `data`, which is the object the host passed to the renderer, and nowhere else.
+
+Cell text in a generated grid is written by a model, so grids rendered from a document always copy with `guardFormulas` on: text a spreadsheet would run as a formula is prefixed with an apostrophe. A document cannot turn this off.
 
 Give every grid an `ariaLabel`. For more rows than a model may inline, let the model describe the columns and view, and have the application assign `data` on the rendered element.
 
-Grid events map to actions like any other event: `ae-grid-select`, `ae-grid-cell-click`, `ae-grid-sort`, `ae-grid-filter`, `ae-grid-cell-focus`, `ae-grid-column-resize` and `ae-grid-view-change`. The detail an action receives is a size-limited JSON copy. `ae-grid-render` fires while scrolling and cannot be mapped.
+Grid events map to actions like any other event: selection, cell clicks and focus, sort, filter, group and expand changes, column moves, pins, visibility and resizes, view changes, copies, pastes, exports and cell edits. The detail an action receives is a size-limited JSON copy (5,000 values, 10,000 characters per string); when something was cut, as for a paste of more than about 1,000 cells, the action carries `detailTruncated: true`. `ae-grid-render`, `ae-grid-export-progress` and `ae-grid-range-change` fire many times per gesture and cannot be mapped.
 
 ## Validation policy
 
