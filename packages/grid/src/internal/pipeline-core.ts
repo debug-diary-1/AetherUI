@@ -78,7 +78,11 @@ export function pipelineCore(): PipelineCore {
     lower?: Array<string | null>;
     /** Lower-cased text of each row, for text columns without a dictionary. */
     lowerRows?: Array<string | null>;
+    /** Text of all rows of a number or date column without a dictionary, for the quick filter. */
+    blocks?: TextBlocks;
   };
+  /** Row texts joined by line feeds in blocks of `size` rows; `ends[b][j]` is where row j's text ends. */
+  type TextBlocks = { size: number; texts: string[]; ends: Uint32Array[] };
   let store: Record<string, StoredColumn> = Object.create(null);
 
   /** Text of a numeric key, as the quick filter and text filters see it. */
@@ -278,8 +282,9 @@ export function pipelineCore(): PipelineCore {
   /**
    * The quick filter: every word must occur (case-insensitively) in the text of some column.
    * Per word, dictionary columns are answered by a table over their distinct values, columns
-   * whose text cannot contain the word at all (a letter in a number, say) are left out, and
-   * only the remaining columns are scanned row by row, stopping at the first hit.
+   * whose text cannot contain the word at all (a letter in a number, say) are left out, number
+   * and date columns without a dictionary are searched as one long text, and only the remaining
+   * columns are scanned row by row, stopping at the first hit.
    */
   function quickPredicate(
     cols: StoredColumn[],
@@ -291,6 +296,7 @@ export function pipelineCore(): PipelineCore {
     const count = tokens.length;
     const tableCodes: Uint32Array[][] = [];
     const tableHits: Uint8Array[][] = [];
+    const rowMarks: Uint8Array[][] = [];
     const scans: Array<Array<(i: number) => boolean>> = [];
     for (let t = 0; t < count; t++) {
       const token = tokens[t];
@@ -299,6 +305,7 @@ export function pipelineCore(): PipelineCore {
       const dateLike = /^[0-9:.\-+tz]+$/.test(token);
       const codes: Uint32Array[] = [];
       const hits: Uint8Array[] = [];
+      const marks: Uint8Array[] = [];
       const scan: Array<(i: number) => boolean> = [];
       for (let c = 0; c < cols.length; c++) {
         const col = cols[c];
@@ -329,11 +336,18 @@ export function pipelineCore(): PipelineCore {
         } else if (col.kind === 's') {
           scan.push(textScan(lowerRowsOf(col, n), token));
         } else {
-          scan.push(col.type === 'date' ? dateScan(col, token) : numberScan(col, token));
+          const blocks = blocksOf(col, n);
+          if (blocks) {
+            const hit = blockHits(blocks, token, n);
+            if (hit) marks.push(hit);
+          } else {
+            scan.push(col.type === 'date' ? dateScan(col, token) : numberScan(col, token));
+          }
         }
       }
       tableCodes.push(codes);
       tableHits.push(hits);
+      rowMarks.push(marks);
       scans.push(scan);
     }
     return function (i) {
@@ -342,12 +356,81 @@ export function pipelineCore(): PipelineCore {
         const codes = tableCodes[t];
         const hits = tableHits[t];
         for (let k = 0; k < codes.length && !found; k++) found = hits[k][codes[k][i]] === 1;
+        const marks = rowMarks[t];
+        for (let k = 0; k < marks.length && !found; k++) found = marks[k][i] === 1;
         const scan = scans[t];
         for (let k = 0; k < scan.length && !found; k++) found = scan[k](i);
         if (!found) return false;
       }
       return true;
     };
+  }
+
+  /**
+   * The text of every row of a number or date column, joined by line feeds, built once. One
+   * search through such a block replaces a text conversion and a search per row; a word never
+   * contains white space, so it cannot match across two rows. Null for very large columns,
+   * which are scanned row by row instead of holding all their text.
+   */
+  function blocksOf(col: StoredColumn, n: number): TextBlocks | null {
+    if (col.blocks) return col.blocks;
+    if (n > 4000000) return null;
+    const data = col.data as ArrayLike<number>;
+    const date = col.type === 'date';
+    const iso = new Uint8Array(24);
+    const size = 32768;
+    const texts: string[] = [];
+    const ends: Uint32Array[] = [];
+    for (let start = 0; start < n; start += size) {
+      const stop = Math.min(n, start + size);
+      const parts: string[] = [];
+      const end = new Uint32Array(stop - start);
+      let length = 0;
+      for (let i = start; i < stop; i++) {
+        const v = data[i];
+        let s = '';
+        if (v === v) {
+          if (!date) {
+            s = v === Infinity ? 'infinity' : v === -Infinity ? '-infinity' : String(v);
+          } else if (isoCodes(v, iso)) {
+            s = String.fromCharCode.apply(null, iso as unknown as number[]);
+          } else {
+            s = (numText(col, v) || '').toLowerCase();
+          }
+        }
+        parts.push(s);
+        length += s.length;
+        end[i - start] = length;
+        // One more for the line feed that follows this row.
+        length++;
+      }
+      texts.push(parts.join('\n'));
+      ends.push(end);
+    }
+    col.blocks = { size: size, texts: texts, ends: ends };
+    return col.blocks;
+  }
+
+  /** Mark the rows whose text contains `token`; null when none does. */
+  function blockHits(blocks: TextBlocks, token: string, n: number): Uint8Array | null {
+    const hit = new Uint8Array(n);
+    let any = false;
+    for (let b = 0; b < blocks.texts.length; b++) {
+      const text = blocks.texts[b];
+      const end = blocks.ends[b];
+      const base = b * blocks.size;
+      let row = 0;
+      let at = text.indexOf(token);
+      while (at !== -1) {
+        // The row whose text contains position `at`.
+        while (end[row] <= at) row++;
+        hit[base + row] = 1;
+        any = true;
+        // Go on with the next row.
+        at = text.indexOf(token, end[row] + 1);
+      }
+    }
+    return any ? hit : null;
   }
 
   function booleanScan(col: KeyColumn, yes: boolean, no: boolean): (i: number) => boolean {
