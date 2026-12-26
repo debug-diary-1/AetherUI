@@ -7,6 +7,8 @@
 type Input =
   | { type: 'wheel'; x: number; y: number; deltaX?: number; deltaY?: number }
   | { type: 'touch'; phase: 'touchStart' | 'touchMove' | 'touchEnd'; x?: number; y?: number }
+  | { type: 'mouse'; x: number; y: number; button?: 'left' | 'right' | 'none' }
+  | { type: 'key'; key: string }
   | {
       type: 'media';
       forcedColors?: 'active' | 'none';
@@ -64,3 +66,14 @@ export async function touchDrag(
 /** Emulate media features; call with `{}` to reset. */
 export const media = (features: Omit<Extract<Input, { type: 'media' }>, 'type'>) =>
   send({ type: 'media', ...features });
+
+/** A real mouse click at a point of the page; the right button asks for the context menu. */
+export const mouseClick = (x: number, y: number, button: 'left' | 'right' = 'left') =>
+  send({ type: 'mouse', x: Math.round(x), y: Math.round(y), button });
+
+/** Move the real mouse pointer to a point of the page. */
+export const mouseMove = (x: number, y: number) =>
+  send({ type: 'mouse', x: Math.round(x), y: Math.round(y), button: 'none' });
+
+/** A real key press (for example `Control+f`, `F3`, `Shift+F10`), sent to whatever has focus. */
+export const keyPress = (key: string) => send({ type: 'key', key });

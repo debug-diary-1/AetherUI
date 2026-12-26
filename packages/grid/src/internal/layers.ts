@@ -1,6 +1,7 @@
 import { busyLayer } from './busy.js';
 import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
+import { contextFindNotesLayer } from './context-find-notes.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
@@ -60,12 +61,21 @@ import { touchLayer } from './touch.js';
  * `busyLayer` has no hooks besides `connect` and `disconnect` (it watches `aria-busy`), so its
  * place does not matter; it is last.
  *
+ * `contextFindNotesLayer` (cell context menu, find in grid, cell notes) sits between grouping and
+ * editing. Its claims are chords nothing else uses on a body row (Shift+F10 and ContextMenu, which
+ * the column menu takes on the header only; Ctrl/⌘+F, F3 and Shift+F3 anywhere), Escape while one
+ * of its own popovers shows, and Shift+F2 on a data cell. That last one is why it must come BEFORE
+ * editing, whose F2 does not look at Shift. It takes Escape for the find bar only when there is no
+ * cell range, so ranges still clears its range first. It goes after grouping, which has nothing in
+ * common with it.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
  */
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data
+  contextFindNotesLayer, // cell context menu, find in grid, cell notes
   editingLayer, // cell editors, edits, undo and redo
   columnGroupsLayer, // column groups: header rows above the column headers
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser

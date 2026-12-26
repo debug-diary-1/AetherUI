@@ -31,7 +31,7 @@ export interface PopupOptions {
   hostCell: HTMLElement;
   /** Where to place the popup; null when the anchor is gone (the popup then closes). */
   anchor(): DOMRect | null;
-  role: 'menu' | 'dialog';
+  role: 'menu' | 'dialog' | 'search';
   label: string;
   /** Space-separated part names in addition to `popup`. */
   part: string;
@@ -39,6 +39,11 @@ export interface PopupOptions {
   rtl: boolean;
   /** Called once when the popup closes. `restoreFocus` is true when focus should go back to the grid. */
   onClose(restoreFocus: boolean): void;
+  // ---- context menu, find and notes slice
+  /** Stay open when focus leaves or something else is pressed (the find bar). Default false. */
+  persistent?: boolean;
+  /** Align the popup's inline-end edge with the anchor's instead of the start edges. */
+  alignEnd?: boolean;
 }
 
 export interface Popup {
@@ -104,12 +109,14 @@ export function openPopup(options: PopupOptions): Popup {
     let left = options.rtl ? anchor.right - width : anchor.left;
     if (!options.rtl && left + width > viewWidth - MARGIN) left = anchor.right - width;
     if (options.rtl && left < MARGIN) left = anchor.left;
+    if (options.alignEnd) left = options.rtl ? anchor.left : anchor.right - width;
     left = Math.max(MARGIN, Math.min(left, viewWidth - MARGIN - width));
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${Math.round(top)}px`;
   };
 
   const onOutsidePointer = (event: Event) => {
+    if (options.persistent) return;
     if (!event.composedPath().includes(el)) close(false);
   };
   const onWindowChange = () => reposition();
@@ -151,7 +158,10 @@ export function openPopup(options: PopupOptions): Popup {
   el.addEventListener('contextmenu', (event) => {
     event.stopPropagation();
     // Text fields keep the browser's menu (paste, spelling); nothing else here has one.
-    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+    // (Context menu, find and notes slice: the note editor is a textarea.)
+    const field =
+      event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (!field) event.preventDefault();
   });
   el.addEventListener('focusin', (event) => {
     if (event.target instanceof HTMLElement) lastFocus = event.target;
@@ -160,6 +170,7 @@ export function openPopup(options: PopupOptions): Popup {
     const next = event.relatedTarget;
     // Focus went elsewhere (Tab, or a press outside): the popup is done and does not take focus
     // back. A null target is the window losing focus or the popup being moved; it stays open.
+    if (options.persistent) return;
     if (next instanceof Node && !el.contains(next)) close(false);
   });
   window.addEventListener('pointerdown', onOutsidePointer, true);

@@ -1521,4 +1521,247 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+  /* ---------------------------------------------------------------- context menu, find and notes slice */
+
+  /* Submenus: an arrow at the inline end of the item that opens one. */
+  .menu-arrow {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 0.75rem;
+  }
+
+  .menu-arrow::before {
+    content: '▸';
+  }
+
+  :dir(rtl) .menu-arrow::before,
+  [dir='rtl'] .menu-arrow::before {
+    content: '◂';
+  }
+
+  .menu-item[aria-expanded='true'] {
+    background: var(
+      --ae-grid-menu-item-active-bg,
+      color-mix(in srgb, var(--_accent) 18%, transparent)
+    );
+  }
+
+  .submenu {
+    min-width: 9rem;
+  }
+
+  /* A named icon: a theme draws it on the part menu-icon-NAME; a few names have a glyph here. */
+  .menu-icon {
+    flex: none;
+    width: 1rem;
+    text-align: center;
+  }
+
+  .menu-icon[data-icon='open']::before {
+    content: '↗';
+  }
+
+  .menu-icon[data-icon='info']::before {
+    content: 'ⓘ';
+  }
+
+  .menu-icon[data-icon='star']::before {
+    content: '★';
+  }
+
+  .menu-icon[data-icon='flag']::before {
+    content: '⚑';
+  }
+
+  .menu-icon[data-icon='link']::before {
+    content: '⛓';
+  }
+
+  .menu-icon[data-icon='delete']::before {
+    content: '✕';
+  }
+
+  /* Find: matching text inside cells, and the bar. */
+  .find-match {
+    padding: 0;
+    color: var(--ae-grid-find-match-fg, MarkText);
+    background: var(--ae-grid-find-match-bg, Mark);
+    border-radius: 2px;
+  }
+
+  /* The current match differs by more than its color: it is outlined. */
+  .find-current {
+    color: var(--ae-grid-find-current-fg, var(--ae-text-inverse, HighlightText));
+    background: var(--ae-grid-find-current-bg, var(--_accent));
+    outline: 2px solid var(--ae-grid-find-current-bg, var(--_accent));
+    outline-offset: 0;
+  }
+
+  .find-bar {
+    min-width: 0;
+    padding: 0.25rem 0.375rem;
+  }
+
+  .find-bar-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .find-input {
+    flex: 1 1 9rem;
+    width: 11rem;
+    height: 1.75rem;
+  }
+
+  .find-count {
+    flex: none;
+    min-width: 5rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .find-option {
+    flex: none;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .find-button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+  }
+
+  .find-previous::before {
+    content: '↑';
+  }
+
+  .find-next::before {
+    content: '↓';
+  }
+
+  .find-close::before {
+    content: '✕';
+  }
+
+  @media (pointer: coarse) {
+    .find-button {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+
+    .find-input {
+      height: 2.75rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .find-match {
+      forced-color-adjust: none;
+      color: MarkText;
+      background: Mark;
+    }
+
+    .find-current {
+      color: HighlightText;
+      background: Highlight;
+      outline-color: CanvasText;
+    }
+  }
+
+  /* Notes: a corner marker on the cell (a shape, so not only a colour), the popover, the editor. */
+  .note-marker {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    border-style: solid;
+    border-width: 0 var(--ae-grid-note-marker-size, 7px) var(--ae-grid-note-marker-size, 7px) 0;
+    border-color: transparent
+      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent))) transparent
+      transparent;
+  }
+
+  .note-marker:dir(rtl) {
+    border-width: 0 0 var(--ae-grid-note-marker-size, 7px) var(--ae-grid-note-marker-size, 7px);
+    border-color: transparent transparent transparent
+      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent)));
+  }
+
+  .note {
+    position: fixed;
+    inset: auto;
+    z-index: 6;
+    box-sizing: border-box;
+    max-width: min(20rem, calc(100vw - 8px));
+    max-height: min(16rem, calc(100vh - 8px));
+    margin: 0;
+    padding: 0.375rem 0.5rem;
+    overflow: auto;
+    font: inherit;
+    font-weight: normal;
+    line-height: 1.35;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: default;
+    color: var(--ae-grid-note-fg, var(--ae-grid-popup-fg, var(--_fg)));
+    background: var(--ae-grid-note-bg, var(--ae-grid-popup-bg, var(--_bg)));
+    border: 1px solid var(--ae-grid-note-border-color, var(--ae-border-secondary, GrayText));
+    border-inline-start: 3px solid
+      var(--ae-grid-note-marker-color, var(--ae-color-warning, var(--_accent)));
+    border-radius: 4px;
+    box-shadow: var(--ae-grid-popup-shadow, 0 6px 24px rgb(0 0 0 / 0.22));
+  }
+
+  .note-meta {
+    margin-bottom: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .note-text {
+    white-space: pre-wrap;
+  }
+
+  .note-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: min(18rem, calc(100vw - 2rem));
+  }
+
+  .note-input {
+    height: auto;
+    min-height: 5rem;
+    padding: 0.25rem 0.375rem;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    resize: vertical;
+  }
+
+  @media (forced-colors: active) {
+    .note-marker {
+      border-color: transparent CanvasText transparent transparent;
+    }
+
+    .note-marker:dir(rtl) {
+      border-color: transparent transparent transparent CanvasText;
+    }
+
+    .note {
+      border-color: CanvasText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end context menu, find and notes slice */
 `;

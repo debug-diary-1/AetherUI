@@ -200,8 +200,10 @@ describe('ae-grid column menu', () => {
     header(grid, 'joined').dispatchEvent(event);
     expect(event.defaultPrevented).to.equal(true);
     expect(popup(grid)?.getAttribute('aria-label')).to.equal('Joined column menu');
-    // Body cells keep the browser's context menu.
+    // Body cells keep the browser's context menu when the cell context menu is off (it has its
+    // own tests in context-menu.test.ts).
     grid.closePopups();
+    grid.contextMenu = false;
     const bodyEvent = new MouseEvent('contextmenu', {
       bubbles: true,
       composed: true,

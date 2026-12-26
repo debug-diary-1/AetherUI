@@ -10,6 +10,7 @@ import {
 import type { ColumnOpsHost } from './internal/column-ops.js';
 import type { ColumnGroupsLayer } from './internal/column-groups.js';
 import { ColumnModel } from './internal/columns.js';
+import type { ContextFindNotesLayer } from './internal/context-find-notes.js';
 import type { ColumnState } from './internal/columns.js';
 import type {
   CellDecor,
@@ -59,6 +60,7 @@ import type {
   AeGridColumnGroup,
   AeGridColumnGroupToggleEventDetail,
   AeGridColumnResizeEventDetail,
+  AeGridContextMenu,
   AeGridCopyOptions,
   AeGridCopyResult,
   AeGridCsvExportOptions,
@@ -66,6 +68,8 @@ import type {
   AeGridEdit,
   AeGridFilterEventDetail,
   AeGridFilters,
+  AeGridFind,
+  AeGridNote,
   AeGridPasteEventDetail,
   AeGridPasteOptions,
   AeGridRange,
@@ -165,6 +169,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} rowNumbers - Show a pinned column with each row's position in the view
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
  * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
+ * @property {boolean|AeGridContextMenu} contextMenu - The cell context menu: `true` (default) for the built-in menu, `false` for none, or `{ items }` as JSON
+ * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
+ * @property {AeGridNote[]} notes - Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -187,6 +194,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
+ * @fires {CustomEvent<AeGridContextMenuEventDetail>} ae-grid-context-menu - The cell context menu is about to open; cancelable (the grid then opens nothing and leaves the browser's menu alone)
+ * @fires {CustomEvent<AeGridContextMenuActionEventDetail>} ae-grid-context-menu-action - An item of the context menu was chosen; cancelable (a built-in item then does nothing)
+ * @fires {CustomEvent<AeGridFindEventDetail>} ae-grid-find - A find finished, or its current match changed
+ * @fires {CustomEvent<AeGridNoteChangeEventDetail>} ae-grid-note-change - The user added, changed or deleted a note; cancelable. With `editMode="apply"` the grid then updates `notes`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -247,6 +258,22 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart busy - Bar shown under the header while a sort, filter or grouping takes longer than a moment
  * @csspart busy-label - Text of the busy indicator
  * @csspart range-handle - Handle at a corner of a cell range on touch screens
+ * @csspart context-menu - The cell context menu popup (also has `popup` and `menu`)
+ * @csspart submenu - A submenu popup (also has `popup` and `menu`)
+ * @csspart menu-icon - Icon of a menu item; also has `menu-icon-<name>` for the item's icon name
+ * @csspart find-bar - The find bar (also has `popup`)
+ * @csspart find-input - Text field of the find bar
+ * @csspart find-option - A toggle of the find bar (match case, whole cell)
+ * @csspart find-count - The "n of m" text of the find bar
+ * @csspart find-button - Previous, next and close buttons of the find bar
+ * @csspart find-match - Text of a cell that matches the find
+ * @csspart find-current - Matching text in the cell that is the current match (also has `find-match`)
+ * @csspart note-marker - Corner mark of a cell that has a note
+ * @csspart note - The popover that shows a note
+ * @csspart note-meta - Author and time of a note
+ * @csspart note-text - Text of a note
+ * @csspart note-editor - The note editor popup (also has `popup`)
+ * @csspart note-input - Text area of the note editor
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -317,6 +344,15 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-tooltip-fg - Text color of the cell tooltip
  * @cssproperty --ae-grid-range-handle-color - Knob color of the range handles shown after touch input
  * @cssproperty --ae-grid-busy-color - Color of the busy indicator
+ * @cssproperty --ae-grid-find-match-bg - Background of matching text
+ * @cssproperty --ae-grid-find-match-fg - Color of matching text
+ * @cssproperty --ae-grid-find-current-bg - Background of matching text in the current match
+ * @cssproperty --ae-grid-find-current-fg - Color of matching text in the current match
+ * @cssproperty --ae-grid-note-marker-color - Color of the note marker
+ * @cssproperty --ae-grid-note-marker-size - Size of the note marker (default 7px)
+ * @cssproperty --ae-grid-note-bg - Background of the note popover
+ * @cssproperty --ae-grid-note-fg - Text color of the note popover
+ * @cssproperty --ae-grid-note-border-color - Border of the note popover
  *
  * @example
  * ```html
@@ -383,6 +419,10 @@ export class AeGrid extends LitElement {
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
+    // Context menu, find and notes slice
+    contextMenu: { attribute: false, noAccessor: true },
+    find: { attribute: false, noAccessor: true },
+    notes: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -497,6 +537,18 @@ export class AeGrid extends LitElement {
   private _rowNumbers = false;
   private _rowDrag = false;
   private _cellDecor: CellDecor | null = null;
+  // Context menu, find and notes slice
+  private _cfn = this._layers.find(
+    (layer) => layer.name === 'context-find-notes',
+  ) as unknown as ContextFindNotesLayer;
+  /** Decorators added with `GridHost.addCellDecor`; they run after `_cellDecor`. */
+  private _extraDecor: CellDecor[] = [];
+  /** A layer computes in slices on the main thread (`GridHost.setWorking`). */
+  private _working = false;
+  private _decorAll: CellDecor = (cell, viewIndex, sourceIndex, col, text) => {
+    this._cellDecor?.(cell, viewIndex, sourceIndex, col, text);
+    for (const decor of this._extraDecor) decor(cell, viewIndex, sourceIndex, col, text);
+  };
 
   constructor() {
     super();
@@ -958,6 +1010,107 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end localisation slice
+
+  // ---------------------------------------------------------------- context menu, find and notes slice
+
+  /**
+   * The cell context menu, as data. `true` (default): the built-in menu. `false`: none, the
+   * browser's own menu stays. `{ items: [...] }`: built-in item ids as strings, `"separator"`,
+   * custom items `{ id, label, icon?, disabled? }` and submenus `{ label, items }`. Unknown
+   * entries are ignored; at most 100 items and 3 levels are used.
+   */
+  get contextMenu(): boolean | AeGridContextMenu {
+    return this._cfn.menu.config as boolean | AeGridContextMenu;
+  }
+
+  set contextMenu(value: boolean | AeGridContextMenu) {
+    const old = this.contextMenu;
+    this._cfn.menu.config = value;
+    this.requestUpdate('contextMenu', old);
+  }
+
+  /**
+   * Open the context menu of a cell of the current view, as Shift+F10 does. False when it did not
+   * open: no such cell, `contextMenu` is `false`, a listener cancelled `ae-grid-context-menu`, or
+   * an open editor holds an invalid value. Needs a rendered grid.
+   */
+  openContextMenu(rowIndex: number, columnId: string): boolean {
+    return this._cfn.menu.open(rowIndex, columnId, 'api');
+  }
+
+  /** Close the open context menu, if any. */
+  closeContextMenu(): void {
+    this._cfn.menu.close();
+  }
+
+  /**
+   * What is being searched for: `{ query, matchCase?, wholeCell?, columns?, expandGroups? }`, or
+   * `null` for nothing. Assigning starts a search over the displayed text of the visible columns
+   * of the current view and highlights the matches; it does not move the active cell. The find is
+   * not part of `view`.
+   */
+  get find(): AeGridFind | null {
+    return this._cfn.finder.find;
+  }
+
+  set find(value: AeGridFind | null) {
+    const old = this.find;
+    this._cfn.finder.find = value;
+    this.requestUpdate('find', old);
+  }
+
+  /** Make the next matching cell the active cell and scroll to it (wraps around). */
+  findNext(): void {
+    this._cfn.finder.step(1);
+  }
+
+  /** Make the previous matching cell the active cell and scroll to it (wraps around). */
+  findPrevious(): void {
+    this._cfn.finder.step(-1);
+  }
+
+  /** Open the find bar, as Ctrl/⌘+F does, and move focus into it. Needs a rendered grid. */
+  openFind(): void {
+    this._cfn.finder.open();
+  }
+
+  /** Close the find bar and end the find; focus returns to the active cell if it was in the bar. */
+  closeFind(): void {
+    this._cfn.finder.close();
+  }
+
+  /**
+   * Notes on cells: `[{ rowId, columnId, text, author?, time? }, …]` (default `[]`). The
+   * application owns the list; with `editMode="apply"` the grid changes the array in place when
+   * the user adds, edits or deletes a note. At most 100,000 notes of at most 2,000 characters
+   * are used.
+   */
+  get notes(): AeGridNote[] {
+    return this._cfn.notes.list;
+  }
+
+  set notes(value: AeGridNote[]) {
+    const old = this.notes;
+    this._cfn.notes.list = value;
+    this.requestUpdate('notes', old);
+  }
+
+  /** Show the note of a cell of the current view in its popover. False when the cell has none. */
+  showNote(rowIndex: number, columnId: string): boolean {
+    return this._cfn.notes.show(rowIndex, columnId);
+  }
+
+  /** Open the note editor on a cell of the current view, as Shift+F2 does. */
+  editNote(rowIndex: number, columnId: string): boolean {
+    return this._cfn.notes.edit(rowIndex, columnId);
+  }
+
+  /** Close the note popover or the note editor (without saving), if one is open. */
+  closeNote(): void {
+    this._cfn.notes.close();
+  }
+
+  // ---------------------------------------------------------------- end context menu, find and notes slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -2164,7 +2317,8 @@ export class AeGrid extends LitElement {
   }
 
   protected updated(): void {
-    const busy = this.loading || this._pending !== null;
+    // (`_working`: context menu, find and notes slice, a find that runs in slices.)
+    const busy = this.loading || this._pending !== null || this._working;
     if (busy) this.setAttribute('aria-busy', 'true');
     else this.removeAttribute('aria-busy');
     this._syncMultiselectable();
@@ -2376,6 +2530,18 @@ export class AeGrid extends LitElement {
       },
       moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
       setCellRanges: (ranges, source) => grid._ranges.setRanges(ranges, source),
+      // Context menu, find and notes slice
+      get contentVersion() {
+        return grid._contentVersion;
+      },
+      addCellDecor: (decor) => {
+        grid._extraDecor.push(decor);
+      },
+      setWorking: (working) => {
+        if (working === grid._working) return;
+        grid._working = working;
+        grid.requestUpdate();
+      },
     };
   }
 
@@ -2459,7 +2625,8 @@ export class AeGrid extends LitElement {
       cellReadOnly: this._cellReadOnly,
       headerRows: this._headerRows,
       specialText: this._specialText,
-      cellDecor: this._cellDecor,
+      // (Context menu, find and notes slice: further decorators run after the first.)
+      cellDecor: this._extraDecor.length > 0 ? this._decorAll : this._cellDecor,
     };
   }
 
