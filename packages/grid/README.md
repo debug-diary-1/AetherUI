@@ -602,6 +602,7 @@ The toggle is a button (`role="button"`, `aria-expanded`, `aria-controls`) in th
 
 - **Open and close:** a press on the toggle, Enter or Space on the toggle cell, or `setDetailExpanded(rowId, expanded)`. Each change fires `ae-grid-detail-toggle` with `{ rowId, rowIndex, expanded, source }`.
 - **Into and out of a detail:** F2 on the toggle cell moves focus into the detail (opening it first); Escape or F6 inside moves focus back to the toggle cell. Escape first serves the nested grid when it uses the key itself (to clear a cell range, say). Tab is never caught. While focus is inside a detail, its row is the grid's active row and stays rendered.
+- **Tab stops:** an open detail is a tab stop of its own, next to the grid's active cell: the nested grid's active cell, or the field list (which takes focus so that it can be scrolled with the keyboard). Tab and Shift+Tab reach and leave them in DOM order, which for recycled rows is not the visual order; F2 and Escape are the dependable way in and out.
 - **State:** the open rows are kept by row id, at most 500 (the oldest closes beyond that), and round-trip through `view.detailExpanded`. A detail follows its row through sorting, filtering, grouping, tree data and server-side blocks; a row that is filtered out or not loaded keeps its state and shows the detail again when it is back.
 - **Scrolling:** rows with open details have their own height in the row geometry, so scrolling stays exact, also scaled at a million rows; opening or closing a detail keeps the row at the top of the viewport where it is. A nested grid that scrolls out of the rendered window is let go and built again, with the view it had (sort, filters, column widths), when its row comes back.
 - **Events** of a nested grid and pointer or keyboard events inside a detail stop at the detail; listen on `getDetailElement(rowId)` for them.
@@ -1006,7 +1007,7 @@ In a grid with at least one visible editable column, every data cell that cannot
 
 ## Keyboard
 
-The grid is a single tab stop: the active cell has `tabindex="0"`, every other cell `-1`, and DOM focus is on the cell itself. The active row is kept in the DOM while it is scrolled out of the window, so focus is never lost; the next key continues from that cell and scrolls it back into view.
+The grid is a single tab stop: the active cell has `tabindex="0"`, every other cell `-1`, and DOM focus is on the cell itself. (Open [details](#masterdetail) add one tab stop each.) The active row is kept in the DOM while it is scrolled out of the window, so focus is never lost; the next key continues from that cell and scrolls it back into view.
 
 | Key | Action |
 | --- | --- |
