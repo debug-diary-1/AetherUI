@@ -294,7 +294,7 @@ import '@aetherui-kit/tokens/dark.css';
 ### Prerequisites
 
 - Node.js >= 24.0.0
-- pnpm 12.3.4 (pinned via `packageManager`; `corepack enable` will pick it up)
+- pnpm 12.30.1 (pinned via `packageManager`; `corepack enable` will pick it up)
 
 ### Setup
 

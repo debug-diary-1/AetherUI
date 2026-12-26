@@ -16,7 +16,7 @@ Verify first-publication authentication before pushing a version tag. If a packa
 
 ## Verify a release
 
-Use Node 24 or later and the pnpm version pinned by `packageManager` (currently 12.3.4).
+Use Node 24 or later and the pnpm version pinned by `packageManager` (currently 12.30.1).
 
 ```bash
 pnpm install --frozen-lockfile
