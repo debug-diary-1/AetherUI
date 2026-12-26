@@ -353,4 +353,147 @@ describe('ae-grid fourth-round fixes', () => {
       expect(lines[1200]).to.equal('1200,1199,Oslo');
     });
   });
+
+  describe('the field list of a detail', () => {
+    const tripColumns = [
+      { id: 'trip', type: 'number' as const, width: 80 },
+      {
+        id: 'fare',
+        type: 'number' as const,
+        width: 90,
+        editable: true,
+        format: { kind: 'currency' as const, currency: 'USD' },
+      },
+      { id: 'tip', type: 'number' as const, width: 90 },
+      // A column that reads another field than its id.
+      { id: 'where', field: 'zone', header: 'Zone', width: 90 },
+      {
+        id: 'share',
+        header: 'Tip %',
+        formula: 'IF([fare] > 0, [tip] / [fare], "")',
+        width: 100,
+        format: { kind: 'percent' as const, maximumFractionDigits: 1 },
+        cell: { kind: 'progress' as const, min: 0, max: 0.4 },
+      },
+      {
+        id: 'net',
+        header: 'Net',
+        formula: '[fare] - [tip]',
+        width: 100,
+        format: { kind: 'currency' as const, currency: 'USD' },
+        hidden: true,
+      },
+      { id: 'ratio', header: 'Ratio', formula: '[fare] / [tip]', width: 100 },
+    ];
+    const fields = ['fare', 'share', 'net', 'ratio', 'where', { field: 'memo', label: 'Memo' }];
+    const trips = [
+      { trip: 1, fare: 20, tip: 5, zone: 'Midtown', memo: 'first' },
+      { trip: 2, fare: 0, tip: 0, zone: 'Harlem', memo: 'second' },
+      { trip: 3, fare: 12.5, tip: 2.5, zone: 'SoHo', memo: 'third' },
+    ];
+
+    /** Label and value of every line of the open detail of a row. */
+    function lines(grid: AeGrid, id: string | number): string[] {
+      const region = grid.getDetailElement(id)?.closest('.detail') ?? null;
+      const list = region ? region.querySelector('dl') : null;
+      if (!list) return ['no detail'];
+      const out: string[] = [];
+      const labels = list.querySelectorAll('dt');
+      const values = list.querySelectorAll('dd');
+      for (let i = 0; i < labels.length; i++) {
+        out.push(`${labels[i].textContent}: ${values[i].textContent}`);
+      }
+      return out;
+    }
+
+    it('shows calculated columns, hidden ones and columns that read another field', async () => {
+      const grid = await mount({
+        columns: tripColumns,
+        data: trips.map((row) => ({ ...row })),
+        rowId: 'trip',
+        locale: 'en-US',
+        detail: { template: 'keyValue', fields },
+      });
+      grid.setDetailExpanded(1, true);
+      grid.setDetailExpanded(2, true);
+      await grid.whenIdle();
+      expect(lines(grid, 1)).to.deep.equal([
+        'fare: $20.00',
+        'Tip %: 25%',
+        'Net: $15.00',
+        'Ratio: 4',
+        'Zone: Midtown',
+        'Memo: first',
+      ]);
+      // Formulas without a result: an empty text, and what the cell of a failed one shows.
+      const failed = grid.getCellElement(1, 'ratio')?.textContent ?? 'no cell';
+      expect(failed).to.not.equal('');
+      expect(lines(grid, 2)).to.deep.equal([
+        'fare: $0.00',
+        'Tip %: ',
+        'Net: $0.00',
+        `Ratio: ${failed}`,
+        'Zone: Harlem',
+        'Memo: second',
+      ]);
+    });
+
+    it('reads columnar data the same way', async () => {
+      const grid = await mount({
+        columns: tripColumns,
+        data: {
+          rowCount: 3,
+          columns: {
+            trip: Float64Array.from([1, 2, 3]),
+            fare: Float64Array.from([20, 0, 12.5]),
+            tip: Float64Array.from([5, 0, 2.5]),
+            zone: ['Midtown', 'Harlem', 'SoHo'],
+            memo: ['first', 'second', 'third'],
+          },
+        },
+        rowId: 'trip',
+        locale: 'en-US',
+        detail: { template: 'keyValue', fields },
+      });
+      grid.setDetailExpanded(3, true);
+      await grid.whenIdle();
+      expect(lines(grid, 3)).to.deep.equal([
+        'fare: $12.50',
+        'Tip %: 20%',
+        'Net: $10.00',
+        'Ratio: 5',
+        'Zone: SoHo',
+        'Memo: third',
+      ]);
+    });
+
+    it('an open list follows an edit, a new format and a new locale', async () => {
+      const grid = await mount({
+        columns: tripColumns,
+        data: trips.map((row) => ({ ...row })),
+        rowId: 'trip',
+        locale: 'en-US',
+        editMode: 'apply',
+        detail: { template: 'keyValue', fields },
+      });
+      grid.setDetailExpanded(1, true);
+      await grid.whenIdle();
+      const region = grid.getDetailElement(1);
+      grid.applyEdits([{ rowId: 1, columnId: 'fare', value: 50 }]);
+      await grid.whenIdle();
+      expect(lines(grid, 1).slice(0, 4)).to.deep.equal([
+        'fare: $50.00',
+        'Tip %: 10%',
+        'Net: $45.00',
+        'Ratio: 10',
+      ]);
+      // The same elements: a list that has the focus keeps it.
+      expect(grid.getDetailElement(1) === region).to.equal(true);
+      grid.locale = 'de-DE';
+      await grid.whenIdle();
+      expect(lines(grid, 1)[0]).to.equal(
+        `fare: ${new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' }).format(50)}`,
+      );
+    });
+  });
 });

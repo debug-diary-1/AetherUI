@@ -1432,7 +1432,7 @@ grid.detail = { template: 'keyValue', fields: ['email', { field: 'vat', label: '
 | `detail` key | Type | Notes |
 | --- | --- | --- |
 | `field` + `columns` | `string`, `AeGridColumn[]` | The nested grid shows `row[field]` (an array of row objects; anything else is an empty grid) with these columns. It is an `<ae-grid>` of its own: windowed, sortable, filterable, with its own keyboard handling and view. |
-| `template: 'keyValue'` + `fields` | `(string \| { field, label? })[]` | Up to 100 fields. The label is `label`, else the header of the column with that id, else the field name; values are formatted like that column's cells. Text only. |
+| `template: 'keyValue'` + `fields` | `(string \| { field, label? })[]` | Up to 100 fields. The label is `label`, else the header of the column with that id, else the field name. A field that names a column (by its id, hidden columns too) shows what that column's cell shows as text: the value the column reads (also when its `field` is another one), the result of a [calculated column](#calculated-columns), a staged value of a [batch](#batch-editing), formatted like the cell; a column with a [renderer](#cell-renderers) shows its formatted value. Any other field is read from the row as it is. An open list follows the row: an edit, a calculated column that is computed later, a new format or locale write its values again. Text only. |
 | `height` | `number` | Fixed height of a detail in CSS pixels, 48–2000. |
 | `maxHeight` | `number` | Without `height` the detail is as tall as its content (computed from the number of rows or fields, not measured), up to this cap. 48–2000, default 320. Longer content scrolls. |
 

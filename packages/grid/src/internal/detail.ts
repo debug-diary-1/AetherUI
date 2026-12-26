@@ -132,6 +132,13 @@ interface Entry {
 interface Live {
   region: HTMLElement;
   content: HTMLElement;
+  /**
+   * A list of fields: write the values of the row (by its source index now) again. Absent for
+   * content that keeps itself up to date (a nested grid) or has no values of the row.
+   */
+  update?: (index: number) => void;
+  /** `contentVersion` the values were written for. */
+  version: number;
 }
 
 interface Resolved {
@@ -501,20 +508,40 @@ export function detailLayer(): DetailLayer {
 
   // ---------------------------------------------------------------- the detail elements
 
-  function valueText(h: GridHost, row: Record<string, unknown> | null, field: string): string {
-    const value = row?.[field];
-    if (value === null || value === undefined) return '';
+  /**
+   * The text of one line of a field list. A field that names a column shows what the cell of that
+   * column shows as text (`index` is the row in the grid's own rows): the column may read another
+   * field, be calculated from other columns, or have a staged value. `index` is -1 for a row
+   * that a server delivered for the detail alone; its fields are read as they are.
+   */
+  function valueText(
+    h: GridHost,
+    row: Record<string, unknown> | null,
+    field: string,
+    index: number,
+  ): string {
     const col = h.column(field);
     let text: string;
-    if (col) text = h.format(value, col);
-    else if (typeof value === 'object') {
+    if (col && index >= 0) text = h.text(index, col);
+    else {
+      const value = row?.[field];
+      if (value === null || value === undefined) return '';
+      if (col) text = h.format(value, col);
+      else text = plainText(value);
+    }
+    return text.length > MAX_VALUE_TEXT ? `${text.slice(0, MAX_VALUE_TEXT)}…` : text;
+  }
+
+  function plainText(value: unknown): string {
+    let text: string;
+    if (typeof value === 'object') {
       try {
         text = JSON.stringify(value) ?? '';
       } catch {
         text = '';
       }
     } else text = String(value);
-    return text.length > MAX_VALUE_TEXT ? `${text.slice(0, MAX_VALUE_TEXT)}…` : text;
+    return text;
   }
 
   /** Focus went into a detail: its row becomes the active row, which keeps it rendered. */
@@ -544,6 +571,7 @@ export function detailLayer(): DetailLayer {
     region.id = `ae-grid-detail-${++serial}`;
     let row = h.source.row(index);
     let content: HTMLElement;
+    let update: Live['update'];
     // Server slice: the content comes from the server; until it is here the detail says so.
     const state = c.remote ? loader.get(id, drawn) : null;
     const served = state && state.state === 'loaded' ? state.rows : null;
@@ -611,15 +639,28 @@ export function detailLayer(): DetailLayer {
       const list = document.createElement('dl');
       list.className = 'detail-fields';
       list.setAttribute('part', 'detail-fields');
+      const values: HTMLElement[] = [];
       for (const entry of c.fields) {
         const label = document.createElement('dt');
         label.setAttribute('part', 'detail-label');
         label.textContent = entry.label ?? h.column(entry.field)?.header ?? entry.field;
         const value = document.createElement('dd');
         value.setAttribute('part', 'detail-value');
-        value.textContent = valueText(h, row, entry.field);
+        values.push(value);
         list.append(label, value);
       }
+      // The values are those of the row as the grid shows it now: an edit, a calculated column
+      // that is computed later, a new format or locale write them again, in the same elements.
+      const own = !served;
+      const fixed = row;
+      update = (at) => {
+        const now = own ? h.source.row(at) : fixed;
+        for (let i = 0; i < values.length; i++) {
+          const text = valueText(h, now, c.fields[i].field, own ? at : -1);
+          if (values[i].textContent !== text) values[i].textContent = text;
+        }
+      };
+      update(index);
       // Text only: the region itself takes focus so that it can be read and scrolled.
       region.tabIndex = 0;
       content = list;
@@ -637,7 +678,7 @@ export function detailLayer(): DetailLayer {
       event.stopPropagation();
     });
     region.addEventListener('focusin', () => entered(region));
-    return { region, content };
+    return { region, content, update, version: h.contentVersion };
   }
 
   /** Whether focus is inside a detail. */
@@ -774,6 +815,10 @@ export function detailLayer(): DetailLayer {
         entry = create(h, c, master.id, master.index);
         live.set(master.id, entry);
         cell.appendChild(entry.region);
+      }
+      if (entry.update && entry.version !== h.contentVersion) {
+        entry.version = h.contentVersion;
+        entry.update(master.index);
       }
       const height = `${info.extra}px`;
       if (entry.region.style.height !== height) entry.region.style.height = height;
