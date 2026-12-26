@@ -144,6 +144,9 @@ await grid.whenIdle();
 | `tree` | – | `{ parentField: string } \| null` | `null` | Shows rows as a hierarchy. See [Tree data](#tree-data). |
 | `editMode` | `edit-mode` | `'request' \| 'apply'` | `'request'` | Who writes a committed edit: you (`request`) or the grid (`apply`). See [Who writes the data](#who-writes-the-data). |
 | `readOnlyField` | `read-only-field` | `string` | `''` | Field holding a boolean per row; rows where it is `true` cannot be edited. See [Read-only cells](#read-only-cells). |
+| `remote` | – | `AeGridRemote \| null` | `null` | Server-side rows: the page provides rows in blocks on request. See [Server-side rows](#server-side-rows). |
+| `detail` | – | `AeGridDetail \| null` | `null` | Master/detail: what a row shows under its cells when it is opened. See [Master/detail](#masterdetail). |
+| `pinnedRows` | – | `{ top?, bottom? }` | `{ top: [], bottom: [] }` | Rows that stay in view above and below the scrolling rows. See [Pinned rows](#pinned-rows). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
 
@@ -186,6 +189,14 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `exportCsv(options?)` | `Promise<Blob>` | The current view or the selected ranges as CSV. See [Export](#export). |
 | `exportXlsx(options?)` | `Promise<Blob>` | The current view or the selected ranges as an XLSX workbook. See [Export](#export). |
 | `applyEdits(edits)` | `{ applied, rejected }` | Writes `[{ rowId, columnId, value }, …]` into `data` in place, as one undo step. See [Changing cells from code](#changing-cells-from-code). |
+| `provideRows(requestId, { rows, rowCount? })` | `boolean` | Server-side rows: answers an `ae-grid-rows-request`. `false` when the request is outdated or unknown. See [Server-side rows](#server-side-rows). |
+| `failRows(requestId, message?)` | `boolean` | Server-side rows: the request failed; its rows show `message` (text, at most 300 characters) and a Retry button. |
+| `refreshRows()` | `void` | Server-side rows: drops every loaded row and asks again for what is in view. |
+| `provideFilterValues(requestId, { values, counts?, truncated? })` | `boolean` | Server-side rows: answers an `ae-grid-filter-values-request`. |
+| `setDetailExpanded(rowId, expanded)` | `boolean` | Opens or closes the detail of a row. `false` when nothing changed. See [Master/detail](#masterdetail). |
+| `isDetailExpanded(rowId)` | `boolean` | Whether the detail of a row is open. |
+| `getDetailElement(rowId)` | `HTMLElement \| null` | The nested `<ae-grid>` (or the list of fields) of an open detail; `null` while the row is outside the rendered window. |
+| `getPinnedCellElement(edge, index, columnId)` | `HTMLElement \| null` | The cell of a pinned row: `edge` is `'top'` or `'bottom'`, `index` counts the rows shown in that band. |
 | `undo()` / `redo()` | `boolean` | Reverts / repeats the latest write the grid made. `false` when there is nothing to undo or redo. |
 | `startEditing(rowIndex, columnId)` | `boolean` | Opens the editor on a cell of the current view, as Enter does. `false` when the cell cannot be edited, or an open editor holds an invalid value. |
 | `stopEditing(cancel?)` | `boolean` | Closes the open editor: commits its value, or discards it with `true`. `false` when the value is invalid and the editor stays open. |
@@ -516,6 +527,108 @@ grid.getRow(1);
 - `tree` is a property like `rowId` (it says what the data means) and is not part of `view`. While `tree` is set, `group`, column aggregates and `grandTotal` are not applied. Setting or clearing `tree` clears the remembered expansion.
 - Not included: a path field (`['Europe', 'Norway']`) as the parent relation, aggregates rolled up the tree, and loading children on demand.
 
+## Server-side rows
+
+With `remote` set, the grid never holds all rows. It asks the page for the rows it is about to show, in blocks, and the page answers. Everything in the exchange is data: an event with a serialisable `detail`, and a method call with rows.
+
+```js
+grid.rowId = 'id';                       // needed for selection, editing and details across blocks
+grid.remote = { rowCount: 10_000_000 };  // or {} when the number of rows is not known
+
+grid.addEventListener('ae-grid-rows-request', async (event) => {
+  const { requestId, startRow, endRow, sort, filters, quickFilter } = event.detail;
+  try {
+    const page = await fetchRows({ startRow, endRow, sort, filters, quickFilter });
+    grid.provideRows(requestId, { rows: page.rows, rowCount: page.total });
+  } catch (error) {
+    grid.failRows(requestId, 'The rows could not be loaded');
+  }
+});
+```
+
+| `remote` key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `rowCount` | `number` | unknown | Rows in the result, 0 to 4,294,967,295. Leave it out (or `null`) when it is not known: the grid then grows as rows arrive (infinite scrolling). |
+| `blockSize` | `number` | `100` | Rows per request, 10–1000. |
+| `maxBlocks` | `number` | `50` | Blocks kept in memory, 4–1000. Beyond it the least recently shown block is dropped and asked for again when it is scrolled to. The block of the active cell and the blocks in view are never dropped. |
+| `debounce` | `number` | `60` | Milliseconds the viewport has to rest before rows are requested while it jumps (a scrollbar drag, `scrollToRow`). Scrolling into rows that adjoin the ones shown asks at once. 0–2000. |
+
+**The request.** `ae-grid-rows-request` has `{ requestId, startRow, endRow, sort, filters, quickFilter }`: rows `startRow` (inclusive) to `endRow` (exclusive) of the result under that sort (`[{ column, direction }]`), those filters (as in `grid.filters`) and that quick filter. One event per block; only blocks under the viewport (plus its overscan) and the block of the active cell are asked for.
+
+**The answer.** `provideRows(requestId, { rows, rowCount })`: `rows` are row objects (kept, not copied) in result order, starting at `startRow`. Fewer rows than asked for means the result ends there. `rowCount`, when given, replaces the grid's idea of the number of rows. An answer to a request that is outdated (the sort, a filter or the quick filter changed, `refreshRows()` was called, the block was dropped) returns `false` and is ignored, so answers may arrive late and in any order. Rows that are not objects are shown empty; surplus rows are ignored.
+
+**While rows are loading** their rows are in place with empty cells, `aria-busy="true"` on the row and its cells, and a skeleton bar (`--ae-grid-skeleton-color`); nothing moves when they arrive. Keyboard navigation and focus work across rows that are not loaded.
+
+**Failures.** After `failRows()` the rows of the block show the message and a Retry button (`row-error`, `retry-button` parts); Enter or Space on such a row, or a press on the button, asks again. `getRowKind()` reports `'error'` for them.
+
+**Sorting and filtering are the server's.** The header, the column menu, the filter panels, the filter row, `grid.sort`, `grid.filters`, `grid.quickFilter` and `grid.view` work as always; a change drops every loaded row and the next requests carry the new state. The grid does not sort or filter the rows it is given. `refreshRows()` drops and reloads without a change.
+
+**Unknown length.** Without `rowCount` the grid shows one more row than it knows of while the server may have more, `aria-rowcount` is `-1`, and the result ends at the first block that comes back short (or when an answer states `rowCount`). Rows that are added at the end never move the rows in view.
+
+**Selection** is by row id (set `rowId`): it survives blocks being dropped and reloaded, sorting and filtering. The grid cannot enumerate rows it has not seen, so `selectAll()`, Ctrl/⌘+A and the header checkbox select the rows that are **loaded**; the header checkbox shows the mixed state while anything is selected and clears the selection when pressed then. Shift-selection covers the loaded rows of the span. To select "everything on the server", keep that as a flag in your page.
+
+**Copy and export** contain the loaded rows of the ranges or of the view; rows that are not loaded are left out. **Cell ranges** can span rows that are not loaded.
+
+**Editing** works on loaded rows and fires `ae-grid-cell-edit` as usual; with `editMode="apply"` the value is written into the row object you provided. Undo history is dropped when the server view changes (sort, filter, `refreshRows()`).
+
+**Set-filter values.** The value list of a filter panel is asked from the page: `ae-grid-filter-values-request` has `{ requestId, columnId, field, limit, filters, quickFilter }`; answer with `provideFilterValues(requestId, { values, counts?, truncated? })` (`values`: up to `limit` strings, numbers, booleans or `null` for blank; `counts`: one number per value, optional; `truncated`: there are more). When a request is not answered within 30 seconds (or more than 16 are open), the panel says that the values are not available; the condition modes of the panel need no values.
+
+**Not in this mode:** `group`, `tree` and `grandTotal` are ignored (the server would have to group; see [Not yet supported](#not-yet-supported)), and `whenIdle()` does not wait for answers that are still on their way.
+
+## Master/detail
+
+`detail` gives every data row a toggle that opens a region under its cells. What the region shows is data:
+
+```js
+// A nested, fully functional <ae-grid> over an array field of the row
+grid.detail = {
+  field: 'orders',
+  columns: [{ id: 'no', header: 'Order' }, { id: 'total', type: 'number' }],
+  rowId: 'no',        // optional: the nested grid's rowId
+};
+
+// Or a read-only list of fields, as text
+grid.detail = { template: 'keyValue', fields: ['email', { field: 'vat', label: 'VAT number' }] };
+```
+
+| `detail` key | Type | Notes |
+| --- | --- | --- |
+| `field` + `columns` | `string`, `AeGridColumn[]` | The nested grid shows `row[field]` (an array of row objects; anything else is an empty grid) with these columns. It is an `<ae-grid>` of its own: windowed, sortable, filterable, with its own keyboard handling and view. |
+| `template: 'keyValue'` + `fields` | `(string \| { field, label? })[]` | Up to 100 fields. The label is `label`, else the header of the column with that id, else the field name; values are formatted like that column's cells. Text only. |
+| `height` | `number` | Fixed height of a detail in CSS pixels, 48–2000. |
+| `maxHeight` | `number` | Without `height` the detail is as tall as its content (computed from the number of rows or fields, not measured), up to this cap. 48–2000, default 320. Longer content scrolls. |
+
+The toggle is a button (`role="button"`, `aria-expanded`, `aria-controls`) in the cell of an extra first column (after the checkbox column, pinned left, 40 px, id `ae-grid:detail`, not part of `view.columnOrder`). The detail is a `role="group"` region inside that same cell, so the grid's rows, `rowCount`, `aria-rowindex` and display positions do not change when a detail opens; the row just gets taller. Details therefore take no part in selection, cell ranges, copying or exports.
+
+- **Open and close:** a press on the toggle, Enter or Space on the toggle cell, or `setDetailExpanded(rowId, expanded)`. Each change fires `ae-grid-detail-toggle` with `{ rowId, rowIndex, expanded, source }`.
+- **Into and out of a detail:** F2 on the toggle cell moves focus into the detail (opening it first); Escape or F6 inside moves focus back to the toggle cell. Escape first serves the nested grid when it uses the key itself (to clear a cell range, say). Tab is never caught. While focus is inside a detail, its row is the grid's active row and stays rendered.
+- **State:** the open rows are kept by row id, at most 500 (the oldest closes beyond that), and round-trip through `view.detailExpanded`. A detail follows its row through sorting, filtering, grouping, tree data and server-side blocks; a row that is filtered out or not loaded keeps its state and shows the detail again when it is back.
+- **Scrolling:** rows with open details have their own height in the row geometry, so scrolling stays exact, also scaled at a million rows; opening or closing a detail keeps the row at the top of the viewport where it is. A nested grid that scrolls out of the rendered window is let go and built again, with the view it had (sort, filters, column widths), when its row comes back.
+- **Events** of a nested grid and pointer or keyboard events inside a detail stop at the detail; listen on `getDetailElement(rowId)` for them.
+- Group rows, the grand-total row and rows that are not loaded have no toggle. Set `rowId` so that open rows are remembered by id rather than by index.
+
+## Pinned rows
+
+```js
+grid.pinnedRows = {
+  top: ['row-17', { name: 'Target', total: 5000 }],   // a row id of `data`, or a row object
+  bottom: [{ name: 'Total', total: 69650 }],
+};
+```
+
+Pinned rows are shown in two bands that do not scroll vertically: `top` under the header, `bottom` at the lower edge of the grid. Their cells line up with the columns (pinned columns, widths, order, hidden columns, horizontal scrolling) and are formatted like any cell; cells are text. An entry is either
+
+- the **id of a row** of `data` (needs `rowId`; with server-side rows it shows once the row is loaded). The row is shown in the band **and** stays in its place among the scrolling rows; or
+- a **row object** of its own, read with the columns' fields. It is data, like `data` itself.
+
+At most 50 rows per band; an id counts once. Keep the bands small: they share the grid's height with the scrolling rows.
+
+Pinned rows take no part in sorting, filtering, the quick filter, grouping, selection, cell ranges, copying, exports or editing, and a press on them does not change the active cell. They are rows of the grid for assistive technology: each band is a `rowgroup`, the rows are numbered in reading order (header 1, top band, scrolling rows, bottom band; `aria-rowindex` of the first scrolling row is 2 plus the rows pinned on top) and `aria-rowcount` includes them.
+
+Keyboard: ArrowDown on the header and ArrowUp on the first row lead into the top band; ArrowDown on the last row leads into the bottom band; inside a band the arrow keys, Home and End move between its cells and out of it, and Ctrl+Home / Ctrl+End go to the first / last cell of the scrolling rows. The grid stays a single tab stop: cells of pinned rows take focus but are never the tab stop, are not reported by `activeCell` or `ae-grid-cell-focus`, and Tab from one of them leaves the grid.
+
+The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row objects are not view state and stay when a view is assigned. Setting `pinnedRows` fires `ae-grid-view-change` with reason `'pinned-rows'` when the ids changed.
+
 ## View state
 
 `grid.view` (or `getView()`) returns the complete view as JSON:
@@ -534,6 +647,8 @@ grid.getRow(1);
   // group: [{ column: 'country' }]                              only while rows are grouped
   // expansion: { default: 'collapsed', toggled: [['Norway']] }  only when some group is open
   // grandTotal: true                                            only when the total row is on
+  // detailExpanded: ['row-3']                                   only while some detail is open
+  // pinnedRows: { top: ['row-17'], bottom: [] }                 only while rows are pinned by id
 }
 ```
 
@@ -546,6 +661,8 @@ Columns are displayed as left-pinned, then unpinned, then right-pinned columns, 
 `columnOrder`, `columnWidths`, `pinned` and `hidden` are what the column menu, dragging, the column chooser and `moveColumn`, `setColumnVisible`, `setColumnPin`, `autoSizeColumns` and `resetColumns` change. The filter row setting (`filterRow`) is a property of the grid, not part of the view.
 
 Validation: unknown column ids, entries of the wrong type and non-sortable or non-filterable columns are dropped; widths are clamped to the column's limits; long strings and lists are cut; at most 8 group levels and 2,000 toggled groups are used, and key paths that are not arrays of strings, finite numbers, booleans or `null` are dropped. A filter for a filterable column that cannot be understood is kept as `{ kind: 'invalid' }` and matches no rows (see [Filtering](#filtering)). Each problem is reported once with `console.warn`. Nothing in a view can execute code.
+
+`detailExpanded` holds at most 500 row ids and `pinnedRows` at most 50 per band; entries that are not row ids are dropped with a warning. With server-side rows the view is what the requests carry (`sort`, `filters`, `quickFilter`); `remote` itself is a property, not part of the view.
 
 Cell ranges are not part of `view` by default, like the row selection. `getView({ ranges: true })` adds `ranges`, and a view that has `ranges` restores them when assigned.
 
@@ -934,6 +1051,8 @@ When several features could take a key, the more specific one wins:
 
 A group row and the total row are one cell that spans all columns; ArrowUp/ArrowDown, Home/End, PageUp/PageDown and Ctrl+Home/Ctrl+End move through them like through any other row. When a group closes over the focused row, focus moves to that group row.
 
+Master/detail: Enter or Space on a row's toggle cell opens or closes its detail, F2 there moves focus into the detail, Escape or F6 inside it moves focus back to the toggle cell. Pinned rows: the arrow keys cross from the header and from the first and last row into the bands and back (see [Pinned rows](#pinned-rows)). Server-side rows: Enter or Space on a row that failed to load asks for it again.
+
 When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
 
 Pointer: pressing a cell makes it active and focuses it; dragging across cells selects a range; clicking a header sorts; dragging the handle at the end of a header resizes the column; dragging a header moves the column; the button in a header (or a right click on it) opens the column menu; double-clicking an editable cell opens its editor.
@@ -965,6 +1084,11 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
+| `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive). Answer with `provideRows()` or `failRows()`. |
+| `ae-grid-filter-values-request` | `{ requestId, columnId, field, limit, filters, quickFilter }` | Server-side rows: a filter panel needs the distinct values of a column. Answer with `provideFilterValues()`. |
+| `ae-grid-detail-toggle` | `{ rowId, rowIndex, expanded, source }` | The detail of a row was opened or closed. `rowIndex` is the row's display position, `-1` when it is not on display. |
+
+`ae-grid-view-change` also has the reasons `'detail'` (a detail was opened or closed) and `'pinned-rows'`.
 
 ## Rendered DOM
 
@@ -1027,6 +1151,8 @@ Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `g
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
+Server-side rows: `row-error`, `retry-button`. Master/detail: `detail-toggle`, `detail`, `detail-grid`, `detail-fields`, `detail-label`, `detail-value`. Pinned rows: `pinned-top`, `pinned-bottom` (the bands), `pinned-row`, `pinned-cell`.
+
 ```css
 ae-grid::part(header-cell) { text-transform: uppercase; }
 ae-grid::part(cell) { font-variant-numeric: tabular-nums; }
@@ -1067,6 +1193,15 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-editor-message-bg`, `--ae-grid-editor-message-fg` | Validation message |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
+| `--ae-grid-skeleton-color` | Skeleton bar in the cells of rows that are loading |
+| `--ae-grid-row-error-fg` | Text of a row that failed to load |
+| `--ae-grid-detail-bg` | Background of a row's detail |
+| `--ae-grid-detail-padding` | Padding around the content of a detail (default `0.5rem`; automatic detail heights assume the default) |
+| `--ae-grid-detail-label-fg` | Labels of a `keyValue` detail |
+| `--ae-grid-pinned-row-bg` | Background of pinned rows (must be opaque) |
+| `--ae-grid-pinned-row-fg` | Text color of pinned rows |
+| `--ae-grid-pinned-row-font-weight` | Font weight of pinned rows (default 600) |
+| `--ae-grid-pinned-row-border-color` | Line between the pinned rows and the scrolling rows |
 
 Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-grid-font-size`.
 
@@ -1088,11 +1223,11 @@ Density: set `row-height` and, if wanted, `--ae-grid-cell-padding-x` and `--ae-g
 
 ## TypeScript
 
-The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, and one `…EventDetail` type per event.
+The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, `AeGridRemote`, `AeGridRowsResponse`, `AeGridFilterValuesResponse`, `AeGridDetail`, `AeGridDetailField`, `AeGridPinnedRow`, `AeGridPinnedRows`, and one `…EventDetail` type per event.
 
 ## Not yet supported
 
-Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row, column groups (multi-row headers), server-side or infinite row sources, master/detail, variable row heights, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
+Cut and a fill handle for cell ranges, an aggregate chooser in the column menu, pivoting, tree data from a path field and aggregates rolled up a tree, a pinned (always visible) total row (pin a row object with your own totals through `pinnedRows` meanwhile), column groups (multi-row headers), server-side grouping and tree data (lazy group expansion; `group` and `tree` are ignored with `remote`), details of other kinds than a nested grid or a field list, pinning rows from the UI, and custom cell renderers. The internals are laid out for these; see `INTERNALS.md` in the repository.
 
 ## For maintainers
 
