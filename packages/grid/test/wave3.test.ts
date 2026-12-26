@@ -1579,6 +1579,163 @@ describe('ae-grid third wave together', () => {
       });
     });
   });
+
+  describe('formula guard', () => {
+    it('guards every text that leaves the grid: both clipboard flavours and CSV', async () => {
+      const signs = ['=', '+', '-', '@'];
+      const rows = signs.map((sign, i) => ({
+        id: `r${i}`,
+        sign,
+        text: `${sign}SUM(A1:A9)`,
+        site: `${sign}cmd|' /C calc'!A0`,
+        open: `${sign}2+5`,
+        state: `${sign}state`,
+        flag: i % 2 === 0,
+        pick: `${sign}v`,
+        tags: [`${sign}a`, `${sign}b`],
+        n: i === 0 ? 0 : -i,
+      }));
+      const grid = await mount(
+        {
+          columns: [
+            { id: 'sign', header: '=Sign', width: 60 },
+            { id: 'text', header: '+Text', width: 110, editable: true },
+            // Renderers: what leaves is the value, never the widget's own label.
+            {
+              id: 'site',
+              width: 110,
+              cell: { kind: 'link', hrefTemplate: 'https://example.com/{id}' },
+            },
+            { id: 'open', width: 90, cell: { kind: 'button', label: '=Open', action: 'go' } },
+            { id: 'state', width: 90, cell: { kind: 'badge' } },
+            // A boolean in the column's own words is text shaped by the page.
+            {
+              id: 'flag',
+              type: 'boolean',
+              width: 80,
+              format: { kind: 'boolean', trueText: '+yes', falseText: '-no' },
+              cell: { kind: 'boolean' },
+            },
+            // Choices: option labels that look like formulas, single and multiple.
+            {
+              id: 'pick',
+              width: 90,
+              editable: true,
+              editor: {
+                kind: 'richSelect',
+                options: signs.map((sign) => ({ value: `${sign}v`, label: `${sign}Label` })),
+              },
+            },
+            {
+              id: 'tags',
+              width: 110,
+              editable: true,
+              editor: {
+                kind: 'richSelect',
+                multiple: true,
+                options: signs.flatMap((sign) => [`${sign}a`, `${sign}b`]),
+              },
+            },
+            { id: 'n', type: 'number', width: 60 },
+            // Calculated: text results, a numeric result and an error marker.
+            { id: 'made', type: 'text', width: 100, formula: 'CONCAT([sign], "1+1")' },
+            {
+              id: 'shown',
+              type: 'text',
+              width: 100,
+              formula: 'CONCAT([sign], "x")',
+              cell: { kind: 'badge' },
+            },
+            { id: 'num', width: 70, formula: '[n] * 3' },
+            { id: 'err', width: 80, formula: '1 / [n]' },
+          ] as never,
+          data: rows,
+          rowId: 'id',
+          editMode: 'apply',
+          editBatch: true,
+          notes: [{ rowId: 'r0', columnId: 'text', text: '=HYPERLINK("https://example.com")' }],
+          clipboardOptions: { guardFormulas: true, headers: true },
+        },
+        { width: 1400, height: 300 },
+      );
+      // A staged value is what a copy and an export read.
+      await edit(grid, 1, 'text', '@staged');
+      expect(grid.pendingCount).to.equal(1);
+
+      const risky = /^[=+\-@\t\r]/;
+      const number = /^-?\d+(\.\d+)?$/;
+      const unguarded = (fields: string[]) =>
+        fields.filter((field) => risky.test(field) && !number.test(field));
+      const tableOf = (html: string) =>
+        [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tr')].map((tr) =>
+          [...tr.querySelectorAll('td,th')].map((cell) => cell.textContent ?? ''),
+        );
+      const all = grid.columns.map((column) => column.id);
+
+      for (const values of ['formatted', 'raw'] as const) {
+        grid.clipboardOptions = { guardFormulas: true, headers: true, values };
+        grid.focusCell(0, 'sign');
+        press(grid, 'a', { ctrlKey: true });
+        const copied = copyEvent(grid);
+        const lines = copied.text.split('\n').map((line) => line.split('\t'));
+        const table = tableOf(copied.html);
+        expect(lines.length, values).to.equal(5);
+        expect(table, values).to.deep.equal(lines);
+        expect(unguarded(lines.flat()), `text, ${values}`).to.deep.equal([]);
+        const at = (line: number, id: string) => lines[line][all.indexOf(id)];
+        // Headers.
+        expect(at(0, 'sign')).to.equal("'=Sign");
+        expect(at(0, 'text')).to.equal("'+Text");
+        signs.forEach((sign, i) => {
+          const line = i + 1;
+          expect(at(line, 'sign')).to.equal(`'${sign}`);
+          expect(at(line, 'text')).to.equal(i === 1 ? "'@staged" : `'${sign}SUM(A1:A9)`);
+          // Link, button and badge cells: the value, guarded; never "=Open".
+          expect(at(line, 'site')).to.equal(`'${sign}cmd|' /C calc'!A0`);
+          expect(at(line, 'open')).to.equal(`'${sign}2+5`);
+          expect(at(line, 'state')).to.equal(`'${sign}state`);
+          expect(at(line, 'pick').startsWith(`'${sign}`), at(line, 'pick')).to.equal(true);
+          expect(at(line, 'tags')).to.equal(`'${sign}a, ${sign}b`);
+          expect(at(line, 'made')).to.equal(`'${sign}1+1`);
+          expect(at(line, 'shown')).to.equal(`'${sign}x`);
+          // Numbers keep their sign; an error marker is no formula.
+          expect(at(line, 'n')).to.equal(String(rows[i].n));
+          expect(at(line, 'num')).to.equal(String(rows[i].n * 3));
+          expect(at(line, 'err')).to.equal(i === 0 ? '#DIV/0!' : String(1 / rows[i].n));
+        });
+        // The boolean in the column's words is guarded as text; raw, it is true/false.
+        expect(lines.slice(1).map((line) => line[all.indexOf('flag')])).to.deep.equal(
+          values === 'formatted'
+            ? ["'+yes", "'-no", "'+yes", "'-no"]
+            : ['true', 'false', 'true', 'false'],
+        );
+        expect(copied.text).to.not.contain('Open');
+        expect(copied.text).to.not.contain('HYPERLINK');
+        expect(copied.html).to.not.contain('HYPERLINK');
+
+        const csv = (await (await grid.exportCsv({ values, delimiter: '\t' } as never)).text())
+          .split('\r\n')
+          .slice(0, -1)
+          .map((line) => line.split('\t'));
+        expect(csv.length, `csv ${values}`).to.equal(5);
+        expect(unguarded(csv.flat()), `csv, ${values}`).to.deep.equal([]);
+        expect(csv.map((line) => line.length)).to.deep.equal(Array(5).fill(all.length));
+        expect(csv[2][all.indexOf('text')]).to.equal("'@staged");
+        expect(csv[1][all.indexOf('made')]).to.equal("'=1+1");
+        expect(csv.flat().join(' ')).to.not.contain('HYPERLINK');
+      }
+      press(grid, 'Escape');
+
+      // Without the guard everything is as stored, so the guard is what made the difference.
+      grid.clipboardOptions = { headers: false };
+      grid.focusCell(0, 'sign');
+      press(grid, 'a', { ctrlKey: true });
+      const open = copyEvent(grid).text.split('\n')[0].split('\t');
+      expect(open[all.indexOf('text')]).to.equal('=SUM(A1:A9)');
+      expect(open[all.indexOf('made')]).to.equal('=1+1');
+      expect(open[all.indexOf('tags')]).to.equal('=a, =b');
+    });
+  });
 });
 
 export { columnar, headerCells, keyPress, media, pause, wait };
