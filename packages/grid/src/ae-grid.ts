@@ -25,6 +25,7 @@ import type {
   SortSpec,
 } from './internal/contracts.js';
 import { REGION_CENTER, ROW_GROUP, ROW_REMOTE_ERROR, ROW_TOTAL } from './internal/contracts.js';
+import type { DetailLayer } from './internal/detail.js';
 import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
@@ -66,6 +67,7 @@ import type {
   AeGridPasteEventDetail,
   AeGridPasteOptions,
   AeGridRange,
+  AeGridDetail,
   AeGridRemote,
   AeGridRowsResponse,
   AeGridFilterValuesResponse,
@@ -161,6 +163,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridTree} tree - Tree data: `{ parentField }` names the field with each row's parent id
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
+ * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
  * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
@@ -182,6 +185,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridGroupEventDetail>} ae-grid-group - The group levels changed and were applied
  * @fires {CustomEvent<AeGridExpandEventDetail>} ae-grid-expand - A group, or all groups, were expanded or collapsed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
+ * @fires {CustomEvent<AeGridDetailToggleEventDetail>} ae-grid-detail-toggle - The detail of a row was opened or closed
  * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
  * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
  *
@@ -234,6 +238,12 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
+ * @csspart detail-toggle - Button in the detail column that opens and closes a row's detail
+ * @csspart detail - The detail of a row, under its cells
+ * @csspart detail-grid - The nested grid of a detail
+ * @csspart detail-fields - The list of fields of a `keyValue` detail
+ * @csspart detail-label - Label of a field in a `keyValue` detail
+ * @csspart detail-value - Value of a field in a `keyValue` detail
  * @csspart row-error - Message on a row whose block the server failed to deliver
  * @csspart retry-button - Button on such a row that asks for the rows again
  *
@@ -291,6 +301,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-editor-invalid-color - Editor outline and message color for an invalid value
  * @cssproperty --ae-grid-editor-message-bg - Background of the validation message
  * @cssproperty --ae-grid-editor-message-fg - Text color of the validation message
+ * @cssproperty --ae-grid-detail-bg - Background of a row's detail
+ * @cssproperty --ae-grid-detail-padding - Padding around the content of a detail (default 0.5rem)
+ * @cssproperty --ae-grid-detail-label-fg - Color of the labels in a `keyValue` detail
  * @cssproperty --ae-grid-skeleton-color - Color of the placeholder bars in rows that are not loaded yet
  * @cssproperty --ae-grid-row-error-fg - Text color of a row that could not be loaded
  *
@@ -346,6 +359,8 @@ export class AeGrid extends LitElement {
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
     // server-side rows slice
     remote: { attribute: false, noAccessor: true },
+    // master/detail slice
+    detail: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -850,6 +865,55 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end server-side rows slice
+
+  // ---------------------------------------------------------------- master/detail slice
+
+  /** The detail layer (internal/detail.ts) implements everything in this section. */
+  private _detail = this._layers.find((layer) => layer.name === 'detail') as DetailLayer;
+
+  /**
+   * Master/detail. `{ field: 'orders', columns: [...] }` gives every row a toggle that opens a
+   * nested grid over the array in that field; `{ template: 'keyValue', fields: [...] }` opens a
+   * read-only list of fields. `height` fixes the height of a detail; without it the height
+   * follows the content up to `maxHeight`. `null` (default): rows have no detail.
+   */
+  get detail(): AeGridDetail | null {
+    return this._detail.config;
+  }
+
+  set detail(value: AeGridDetail | null) {
+    const old = this._detail.config;
+    this._detail.configure(value);
+    this._columns.setDetailColumn(this._detail.config !== null);
+    this._viewBaseline = null;
+    this.requestUpdate('detail', old);
+  }
+
+  /**
+   * Open or close the detail of the row with this id. Returns false when nothing changed (no
+   * `detail`, or the row is already in that state). A row that is not in the data yet is
+   * remembered and opens when it appears.
+   */
+  setDetailExpanded(rowId: AeGridRowId, expanded: boolean): boolean {
+    const changed = this._detail.setExpanded(rowId, expanded !== false, 'api');
+    if (changed) this.requestUpdate();
+    return changed;
+  }
+
+  /** Whether the detail of the row with this id is open. */
+  isDetailExpanded(rowId: AeGridRowId): boolean {
+    return this._detail.isExpanded(rowId);
+  }
+
+  /**
+   * The content of an open detail: the nested `<ae-grid>`, or the element holding the list of
+   * fields. Null when the detail is closed or its row is not rendered.
+   */
+  getDetailElement(rowId: AeGridRowId): HTMLElement | null {
+    return this._detail.element(rowId);
+  }
+
+  // ---------------------------------------------------------------- end master/detail slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -1649,7 +1713,8 @@ export class AeGrid extends LitElement {
 
   private _revealRow(viewIndex: number): void {
     const top = this._metrics.top(viewIndex);
-    const bottom = top + this._metrics.height(viewIndex);
+    // Master/detail slice: of a row with an open detail, it is the cells that must be in view.
+    const bottom = top + Math.min(this._metrics.height(viewIndex), this._rowHeight);
     const viewTop = this._scale.virtualTop;
     const height = this._bodyHeight;
     if (top < viewTop) this._applyScrollTop(this._scale.moveTo(top));
@@ -2097,13 +2162,43 @@ export class AeGrid extends LitElement {
     const count = this._view.rowCount;
     // Server-side rows slice: while the number of rows is unknown, `aria-rowcount` is -1.
     const openEnded = this._view.openEnded === true;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}`;
+    // Master/detail slice: a layer may say that some rows are taller. It returns the same object
+    // until that changes.
+    let shaped: RowMetrics | null = null;
+    for (const layer of this._layers) {
+      shaped = layer.rowMetrics?.(this._view, this._source, this._rowHeight) ?? shaped;
+    }
+    if (shaped !== this._shapedMetrics) {
+      this._shapedMetrics = shaped;
+      this._metricsTick++;
+    }
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
-    if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
+    const before = this._metrics;
+    const topBefore = this._scale.virtualTop;
+    if (shaped) {
+      this._metrics = shaped;
+    } else if (before.variable || before.count !== count || before.height(0) !== this._rowHeight) {
       this._metrics = new FixedRowMetrics(count, this._rowHeight);
     }
-    const physical = this._scale.resize(this._metrics.total, this._bodyHeight);
+    let physical = this._scale.resize(this._metrics.total, this._bodyHeight);
+    // Rows above the viewport changed height (a detail opened or closed), or rows were added at
+    // the end of a server-side result: the row at the top of the viewport stays where it is. The
+    // scale alone would keep a position that was assigned from outside proportional instead.
+    const anchored =
+      this._metrics !== before &&
+      before.count > 0 &&
+      ((before.count === count && (before.variable || this._metrics.variable)) ||
+        (this._view.loadedSpans !== undefined && count > before.count));
+    if (anchored) {
+      const anchor = before.indexAt(topBefore);
+      const into = Math.min(topBefore - before.top(anchor), this._metrics.height(anchor));
+      const wanted = this._metrics.top(anchor) + Math.max(0, into);
+      if (wanted !== this._scale.virtualTop || this._scale.scaled) {
+        physical = this._scale.moveTo(wanted);
+      }
+    }
     this._base.style.setProperty('--_rh', `${this._rowHeight}px`);
     this._base.style.setProperty('--_hh', `${this._headerHeight + this._headerExtra}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
@@ -2251,6 +2346,11 @@ export class AeGrid extends LitElement {
       },
     };
   }
+
+  // Master/detail slice: the row geometry a layer supplied, and a counter that makes it part of
+  // the geometry key.
+  private _shapedMetrics: RowMetrics | null = null;
+  private _metricsTick = 0;
 
   /** `aria-rowindex` of view row 0: the header is row 1. */
   private get _rowIndexBase(): number {

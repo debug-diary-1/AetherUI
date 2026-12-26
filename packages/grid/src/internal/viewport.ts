@@ -15,6 +15,8 @@ export interface RowMetrics {
   height(index: number): number;
   /** Index of the row containing virtual offset `y`, clamped to valid rows. */
   indexAt(y: number): number;
+  /** Master/detail slice: rows differ in height, so the renderer sizes each row from `height()`. */
+  readonly variable?: boolean;
 }
 
 export class FixedRowMetrics implements RowMetrics {
@@ -38,6 +40,84 @@ export class FixedRowMetrics implements RowMetrics {
   indexAt(y: number): number {
     if (this.count === 0) return 0;
     const index = Math.floor(y / this.rowHeight);
+    return index < 0 ? 0 : index >= this.count ? this.count - 1 : index;
+  }
+}
+
+/**
+ * Master/detail slice: all rows are `rowHeight` tall except a few that are taller. The tall rows
+ * are kept as a sorted list with prefix sums, so every answer is a binary search over them and
+ * nothing depends on the number of rows.
+ */
+export class SparseRowMetrics implements RowMetrics {
+  readonly variable = true;
+  readonly total: number;
+  /** Virtual top of every tall row. */
+  private readonly tops: Float64Array;
+  /** Extra height of all tall rows before the k-th. */
+  private readonly before: Float64Array;
+
+  /**
+   * @param at view indices of the tall rows, ascending and distinct
+   * @param extra how much taller than `rowHeight` each of them is
+   */
+  constructor(
+    readonly count: number,
+    private readonly rowHeight: number,
+    private readonly at: ArrayLike<number>,
+    private readonly extra: ArrayLike<number>,
+  ) {
+    const n = at.length;
+    this.tops = new Float64Array(n);
+    this.before = new Float64Array(n + 1);
+    for (let k = 0; k < n; k++) {
+      this.tops[k] = at[k] * rowHeight + this.before[k];
+      this.before[k + 1] = this.before[k] + extra[k];
+    }
+    this.total = count * rowHeight + this.before[n];
+  }
+
+  /** Number of tall rows with an index below `index`. */
+  private below(index: number): number {
+    let lo = 0;
+    let hi = this.at.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.at[mid] < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  top(index: number): number {
+    return index * this.rowHeight + this.before[this.below(index)];
+  }
+
+  height(index: number): number {
+    const k = this.below(index);
+    return k < this.at.length && this.at[k] === index
+      ? this.rowHeight + this.extra[k]
+      : this.rowHeight;
+  }
+
+  indexAt(y: number): number {
+    if (this.count === 0) return 0;
+    // The last tall row that starts at or above y.
+    let lo = 0;
+    let hi = this.tops.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.tops[mid] <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    let index: number;
+    if (lo === 0) {
+      index = Math.floor(y / this.rowHeight);
+    } else {
+      const k = lo - 1;
+      const end = this.tops[k] + this.rowHeight + this.extra[k];
+      index = y < end ? this.at[k] : this.at[k] + 1 + Math.floor((y - end) / this.rowHeight);
+    }
     return index < 0 ? 0 : index >= this.count ? this.count - 1 : index;
   }
 }

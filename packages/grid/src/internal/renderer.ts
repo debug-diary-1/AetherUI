@@ -49,6 +49,8 @@ interface RowRec {
   full: HTMLElement | null;
   /** Server-side rows slice: the row is a placeholder for a row that is not loaded. */
   busy: boolean;
+  /** Master/detail slice: height written on the element, 0 while it has the height of the style sheet. */
+  tall: number;
 }
 
 export type HitPart = 'cell' | 'resize' | 'check';
@@ -120,6 +122,7 @@ export class Renderer {
       cells: new Map(),
       full: null,
       busy: false,
+      tall: 0,
     };
   }
 
@@ -157,6 +160,15 @@ export class Renderer {
         check.setAttribute('aria-label', header ? 'Select all rows' : 'Select row');
         el.appendChild(check);
         rec.check = check;
+      } else if (special === 'detail') {
+        // Master/detail slice: the detail layer fills these cells; the header has only a name,
+        // which is not shown.
+        if (header) {
+          const name = document.createElement('span');
+          name.className = 'visually-hidden';
+          name.textContent = 'Details';
+          el.appendChild(name);
+        }
       } else if (header) {
         const label = document.createElement('span');
         label.className = 'header-label';
@@ -225,7 +237,13 @@ export class Renderer {
       rec.el.tabIndex = -1;
       this.activeEl = null;
     }
-    if (row !== this.header && !rec.check && this.freeCells.length < MAX_FREE_CELLS) {
+    // Cells of the grid's own columns (checkbox, detail toggle) have their own content: not pooled.
+    if (
+      row !== this.header &&
+      !rec.laid.col.special &&
+      !rec.check &&
+      this.freeCells.length < MAX_FREE_CELLS
+    ) {
       this.freeCells.push(rec);
     }
   }
@@ -334,6 +352,12 @@ export class Renderer {
     if (row.y !== y) {
       row.el.style.transform = `translateY(${y}px)`;
       row.y = y;
+    }
+    // Master/detail slice: with rows of different heights each row gets its own.
+    const tall = state.metrics.variable ? state.metrics.height(viewIndex) : 0;
+    if (row.tall !== tall) {
+      row.el.style.height = tall ? `${tall}px` : '';
+      row.tall = tall;
     }
     const kind = state.view.kindAt(viewIndex);
     const moved = row.viewIndex !== viewIndex;

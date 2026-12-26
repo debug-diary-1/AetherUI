@@ -1,4 +1,5 @@
 import { columnMenuLayer } from './column-menu.js';
+import { detailLayer } from './detail.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
@@ -45,6 +46,7 @@ import { remoteLayer } from './remote.js';
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   groupingLayer, // row groups, aggregates, grand total, tree data
   remoteLayer, // server-side rows: block requests, placeholders, error rows with retry
+  detailLayer, // master/detail: toggle column, taller rows, nested grid or field list
   editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export

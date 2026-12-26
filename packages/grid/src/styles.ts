@@ -1021,6 +1021,111 @@ export const gridStyles = css`
     border-color: var(--_accent);
   }
 
+  /* ---- master/detail slice: the toggle column and the detail under a row's cells ---- */
+
+  /* The detail hangs out of the toggle cell, so that cell must not clip. */
+  .cell[data-column-id='ae-grid:detail'] {
+    overflow: visible;
+  }
+
+  /* A row with an open detail is taller than its cells. */
+  .row.detail-open > .cell {
+    height: var(--_rh);
+  }
+
+  .detail-toggle {
+    position: relative;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .detail-toggle[hidden] {
+    display: none;
+  }
+
+  .detail-toggle:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+
+  .detail-toggle::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-block-end: 2px solid currentColor;
+    border-inline-end: 2px solid currentColor;
+    transform: translate(-65%, -50%) rotate(-45deg);
+  }
+
+  .detail-toggle:dir(rtl)::before {
+    transform: translate(-35%, -50%) rotate(135deg);
+  }
+
+  .detail-toggle[aria-expanded='true']::before,
+  .detail-toggle[aria-expanded='true']:dir(rtl)::before {
+    transform: translate(-50%, -70%) rotate(45deg);
+  }
+
+  /* As wide as the viewport and stuck to its start: the toggle cell is pinned, the detail rides on it. */
+  .detail {
+    position: absolute;
+    top: var(--_rh);
+    inset-inline-start: calc(-1 * var(--_dx, 0px));
+    box-sizing: border-box;
+    width: var(--_dw, 100%);
+    padding: var(--ae-grid-detail-padding, 0.5rem);
+    overflow: auto;
+    font-weight: 400;
+    line-height: normal;
+    text-align: start;
+    white-space: normal;
+    color: var(--_fg);
+    cursor: auto;
+    background: var(
+      --ae-grid-detail-bg,
+      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 3%, Canvas))
+    );
+    border-top: 1px solid var(--ae-grid-row-border-color, var(--_border));
+    outline: none;
+  }
+
+  .detail:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  .detail-grid {
+    display: block;
+    height: 100%;
+  }
+
+  .detail-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 1rem;
+    margin: 0;
+    line-height: 1.625rem;
+  }
+
+  .detail-fields dt {
+    color: var(
+      --ae-grid-detail-label-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .detail-fields dd {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   @media (forced-colors: active) {
     .filter-indicator,
     .header-menu-button::before,

@@ -38,7 +38,8 @@ export interface Col {
   readonly format: AeGridFormat | null;
   readonly collation: 'natural' | 'locale' | 'binary';
   /** Set for columns the grid adds itself (for example the selection checkbox column). */
-  readonly special: 'select' | null;
+  /** Master/detail slice: `detail` is the column of the detail toggles. */
+  readonly special: 'select' | 'detail' | null;
   /** Grouping slice: aggregate shown on group and total rows, or null. */
   readonly aggregate: AeGridAggregate | null;
   // --- cell editing
@@ -516,6 +517,13 @@ export interface GridLayer {
   viewState?(columns: ColumnLookup): Record<string, unknown>;
   /** A view was assigned: take the layer's keys (absent keys mean the default). Return true when the pipeline must run again. */
   applyView?(view: Record<string, unknown>): boolean;
+  // Master/detail slice
+  /**
+   * Row geometry when rows are not all `rowHeight` tall, or null for uniform rows. Asked before
+   * every paint (possibly before `connect`), so it must be cheap and return the same object
+   * while nothing changed: a new object is a geometry change.
+   */
+  rowMetrics?(view: RowView, source: RowSource, rowHeight: number): RowMetrics | null;
 }
 
 // ---- cell editing
