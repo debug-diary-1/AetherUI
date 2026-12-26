@@ -46,7 +46,7 @@ catalog:
   prismjs: 1.30.0
   rimraf: 6.1.5
   storybook: 11.0.5
-  turbo: 2.11.14
+  turbo: 2.11.17
   typescript: npm:@typescript/typescript6@6.0.2
   vite: 8.4.3
   unplugin-dts: 1.1.2
