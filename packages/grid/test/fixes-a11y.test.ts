@@ -222,6 +222,20 @@ describe('ae-grid evaluation fixes: the searchable dropdown', () => {
       .map((choice) => choice.label.slice(0, 200));
     // Marker123X and Marker1230X to Marker1239X.
     expect(expected.length).to.equal(11);
+
+    // whenIdle() is a way to wait for such a pass.
+    performance.now = () => (clock += 20);
+    try {
+      type(grid, 'marker29');
+      expect(listbox(grid).getAttribute('aria-busy')).to.equal('true');
+      await grid.whenIdle();
+      expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
+      expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('111');
+      type(grid, 'Marker123');
+      await grid.whenIdle();
+    } finally {
+      performance.now = real;
+    }
     expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
     expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('11');
     expect(labels(grid)).to.deep.equal(expected);

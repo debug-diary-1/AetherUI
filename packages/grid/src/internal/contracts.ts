@@ -827,6 +827,11 @@ export interface GridHost {
   setWorking(working: boolean): void;
   // ---- fill, batch editing, richer editors and cell renderers slice
   /**
+   * Make `whenIdle()` wait for work that finishes in a later task and changes what the grid
+   * shows (the filter pass of a dropdown editor over a very large list).
+   */
+  idleAfter(work: Promise<unknown>): void;
+  /**
    * What `applyUserEdits` would do with one value, without writing: the value as it would be
    * stored, or why the cell refuses it (read-only, the editor's rules).
    */

@@ -29,7 +29,7 @@ const OPTION_HEIGHT = 28;
 const LIST_ROWS = 8;
 const REQUEST_DELAY = 150;
 /** Milliseconds one stretch of filtering the choices may take before other tasks get a turn. */
-const FILTER_SLICE_MS = 16;
+const FILTER_SLICE_MS = 24;
 /** Milliseconds a filter pass runs before the list says that it is working. */
 const FILTER_NOTE_DELAY = 150;
 const DAY = 86_400_000;
@@ -783,7 +783,9 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     active = -1;
     // Rows of other choices (an answer of the page replaced them) cannot stay.
     if (listed !== options) setRows(new Int32Array(0), options, 0);
-    void fillRows(job, needle, then);
+    const pass = fillRows(job, needle, then);
+    // Still looking: `whenIdle()` resolves when the choices are there.
+    if (search === job) h.idleAfter(pass);
   }
 
   async function fillRows(job: object, needle: string, then?: () => void): Promise<void> {
