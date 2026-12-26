@@ -597,7 +597,9 @@ export function parseEdit(
           return fail(`Must be a multiple of ${messageNumber(spec.step, ctx.locale)}`);
         }
       }
-      value = number;
+      // A BigInt array takes whole numbers exactly, beyond what a double can hold.
+      value =
+        ctx.storage.kind === 'bigint' && /^[+-]?\d{1,30}$/.test(text.trim()) ? text.trim() : number;
       break;
     }
     case 'date': {

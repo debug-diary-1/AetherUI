@@ -965,6 +965,10 @@ describe('ae-grid cell editing', () => {
       expect(int[0]).to.equal(-7);
       expect(commit(2, 'big', '12')).to.equal('ok');
       expect(big[2]).to.equal(12n);
+      expect(commit(1, 'big', '9007199254740993')).to.equal('ok');
+      expect(big[1]).to.equal(9007199254740993n);
+      expect(commit(1, 'big', '2.5')).to.equal('Enter a whole number');
+      expect(commit(1, 'big', '2')).to.equal('ok');
       expect(commit(1, 'text', 'bee')).to.equal('ok');
       expect(text[1]).to.equal('bee');
       expect(commit(2, 'when', '2024-05-06')).to.equal('ok');
