@@ -1,0 +1,181 @@
+/**
+ * Column menus slice: a popup that stays inside the grid's shadow root.
+ *
+ * The host element is `role="grid"`, which may only own rows, so a popup is a DOM child of the
+ * header cell it belongs to. It is shown in the browser's top layer (`popover="manual"`), which
+ * takes it out of the cell's clipping and stacking without moving it in the DOM, and is placed
+ * from its anchor's rectangle, flipping to the other side when it would leave the window.
+ */
+
+/** Create an element with a class, attributes and text. Text is always set as text. */
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  attributes?: Record<string, string>,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (attributes) {
+    for (const name of Object.keys(attributes)) element.setAttribute(name, attributes[name]);
+  }
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+const MARGIN = 8;
+const GAP = 2;
+
+export interface PopupOptions {
+  /** The cell that owns the popup in the accessibility tree. */
+  hostCell: HTMLElement;
+  /** Where to place the popup; null when the anchor is gone (the popup then closes). */
+  anchor(): DOMRect | null;
+  role: 'menu' | 'dialog';
+  label: string;
+  /** Space-separated part names in addition to `popup`. */
+  part: string;
+  content: HTMLElement;
+  rtl: boolean;
+  /** Called once when the popup closes. `restoreFocus` is true when focus should go back to the grid. */
+  onClose(restoreFocus: boolean): void;
+}
+
+export interface Popup {
+  readonly el: HTMLElement;
+  readonly hostCell: HTMLElement;
+  readonly isOpen: boolean;
+  close(restoreFocus: boolean): void;
+  /** Place the popup again (after scrolling or a content change). */
+  reposition(): void;
+  /** Move the popup to another owning cell, keeping it open and focused. */
+  rehome(cell: HTMLElement): void;
+}
+
+const topLayer = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
+
+export function openPopup(options: PopupOptions): Popup {
+  const el = h('div', 'popup', {
+    part: `popup ${options.part}`,
+    role: options.role,
+    'aria-label': options.label,
+  });
+  if (options.rtl) el.dir = 'rtl';
+  if (topLayer) el.setAttribute('popover', 'manual');
+  el.appendChild(options.content);
+  let hostCell = options.hostCell;
+  let open = true;
+  /** The element inside the popup that last had focus, to restore it after a move. */
+  let lastFocus: HTMLElement | null = null;
+
+  const show = () => {
+    hostCell.appendChild(el);
+    hostCell.setAttribute('data-popup-host', '');
+    if (topLayer) {
+      try {
+        el.showPopover();
+      } catch {
+        // Already showing, or not connected: the fixed position still applies.
+      }
+    }
+  };
+
+  const reposition = () => {
+    if (!open) return;
+    const anchor = options.anchor();
+    if (!anchor) {
+      close(false);
+      return;
+    }
+    const view = document.documentElement;
+    const viewWidth = view.clientWidth;
+    const viewHeight = view.clientHeight;
+    el.style.maxHeight = `${Math.max(120, viewHeight - 2 * MARGIN)}px`;
+    el.style.maxWidth = `${Math.max(160, viewWidth - 2 * MARGIN)}px`;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    // Below the anchor; above it when it does not fit below and there is more room above.
+    let top = anchor.bottom + GAP;
+    if (top + height > viewHeight - MARGIN && anchor.top - GAP - height >= MARGIN) {
+      top = anchor.top - GAP - height;
+    }
+    top = Math.max(MARGIN, Math.min(top, viewHeight - MARGIN - height));
+    // Aligned with the anchor's inline-start edge; with its end edge when that does not fit.
+    let left = options.rtl ? anchor.right - width : anchor.left;
+    if (!options.rtl && left + width > viewWidth - MARGIN) left = anchor.right - width;
+    if (options.rtl && left < MARGIN) left = anchor.left;
+    left = Math.max(MARGIN, Math.min(left, viewWidth - MARGIN - width));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+  };
+
+  const onOutsidePointer = (event: Event) => {
+    if (!event.composedPath().includes(el)) close(false);
+  };
+  const onWindowChange = () => reposition();
+
+  function close(restoreFocus: boolean): void {
+    if (!open) return;
+    open = false;
+    window.removeEventListener('pointerdown', onOutsidePointer, true);
+    window.removeEventListener('resize', onWindowChange);
+    window.removeEventListener('scroll', onWindowChange, true);
+    hostCell.removeAttribute('data-popup-host');
+    el.remove();
+    options.onClose(restoreFocus);
+  }
+
+  // Keys, presses and clicks inside the popup are its own: the grid's handlers on the header cell
+  // and the root must not sort, move the active cell or take focus because of them.
+  el.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.preventDefault();
+      close(true);
+    }
+  });
+  for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick']) {
+    el.addEventListener(type, (event) => event.stopPropagation());
+  }
+  el.addEventListener('contextmenu', (event) => {
+    event.stopPropagation();
+    // Text fields keep the browser's menu (paste, spelling); nothing else here has one.
+    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+  });
+  el.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLElement) lastFocus = event.target;
+  });
+  el.addEventListener('focusout', (event) => {
+    const next = event.relatedTarget;
+    // Focus went elsewhere (Tab, or a press outside): the popup is done and does not take focus
+    // back. A null target is the window losing focus or the popup being moved; it stays open.
+    if (next instanceof Node && !el.contains(next)) close(false);
+  });
+  window.addEventListener('pointerdown', onOutsidePointer, true);
+  window.addEventListener('resize', onWindowChange);
+  window.addEventListener('scroll', onWindowChange, true);
+
+  show();
+  reposition();
+
+  return {
+    el,
+    get hostCell() {
+      return hostCell;
+    },
+    get isOpen() {
+      return open;
+    },
+    close,
+    reposition,
+    rehome(cell) {
+      if (!open) return;
+      const focus = lastFocus;
+      hostCell.removeAttribute('data-popup-host');
+      hostCell = cell;
+      show();
+      reposition();
+      if (focus && el.contains(focus)) focus.focus({ preventScroll: true });
+    },
+  };
+}

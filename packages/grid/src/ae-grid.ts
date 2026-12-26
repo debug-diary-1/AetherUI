@@ -1,6 +1,15 @@
 import { LitElement, html, nothing } from 'lit';
 import { announce } from './internal/announce.js';
+import { columnUi } from './internal/column-menu.js';
+import {
+  moveColumnTo,
+  resetColumnState,
+  setColumnPinned,
+  setColumnsHidden,
+} from './internal/column-ops.js';
+import type { ColumnOpsHost } from './internal/column-ops.js';
 import { ColumnModel } from './internal/columns.js';
+import type { ColumnState } from './internal/columns.js';
 import type {
   CellRef,
   Col,
@@ -83,6 +92,11 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * header resizes; Space toggles row selection; Ctrl+A selects all rows. The active row stays in
  * the DOM while scrolled out of view, so focus is never lost to the document.
  *
+ * Column menus: Alt+ArrowDown, Shift+F10 or the ContextMenu key on a header opens the column menu
+ * (sort, pin, hide, auto-size, filter, choose columns); F2 on a header moves into its filter;
+ * Ctrl+Shift+ArrowLeft/ArrowRight on a header moves the column. Escape closes a popup and returns
+ * focus to the header cell.
+ *
  * @element ae-grid
  *
  * @property {AeGridColumn[]} columns - Column definitions as JSON (also accepted as a JSON attribute)
@@ -99,6 +113,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} checkboxSelection - Show a checkbox column; rows are then selected only through it
  * @property {AeGridRowId[]} selectedRowIds - Ids of selected rows
  * @property {boolean} loading - Show the loading state and set `aria-busy`
+ * @property {boolean} filterRow - Show a compact filter input under every column header
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -108,6 +123,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridColumnResizeEventDetail>} ae-grid-column-resize - A column was resized
  * @fires {CustomEvent<AeGridViewChangeEventDetail>} ae-grid-view-change - Any part of `view` changed
  * @fires {CustomEvent<AeGridRenderEventDetail>} ae-grid-render - The rendered window or its content changed
+ * @fires {CustomEvent<AeGridColumnMoveEventDetail>} ae-grid-column-move - A column moved in the column order
+ * @fires {CustomEvent<AeGridColumnVisibilityEventDetail>} ae-grid-column-visibility - A column was shown or hidden
+ * @fires {CustomEvent<AeGridColumnPinEventDetail>} ae-grid-column-pin - A column was pinned or unpinned
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -126,6 +144,25 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart checkbox - Row and select-all checkboxes
  * @csspart empty - Empty-state overlay
  * @csspart loading - Loading overlay
+ * @csspart header-menu-button - Button in a header that opens the column menu
+ * @csspart filter-indicator - Mark in the header of a filtered column
+ * @csspart filter-cell - Area under a header label that holds the floating filter (`filterRow`)
+ * @csspart filter-input - Input or select of a floating filter
+ * @csspart filter-summary - Button shown in place of a floating filter input for filters it cannot edit
+ * @csspart popup - Any popup: column menu, filter panel, column chooser
+ * @csspart menu - The column menu
+ * @csspart menu-item - An item of the column menu
+ * @csspart menu-separator - Separator between groups of menu items
+ * @csspart filter-panel - Content of the filter popup
+ * @csspart column-chooser - Content of the column chooser popup
+ * @csspart popup-title - Title of the filter panel and the column chooser
+ * @csspart popup-input - Inputs and selects inside popups
+ * @csspart popup-button - Buttons inside popups
+ * @csspart popup-note - Explanatory text inside popups
+ * @csspart list - Scrolling list of checkable options (set filter values, columns)
+ * @csspart list-option - One option of such a list
+ * @csspart drag-ghost - Label that follows the pointer while a header is dragged
+ * @csspart drop-indicator - Line that shows where a dragged column will be placed
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -155,6 +192,17 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-checkbox-fg - Checkbox mark color
  * @cssproperty --ae-grid-overlay-fg - Text color of the empty and loading states
  * @cssproperty --ae-grid-loading-bg - Backdrop of the loading state
+ * @cssproperty --ae-grid-popup-bg - Background of menus and panels
+ * @cssproperty --ae-grid-popup-fg - Text color of menus and panels
+ * @cssproperty --ae-grid-popup-border-color - Border of menus and panels
+ * @cssproperty --ae-grid-popup-radius - Corner radius of menus and panels
+ * @cssproperty --ae-grid-popup-shadow - Shadow of menus and panels
+ * @cssproperty --ae-grid-menu-item-active-bg - Background of the focused menu item or list option
+ * @cssproperty --ae-grid-input-bg - Background of filter inputs
+ * @cssproperty --ae-grid-input-border-color - Border of filter inputs
+ * @cssproperty --ae-grid-filter-indicator-color - Color of the filter mark in a header
+ * @cssproperty --ae-grid-header-menu-button-color - Color of the header menu button
+ * @cssproperty --ae-grid-drop-indicator-color - Color of the column drop indicator
  *
  * @example
  * ```html
@@ -193,9 +241,13 @@ export class AeGrid extends LitElement {
     checkboxSelection: { type: Boolean, attribute: 'checkbox-selection', noAccessor: true },
     selectedRowIds: { attribute: false, noAccessor: true },
     loading: { type: Boolean, reflect: true },
+    // Column menus slice
+    filterRow: { type: Boolean, attribute: 'filter-row' },
   };
 
   declare loading: boolean;
+  /** Show a compact filter input under every column header. Default `false`. */
+  declare filterRow: boolean;
 
   private _columnsInput: AeGridColumn[] = [];
   private _dataInput: AeGridData = [];
@@ -270,6 +322,7 @@ export class AeGrid extends LitElement {
   constructor() {
     super();
     this.loading = false;
+    this.filterRow = false;
   }
 
   // ---------------------------------------------------------------- properties
@@ -620,6 +673,86 @@ export class AeGrid extends LitElement {
     this._resizeColumn(columnId, width, 'api');
   }
 
+  // ---------------------------------------------------------------- column menus slice
+
+  /** Extra header height reserved by a layer (floating filters), in CSS pixels. */
+  private _headerExtra = 0;
+  private _columnOpsHost: ColumnOpsHost | null = null;
+
+  /** What the column operations need of the grid; usable before the first render. */
+  private get _columnOps(): ColumnOpsHost {
+    // oxlint-disable-next-line typescript/no-this-alias
+    const grid = this;
+    this._columnOpsHost ??= {
+      get layout() {
+        return grid._columns.layout;
+      },
+      columnState: () => grid._columns.getState(),
+      setColumnState: (state, source) => grid._setColumnState(state, source),
+      emit: (name, detail) => grid._emit(name, detail),
+    };
+    return this._columnOpsHost;
+  }
+
+  private _setColumnState(state: Partial<ColumnState>, source: AeGridChangeSource): void {
+    this._columns.setState({ ...this._columns.getState(), ...state });
+    this._viewFlag = { reason: 'column-state', source };
+    this.requestUpdate();
+  }
+
+  /**
+   * Move a column to `toIndex`, a zero-based position in `view.columnOrder` (the order of all
+   * columns, hidden ones included; pinned regions are applied on top of it). Out-of-range indices
+   * are clamped; unknown ids are ignored.
+   */
+  moveColumn(columnId: string, toIndex: number): void {
+    moveColumnTo(this._columnOps, columnId, toIndex, 'api');
+  }
+
+  /** Show or hide a column. The last visible column cannot be hidden. */
+  setColumnVisible(columnId: string, visible: boolean): void {
+    setColumnsHidden(this._columnOps, [columnId], visible === false, 'api');
+  }
+
+  /** Pin a column to the inline-start (`"left"`) or inline-end (`"right"`) edge; `null` unpins. */
+  setColumnPin(columnId: string, pin: 'left' | 'right' | null): void {
+    setColumnPinned(this._columnOps, columnId, pin, 'api');
+  }
+
+  /**
+   * Fit column widths to the header text and the currently rendered rows, within each column's
+   * `minWidth` and `maxWidth` and at most 800 px. Without ids, all visible columns are sized.
+   * Needs a rendered grid.
+   */
+  autoSizeColumns(columnIds?: string[]): void {
+    columnUi(this)?.autoSize(columnIds, 'api');
+  }
+
+  /** Return column order, widths, pins and visibility to what the column definitions say. */
+  resetColumns(): void {
+    resetColumnState(this._columnOps, 'api');
+  }
+
+  /** Open the menu of a column, anchored to its header. Needs a rendered grid. */
+  openColumnMenu(columnId: string): void {
+    columnUi(this)?.openMenu(columnId);
+  }
+
+  /** Open the filter panel of a column, anchored to its header. Needs a rendered grid. */
+  openColumnFilter(columnId: string): void {
+    columnUi(this)?.openFilter(columnId);
+  }
+
+  /** Open the column chooser: a searchable list of all columns with a checkbox each. */
+  openColumnChooser(): void {
+    columnUi(this)?.openChooser();
+  }
+
+  /** Close the open column menu, filter panel or column chooser, if any. */
+  closePopups(): void {
+    columnUi(this)?.close();
+  }
+
   // ---------------------------------------------------------------- models
 
   private _rowIdAt(viewIndex: number): AeGridRowId {
@@ -956,7 +1089,7 @@ export class AeGrid extends LitElement {
   }
 
   private get _bodyHeight(): number {
-    return Math.max(0, this._viewportHeight - this._headerHeight);
+    return Math.max(0, this._viewportHeight - this._headerHeight - this._headerExtra);
   }
 
   private get _rtl(): boolean {
@@ -1353,7 +1486,7 @@ export class AeGrid extends LitElement {
   private _syncGeometry(): void {
     const layout = this._columns.layout;
     const count = this._view.rowCount;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
@@ -1361,7 +1494,7 @@ export class AeGrid extends LitElement {
     }
     const physical = this._scale.resize(this._metrics.total, this._bodyHeight);
     this._base.style.setProperty('--_rh', `${this._rowHeight}px`);
-    this._base.style.setProperty('--_hh', `${this._headerHeight}px`);
+    this._base.style.setProperty('--_hh', `${this._headerHeight + this._headerExtra}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
     this.setAttribute('aria-rowcount', String(count + 1));
@@ -1422,11 +1555,17 @@ export class AeGrid extends LitElement {
         grid.requestUpdate();
       },
       columnState: () => grid._columns.getState(),
-      setColumnState: (state, source) => {
-        grid._columns.setState({ ...grid._columns.getState(), ...state });
-        grid._viewFlag = { reason: 'column-state', source };
+      setColumnState: (state, source) => grid._setColumnState(state, source),
+      // Column menus slice
+      column: (id) => grid._columns.get(id),
+      overlay: grid._base,
+      setHeaderExtra: (height) => {
+        const extra = Number.isFinite(height) ? Math.min(MAX_ROW_HEIGHT, Math.max(0, height)) : 0;
+        if (extra === grid._headerExtra) return;
+        grid._headerExtra = extra;
         grid.requestUpdate();
       },
+      distinct: (col, limit) => grid._pipeline.distinct(col, limit),
     };
   }
 

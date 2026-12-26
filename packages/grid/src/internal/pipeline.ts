@@ -1,5 +1,5 @@
 import type { AeGridFilter } from '../types.js';
-import type { Col, PipelineQuery, RowSource, RowView } from './contracts.js';
+import type { Col, DistinctValues, PipelineQuery, RowSource, RowView } from './contracts.js';
 import { toBigInt, toEpoch, toNumber } from './format.js';
 import { pipelineCore, workerSource } from './pipeline-core.js';
 import type { CoreFilter, CoreRequest, KeyColumn, PipelineCore } from './pipeline-core.js';
@@ -138,6 +138,12 @@ export class Pipeline {
   private seq = 0;
   private settle: ((view: RowView | null) => void) | null = null;
   private inFlight: { id: number; request: CoreRequest; needed: Map<string, Col> } | null = null;
+  // Column menus slice: distinct-value requests waiting for the Worker, by their own ids.
+  private distinctSeq = 0;
+  private distinctWaiting = new Map<
+    number,
+    { col: Col; limit: number; resolve: (result: DistinctValues | null) => void }
+  >();
 
   setSource(source: RowSource): void {
     this.source = source;
@@ -149,6 +155,7 @@ export class Pipeline {
     this.workerCols.clear();
     if (this.worker) this.worker.postMessage({ t: 'reset' });
     this.cancel();
+    this.dropDistinct();
   }
 
   /** Drop any result still on its way. */
@@ -165,6 +172,7 @@ export class Pipeline {
   /** Release the Worker. It is recreated on demand. */
   dispose(): void {
     this.cancel();
+    this.dropDistinct();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
@@ -346,7 +354,21 @@ export class Pipeline {
     }
   }
 
-  private onWorkerMessage(message: { id: number; index?: Uint32Array | null; error?: string }) {
+  private onWorkerMessage(message: {
+    id: number;
+    index?: Uint32Array | null;
+    error?: string;
+    d?: number;
+    res?: DistinctValues;
+  }) {
+    if (message.d !== undefined) {
+      // Column menus slice: answer to a distinct-values request.
+      const waiting = this.distinctWaiting.get(message.d);
+      if (!waiting) return;
+      this.distinctWaiting.delete(message.d);
+      waiting.resolve(message.res ?? this.distinctLocal(waiting.col, waiting.limit));
+      return;
+    }
     const flight = this.inFlight;
     if (!flight || message.id !== flight.id) return;
     if (message.error !== undefined) {
@@ -371,6 +393,57 @@ export class Pipeline {
     const settle = this.settle;
     this.settle = null;
     if (flight && settle) settle(this.runLocal(flight.request, flight.needed));
+    const waiting = [...this.distinctWaiting.values()];
+    this.distinctWaiting.clear();
+    for (const entry of waiting) entry.resolve(this.distinctLocal(entry.col, entry.limit));
+  }
+
+  // ---- column menus slice: distinct values for the set filter
+
+  /** The data these requests were made for is gone. */
+  private dropDistinct(): void {
+    const waiting = [...this.distinctWaiting.values()];
+    this.distinctWaiting.clear();
+    for (const entry of waiting) entry.resolve(null);
+  }
+
+  private distinctLocal(col: Col, limit: number): DistinctValues | null {
+    const source = this.source;
+    if (!source) return null;
+    const id = keyId(col);
+    if (!this.localCols.has(id)) {
+      this.local.setColumn(id, this.keyColumn(col));
+      this.localCols.add(id);
+    }
+    return this.local.distinct(id, source.rowCount, limit);
+  }
+
+  /**
+   * Distinct values of a column over all source rows with their row counts, the `limit` most
+   * frequent first. Counted in the Worker for large data, like filtering and sorting. Resolves to
+   * null when the source was replaced before the answer arrived.
+   */
+  distinct(col: Col, limit: number): Promise<DistinctValues | null> {
+    const source = this.source;
+    if (!source) return Promise.resolve(null);
+    const worker = source.rowCount >= WORKER_ROW_THRESHOLD ? this.ensureWorker() : null;
+    if (!worker) return Promise.resolve(this.distinctLocal(col, limit));
+    const key = keyId(col);
+    const id = ++this.distinctSeq;
+    try {
+      if (!this.workerCols.has(key)) {
+        worker.postMessage({ t: 'col', id: key, col: this.keyColumn(col) });
+        this.workerCols.add(key);
+        if (!this.localCols.has(key)) this.keys.delete(key);
+      }
+      worker.postMessage({ t: 'distinct', id, col: key, n: source.rowCount, limit });
+    } catch (error) {
+      this.onWorkerFailure(String(error));
+      return Promise.resolve(this.distinctLocal(col, limit));
+    }
+    return new Promise((resolve) => {
+      this.distinctWaiting.set(id, { col, limit, resolve });
+    });
   }
 
   /**

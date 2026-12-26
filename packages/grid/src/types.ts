@@ -238,6 +238,39 @@ export interface AeGridViewChangeEventDetail {
   source: AeGridChangeSource;
 }
 
+// ---- column menus slice
+
+/** A column moved to another place in `view.columnOrder`. */
+export interface AeGridColumnMoveEventDetail {
+  columnId: string;
+  /** Previous zero-based index in `view.columnOrder`. */
+  fromIndex: number;
+  /** New zero-based index in `view.columnOrder`. */
+  toIndex: number;
+  /** Ids of all columns in the new order. */
+  columnOrder: string[];
+  source: AeGridChangeSource;
+}
+
+/** A column was shown or hidden. */
+export interface AeGridColumnVisibilityEventDetail {
+  columnId: string;
+  visible: boolean;
+  /** Ids of all hidden columns after the change. */
+  hidden: string[];
+  source: AeGridChangeSource;
+}
+
+/** A column was pinned to an edge or unpinned. */
+export interface AeGridColumnPinEventDetail {
+  columnId: string;
+  /** `null` when the column is no longer pinned. */
+  pin: 'left' | 'right' | null;
+  /** All pinned column ids after the change. */
+  pinned: { left: string[]; right: string[] };
+  source: AeGridChangeSource;
+}
+
 export interface AeGridRenderEventDetail {
   /** First and last rendered view row (inclusive); `-1` when there are no rows. */
   firstRow: number;
