@@ -57,7 +57,7 @@ await registerAgentUiTools(surface, {
 1. The agent renders a confirmation with buttons whose actions are `confirm-refund` and `cancel`.
 2. It calls `aetherui_wait_for_action` and receives `{ "ok": true, "action": { "actionId": "confirm-refund", ... }, "state": { ... } }` when the user clicks.
 
-For a rendered `ae-grid` with an `id`, the shared state is `selectedRowIds` and `view`: the rows the user selected and the sort, filters and column layout they arrived at. The [grid limits](../generate-safely/#data-grids) apply to every document the agent renders.
+For a rendered `ae-grid` with an `id`, the shared state is `selectedRowIds` and `view`: the rows the user selected and the sort, filters and column layout they arrived at, with the pivot, chosen aggregates, open details, pinned row ids and collapsed column groups when there are any. The [grid limits](../generate-safely/#data-grids) apply to every document the agent renders.
 
 Actions triggered before the agent asks are queued in order and each is delivered once; the queue keeps the latest 20 per render. Rendering a new document clears the queue and ends a pending wait with `replaced`. Event details are reduced to JSON data; events, DOM nodes, and functions are dropped.
 
