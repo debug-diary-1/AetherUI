@@ -1,4 +1,11 @@
-import type { AeGridCondition, AeGridFilter, AeGridFilters, AeGridSortItem } from '../types.js';
+import type {
+  AeGridCompoundFilter,
+  AeGridCondition,
+  AeGridFilter,
+  AeGridFilters,
+  AeGridSetFilter,
+  AeGridSortItem,
+} from '../types.js';
 import type { ColumnModel } from './columns.js';
 import { MAX_COLUMNS } from './columns.js';
 import { toEpoch } from './format.js';
@@ -198,6 +205,29 @@ export function normalizeFilter(
     }
     case 'compound': {
       if ((raw.join !== 'and' && raw.join !== 'or') || !Array.isArray(raw.conditions)) break;
+      // Quick slice: a value list among conditions that all have to hold is the combined filter
+      // in another spelling (two conditions at most, and the list).
+      if (
+        !quiet &&
+        raw.join === 'and' &&
+        raw.conditions.length <= MAX_FILTER_CONDITIONS + 1 &&
+        raw.conditions.filter((entry) => isObject(entry) && entry.kind === 'set').length === 1
+      ) {
+        const rest = raw.conditions.filter((entry) => !isObject(entry) || entry.kind !== 'set');
+        return normalizeFilter(
+          {
+            kind: 'combined',
+            condition:
+              rest.length === 0
+                ? undefined
+                : rest.length === 1
+                  ? rest[0]
+                  : { kind: 'compound', join: 'and', conditions: rest },
+            set: raw.conditions.find((entry) => isObject(entry) && entry.kind === 'set'),
+          },
+          what,
+        );
+      }
       if (raw.conditions.length > MAX_FILTER_CONDITIONS) {
         warn(`${what}: only the first ${MAX_FILTER_CONDITIONS} conditions are used`);
       }
@@ -219,6 +249,41 @@ export function normalizeFilter(
       // One condition is that condition.
       if (conditions.length === 1) return conditions[0];
       return { kind: 'compound', join: raw.join, conditions };
+    }
+    case 'combined': {
+      // Quick slice: a condition and a value list at once. Not inside another filter.
+      if (quiet) break;
+      const hasCondition = raw.condition !== undefined && raw.condition !== null;
+      const hasSet = raw.set !== undefined && raw.set !== null;
+      if (!hasCondition && !hasSet) break;
+      let condition: AeGridFilter | null = null;
+      if (hasCondition) {
+        if (!isObject(raw.condition)) break;
+        const kind = raw.condition.kind;
+        // The condition is what the panel's condition part can hold; anything else is no filter.
+        if (kind !== 'text' && kind !== 'number' && kind !== 'date' && kind !== 'compound') break;
+        // A compound is read as a part (`quiet`): it holds no list in its turn, and what is wrong
+        // with it is said below, once. A single condition says what is wrong with it itself.
+        condition = normalizeFilter(raw.condition, what, kind === 'compound');
+        if (condition.kind === 'invalid') {
+          if (kind === 'compound') break;
+          return condition;
+        }
+      }
+      let set: AeGridFilter | null = null;
+      if (hasSet) {
+        if (!isObject(raw.set) || !Array.isArray(raw.set.values)) break;
+        set = normalizeFilter({ kind: 'set', values: raw.set.values }, what);
+        if (set.kind !== 'set') break;
+      }
+      // One part is that part.
+      if (!condition) return set as AeGridFilter;
+      if (!set) return condition;
+      return {
+        kind: 'combined',
+        condition: condition as AeGridCondition | AeGridCompoundFilter,
+        set: set as AeGridSetFilter,
+      };
     }
     case 'set': {
       if (!Array.isArray(raw.values)) break;

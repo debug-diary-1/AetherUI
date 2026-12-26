@@ -3,7 +3,12 @@
  * filter JSON (`AeGridFilter`); there is no second model. A column can be filtered by a condition
  * that fits its type (text, number or date) or by a set of its distinct values.
  */
-import type { AeGridCondition, AeGridFilter } from '../types.js';
+import type {
+  AeGridCompoundFilter,
+  AeGridCondition,
+  AeGridFilter,
+  AeGridSetFilter,
+} from '../types.js';
 import { defaultMsg, type MessageKey, type Msg } from './messages.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
@@ -107,11 +112,40 @@ export function orderOperands(
   return swap ? [b, a] : [a, b];
 }
 
+/** Quick slice: the two parts a column filter can have at once. */
+type ConditionPart = AeGridCondition | AeGridCompoundFilter;
+
+/** Quick slice: the condition part and the value-list part of a filter; either may be absent. */
+export function filterParts(filter: AeGridFilter | undefined): {
+  condition: ConditionPart | undefined;
+  set: AeGridSetFilter | undefined;
+} {
+  if (!filter || filter.kind === 'invalid') return { condition: undefined, set: undefined };
+  if (filter.kind === 'combined') return { condition: filter.condition, set: filter.set };
+  if (filter.kind === 'set') return { condition: undefined, set: filter };
+  return { condition: filter, set: undefined };
+}
+
+/** Quick slice: one filter from the two parts; null when there is neither. */
+export function joinParts(
+  condition: ConditionPart | null | undefined,
+  set: AeGridSetFilter | null | undefined,
+): AeGridFilter | null {
+  if (condition && set) return { kind: 'combined', condition, set };
+  return condition ?? set ?? null;
+}
+
 /** A short description of a filter in words, for the header and the filter row. */
 export function describeFilter(filter: AeGridFilter, msg: Msg = defaultMsg): string {
   // What the grid keeps for a filter it could not understand; it matches no rows.
   if (filter.kind === 'invalid') return msg('filterIsInvalid');
   if (filter.kind === 'set') return msg('filterIsValues', { count: filter.values.length });
+  // Quick slice: both parts, in the order the panel shows them.
+  if (filter.kind === 'combined') {
+    return (
+      describeFilter(filter.condition, msg) + msg('filterJoinAnd') + describeFilter(filter.set, msg)
+    );
+  }
   if (filter.kind === 'compound') {
     return filter.conditions
       .map((part) => describeFilter(part, msg))
@@ -214,6 +248,17 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const apply = (filter: AeGridFilter | null) => {
     current = filter ?? undefined;
     options.apply(filter);
+    syncParts();
+  };
+  // Quick slice: with "Condition and values" each part of the panel writes its own half of the
+  // filter and keeps the other; with one of the two modes a part writes the whole filter.
+  let syncParts = () => {};
+  let both = () => false;
+  const applyCondition = (part: ConditionPart | null) => {
+    apply(both() ? joinParts(part, filterParts(current).set) : part);
+  };
+  const applyValues = (part: AeGridSetFilter | null) => {
+    apply(both() ? joinParts(filterParts(current).condition, part) : part);
   };
 
   // ------------------------------------------------------------ condition
@@ -225,7 +270,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     let readAll: () => AeGridFilter | null | undefined = () => undefined;
     const commit = () => {
       const filter = readAll();
-      if (filter !== undefined) apply(filter);
+      if (filter !== undefined) applyCondition(filter as ConditionPart | null);
     };
     /**
      * One condition: operator, operand(s) and, for text, "Match case". The second row starts
@@ -374,15 +419,17 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       return { kind: 'compound', join: radios[1].checked ? 'or' : 'and', conditions: [a, b] };
     };
     resetCondition = () => {
+      // The condition part of the filter (all of it, unless it also has a value list).
+      const part = filterParts(current).condition;
       const parts: AeGridCondition[] =
-        current && current.kind === 'compound'
-          ? current.conditions.filter((part) => part.kind === kind)
-          : current && current.kind === kind
-            ? [current as AeGridCondition]
+        part && part.kind === 'compound'
+          ? part.conditions.filter((entry) => entry.kind === kind)
+          : part && part.kind === kind
+            ? [part as AeGridCondition]
             : [];
       first.reset(parts[0]);
       second.reset(parts[1]);
-      const or = !!current && current.kind === 'compound' && current.join === 'or';
+      const or = !!part && part.kind === 'compound' && part.join === 'or';
       radios[0].checked = !or;
       radios[1].checked = or;
       syncJoin();
@@ -478,11 +525,11 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     const checked = all.filter((item) => item.checked).map((item) => item.value);
     if (!truncated) {
       // Every value kept is the same as no filter.
-      apply(checked.length === all.length ? null : { kind: 'set', values: checked });
+      applyValues(checked.length === all.length ? null : { kind: 'set', values: checked });
       return;
     }
     const list = [...checked, ...extras];
-    apply(list.length ? { kind: 'set', values: list } : null);
+    applyValues(list.length ? { kind: 'set', values: list } : null);
   };
   const toggle = (items: readonly ValueItem[], checked: boolean) => {
     for (const item of items) item.checked = checked;
@@ -549,7 +596,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     );
   };
   const resetChecks = () => {
-    const filter = current && current.kind === 'set' ? current : undefined;
+    const filter = filterParts(current).set;
     extras = [];
     if (!filter) {
       // An include-only filter cannot say "all but these" for values that are not listed, so a
@@ -567,8 +614,9 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     values.setAttribute('aria-busy', 'true');
     // The values of the column's filter are listed whatever their rank.
     const keep: Array<string | number> = [];
-    if (current && current.kind === 'set') {
-      for (const value of current.values.slice(0, MAX_SET_FILTER_VALUES)) {
+    const listed = filterParts(current).set;
+    if (listed) {
+      for (const value of listed.values.slice(0, MAX_SET_FILTER_VALUES)) {
         const key = setKey(col, value);
         if (key !== null) keep.push(key);
       }
@@ -629,17 +677,76 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   mode.append(
     h('option', '', { value: 'condition' }, msg('filterModeCondition')),
     h('option', '', { value: 'values' }, msg('filterModeValues')),
+    // Quick slice: a condition and a value list at the same time.
+    h('option', '', { value: 'both' }, msg('filterModeBoth')),
   );
+  // Quick slice: with both parts on display each has a heading and its own Clear.
+  const partHead = (label: string, clearLabel: string, clearPart: () => void) => {
+    const head = h('div', 'filter-part-head', { part: 'filter-part-head' });
+    const button = h(
+      'button',
+      'popup-button filter-part-clear',
+      { part: 'popup-button', type: 'button', 'aria-label': clearLabel },
+      msg('clear'),
+    );
+    button.addEventListener('click', clearPart);
+    head.append(h('span', 'filter-part-title', undefined, label), button);
+    return { head, button };
+  };
+  const conditionHead = partHead(msg('filterModeCondition'), msg('filterClearCondition'), () => {
+    clearTimeout(timer);
+    pending = null;
+    applyCondition(null);
+    resetCondition();
+    // The button is disabled now: focus goes to the part it cleared.
+    condition.querySelector<HTMLElement>('.filter-condition-row select')?.focus();
+  });
+  const valuesHead = partHead(msg('filterModeValues'), msg('filterClearValues'), () => {
+    applyValues(null);
+    search.value = '';
+    resetChecks();
+    if (loaded) showVisible();
+    search.focus();
+  });
+  both = () => !!kind && mode.value === 'both';
+  syncParts = () => {
+    const parts = filterParts(current);
+    // In the panel only while both parts are on display.
+    if (!both()) {
+      conditionHead.head.remove();
+      valuesHead.head.remove();
+    } else if (!conditionHead.head.isConnected) {
+      condition.prepend(conditionHead.head);
+      values.prepend(valuesHead.head);
+    }
+    conditionHead.button.disabled = !parts.condition;
+    valuesHead.button.disabled = !parts.set;
+  };
   const showMode = () => {
-    const byValues = !kind || mode.value === 'values';
-    condition.hidden = byValues;
+    const byValues = !kind || mode.value !== 'condition';
+    condition.hidden = !kind || mode.value === 'values';
     values.hidden = !byValues;
+    syncParts();
     if (byValues) load();
     options.resized();
   };
   if (kind) {
-    mode.value = current && current.kind === 'set' ? 'values' : 'condition';
-    mode.addEventListener('change', showMode);
+    mode.value =
+      current && current.kind === 'combined'
+        ? 'both'
+        : current && current.kind === 'set'
+          ? 'values'
+          : current && current.kind !== 'invalid'
+            ? 'condition'
+            : (col.filterMode ?? 'condition');
+    mode.addEventListener('change', () => {
+      // One part on display: a filter that had both keeps the one that is shown.
+      if (current && current.kind === 'combined' && mode.value !== 'both') {
+        flush();
+        apply(mode.value === 'condition' ? current.condition : current.set);
+      }
+      showMode();
+    });
     el.appendChild(field(msg('filterBy'), mode));
   }
   el.append(condition, values);

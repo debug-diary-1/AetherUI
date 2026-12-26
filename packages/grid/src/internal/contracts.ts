@@ -79,6 +79,9 @@ export interface Col {
   // --- calculated columns slice
   /** The text of the column's formula; its values are computed, not read from the data. */
   readonly formula?: string;
+  // --- quick slice
+  /** What the column's filter panel shows before the column has a filter; absent: a condition. */
+  readonly filterMode?: 'condition' | 'values' | 'both';
 }
 
 /** Every id of a generated pivot column starts with this; no column of the data should. */

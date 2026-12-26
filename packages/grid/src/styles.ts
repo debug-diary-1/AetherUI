@@ -1234,6 +1234,19 @@ export const gridStyles = css`
     display: none;
   }
 
+  /* Quick slice: the heading of a part of the filter panel when it shows both parts. */
+  .filter-part-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-weight: 600;
+  }
+
+  .filter-part-clear {
+    font-weight: 400;
+  }
+
   .popup-title {
     font-weight: 600;
   }

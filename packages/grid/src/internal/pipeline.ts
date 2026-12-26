@@ -8,6 +8,7 @@ import type {
   PipelineQuery,
   PivotQuery,
   RowFilterSpec,
+  FilterSpec,
   RowSource,
   RowView,
 } from './contracts.js';
@@ -1292,7 +1293,19 @@ export class Pipeline {
     const needed = new Map<string, Col>();
     const filters: CoreFilter[] = [];
     let none = false;
+    // Quick slice: a combined filter is its two parts, each decided like a filter of its own on
+    // the same column; a row has to pass both, as it has to pass every entry of the list.
+    const parts: FilterSpec[] = [];
     for (const spec of query.filters) {
+      const input = spec.filter;
+      if (input.kind === 'combined') {
+        parts.push(
+          { col: spec.col, filter: input.condition },
+          { col: spec.col, filter: input.set },
+        );
+      } else parts.push(spec);
+    }
+    for (const spec of parts) {
       const { col, filter: input } = spec;
       let filter: CoreFilter | null;
       if (input.kind === 'compound') {
@@ -1729,7 +1742,8 @@ export class Pipeline {
     };
     for (const item of query.sort) add(item.col);
     for (const spec of query.filters) {
-      const filter = spec.filter;
+      // Quick slice: of a combined filter it is the condition that may compare numbers.
+      const filter = spec.filter.kind === 'combined' ? spec.filter.condition : spec.filter;
       if (
         filter.kind === 'number' ||
         (filter.kind === 'compound' && filter.conditions.some(isNumberCondition))

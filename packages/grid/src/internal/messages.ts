@@ -88,6 +88,10 @@ export const DEFAULT_MESSAGES = {
   filterBy: 'Filter by',
   filterModeCondition: 'Condition',
   filterModeValues: 'Values',
+  // Quick slice: a condition and a value list on one column
+  filterModeBoth: 'Condition and values',
+  filterClearCondition: 'Clear the condition',
+  filterClearValues: 'Clear the values',
   filterCondition: 'Condition',
   filterValue: 'Value',
   filterFrom: 'From',

@@ -171,6 +171,12 @@ export interface AeGridColumn {
   sortable?: boolean;
   /** Default `true`. A column with `false` ignores column filters and the quick filter. */
   filterable?: boolean;
+  /**
+   * Quick slice. What the column's filter panel offers while the column has no filter: a
+   * `"condition"` (default), a list of `"values"`, or `"both"` at the same time (the filter is
+   * then an `AeGridCombinedFilter` once both parts are used). The user can switch in the panel.
+   */
+  filterMode?: 'condition' | 'values' | 'both';
   /** Default `true`. */
   resizable?: boolean;
   /** Default `false`. */
@@ -303,6 +309,21 @@ export interface AeGridCompoundFilter {
   conditions: AeGridCondition[];
 }
 
+/**
+ * Quick slice. A condition and a value list on one column at the same time: a row passes when it
+ * passes both.
+ * `{ kind: 'combined', condition: { kind: 'text', op: 'startsWith', value: 'a' }, set: { kind: 'set', values: ['ada', 'bob'] } }`.
+ * `condition` is a text, number or date filter (`top` and `bottom` included) or two of them as a
+ * compound. A combined filter of one part is the same as that part and is read back as it, so
+ * removing one part keeps the other. A compound whose `join` is `'and'` and whose conditions
+ * hold a set filter is read as this filter.
+ */
+export interface AeGridCombinedFilter {
+  kind: 'combined';
+  condition: AeGridCondition | AeGridCompoundFilter;
+  set: AeGridSetFilter;
+}
+
 /** A column filter. */
 /**
  * What the grid keeps in place of a filter it was given for a column but could not understand
@@ -319,6 +340,7 @@ export type AeGridFilter =
   | AeGridDateFilter
   | AeGridSetFilter
   | AeGridCompoundFilter
+  | AeGridCombinedFilter
   | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */
