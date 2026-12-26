@@ -1103,12 +1103,18 @@ export function editingLayer(): EditingLayer {
     return { applied: done.length, rejected };
   }
 
-  /** The cells Delete acts on: every cell of the selected ranges, else the active cell. */
-  function selectedCells(h: GridHost, active: CellRef): Array<[row: number, col: Col]> | null {
+  /**
+   * The cells Delete and a cut act on: every cell of the selected ranges, else the active data
+   * cell. Ranges do not need an active cell: they can be set from code before any cell has focus.
+   */
+  function selectedCells(
+    h: GridHost,
+    active: CellRef | null,
+  ): Array<[row: number, col: Col]> | null {
     const cells: Array<[number, Col]> = [];
     const ranges = props(h).ranges;
     const list = Array.isArray(ranges) ? (ranges as RangeLike[]) : [];
-    if (list.length === 0) return [[active.row, active.col.col]];
+    if (list.length === 0) return active && active.row >= 0 ? [[active.row, active.col.col]] : [];
     const seen = new Set<string>();
     const cols = h.layout.cols;
     for (const range of list) {
@@ -1139,7 +1145,7 @@ export function editingLayer(): EditingLayer {
    */
   function clearSelected(
     h: GridHost,
-    active: CellRef,
+    active: CellRef | null,
   ): (UserClearResult & { invalid: number }) | null {
     const cells = selectedCells(h, active);
     if (!cells) return null;
@@ -1209,12 +1215,14 @@ export function editingLayer(): EditingLayer {
     return true;
   }
 
-  /** Cut: the same clearing as Delete, counted for the caller, which announces it. */
+  /**
+   * Cut: the same clearing as Delete, counted for the caller, which announces it. The cells are
+   * the ones the copy took, so ranges are emptied whether or not a data cell is active.
+   */
   function clearForCut(): UserClearResult | null {
     const h = host;
-    const active = h ? h.active : null;
-    if (!h || !active || active.row < 0) return null;
-    const done = clearSelected(h, active);
+    if (!h) return null;
+    const done = clearSelected(h, h.active);
     if (!done) return null;
     return {
       cleared: done.cleared,
