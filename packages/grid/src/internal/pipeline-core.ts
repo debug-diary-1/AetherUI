@@ -320,6 +320,12 @@ export interface CoreChartRequest {
   limit: number;
   /** 'data' (first appearance), 'category' (by key), 'value' or 'valueAsc' (by the first series). */
   order: string;
+  /**
+   * Cross-filtering: without `rows`, the rows are those that pass these filters (in the order
+   * of its sort), and `mark` is a filter whose passing rows are counted per category.
+   */
+  req?: CoreRequest;
+  mark?: CoreRequest;
 }
 
 export interface CoreChart {
@@ -334,6 +340,8 @@ export interface CoreChart {
   rows: number;
   /** Position among the returned categories of the one with the empty key, or -1. */
   blank: number;
+  /** With `mark`: per returned category, the rows that pass it. */
+  passing?: Uint32Array;
 }
 
 // ---------------------------------------------------------------- end charts slice
@@ -3655,6 +3663,20 @@ export function pipelineCore(): PipelineCore {
     const col = store[spec.cat];
     const n = col ? Math.min(spec.rowCount, col.data.length) : 0;
     let rows = spec.rows;
+    if (!rows && spec.req) {
+      rows = filterStage(spec.req);
+      if (spec.req.sort.length > 0) rows = sortStage(spec.req, rows);
+    }
+    // Cross-filtering: the rows that pass the category column's own filter.
+    let marked: Uint8Array | null = null;
+    if (spec.mark) {
+      const own = filterStage(spec.mark);
+      if (own) {
+        marked = new Uint8Array(n);
+        for (let k = 0; k < own.length; k++) if (own[k] < n) marked[own[k]] = 1;
+      }
+    }
+    const passed: number[] = [];
     if (!rows) {
       const from = Math.max(0, Math.min(n, spec.from));
       const to = Math.max(from, Math.min(n, spec.to));
@@ -3696,9 +3718,11 @@ export function pipelineCore(): PipelineCore {
         slotOf[c] = s;
         firstRow.push(i);
         count.push(0);
+        passed.push(0);
         if (c === 0) blankSlot = s;
       }
       count[s]++;
+      if (!marked || marked[i] === 1) passed[s]++;
       slots[k] = s;
       valid++;
     }
@@ -3777,10 +3801,13 @@ export function pipelineCore(): PipelineCore {
       blank: -1,
     };
     for (let a = 0; a < all.length; a++) result.values.push(new Float64Array(keep));
+    const passing = spec.mark ? new Uint32Array(keep) : null;
+    if (passing) result.passing = passing;
     for (let j = 0; j < keep; j++) {
       const s = order[j];
       result.first[j] = firstRow[s];
       result.counts[j] = count[s];
+      if (passing) passing[j] = passed[s];
       if (s === blankSlot) result.blank = j;
       for (let a = 0; a < all.length; a++) result.values[a][j] = all[a][s];
     }

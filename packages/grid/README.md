@@ -2475,12 +2475,14 @@ grid.removeChart(id);
 | `stack` | `'none'` (side by side), `'stacked'`, `'percent'` (stacked to 100%). Columns, bars and areas. | `'none'` |
 | `order` | `'data'` (as the rows are: the order of each category's first row, so sorting the grid orders the chart), `'category'` (by the category's value), `'value'` (largest first, by the first series), `'valueAsc'`. | `'data'` |
 | `maxCategories` | Most categories drawn, 1 to 2,000. | `100` |
+| `axis` | `'category'`: the categories stand side by side. `'time'`: the categories of a `date` column stand where their dates are (see [A time axis](#a-time-axis)); for `line`, `area` and `column`. | `'category'` |
 | `title` | Text of at most 200 characters. | made from the columns: "Sales by Region" |
 | `placement` | `'below'`: under the rows, the status bar and the pager, across the whole width of the grid. `'side'`: beside the rows at the inline end, between the rows and the side bar, down to the status bar; while the grid has less than 512 px beside the side bar such a chart is shown below instead (the setting stays, and the chart returns when there is room). `'dialog'`: detached, over the grid. | `'below'` |
 | `legend`, `labels`, `table` | Show the legend (when there is more than one series) / the value next to each mark / the data as a table under the chart. | `true`, `false`, `false` |
 | `patterns` | Fill every series with a pattern as well as a colour. | `false` |
 | `hiddenSeries` | Ids of series that are switched off (the legend does this). | `[]` |
 | `live` | `false` freezes the chart: it keeps its numbers until `live` is `true` again. | `true` |
+| `filterByCategory` | `true`: a click on a value, or Enter or Space on the point the keyboard is on, filters the grid to the category of the value (see [Filtering the grid from a chart](#filtering-the-grid-from-a-chart)). A boolean; anything else is ignored with a warning. | `false` |
 
 Reading `grid.charts` gives the validated list: every chart with its `id` and the keys that differ from their defaults, and no other key. `type` is no exception: a column chart reads back without it, so `[{ category: 'region', series: ['sales'] }]` reads back as `[{ id: 'chart-1', category: 'region', series: ['sales'] }]`, and a chart whose every key has its default as `{ id }`. The list is part of [`view`](#view-state) (`view.charts`, the same objects, left out while there is no chart), so a saved view restores its charts, and it is the `charts` of `ae-grid-chart-change`. Assigning what was read gives an equal list. A grid keeps at most 8 charts.
 
@@ -2515,6 +2517,51 @@ The last row is the worst case: a legend of 50 entries and a table 51 cells wide
 
 **Keyboard and assistive technology.** The plot is one tab stop (`role="application"`, named with the title, the type and the numbers of categories and series). Arrow keys move through the points along the categories (mirrored right to left), ArrowUp and ArrowDown change the series, Home and End go to the first and last point of the series, and Escape leaves the points. Every mark is an image named with its category, series and value ("North, Sales: 1,200"; in a chart of more than 250 values the one mark the keyboard or the pointer is on), and the point the keyboard is on shows the tooltip the pointer shows. The legend of series is a toolbar with one tab stop: ArrowRight and ArrowLeft (mirrored right to left; ArrowDown and ArrowUp do the same) move between its entries and wrap, Home and End go to the first and the last, Space or Enter switches the series off or on (`aria-pressed`), and the entry that has the focus is scrolled into sight and keeps the focus when the chart is drawn again. The legend of a pie is a list of its slices; when it has to scroll it is a tab stop itself, so the keyboard scrolls it. The table (`table: true`, or the Table button) holds the same numbers as text with row and column headers, a page of rows at a time when there are many. The chart panels are cells of the grid's chrome row, as the side bar is: the grid stays one tab stop, and the controls of a chart are tab stops of their own, in front of the grid's active cell in the tab order.
 
+#### A time axis
+
+```js
+grid.columns = [{ id: 'day', type: 'date', format: { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' } }, { id: 'sales', type: 'number' }];
+grid.charts = [{ type: 'line', category: 'day', series: ['sales'], axis: 'time' }];
+```
+
+With `axis: 'time'` the categories of a `date` column are placed on a time scale: every point, area corner or column stands where its date is, so three days in a row are close together and a gap of three weeks is three weeks wide. The rows of one date are still one category, reduced with `aggregate`.
+
+| | |
+| --- | --- |
+| Types | `line`, `area`, `column` (also stacked). A `scatter` chart over a date column has a time axis without being asked. `bar`, `pie` and `donut` keep their categories, and `axis: 'time'` changes nothing there. |
+| Order | The order of time, whatever `order` says and however the grid is sorted. `maxCategories` keeps the earliest dates. |
+| Ends | A line or an area runs from its first date to its last. Columns are as wide as the two nearest dates allow (at most 44 px a series), and half of that room is added at both ends so the first and the last column are whole. |
+| Ticks | On boundaries of the calendar, in the unit the span calls for: 1, 5, 15, 30 seconds or minutes; 1, 3, 6, 12 hours; 1, 2 days; 1, 2 weeks (Mondays); 1, 3, 6 months; 1, 2, 5, 10, … years. About one tick per 96 px, at most 24; a name that would run into its neighbour is left out and its line stays. Ticks lie inside the data: a time axis does not begin before its first date. |
+| Time zone | The zone the column shows its dates in: `format.timeZone` of the category column, else the zone of the browser. Midnight, Monday and the first of a month are that zone's, also across a change of the clock. |
+| Names of ticks | `Intl.DateTimeFormat` in the grid's `locale`, with as much of the date as the step tells apart: `2024`, `Mar 2024`, `Mar 5` (with the year on an axis of more than 300 days), `14:00` (with the day on an axis of more than 20 hours), `10:00:15`. |
+| No date | A category whose value is empty or cannot be read as a date is left out and counted in a note ("1 category has no date and is left out"). So are moments beyond what a date can be (±8.64e15 ms). With a category column that is not a `date` column the chart keeps its categories and says so in a note. |
+| Reading it back | Every mark carries `data-x` (milliseconds since 1970); the category axis is `data-axis="time"` with `data-unit` and `data-step`, and every tick `data-tick`; `getChartData()` returns `times`. The table, the tooltip and the names of the marks show the date as the column formats it. |
+
+The settings form of the chart has the setting as a checkbox, **Dates on a time axis**.
+
+#### Filtering the grid from a chart
+
+```js
+grid.charts = [
+  { id: 'regions', category: 'region', series: ['sales'], filterByCategory: true },
+  { id: 'products', type: 'bar', category: 'product', series: ['sales'], filterByCategory: true },
+  { id: 'months', type: 'line', category: 'month', series: ['sales'] },
+];
+```
+
+Off unless the chart sets `filterByCategory: true` (data only; the settings form has it as the checkbox **Click a value to filter the grid**). With it:
+
+- **Choosing.** A click on a bar, a point or a slice, or **Enter** or **Space** on the point the keyboard is on, filters the grid to the rows of that category. In a chart of more than 250 values, where values have no elements of their own, the place of a value does the same. A line or an area takes the point nearest to the pointer (within 24 px).
+- **What is set** is the column filter of the category column, by the stored value of the category and through the path a user's filter takes (`ae-grid-filter` with `source: 'user'`, announced as every filter is): `{ kind: 'text', op: 'equals', value, caseSensitive: true }` for text, `{ kind: 'number', op: 'equals', value }`, `{ kind: 'date', op: 'equals', value }` with the moment in milliseconds (a category of a date column is one moment; the text `2024-03-05` would mean the whole day), `{ kind: 'set', values: [true] }` for a boolean, and the `blank` filter for the category of rows without a value. The rows that are left are exactly the rows of the bar. One category at a time: another category replaces the filter, also a filter the column had from elsewhere. Nothing else is stored: the state is `filters`, so it is saved and restored with `view` and can be set through `filters` as well.
+- **Taking it away.** The one category the grid is filtered to again (however that filter was written), or the button **Clear filter** under the chart (part `chart-filter-clear`). Both remove the column's filter and leave every other filter alone. The keyboard stays in the plot.
+- **What the chart shows.** A chart that filters keeps every category: it is always computed from the rows that pass every filter but its category column's (the other column filters, the quick filter, the advanced filter and the row filter), where the grid aggregates (a Worker for large data). Its categories of `order: 'data'` stand in the order of those rows as the grid sorts them, without the grouping, so they stand the same before and after it filters. The categories the grid is filtered to are told apart by more than colour: a dashed outline around them (part `chart-selection`; around a slice of a pie, its own border), the other marks at 35 % opacity, `data-selected="true"` or `"false"` on every mark, "(in the filter)" in the name of the mark and in the table, and a line under the chart, "The grid is filtered to North." (part `chart-filter`), which is also part of the description of the plot. When the column's filter was set elsewhere, the chart marks every category that passes it ("The grid is filtered to 2 of these categories."). At most 100 outlines are drawn; neighbours share one.
+- **Other charts follow** as they follow any filter: a chart without `filterByCategory` shows what the grid shows, and a chart that filters by another column shows its own categories for the rows the first one left.
+- **Announced.** "Grid filtered to Region: North" and "Filter on Region cleared", and once the filter is applied the same with the rows that are left, in one announcement ("Grid filtered to Region: North. 60 of 240 rows shown"), because the live region holds one text.
+
+It applies to charts that aggregate rows of the data by a category column. A chart of a pivot (`source: 'pivot'`), of a stretch of rows (`rows`), of one point per row (`aggregate: 'none'`, `scatter`) and a chart over server-side rows filter nothing: there a click is a click. The slice of a pie that holds several categories ("Other (12)") cannot be filtered to, and says so. With tree data and grouping the chart reads the rows of the data that pass the filters, as every aggregated chart does. A frozen chart (`live: false`) still filters the grid on a click and takes that filter away on the next; as it keeps its drawing, it shows the outline, the line of text and the Clear filter button only once it follows the data again.
+
+Measured with 1,000,000 rows, 40 categories and two charts that filter (Chromium, development build, four shared cores; choosing a category, choosing another, taking the filter away): from the click to both charts drawn again 90 to 240 ms, also with a sort and with an advanced filter that has a text condition; no task over 50 ms and no frame later than 17 ms.
+
 #### The floating panel
 
 A chart with `placement: 'dialog'` is a floating panel beside the work, not a step in it: a dialog that is **not modal** (`role="dialog"`, `aria-modal="false"`, named by the chart's title and described by a sentence that says how the keyboard leaves it). It is part of the saved state like every other placement, so it is shown when the data says so, also on load and without a gesture; shown that way it takes no focus, nothing in the page or the grid becomes inert, and the rows under it stay in use (drag the panel aside by its header). Detached with the chart's own placement control, the focus stays on that control, inside the panel.
@@ -2538,11 +2585,11 @@ Escape pressed anywhere else does not touch a floating chart: it belongs to the 
 | `createChart(chart?)` | `string \| null` | Adds a chart and returns its id; see above for what an omitted `series` means. |
 | `updateChart(id, changes)` | `boolean` | Changes keys of a chart; a key set to `null` returns to its default. The id cannot be changed. `false` for an unknown id and when nothing changed. |
 | `removeChart(id)` | `boolean` | Removes a chart. |
-| `getChartData(id)` | `Promise<AeGridChartData \| null>` | `{ chartId, type, categories, categoryLabel, series: [{ id, label, values, x?, hidden }], rowCount, totalCategories, truncated, partial }` once the chart is computed for the current rows; `values` holds `null` where a category has no value. |
+| `getChartData(id)` | `Promise<AeGridChartData \| null>` | `{ chartId, type, categories, categoryLabel, times?, series: [{ id, label, values, x?, hidden }], rowCount, totalCategories, truncated, partial }` once the chart is computed for the current rows; `values` holds `null` where a category has no value, and `times` (only on a [time axis](#a-time-axis)) the moment of each category in milliseconds since 1970. |
 | `exportChart(id, options?)` | `Promise<Blob \| null>` | The chart as an SVG or PNG file. |
 | `focusChart(id)` | `boolean` | Moves focus to a chart's plot. |
 
-Limits: 8 charts, 50 series, 2,000 categories, 5,000 marks (250 of them as elements of their own; more are drawn as a path per series), 12 slices, 100 table rows in the document at once, names of 200 characters. A chart description is validated like every other JSON the grid takes: unknown types and values fall back to the default with a console warning, lists are cut, and nothing in it can run code. With [server-side rows](#server-side-rows) a chart is computed from the rows that are loaded (at most 20,000) and says so (`partial: true`). With [batch editing](#batch-editing) a chart shows committed values, like filters and aggregates. The chart code (about 21 kB gzip) is a set of separate modules that the grid loads when it first has a chart to show; `whenIdle()` waits for it and for charts that are being computed.
+Limits: 8 charts, 50 series, 2,000 categories, 5,000 marks (250 of them as elements of their own; more are drawn as a path per series), 12 slices, 100 table rows in the document at once, names of 200 characters. A chart description is validated like every other JSON the grid takes: unknown types and values fall back to the default with a console warning, lists are cut, and nothing in it can run code. With [server-side rows](#server-side-rows) a chart is computed from the rows that are loaded (at most 20,000) and says so (`partial: true`). With [batch editing](#batch-editing) a chart shows committed values, like filters and aggregates. The chart code (about 25 kB gzip) is a set of separate modules that the grid loads when it first has a chart to show; `whenIdle()` waits for it and for charts that are being computed.
 
 ## Cell renderers
 
@@ -2571,7 +2618,7 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 | `rating` | `max` (1–10, default 5) | Filled and empty stars for the rounded value, at least none and at most `max`. | An image named by the stars drawn, `3 of 5`: 1.43 is `1 of 5`, 44 on a scale of 5 is `5 of 5`. |
 | `boolean` | – | ✓ or ✗ for `true`/`false` (also `1`/`0`, `'true'`/`'false'`). | An image named `Yes` / `No`, or the column's `trueText` / `falseText`. |
 | `image` | `srcField` (default: the cell's value), `altField`, `size` (12–96, default 24) | A square image of fixed size. Loaded only from `http:`/`https:` or a `data:image/png|jpeg|gif|webp|avif;base64,…` URL of at most 32,768 characters (no SVG); with `referrerpolicy="no-referrer"`. | The image with `altField`'s value as its text (decorative when there is none). |
-| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'`, `'column'`; `points`; `axis`; `tooltip` (see [Sparkline points](#sparkline-points)) | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`; each point is said when the keyboard reaches it. |
+| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'`, `'column'`; `points`; `axis`; `tooltip` (see [Sparkline points](#sparkline-points)); `xKey`, `yKey`, `xAxis`, `timeZone` (see [Sparkline points with an x](#sparkline-points-with-an-x)) | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`; each point is said when the keyboard reaches it. |
 | `button` | `label` (default: the cell's text), `action` (default: the column id; at most 64 characters) | A button. Pressing it fires `ae-grid-cell-action` with `{ rowId, columnId, action }`. | A button. |
 
 - **The value is untouched.** Sorting, filtering, grouping, copy, paste, fill, CSV and XLSX work on the cell's value exactly as for a text column; a copy of a rating is `4`, of a sparkline `3, 5, 4, 8`. Conditional tones, tooltips (of the cell's text), ranges, the fill handle and the pending mark of batch editing apply as usual, and an editable column opens its editor over the widget.
@@ -2597,6 +2644,31 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 **Tooltip.** Moving the pointer along a sparkline shows the point under it: its position, its value in the grid's locale and what is special about it (`5 of 10: -5 (lowest, negative)`), and marks it on the drawing. With the keyboard, **Alt+ArrowRight** and **Alt+ArrowLeft** on the cell step through the points, **Alt+Home** and **Alt+End** go to the first and last one, and each point is also announced; Escape, any other key, scrolling or a change of the value closes the tooltip. The tooltip is one element for the grid (`part="sparkline-tooltip"`, `role="tooltip"`), placed inside the cell it describes. The sign of a value is never told by colour alone: a negative bar hangs below the axis line, and a negative point lies below it. Under forced colours all bars take the text colour and marked points the system highlight colour.
 
 A sparkline that sets none of these is drawn exactly as before, as one path. An option the grid does not understand is ignored with one console warning.
+
+### Sparkline points with an x
+
+```js
+// pairs
+{ id: 'week', cell: { kind: 'sparkline' } }                       // [['Mon', 3], ['Tue', 8], ['Wed', 5]]
+// objects, read by two keys
+{ id: 'load', cell: { kind: 'sparkline', xKey: 'at', yKey: 'ms', xAxis: 'time', timeZone: 'UTC' } }
+                                                                   // [{ at: '2024-01-01', ms: 120 }, { at: '2024-01-09', ms: 95 }]
+```
+
+A cell whose value is a list of pairs `[x, y]` or of objects is a list of points with an x. Lists of plain numbers and text are read as before.
+
+| Option | Values | Default | Limits |
+| --- | --- | --- | --- |
+| `xKey` | The key of an object that holds the x of the point. | `'x'` | A string of at most 64 characters. Only an own property is read. |
+| `yKey` | The key of an object that holds its value. | `'y'` | As `xKey`. |
+| `xAxis` | What the x is. `'category'`: a name; the points are spread evenly, in the order given. `'number'`: a number, and `'time'`: a date (a `Date`, milliseconds since 1970, or text that `Date.parse` reads, of at most 64 characters); the points stand where their x is, in the order of x, so a gap in the numbers or the dates is a gap in the drawing. | `'category'` | A point whose x is no finite number (`'number'`) or no date (`'time'`, also beyond ±8.64e15 ms) is dropped. |
+| `timeZone` | The time zone the dates of `xAxis: 'time'` are named in. | the browser's | An IANA name of at most 64 characters; one the browser does not know is ignored with a warning. |
+
+- **What is read.** The first 800 entries of the list are looked at and the first 200 points with a finite value are kept; this is decided before anything is sorted or drawn, so a cell with a million entries costs what one with 800 does. A value that is no finite number (also as text) drops its point; an entry that is neither a pair, an object nor a number is dropped.
+- **Where points stand.** With `'number'` and `'time'`, a line or area runs from the first x to the last. Bars (`'bar'`, `'column'`) stand in the middle of their x and are as wide as the two nearest points allow (never thinner than an eighth of an even share), with half of that room at both ends. Points with the same x stand in the same place, in the order given. `points`, `axis` and the colours work as without an x.
+- **Tooltip and name.** A point with an x is called by it instead of by its place: `Tue: 8 (highest)`, `Jan 11, 2024: 7 (highest)`, `4: 3`. Numbers and dates are written in the grid's `locale`; dates with the time of day when all points lie within three days and are not all at midnight in the zone. The image is named with the span: `Trend of 4 values from Jan 1, 2024 to Jan 21, 2024: lowest 2, highest 7, latest 3`. On a placed axis the pointer shows the nearest point; Alt+ArrowLeft/ArrowRight walk the points in the order of x.
+- **As text.** Where a cell is written as formatted text (copy, CSV and the other exports) a cell of points is its first 50 points in the order they are drawn (as a list of plain values is its first 50), `Mon: 3, Tue: 8`, `0.5: 1, 10: 5`, `2024-01-01T06:30:00.000Z: 120, 2024-01-09: 95` (a date as ISO 8601, the day alone at midnight UTC). The value in `data` is not changed, and sorting and filtering by such a column compare the value as they would without the renderer, so they are of little use there.
+- **No ticks.** A `'time'` sparkline has no ticks of its own (there is no room for names in a cell); it is the placing and the naming of points that follow the dates.
 
 ### Renderers in code
 
@@ -3214,6 +3286,8 @@ grid.messages = {
 | `cellNo` | `No` |
 | `cellSparkline` | `Trend of {count} values: lowest {min}, highest {max}, latest {last}` |
 | `cellSparkline#one` | `Trend of {count} value: {last}` |
+| `cellSparklineSpan` | `Trend of {count} values from {from} to {to}: lowest {min}, highest {max}, latest {last}` |
+| `cellSparklineSpan#one` | `Trend of {count} value: {last} at {from}` |
 | **Richer editors** | |
 | `editTime` | `Enter a time` |
 | `calendarOpen` | `Choose a date` |
@@ -3401,6 +3475,18 @@ grid.messages = {
 | `chartSettingLabels` | `Value labels` |
 | `chartSettingPatterns` | `Patterns` |
 | `chartSettingLive` | `Follow the data` |
+| `chartSettingTime` | `Dates on a time axis` |
+| `chartSettingFilter` | `Click a value to filter the grid` |
+| `chartFilterHint` | `Enter filters the grid to the category of the point` |
+| `chartFiltered` | `The grid is filtered to {count} of these categories.` |
+| `chartFiltered#one` | `The grid is filtered to {category}.` |
+| `chartFilteredNone` | `The filter on {column} leaves none of these categories.` |
+| `chartFilterClear` | `Clear filter` |
+| `chartFilterOn` | `Grid filtered to {column}: {category}` |
+| `chartFilterOff` | `Filter on {column} cleared` |
+| `chartFilterSaid` | `{change}. {rows}` |
+| `chartFilterOther` | `This slice holds several categories and cannot filter the grid` |
+| `chartMarkFiltered` | `{name} (in the filter)` |
 | `chartSeriesAggregate` | `{column} ({aggregate})` |
 | `chartSeriesCount` | `{count} series` |
 | `chartSeriesCount#one` | `{count} series` |
@@ -3430,6 +3516,9 @@ grid.messages = {
 | `chartNotFinite` | `{count} values are not finite numbers and are not drawn` |
 | `chartNotFinite#one` | `{count} value is not a finite number and is not drawn` |
 | `chartCategoriesCut` | `Showing {shown} of {total} categories` |
+| `chartNoDate` | `{count} categories have no date and are left out` |
+| `chartNoDate#one` | `{count} category has no date and is left out` |
+| `chartNoTime` | `A time axis needs a date column; the categories are shown side by side` |
 | `chartSeriesCut` | `Showing {shown} of {total} series` |
 | `chartRowsCut` | `Showing the first {shown} of {total} rows` |
 | `chartPointsCut` | `Showing {shown} of {total} rows, evenly spaced` |
@@ -3438,6 +3527,8 @@ grid.messages = {
 | **Sparkline points** | |
 | `sparkPoint` | `{index} of {count}: {value}` |
 | `sparkPointNoted` | `{index} of {count}: {value} ({notes})` |
+| `sparkPointAt` | `{x}: {value}` |
+| `sparkPointAtNoted` | `{x}: {value} ({notes})` |
 | `sparkFirst` | `first` |
 | `sparkLast` | `last` |
 | `sparkLowest` | `lowest` |
@@ -3518,6 +3609,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+F2 on a data cell | Add or edit the cell's [note](#cell-notes), in every kind of column (F2 without Shift edits the cell). Nothing on a group row, the total row, a pivot cell, a row that is not loaded, a pinned row, or the grid's own columns (row numbers, the checkbox, the detail toggle, where F2 without Shift still moves into the detail). On a header F2 goes to the column's filter with or without Shift. |
 | Alt+ArrowLeft / Alt+ArrowRight, Alt+Home / Alt+End on a sparkline cell | Step through the points of the sparkline and say them (see [Sparkline points](#sparkline-points)); Escape closes the tooltip |
 | Arrow keys, Home, End, Escape in the plot of a chart | Move through the points of the chart (see [Charts](#charts)) |
+| Enter, Space on a point of a chart with `filterByCategory` | Filter the grid to the category of the point, or take that filter away (see [Filtering the grid from a chart](#filtering-the-grid-from-a-chart)) |
 | Arrow keys, Home, End in the legend of a chart | Move between the legend's entries; Space or Enter switches the series (see [Charts](#charts)) |
 | F6, Shift+F6 on a cell or in a floating chart | Move between the cells and the charts that float over the grid (see [The floating panel](#the-floating-panel)) |
 | Escape in a floating chart | Dock the chart and return the focus to where it came from |
@@ -3683,7 +3775,7 @@ Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-posi
 
 Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
-Charts: `chart-dock` (the row or column of docked charts), `chart-dialog` (a detached chart), `chart`, `chart-header`, `chart-title`, `chart-tools`, `chart-settings`, `chart-plot`, `chart-svg`, `chart-mark` (every bar, point and slice of a chart of up to 250 values; otherwise the one value the pointer or the keyboard is on), `chart-series` (the path of a series in a chart of more values), `chart-legend`, `chart-legend-item`, `chart-tooltip`, `chart-note`, `chart-table-wrap`, `chart-table`, `chart-table-pages` (the bar under a table of several pages), `chart-table-page` (its two buttons). Sparklines: `sparkline-tooltip`.
+Charts: `chart-dock` (the row or column of docked charts), `chart-dialog` (a detached chart), `chart`, `chart-header`, `chart-title`, `chart-tools`, `chart-settings`, `chart-plot`, `chart-svg`, `chart-mark` (every bar, point and slice of a chart of up to 250 values; otherwise the one value the pointer or the keyboard is on), `chart-series` (the path of a series in a chart of more values), `chart-legend`, `chart-legend-item`, `chart-tooltip`, `chart-note`, `chart-table-wrap`, `chart-table`, `chart-table-pages` (the bar under a table of several pages), `chart-table-page` (its two buttons), `chart-filter` (the line that says what the grid is filtered to through the chart), `chart-filter-clear` (its button), `chart-selection` (the outline around the categories in the filter). Sparklines: `sparkline-tooltip`.
 
 Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Export from the menu: `export-progress` (in addition to `popup`), `export-progress-text`, `export-progress-bar`, `export-cancel` (in addition to `popup-button`). Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
 Pagination: `pager`, `pager-size`, `pager-status`, `pager-button` (each has `data-go="first | previous | next | last"`), `pager-page`. Rows to another grid: `row-drag-ghost`, `row-send-menu` (in addition to `popup menu`).

@@ -10,6 +10,8 @@
 import { MAX_CHART_SLICES } from './chart-spec.js';
 import type { ChartModel, ChartSeries } from './chart-data.js';
 import { drawable } from './chart-data.js';
+import type { Clock } from './chart-time.js';
+import { placeable, timeLabeller, timeShare, timeTicks } from './chart-time.js';
 import type { Msg } from './messages.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -54,6 +56,9 @@ export interface DrawOptions {
   x(value: number): string;
   /** `scatter`: a number of the x axis. */
   xTick(value: number): string;
+  /** A time axis: the clock of the zone the dates are shown in, and the locale of its words. */
+  clock: Clock;
+  locale: string | undefined;
   /** A share (0 to 1) as a percentage. */
   percent(share: number): string;
   /** Draw the title and the legend inside the drawing (a file that stands on its own). */
@@ -78,6 +83,10 @@ export interface DrawnMark {
   name(): string;
   series: string;
   column: number;
+  /** The category of the model the mark is of; -1 where it is of none or of several. */
+  category: number;
+  /** Cross-filtering: whether the grid is filtered to the mark's category; null without a filter. */
+  selected: boolean | null;
   value: number;
   /** `scatter`: the x value. */
   xValue?: number;
@@ -93,6 +102,10 @@ export interface DrawnMark {
  * as one path, so that no drawing costs more than a frame or two.
  */
 export const MAX_CHART_MARK_ELEMENTS = 250;
+/** Cross-filtering: outlines drawn around runs of categories the grid is filtered to. */
+export const MAX_CHART_OUTLINES = 100;
+/** Cross-filtering: how far the marks of categories outside the filter stand back. */
+const DIM_OPACITY = 0.35;
 
 export interface LegendEntry {
   /** Series id; `''` for an entry that is not a series (a slice of a pie). */
@@ -336,7 +349,14 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     x: number,
     y: number,
     box: [number, number, number, number],
+    category: number = column,
   ): DrawnMark {
+    // Cross-filtering: a mark of a category the grid is filtered to says so in its name; the
+    // others stand back. (Not by colour alone: see the outline of the chosen categories.)
+    const picked = model.selected;
+    const selected = picked ? category >= 0 && picked[category] === true : null;
+    const base = name;
+    if (selected) name = () => o.msg('chartMarkFiltered', { name: base() });
     if (el) {
       el.setAttribute('class', 'chart-mark');
       el.setAttribute('part', 'chart-mark');
@@ -346,6 +366,10 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       el.setAttribute('data-series', seriesId);
       el.setAttribute('data-category', String(column));
       el.setAttribute('data-value', String(value));
+      if (selected !== null) {
+        el.setAttribute('data-selected', String(selected));
+        if (!selected) el.setAttribute('opacity', String(DIM_OPACITY));
+      }
     }
     while (drawn.marks.length <= row) drawn.marks.push([]);
     const entry: DrawnMark = {
@@ -354,6 +378,8 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       name,
       series: seriesId,
       column,
+      category,
+      selected,
       value,
       x: X(x),
       y,
@@ -494,6 +520,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
     const point = (r: number, a: number) =>
       `${round(X(cx + r * Math.cos(a)))} ${round(cy + r * Math.sin(a))}`;
     const sweep = o.rtl ? 0 : 1;
+    const chosen: SVGElement[] = [];
     slices.forEach((slice, index) => {
       const share = total > 0 ? slice.value / total : 0;
       const end = angle + share * 2 * Math.PI;
@@ -532,9 +559,17 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
         cx + ((radius + inner) / 2) * Math.cos(mid),
         cy + ((radius + inner) / 2) * Math.sin(mid),
         [cx - radius, cy - radius, 2 * radius, 2 * radius],
+        slice.category,
       );
       if (slice.category >= 0) el.setAttribute('data-category', String(slice.category));
       else el.removeAttribute('data-category');
+      // Cross-filtering: the slices the grid is filtered to are outlined, and drawn last.
+      if (model.selected && slice.category >= 0 && model.selected[slice.category]) {
+        el.style.setProperty('stroke', forced ? 'Highlight' : paint.text);
+        el.setAttribute('stroke-width', '3');
+        el.setAttribute('stroke-dasharray', '6 3');
+        chosen.push(el);
+      }
       // Every slice is named next to it: the legend is not the only way to tell them apart.
       if (share >= 0.02) {
         const lx = cx + (radius + 8) * Math.cos(mid);
@@ -554,6 +589,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       }
       angle = end;
     });
+    for (const el of chosen) plot.appendChild(el);
     return drawn;
   }
 
@@ -633,9 +669,11 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
   const scale = (value: number) => (tN === t0 ? 0.5 : (value - t0) / (tN - t0));
   const tickText = ticks.map((tick) => (percent ? o.percent(tick / 100) : o.tick(tick)));
 
-  // x of a scatter chart: a second number axis.
+  // x of a scatter chart: a second number axis, or a time axis over a date column.
   let xTicks: number[] = [];
   let xScale = (_value: number) => 0.5;
+  let timeText: ((time: number) => string) | null = null;
+  const dated = !!model.categoryCol && model.categoryCol.type === 'date';
   if (scatter) {
     let xMin = Infinity;
     let xMax = -Infinity;
@@ -647,10 +685,39 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
         xMax = Math.max(xMax, xs[c]);
       }
     }
-    xTicks = niceTicks(xMin, xMax, Math.max(2, Math.floor((W - 80) / 90)));
-    const x0 = xTicks[0];
-    const xN = xTicks[xTicks.length - 1];
-    xScale = (value: number) => (xN === x0 ? 0.5 : (value - x0) / (xN - x0));
+    if (dated && placeable(xMin) && placeable(xMax)) {
+      // Dates on x: the axis runs from the first to the last moment, ticked by the calendar.
+      const axis = timeTicks(xMin, xMax, Math.max(2, Math.floor((W - 80) / 96)), o.clock);
+      xTicks = axis.ticks;
+      timeText = timeLabeller(o.locale, o.clock, axis.unit, xMax - xMin);
+      xScale = (value: number) => timeShare(value, xMin, xMax);
+    } else {
+      xTicks = niceTicks(xMin, xMax, Math.max(2, Math.floor((W - 80) / 90)));
+      const x0 = xTicks[0];
+      const xN = xTicks[xTicks.length - 1];
+      xScale = (value: number) => (xN === x0 ? 0.5 : (value - x0) / (xN - x0));
+    }
+  }
+  // Categories on a time axis (`axis: 'time'`): their moments, and the room between two of them.
+  const times = !scatter && !horizontal ? model.times : null;
+  let timeLow = 0;
+  let timeHigh = 0;
+  let timeGap = 0;
+  if (times) {
+    timeLow = times.length > 0 ? times[0] : 0;
+    timeHigh = times.length > 0 ? times[times.length - 1] : 0;
+    timeGap = Infinity;
+    for (let c = 1; c < times.length; c++) {
+      const gap = times[c] - times[c - 1];
+      if (gap > 0 && gap < timeGap) timeGap = gap;
+    }
+    if (timeGap === Infinity) timeGap = 0;
+    if (type === 'column') {
+      // A column is as wide as the nearest two dates allow, and the first and the last stand
+      // inside the axis: half of that room is added at both ends.
+      timeLow -= timeGap / 2;
+      timeHigh += timeGap / 2;
+    }
   }
 
   let widest = 0;
@@ -703,12 +770,94 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
   // ---- the other axis: categories, or the x numbers of a scatter chart
   const categoryAxis = node('g', { class: 'chart-axis chart-axis-category' }, back);
   const band = (horizontal ? plotH : plotW) / C;
+  // A line on a time axis keeps its markers inside the plot.
+  const inset = times && type !== 'column' ? Math.min(6, plotW / 4) : 0;
+  /** Where category `c` stands along the category axis (its middle). */
+  const centre = (c: number): number =>
+    times
+      ? left + inset + (plotW - 2 * inset) * timeShare(times[c], timeLow, timeHigh)
+      : left + (c + 0.5) * band;
+  /** The room a category has: its band, or what the nearest two dates leave. */
+  const room =
+    times && timeHigh > timeLow && timeGap > 0
+      ? (plotW * timeGap) / (timeHigh - timeLow)
+      : times
+        ? Math.min(plotW, 44)
+        : band;
+  // ---- cross-filtering: an outline around the categories the grid is filtered to. It is there
+  // whether the marks have elements of their own or not, and it is not a colour.
+  if (model.selected && !scatter) {
+    const picked = model.selected;
+    let outlines = 0;
+    for (let c = 0; c < C && outlines < MAX_CHART_OUTLINES; c++) {
+      if (!picked[c]) continue;
+      let end = c;
+      // Neighbours in a row of bands share one outline.
+      while (!times && end + 1 < C && picked[end + 1]) end++;
+      let x = left;
+      let y = plotTop;
+      let w = plotW;
+      let h = plotH;
+      if (horizontal) {
+        y = plotTop + c * band;
+        h = (end - c + 1) * band;
+      } else if (times) {
+        w = Math.max(8, Math.min(plotW, room));
+        x = Math.max(left, Math.min(left + plotW - w, centre(c) - w / 2));
+      } else {
+        x = left + c * band;
+        w = (end - c + 1) * band;
+      }
+      const outline = node(
+        'rect',
+        {
+          class: 'chart-selection',
+          part: 'chart-selection',
+          'data-category': String(c),
+          'data-to': String(end),
+          x: round(o.rtl ? W - x - w : x),
+          y: round(y),
+          width: round(w),
+          height: round(h),
+          'stroke-width': 1.5,
+          'stroke-dasharray': '5 3',
+          'fill-opacity': 0.08,
+        },
+        back,
+      );
+      outline.style.setProperty('fill', forced ? 'Highlight' : paint.text);
+      outline.style.setProperty('stroke', forced ? 'Highlight' : paint.text);
+      outlines++;
+      c = end;
+    }
+  }
+
   if (scatter) {
     for (const tick of xTicks) {
       const group = node('g', { class: 'chart-tick', 'data-tick': String(tick) }, categoryAxis);
       const x = left + plotW * xScale(tick);
       line(group, x, plotTop, x, axisBottom, paint.grid);
-      text(group, o.xTick(tick), x, axisBottom + 13, 'middle');
+      text(group, timeText ? timeText(tick) : o.xTick(tick), x, axisBottom + 13, 'middle');
+    }
+  } else if (times) {
+    categoryAxis.setAttribute('data-axis', 'time');
+    const first = times.length > 0 ? times[0] : 0;
+    const last = times.length > 0 ? times[times.length - 1] : 0;
+    const axis = timeTicks(first, last, Math.max(2, Math.floor(plotW / 96)), o.clock);
+    const name = timeLabeller(o.locale, o.clock, axis.unit, last - first);
+    categoryAxis.setAttribute('data-unit', axis.unit);
+    categoryAxis.setAttribute('data-step', String(axis.step));
+    let edge = -Infinity;
+    for (const tick of axis.ticks) {
+      const group = node('g', { class: 'chart-tick', 'data-tick': String(tick) }, categoryAxis);
+      const x = left + inset + (plotW - 2 * inset) * timeShare(tick, timeLow, timeHigh);
+      line(group, x, plotTop, x, axisBottom, paint.grid);
+      // A name that would run into the one before it is left out; its line stays.
+      const label = name(tick);
+      const half = textWidth(label) / 2;
+      if (x - half < edge + 6) continue;
+      edge = x + half;
+      text(group, label, x, axisBottom + 13, 'middle');
     }
   } else if (horizontal) {
     const every = Math.max(1, Math.ceil(14 / band));
@@ -771,7 +920,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
 
   if (type === 'column' || type === 'bar') {
     const slots = stacked ? 1 : S;
-    const inner = Math.max(1, Math.min(band * 0.8, 44 * slots));
+    const inner = Math.max(1, Math.min((horizontal ? band : room) * 0.8, 44 * slots));
     const thick = inner / slots;
     for (let s = 0; s < S; s++) {
       const series = shown[s];
@@ -780,7 +929,10 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
       for (let c = 0; c < C; c++) {
         if (hi[s][c] !== hi[s][c]) continue;
         const value = series.values[c];
-        const along = c * band + (band - inner) / 2 + (stacked ? 0 : s * thick);
+        const along =
+          (horizontal ? (c + 0.5) * band : centre(c) - left) -
+          inner / 2 +
+          (stacked ? 0 : s * thick);
         const a = scale(Math.min(lo[s][c], hi[s][c]));
         const b = scale(Math.max(lo[s][c], hi[s][c]));
         let x: number;
@@ -812,7 +964,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
           el.style.setProperty('stroke', forced ? 'CanvasText' : paint.bg);
           el.setAttribute('stroke-width', forced ? '1' : '0.5');
         }
-        mark(
+        const entry = mark(
           el,
           s,
           c,
@@ -824,6 +976,10 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
           y + h / 2,
           [x, y, w, h],
         );
+        if (times) {
+          entry.xValue = times[c];
+          if (el) el.setAttribute('data-x', String(times[c]));
+        }
         if (!wantLabels) continue;
         const valueText = o.value(series, value);
         if (spec.labels && stacked) {
@@ -860,7 +1016,7 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
   } else {
     const dense = C > 80;
     const cxOf = (s: number, c: number) =>
-      scatter ? left + plotW * xScale((shown[s].x as number[])[c]) : left + (c + 0.5) * band;
+      scatter ? left + plotW * xScale((shown[s].x as number[])[c]) : centre(c);
     for (let s = 0; s < S; s++) {
       const series = shown[s];
       const color = colorOf(series.slot);
@@ -936,8 +1092,8 @@ export function drawChart(svg: SVGSVGElement, model: ChartModel, o: DrawOptions)
           y,
           [x - r - 1, y - r - 1, 2 * r + 2, 2 * r + 2],
         );
-        if (scatter) {
-          entry.xValue = (series.x as number[])[c];
+        if (scatter || times) {
+          entry.xValue = times ? times[c] : (series.x as number[])[c];
           if (el) el.setAttribute('data-x', String(entry.xValue));
         }
         if (wantLabels) {

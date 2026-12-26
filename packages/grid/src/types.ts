@@ -2133,6 +2133,21 @@ export type AeGridCell =
        * Alt+ArrowLeft / Alt+ArrowRight on the cell. Default true.
        */
       tooltip?: boolean;
+      /**
+       * Charts slice. Points with an x: the cell holds pairs `[x, y]` or objects, read by these
+       * two keys (own properties; default `'x'` and `'y'`; at most 64 characters).
+       */
+      xKey?: string;
+      yKey?: string;
+      /**
+       * Charts slice. What the x of a point is. `'category'` (default): a name; the points are
+       * spread evenly in the order given. `'number'`: a number, and `'time'`: a date (a `Date`,
+       * milliseconds, or text `Date.parse` reads); the points stand where their x is, in its
+       * order, and a point whose x is neither is dropped.
+       */
+      xAxis?: 'category' | 'number' | 'time';
+      /** Charts slice. The time zone the dates of `xAxis: 'time'` are named in; default: the browser's. */
+      timeZone?: string;
     }
   | {
       /**
@@ -2489,6 +2504,13 @@ export interface AeGridChart {
   order?: 'data' | 'category' | 'value' | 'valueAsc';
   /** Most categories drawn: 1 to 2,000, default 100. A chart that has more says so. */
   maxCategories?: number;
+  /**
+   * `'time'`: the categories of a date column stand on a time scale, where their dates are, in
+   * the order of time; the axis is ticked by units of the calendar. For `line`, `area` and
+   * `column`; other types and other columns keep their categories. A `scatter` chart over a
+   * date column always has a time axis. Default `'category'`.
+   */
+  axis?: 'category' | 'time';
   /** Heading of the chart and its accessible name; at most 200 characters. */
   title?: string;
   /**
@@ -2512,6 +2534,16 @@ export interface AeGridChart {
    * sort. Default true.
    */
   live?: boolean;
+  /**
+   * Cross-filtering. `true`: a click on a mark, or Enter or Space on the point the keyboard is
+   * on, filters the grid to the category of the mark (a column filter on the category column,
+   * so it is part of `filters` and of `view`); the same category again, or the chart's "Clear
+   * filter" button, removes it. The chart keeps every category and marks the ones the grid is
+   * filtered to; other charts follow the filter like any other. For charts that aggregate rows
+   * of the data by a category column (not a pivot chart, a `rows` stretch, `aggregate: 'none'`
+   * or a scatter chart). Default false.
+   */
+  filterByCategory?: boolean;
 }
 
 /** Options of `createChart()`: a chart, and how its rows and columns are found when left out. */
@@ -2525,6 +2557,11 @@ export interface AeGridChartData {
   categories: string[];
   /** Header of the category column, `''` when the categories are row numbers. */
   categoryLabel: string;
+  /**
+   * A chart whose categories stand on a time axis (`axis: 'time'`): the moment of each category,
+   * in milliseconds since 1970, ascending. Left out otherwise.
+   */
+  times?: number[];
   series: Array<{
     /** Column id. */
     id: string;
