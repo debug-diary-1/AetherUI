@@ -29,7 +29,7 @@ export default {
     docs: {
       description: {
         component: `
-More of \`<ae-grid>\` (package \`@aetherui-kit/grid\`), one feature per story. Everything shown is set as plain data, without callbacks. The basics (large data, sorting, filtering, grouping, editing, ranges, export, view state) are under **Components / Grid**. The cell menu, find, notes, the fill handle, batch editing, richer editors, cell displays, calculated columns, the advanced filter and the side bar are under **Components / Grid Tools**.
+More of \`<ae-grid>\` (package \`@aetherui-kit/grid\`), one feature per story. Everything shown is set as plain data, without callbacks. The basics (large data, sorting, filtering, grouping, editing, ranges, export, view state) are under **Components / Grid**. The cell menu, find, notes, the fill handle, batch editing, richer editors, cell displays, calculated columns, the advanced filter and the side bar are under **Components / Grid Tools**. Pages, charts, merged cells and PDF export are under **Components / Grid More**, and what a server can compute (groups, a tree, a pivot, pages) under **Components / Grid Server**.
 
 - **Analysis:** pivot tables, chosen aggregates with a status bar and a grand-total row that stays in view, tree data by path with roll-ups, empty values counted the way SQL counts them.
 - **Rows:** server-side rows in blocks, master/detail (a field list or a nested grid), pinned rows, row numbers and moving rows.
@@ -545,7 +545,7 @@ export const ServerSideRows = {
     docs: {
       description: {
         story:
-          'With `remote` set the grid never holds all rows. It fires `ae-grid-rows-request` for the block it is about to show, with the sort, the filters and the quick filter, and the page answers with `provideRows(requestId, { rows, rowCount })` or `failRows(requestId, message)`. Here the "server" is a function in the story that filters, sorts and slices an array of 20,000 orders and answers after 120 ms. Rows that are loading are in place with `aria-busy`; a block that failed shows its message and a Retry button. Grouping, pivoting, tree data and aggregates are not applied with `remote`.',
+          'With `remote` set the grid never holds all rows. It fires `ae-grid-rows-request` for the block it is about to show, with the sort, the filters and the quick filter, and the page answers with `provideRows(requestId, { rows, rowCount })` or `failRows(requestId, message)`. Here the "server" is a function in the story that filters, sorts and slices an array of 20,000 orders and answers after 120 ms. Rows that are loading are in place with `aria-busy`; a block that failed shows its message and a Retry button. Grouping, pivoting, tree data and aggregates are not applied with `remote` alone; `remote.group`, `remote.tree` and `remote.pivot` hand them to the server (see **Components / Grid Server**).',
       },
     },
   },
