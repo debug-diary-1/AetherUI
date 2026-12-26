@@ -165,6 +165,17 @@ function normalizeColumn(input: unknown, position: number): Col | null {
       readOnlyField = raw.readOnlyField.slice(0, MAX_TEXT);
     } else warn(`column "${id}": readOnlyField must be a field name`);
   }
+  // --- cell spanning slice. A cell spans rows or columns, never both, and the columns win:
+  // a cell that is wide in a row is not merged with the rows around it. Said once per column.
+  const rowSpan = normalizeRowSpan(raw.rowSpan, id);
+  const colSpan = normalizeColSpan(raw.colSpan, id, type);
+  if (rowSpan && colSpan) {
+    warn(
+      colSpan.field === null && colSpan.rules.length === 0
+        ? `column "${id}" has rowSpan and colSpan: every cell covers ${colSpan.count} columns, so rowSpan has no effect`
+        : `column "${id}" has rowSpan and colSpan: colSpan wins, a cell that covers several columns in a row is not merged with the rows around it`,
+    );
+  }
   return {
     id,
     field,
@@ -198,8 +209,8 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     // --- quick slice
     filterMode: filterMode(raw.filterMode, id),
     // --- cell spanning slice
-    rowSpan: normalizeRowSpan(raw.rowSpan, id),
-    colSpan: normalizeColSpan(raw.colSpan, id, type),
+    rowSpan,
+    colSpan,
     // Components slice: references to registered components, as data.
     headerCell: normalizeRef(raw.headerCell, `column "${id}".headerCell`),
     filterPanel: normalizeRef(raw.filterPanel, `column "${id}".filterPanel`),

@@ -37,6 +37,11 @@ export interface CellSnapshot {
    */
   groupLines?(block: Block): string[][];
   /**
+   * Column groups slice: for the same lines, how far every header reaches (`groupHeaderRuns`).
+   * Absent: a writer that draws boxes lets a header reach to the next one of its line.
+   */
+  groupRuns?(block: Block): number[][];
+  /**
    * Row features slice: one-based position of the row being written among the rows written. The
    * walkers keep it up to date; it is the value of a cell of the row number column.
    */
@@ -79,6 +84,36 @@ export function groupHeaderLines(
       const group = paths[i][level];
       const before = i > 0 ? paths[i - 1][level] : undefined;
       line.push(group && (!before || before.id !== group.id) ? group.header : '');
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * Column groups slice: for the lines of `groupHeaderLines`, the columns every header reaches
+ * over: the number of adjacent columns of its group where the header stands, 0 for a column
+ * under the header to its left, -1 for a column that is in no group of that level.
+ */
+export function groupHeaderRuns(
+  cols: readonly Col[],
+  pathOf: (columnId: string) => readonly { id: string; header: string }[],
+): number[][] {
+  const paths = cols.map((col) => pathOf(col.id));
+  let depth = 0;
+  for (const path of paths) if (path.length > depth) depth = path.length;
+  const lines: number[][] = [];
+  for (let level = 0; level < depth; level++) {
+    const line: number[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const group = paths[i][level];
+      if (!group) line.push(-1);
+      else if (i > 0 && paths[i - 1][level]?.id === group.id) line.push(0);
+      else {
+        let run = 1;
+        while (i + run < paths.length && paths[i + run][level]?.id === group.id) run++;
+        line.push(run);
+      }
     }
     lines.push(line);
   }

@@ -313,6 +313,10 @@ export const DEFAULT_MESSAGES = {
   pdfPage: 'Page {page} of {pages}',
   pdfReplaced: 'Exported to PDF; {count} characters are not in its fonts and were written as ?',
   'pdfReplaced#one': 'Exported to PDF; {count} character is not in its fonts and was written as ?',
+  pdfUnshaped:
+    'Exported to PDF; {count} characters of scripts that need shaping are not drawn as they are written',
+  'pdfUnshaped#one':
+    'Exported to PDF; {count} character of a script that needs shaping is not drawn as it is written',
   // ---- notes in copies and exports
   notesColumn: 'Notes',
   noteLine: '{column}: {text}',

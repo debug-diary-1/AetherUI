@@ -30,7 +30,14 @@ import { announce } from './announce.js';
 import { rowNumberColumn } from './columns.js';
 import { distinctCells, distinctParts } from './range-parts.js';
 import type { Block, CellSnapshot } from './cell-io.js';
-import { groupHeaderLines, rowTotal, SummaryText, walkChunked, walkSync } from './cell-io.js';
+import {
+  groupHeaderLines,
+  groupHeaderRuns,
+  rowTotal,
+  SummaryText,
+  walkChunked,
+  walkSync,
+} from './cell-io.js';
 import { Slicer, abortError } from './chunked.js';
 import { ClipboardWriter, ValueParser, parseDelimited } from './clipboard.js';
 import type {
@@ -52,10 +59,13 @@ import {
   PDF_DEFAULT_MAX_PAGES,
   PDF_MAX_PAGES,
   PDF_MAX_SIDE,
+  PDF_AUTO_TAGGED_CELLS,
+  PDF_MAX_TAGGED_CELLS,
   PDF_MIN_SIDE,
   PDF_PAGE_SIZES,
   PdfWriter,
 } from './pdf.js';
+import { PdfFont } from './pdf-font.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
 
@@ -1050,8 +1060,13 @@ export function rangesLayer(): GridLayer & RangesApi {
     const groupLines = groupHeaders
       ? (block: Block) => groupHeaderLines(block.cols, h.columnGroupPath)
       : undefined;
+    const groupRuns = groupHeaders
+      ? (block: Block) => groupHeaderRuns(block.cols, h.columnGroupPath)
+      : undefined;
     // Batch editing slice: a copy or export holds what the cells show, staged values included.
-    if (!groupRows) return { blocks, view, source: h.shownSource, format, groupLines };
+    if (!groupRows) {
+      return { blocks, view, source: h.shownSource, format, groupLines, groupRuns };
+    }
     let label = '';
     let labelCol: Col | undefined;
     let aggregates: Record<string, unknown> = {};
@@ -1065,6 +1080,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       source: h.shownSource,
       format,
       groupLines,
+      groupRuns,
       outline(viewIndex, sourceIndex) {
         if (sourceIndex < 0) return level;
         if (!tree) return depth;
@@ -1914,6 +1930,24 @@ export function rangesLayer(): GridLayer & RangesApi {
     const maxPages = Math.floor(
       measureOption(raw, 'maxPages', PDF_DEFAULT_MAX_PAGES, 1, PDF_MAX_PAGES, what),
     );
+    // Fonts of the page: read as hostile input; one that cannot be used is left out with a
+    // warning, and the text is then written in the standard fonts.
+    const font = raw.font === undefined ? null : PdfFont.read(raw.font, `${what}.font`);
+    let boldFont: PdfFont | null = null;
+    if (raw.boldFont !== undefined) {
+      if (font) boldFont = PdfFont.read(raw.boldFont, `${what}.boldFont`);
+      else warn(`${what}.boldFont needs a font; it is ignored`);
+    }
+    // The structure of a file is an object per cell: a large export has it only when asked,
+    // and beyond a size not at all.
+    const cells = plan.rows * Math.max(1, plan.columns);
+    let tagged = flag(raw, 'tagged', cells <= PDF_AUTO_TAGGED_CELLS, what);
+    if (tagged && cells > PDF_MAX_TAGGED_CELLS) {
+      tagged = false;
+      warn(
+        `export to PDF: more than ${PDF_MAX_TAGGED_CELLS} cells, so the file is written without tags`,
+      );
+    }
     const writer = new PdfWriter(plan.shot, {
       maxPages,
       width,
@@ -1930,7 +1964,17 @@ export function rangesLayer(): GridLayer & RangesApi {
       rtl: direction === 'auto' ? rtl() : direction === 'rtl',
       raw: plan.raw,
       compress: flag(raw, 'compress', true, what),
-      language: h.locale,
+      // The language of the text: the grid's locale, else what the page says around the grid,
+      // else the browser's.
+      language:
+        h.locale ||
+        h.element.closest('[lang]')?.getAttribute('lang') ||
+        (typeof navigator === 'undefined' ? '' : navigator.language),
+      // Without a title the file is named in its properties after the grid's accessible name.
+      name: (h.element.getAttribute('aria-label') ?? '').trim().slice(0, 200),
+      font,
+      boldFont,
+      tagged,
       pageLabel: (page, pages) => h.msg('pdfPage', { page: count(page), pages: count(pages) }),
       breakBefore: groupBreaks
         ? (viewIndex) => {
@@ -1954,18 +1998,30 @@ export function rangesLayer(): GridLayer & RangesApi {
     const parts = await writer.finish(() => (slicer.due ? slicer.pause() : null));
     const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
     const replaced = writer.replaced;
+    const unshaped = writer.unshaped;
     const done = finishExport('pdf', blob, plan, walked.rows, walked.stopped, {
       pageCount: writer.pageCount,
       replacedCharacters: replaced,
+      unshapedCharacters: unshaped,
+      tagged,
     });
+    // Never silently: the reader of the file sees `?`, or letters that are not joined; the
+    // person who exports is told how many (in place of the plain "exported" announcement).
+    const told: string[] = [];
     if (replaced > 0) {
-      // Never silently: the reader of the file sees `?`, the person who exports is told how many
-      // (this takes the place of the plain "exported" announcement).
-      announce(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
+      told.push(h.msg('pdfReplaced', { count: count(replaced) }, replaced));
       warn(
         `export to PDF: ${replaced} characters are not in the fonts of the file and were written as "?"`,
       );
     }
+    if (unshaped > 0) {
+      // The text is in the file and can be searched, but it does not look as it is written.
+      told.push(h.msg('pdfUnshaped', { count: count(unshaped) }, unshaped));
+      warn(
+        `export to PDF: ${unshaped} characters belong to scripts that need shaping (letters that join, stack or change places); each was written as a glyph of its own`,
+      );
+    }
+    if (told.length > 0) announce(told.join('\n'));
     return done;
   }
 

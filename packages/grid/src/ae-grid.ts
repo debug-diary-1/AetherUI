@@ -3074,10 +3074,15 @@ export class AeGrid extends LitElement {
   /**
    * PDF export slice: write the current view or the selected ranges as a PDF with real,
    * searchable text: the header row on every page, page numbers, columns fitted to the paper.
-   * Runs in slices like the other exports; at most 2,000 pages unless `maxPages` asks for more
-   * (up to 50,000). The file uses the standard
-   * Helvetica fonts, which hold the characters of Windows-1252 (Western European Latin); any
-   * other character is written as `?` and counted in `ae-grid-export` (`replacedCharacters`).
+   * Runs in slices like the other exports; at most 2,000 pages unless
+   * `maxPages` asks for more (up to 50,000). Without `options.font` the file
+   * uses the standard Helvetica fonts, which hold the characters of Windows-1252 (Western
+   * European Latin); any other character is written as `?` and counted in `ae-grid-export`
+   * (`replacedCharacters`). With `options.font` (the bytes of a TrueType font the page loaded;
+   * code of the page only) the glyphs in use are embedded and Cyrillic, Greek, CJK and extended
+   * Latin text is written and can be searched; scripts that need shaping are written one glyph
+   * each and counted (`unshapedCharacters`). The file is tagged (a table of header and data
+   * cells) for exports of up to 200,000 cells, or with `options.tagged`.
    */
   async exportPdf(options?: AeGridPdfExportOptions): Promise<Blob> {
     return (await this._rangesReady()).exportPdf(options);
