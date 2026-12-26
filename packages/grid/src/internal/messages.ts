@@ -4,8 +4,9 @@
  * A message is plain text with `{name}` placeholders. `grid.messages = { key: 'text' }` overrides
  * entries; it is data (no functions, no HTML: text is always set as text). A message used with a
  * `count` can have plural variants keyed `key#one`, `key#few`, … (the categories of
- * `Intl.PluralRules` for the grid's locale); the plain key is the fallback. Numbers passed as
- * parameters are written with the locale's digits and separators.
+ * `Intl.PluralRules` for the grid's locale); the plain key is the fallback. Parameters are written
+ * as given: a caller that wants digit grouping formats the number and names the count that picks
+ * the plural form separately.
  */
 import { warn } from './warn.js';
 
@@ -25,9 +26,17 @@ export const DEFAULT_MESSAGES = {
   sortedBy: 'Sorted by {columns}',
   sortAscending: '{column} ascending',
   sortDescending: '{column} descending',
-  sortJoin: ', then ',
+  /** Between the entries of a list of sort or group levels. */
+  listJoin: ', then ',
   sortCleared: 'Sorting cleared',
   rowsShown: '{count} of {total} rows shown',
+  // Counted things, used inside other messages.
+  nRows: '{count} rows',
+  'nRows#one': '{count} row',
+  nColumns: '{count} columns',
+  'nColumns#one': '{count} column',
+  nCells: '{count} cells',
+  'nCells#one': '{count} cell',
   // ---- busy indicator
   working: 'Working…',
   workingAnnounce: 'Working, please wait',
@@ -90,12 +99,33 @@ export const DEFAULT_MESSAGES = {
   filterLoadingValues: 'Loading values…',
   filterValuesGone: 'The values are not available because the data changed.',
   filterTooMany:
-    'Too many values: the {listed} most frequent of {distinct} are listed. Only the checked values are kept.',
+    'Too many values: the {listed} most frequent of {distinct} are listed. Only checked values are kept.',
   filterBlanks: '(Blanks)',
-  filterAny: 'Any',
-  filterTrue: 'True',
-  filterFalse: 'False',
-  filterInvalid: 'Not a valid value',
+  filterAll: 'All',
+  filterNumberHint: 'A number, or > 5, >= 5, < 5, <= 5, != 5, 1..5',
+  // How a filter in effect is described (header description, filter row summary).
+  filterIsInvalid: 'not a valid filter, so no rows match',
+  filterIsValues: '{count} values selected',
+  'filterIsValues#one': 'one value selected',
+  filterIsContains: 'contains "{value}"',
+  filterIsNotContains: 'does not contain "{value}"',
+  filterIsEquals: 'equals "{value}"',
+  filterIsNotEquals: 'does not equal "{value}"',
+  filterIsStartsWith: 'starts with "{value}"',
+  filterIsEndsWith: 'ends with "{value}"',
+  filterIsBlank: 'is blank',
+  filterIsNotBlank: 'is not blank',
+  filterIsNumEquals: '= {value}',
+  filterIsNumNotEquals: '≠ {value}',
+  filterIsLt: '< {value}',
+  filterIsLte: '≤ {value}',
+  filterIsGt: '> {value}',
+  filterIsGte: '≥ {value}',
+  filterIsBetween: 'between {value} and {valueTo}',
+  filterIsOn: 'on {value}',
+  filterIsNotOn: 'not on {value}',
+  filterIsBefore: 'before {value}',
+  filterIsAfter: 'after {value}',
   opContains: 'Contains',
   opNotContains: 'Does not contain',
   opEquals: 'Equals',
@@ -115,6 +145,18 @@ export const DEFAULT_MESSAGES = {
   opAfter: 'After',
   // ---- grouping
   total: 'Total',
+  groupEmpty: '(empty)',
+  groupLabel: '{column}: {value}',
+  groupCount: '({count})',
+  aggregateLabel: '{column} {aggregate}: ',
+  aggSum: 'sum',
+  aggAvg: 'average',
+  aggMin: 'minimum',
+  aggMax: 'maximum',
+  aggCount: 'count',
+  aggCountDistinct: 'distinct count',
+  aggFirst: 'first',
+  aggLast: 'last',
   groupedByLevels: 'Grouped by {columns}',
   groupingCleared: 'Grouping cleared',
   allGroupsExpanded: 'All groups expanded',
@@ -123,10 +165,16 @@ export const DEFAULT_MESSAGES = {
   allRowsCollapsed: 'All rows collapsed',
   // ---- ranges, clipboard, export
   selectionCleared: 'Selection cleared',
+  rangeSelected: '{rows} by {columns} selected',
+  copied: 'Copied {rows} and {columns}',
   copyFailed: 'Copy failed: the browser did not allow access to the clipboard',
   copyTruncated: 'Copied the first {count} rows; the selection is too large to copy whole',
   copying: 'Copying {count} rows…',
   pasteLimited: 'Paste was limited to {count} cells',
+  pasted: '{cells} pasted',
+  pastedSkipped: '{cells} pasted; {count} could not be changed',
+  pasteRejected: '{count} pasted values do not fit the column and were skipped',
+  'pasteRejected#one': '{count} pasted value does not fit the column and was skipped',
   exported: 'Exported {count} rows to {format}',
   'exported#one': 'Exported {count} row to {format}',
   exportTruncated: 'Exported the first {count} rows to {format}; the rest did not fit',
@@ -147,6 +195,14 @@ export const DEFAULT_MESSAGES = {
   editMaxLength: 'Must be at most {max} characters',
   editPattern: 'Does not match the required format',
   editTooManyToClear: 'Too many cells are selected to clear at once; the limit is {max}',
+  editReadOnly: 'The cell is read-only',
+  editInvalid: '{column}: {message}. Press Escape to discard the change.',
+  editNotChanged: '{column}: the value could not be changed',
+  editAbandoned: '{column}: editing ended because the cell is no longer shown',
+  editUndo: 'Undo: {cells} restored',
+  editRedo: 'Redo: {cells} changed',
+  editCleared: '{cells} cleared',
+  editClearedRefused: '{cells} cleared; {count} must have a value',
   // ---- column groups
   columnGroupCollapsed: '{group} collapsed, {shown} of {count} columns shown',
   columnGroupExpanded: '{group} expanded',
@@ -172,23 +228,19 @@ export const DEFAULT_MESSAGES = {
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;
 export type MessageParams = Record<string, string | number>;
-/** Look a message up and fill its placeholders. */
-export type Msg = (key: MessageKey, params?: MessageParams) => string;
+/**
+ * Look a message up and fill its placeholders. `plural` is the number that picks a plural variant;
+ * it defaults to `params.count` when that is a number.
+ */
+export type Msg = (key: MessageKey, params?: MessageParams, plural?: number) => string;
 
 const defaults: Record<string, string> = DEFAULT_MESSAGES;
 
-function fill(text: string, params: MessageParams | undefined, locale: string | undefined): string {
+function fill(text: string, params: MessageParams | undefined): string {
   if (!params || text.indexOf('{') < 0) return text;
-  return text.replace(/\{([A-Za-z0-9_]{1,32})\}/g, (whole, name: string) => {
-    if (!Object.prototype.hasOwnProperty.call(params, name)) return whole;
-    const value = params[name];
-    if (typeof value !== 'number') return String(value);
-    try {
-      return value.toLocaleString(locale);
-    } catch {
-      return String(value);
-    }
-  });
+  return text.replace(/\{([A-Za-z0-9_]{1,32})\}/g, (whole, name: string) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole,
+  );
 }
 
 /** The messages of one grid: the defaults plus the validated overrides. */
@@ -255,9 +307,9 @@ export class MessageTable {
     return out;
   }
 
-  text: Msg = (key, params) => {
+  text: Msg = (key, params, plural) => {
     let text: string | undefined;
-    const count = params ? params.count : undefined;
+    const count = plural ?? (params ? params.count : undefined);
     if (typeof count === 'number') {
       let category = 'other';
       try {
@@ -271,16 +323,13 @@ export class MessageTable {
       text = this.custom.get(plural) ?? (this.custom.has(key) ? undefined : defaults[plural]);
     }
     text ??= this.custom.get(key) ?? defaults[key] ?? key;
-    return fill(text, params, this.localeTag);
+    return fill(text, params);
   };
 }
 
 /** The default messages, for code that runs without a grid (tests of pure modules). */
-export const defaultMsg: Msg = (key, params) =>
+export const defaultMsg: Msg = (key, params, plural) =>
   fill(
-    (typeof params?.count === 'number' && params.count === 1
-      ? defaults[`${key}#one`]
-      : undefined) ?? defaults[key],
+    ((plural ?? params?.count) === 1 ? defaults[`${key}#one`] : undefined) ?? defaults[key],
     params,
-    undefined,
   );

@@ -221,41 +221,49 @@ export function columnMenuLayer(): GridLayer {
     const items: Array<MenuItems[number]> = [];
     if (col.sortable) {
       items.push(
-        { id: 'sort-asc', label: 'Sort ascending', checked: sort?.direction === 'asc' },
-        { id: 'sort-desc', label: 'Sort descending', checked: sort?.direction === 'desc' },
-        { id: 'sort-clear', label: 'Clear sort', disabled: !sort },
+        {
+          id: 'sort-asc',
+          label: host.msg('menuSortAscending'),
+          checked: sort?.direction === 'asc',
+        },
+        {
+          id: 'sort-desc',
+          label: host.msg('menuSortDescending'),
+          checked: sort?.direction === 'desc',
+        },
+        { id: 'sort-clear', label: host.msg('menuClearSort'), disabled: !sort },
         null,
       );
     }
     if (col.filterable) {
       items.push(
-        { id: 'filter', label: 'Filter…', opensDialog: true },
-        { id: 'filter-clear', label: 'Clear filter', disabled: !grid.filters[col.id] },
+        { id: 'filter', label: host.msg('menuFilter'), opensDialog: true },
+        { id: 'filter-clear', label: host.msg('menuClearFilter'), disabled: !grid.filters[col.id] },
         null,
       );
     }
     items.push(
-      { id: 'pin-left', label: 'Pin left', checked: pin === 'left' },
-      { id: 'pin-right', label: 'Pin right', checked: pin === 'right' },
-      { id: 'unpin', label: 'Unpin', disabled: !pin },
+      { id: 'pin-left', label: host.msg('menuPinLeft'), checked: pin === 'left' },
+      { id: 'pin-right', label: host.msg('menuPinRight'), checked: pin === 'right' },
+      { id: 'unpin', label: host.msg('menuUnpin'), disabled: !pin },
       null,
     );
     // Grouping: tree data has its own hierarchy, so the item is left out there.
     if (!grid.tree) {
       const grouped = grid.group.some((item) => item.column === col.id);
-      items.push({ id: 'group', label: grouped ? 'Ungroup' : 'Group by this column' }, null);
+      items.push({ id: 'group', label: host.msg(grouped ? 'menuUngroup' : 'menuGroup') }, null);
     }
     items.push(
-      { id: 'autosize', label: 'Auto-size this column', disabled: !col.resizable },
-      { id: 'autosize-all', label: 'Auto-size all columns' },
+      { id: 'autosize', label: host.msg('menuAutoSize'), disabled: !col.resizable },
+      { id: 'autosize-all', label: host.msg('menuAutoSizeAll') },
       null,
       {
         id: 'hide',
-        label: 'Hide column',
+        label: host.msg('menuHide'),
         disabled: state.columnOrder.length - state.hidden.length <= 1,
       },
-      { id: 'choose', label: 'Choose columns…', opensDialog: true },
-      { id: 'reset', label: 'Reset columns' },
+      { id: 'choose', label: host.msg('menuChoose'), opensDialog: true },
+      { id: 'reset', label: host.msg('menuReset') },
     );
     return items;
   };
@@ -317,7 +325,7 @@ export function columnMenuLayer(): GridLayer {
           grouped ? group.filter((item) => item.column !== col.id) : [...group, { column: col.id }],
           'user',
         );
-        announce(grouped ? `No longer grouped by ${name}` : `Grouped by ${name}`);
+        announce(host.msg(grouped ? 'ungroupedBy' : 'groupedBy', { column: name }));
         break;
       }
       case 'pin-left':
@@ -325,12 +333,23 @@ export function columnMenuLayer(): GridLayer {
         const side = id === 'pin-left' ? 'left' : 'right';
         const pinned = host.columnState().pinned[side].includes(col.id);
         if (setColumnPinned(host, col.id, pinned ? null : side, 'user')) {
-          announce(pinned ? `${name} unpinned` : `${name} pinned ${side}`);
+          announce(
+            host.msg(
+              pinned
+                ? 'columnUnpinned'
+                : side === 'left'
+                  ? 'columnPinnedLeft'
+                  : 'columnPinnedRight',
+              { column: name },
+            ),
+          );
         }
         break;
       }
       case 'unpin':
-        if (setColumnPinned(host, col.id, null, 'user')) announce(`${name} unpinned`);
+        if (setColumnPinned(host, col.id, null, 'user')) {
+          announce(host.msg('columnUnpinned', { column: name }));
+        }
         break;
       case 'autosize':
         autoSizeColumns(host, [col.id], lastWindow, 'user');
@@ -339,10 +358,12 @@ export function columnMenuLayer(): GridLayer {
         autoSizeColumns(host, undefined, lastWindow, 'user');
         break;
       case 'hide':
-        if (setColumnsHidden(host, [col.id], true, 'user').length) announce(`${name} hidden`);
+        if (setColumnsHidden(host, [col.id], true, 'user').length) {
+          announce(host.msg('columnHidden', { column: name }));
+        }
         break;
       case 'reset':
-        if (resetColumnState(host, 'user')) announce('Columns reset');
+        if (resetColumnState(host, 'user')) announce(host.msg('columnsReset'));
         break;
     }
     focusHeader(col.id, index);
@@ -363,7 +384,7 @@ export function columnMenuLayer(): GridLayer {
       'menu',
       col.id,
       cell,
-      `${nameOf(col)} column menu`,
+      host.msg('columnMenuLabel', { column: nameOf(col) }),
       menu.el,
       point ? () => new DOMRect(point.x, point.y, 0, 0) : anchorOf(col.id, false),
       null,
@@ -386,10 +407,19 @@ export function columnMenuLayer(): GridLayer {
       distinct: () => host.distinct(col, MAX_SET_FILTER_VALUES),
       labelOf: (sourceIndex) => host.text(sourceIndex, col),
       locale: grid.locale || undefined,
+      msg: host.msg,
       close: () => closeCurrent(true),
       resized: () => current?.popup.reposition(),
     });
-    show('filter', col.id, cell, `Filter: ${nameOf(col)}`, panel.el, anchorOf(col.id, true), panel);
+    show(
+      'filter',
+      col.id,
+      cell,
+      host.msg('filterTitle', { column: nameOf(col) }),
+      panel.el,
+      anchorOf(col.id, true),
+      panel,
+    );
     panel.focus();
   }
 
@@ -410,15 +440,20 @@ export function columnMenuLayer(): GridLayer {
     const search = h('input', 'popup-input', {
       part: 'popup-input',
       type: 'search',
-      placeholder: 'Search columns',
-      'aria-label': 'Search columns',
+      placeholder: host.msg('chooserSearch'),
+      'aria-label': host.msg('chooserSearch'),
     });
     const showAll = h('input', '', { type: 'checkbox' });
-    const showAllLabel = h('span', '', undefined, 'Show all');
+    const showAllLabel = h('span', '', undefined, host.msg('chooserShowAll'));
     const showAllField = h('label', 'popup-check');
     showAllField.append(showAll, showAllLabel);
     const note = h('div', 'popup-note', { part: 'popup-note' });
-    const close = h('button', 'popup-button', { part: 'popup-button', type: 'button' }, 'Close');
+    const close = h(
+      'button',
+      'popup-button',
+      { part: 'popup-button', type: 'button' },
+      host.msg('close'),
+    );
     const actions = h('div', 'popup-actions');
     actions.appendChild(close);
 
@@ -470,7 +505,10 @@ export function columnMenuLayer(): GridLayer {
       showAll.checked = visible.length > 0 && checked === visible.length;
       showAll.indeterminate = checked > 0 && checked < visible.length;
       showAll.disabled = visible.length === 0;
-      note.textContent = `${all.length - hidden.size} of ${all.length} columns shown`;
+      note.textContent = host.msg('chooserCount', {
+        count: all.length - hidden.size,
+        total: all.length,
+      });
     };
     const change = (items: readonly ChooserItem[], checked: boolean) => {
       const ids = new Set<string>();
@@ -479,18 +517,22 @@ export function columnMenuLayer(): GridLayer {
       syncState();
       if (changed.length === 1) {
         const item = all.find((entry) => entry.id === changed[0]);
-        announce(`${item ? item.label : changed[0]} ${checked ? 'shown' : 'hidden'}`);
+        announce(
+          host.msg(checked ? 'columnShown' : 'columnHidden', {
+            column: item ? item.label : changed[0],
+          }),
+        );
       } else if (changed.length > 1) {
-        announce(`${changed.length} columns ${checked ? 'shown' : 'hidden'}`);
+        announce(host.msg(checked ? 'columnsShown' : 'columnsHidden', { count: changed.length }));
       } else if (!checked) {
-        announce('The last visible column cannot be hidden');
+        announce(host.msg('lastColumn'));
       }
     };
-    const list = createCheckList<ChooserItem>('Columns', change);
+    const list = createCheckList<ChooserItem>(host.msg('chooserTitle'), change);
     const showVisible = () => {
       const needle = search.value.trim().toLowerCase();
       visible = needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
-      showAllLabel.textContent = needle ? 'Show all search results' : 'Show all';
+      showAllLabel.textContent = host.msg(needle ? 'chooserShowAllResults' : 'chooserShowAll');
       syncState();
       // A search lists the matching columns flat; otherwise groups are headings above them.
       list.setItems(needle || headings === 0 ? visible : tree);
@@ -503,7 +545,7 @@ export function columnMenuLayer(): GridLayer {
     });
     close.addEventListener('click', () => closeCurrent(true));
     el.append(
-      h('div', 'popup-title', { part: 'popup-title' }, 'Columns'),
+      h('div', 'popup-title', { part: 'popup-title' }, host.msg('chooserTitle')),
       search,
       showAllField,
       list.el,
@@ -523,7 +565,7 @@ export function columnMenuLayer(): GridLayer {
     // The chooser does not belong to one column: when its owning header cell goes away (that
     // column was hidden), it moves to another one and stays open.
     const stable = () => anchor() ?? host.overlay.getBoundingClientRect();
-    show('chooser', fromColumnId ?? null, cell, 'Choose columns', el, stable, null);
+    show('chooser', fromColumnId ?? null, cell, host.msg('chooserLabel'), el, stable, null);
     search.focus({ preventScroll: true });
   }
 
@@ -559,7 +601,9 @@ export function columnMenuLayer(): GridLayer {
       descriptionHost.appendChild(description);
       descriptions.set(columnId, description);
     }
-    description.textContent = `Filtered: ${describeFilter(filter)}`;
+    description.textContent = host.msg('filtered', {
+      description: describeFilter(filter, host.msg),
+    });
     cell.setAttribute('aria-describedby', description.id);
   };
 
@@ -573,11 +617,15 @@ export function columnMenuLayer(): GridLayer {
     }
     if (parts.filter) return;
     const col = parts.col;
-    parts.filter = createFilterCell(col, {
-      apply: (filter) => setFilter(col.id, filter),
-      openPanel: () => openFilter(col.id),
-      leave: () => host.setActive(-1, col.id, true),
-    });
+    parts.filter = createFilterCell(
+      col,
+      {
+        apply: (filter) => setFilter(col.id, filter),
+        openPanel: () => openFilter(col.id),
+        leave: () => host.setActive(-1, col.id, true),
+      },
+      host.msg,
+    );
     parts.cell.appendChild(parts.filter.el);
     parts.filterKey = null;
   };
@@ -658,7 +706,13 @@ export function columnMenuLayer(): GridLayer {
   const announceMove = (col: Col) => {
     const laid = host.layout.byId.get(col.id);
     if (laid) {
-      announce(`${nameOf(col)} moved to position ${laid.index + 1} of ${host.layout.cols.length}`);
+      announce(
+        host.msg('columnMoved', {
+          column: nameOf(col),
+          position: laid.index + 1,
+          count: host.layout.cols.length,
+        }),
+      );
     }
   };
 
@@ -668,7 +722,11 @@ export function columnMenuLayer(): GridLayer {
     const at = cols.indexOf(laid);
     const target = cols[at + step];
     if (!target) {
-      announce(`${nameOf(laid.col)} is already ${step < 0 ? 'first' : 'last'}`);
+      announce(
+        host.msg(step < 0 ? 'columnAlreadyFirst' : 'columnAlreadyLast', {
+          column: nameOf(laid.col),
+        }),
+      );
       return;
     }
     if (moveColumnBeside(host, laid.col.id, target.col.id, step > 0, 'user')) {
@@ -889,7 +947,7 @@ export function columnMenuLayer(): GridLayer {
       const button = h('span', 'header-menu-button', {
         part: 'header-menu-button',
         role: 'button',
-        'aria-label': `${name} column menu`,
+        'aria-label': host.msg('columnMenuLabel', { column: name }),
         'aria-haspopup': 'menu',
         'aria-expanded': 'false',
       });

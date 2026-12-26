@@ -11,6 +11,7 @@
  * returns the rows in pre-order with the same node arrays, and here every node is a data row
  * instead of a group row.
  */
+import { defaultMsg, type MessageKey, type Msg } from './messages.js';
 import type {
   AeGridAggregateValue,
   AeGridChangeSource,
@@ -52,15 +53,15 @@ const MIN_LEAD_WIDTH = 160;
 const NONE = 0xffffffff;
 /** CSS pixels in front of a tree cell's text that take a press as "toggle". */
 const TREE_TOGGLE_WIDTH = 26;
-const FN_LABEL: Record<string, string> = {
-  sum: 'sum',
-  avg: 'average',
-  min: 'minimum',
-  max: 'maximum',
-  count: 'count',
-  countDistinct: 'distinct count',
-  first: 'first',
-  last: 'last',
+const FN_LABEL: Record<string, MessageKey> = {
+  sum: 'aggSum',
+  avg: 'aggAvg',
+  min: 'aggMin',
+  max: 'aggMax',
+  count: 'aggCount',
+  countDistinct: 'aggCountDistinct',
+  first: 'aggFirst',
+  last: 'aggLast',
 };
 
 /** How the element formats values for this layer (it may be asked before the layer is connected). */
@@ -209,6 +210,8 @@ interface Trie {
 
 export function groupingLayer(): GroupingLayer {
   let host: GridHost | null = null;
+  /** Localisation slice: the grid's messages; the defaults before the layer is connected. */
+  const msg: Msg = (key, params) => (host ? host.msg : defaultMsg)(key, params);
 
   // Requested state
   let groupInput: unknown = undefined;
@@ -548,7 +551,7 @@ export function groupingLayer(): GroupingLayer {
   function keyText(d: GroupData, node: number, formatter: ValueFormatter): string {
     const col = levelCol(d, node);
     const value = d.source.value(rowAt(d, d.start[node]), col);
-    return groupKey(value, col) === null ? '(empty)' : formatter.format(value, col);
+    return groupKey(value, col) === null ? msg('groupEmpty') : formatter.format(value, col);
   }
 
   function groupInfo(d: GroupData, node: number, formatter: ValueFormatter): AeGridGroupInfo {
@@ -658,16 +661,22 @@ export function groupingLayer(): GroupingLayer {
 
     const lead = element('span', 'group-lead');
     if (total) {
-      lead.append(element('span', 'group-label', 'Total'));
-      lead.append(element('span', 'group-count', `(${integer(d.rowCount)})`));
+      lead.append(element('span', 'group-label', msg('total')));
+      lead.append(
+        element('span', 'group-count', msg('groupCount', { count: integer(d.rowCount) })),
+      );
     } else {
       const toggle = element('span', 'group-toggle');
       toggle.setAttribute('aria-hidden', 'true');
       const col = levelCol(d, node);
       lead.append(
         toggle,
-        element('span', 'group-label', `${col.header}: ${keyText(d, node, h)}`),
-        element('span', 'group-count', `(${integer(d.count[node])})`),
+        element(
+          'span',
+          'group-label',
+          msg('groupLabel', { column: col.header, value: keyText(d, node, h) }),
+        ),
+        element('span', 'group-count', msg('groupCount', { count: integer(d.count[node]) })),
       );
     }
     const children: HTMLElement[] = [lead];
@@ -701,7 +710,10 @@ export function groupingLayer(): GroupingLayer {
       // Screen readers hear which column and function a number belongs to.
       const name = document.createElement('span');
       name.className = 'visually-hidden';
-      name.textContent = `${laid.col.header} ${FN_LABEL[fn]}: `;
+      name.textContent = msg('aggregateLabel', {
+        column: laid.col.header,
+        aggregate: msg(FN_LABEL[fn]),
+      });
       value.append(name, aggregateText(d, a, node, h));
       if (laid.region === 0) pinStart.append(value);
       else if (laid.region === 2) pinEnd.append(value);
@@ -832,8 +844,12 @@ export function groupingLayer(): GroupingLayer {
     } satisfies AeGridGroupEventDetail);
     announce(
       data && data.depth > 0
-        ? `Grouped by ${data.query.levels.map((level: GroupLevelSpec) => level.col.header).join(', then ')}`
-        : 'Grouping cleared',
+        ? h.msg('groupedByLevels', {
+            columns: data.query.levels
+              .map((level: GroupLevelSpec) => level.col.header)
+              .join(h.msg('listJoin')),
+          })
+        : h.msg('groupingCleared'),
     );
   }
 
@@ -1114,8 +1130,17 @@ export function groupingLayer(): GroupingLayer {
       open.fill(expanded ? 1 : 0);
       changed(-1, expanded, source);
       if (host && data && data.depth > 0) {
-        const what = data.tree ? 'rows' : 'groups';
-        announce(expanded ? `All ${what} expanded` : `All ${what} collapsed`);
+        announce(
+          host.msg(
+            data.tree
+              ? expanded
+                ? 'allRowsExpanded'
+                : 'allRowsCollapsed'
+              : expanded
+                ? 'allGroupsExpanded'
+                : 'allGroupsCollapsed',
+          ),
+        );
       }
     },
 

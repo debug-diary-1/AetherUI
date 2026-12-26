@@ -31,7 +31,7 @@ import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import { layerFactories } from './internal/layers.js';
-import { MessageTable } from './internal/messages.js';
+import { DEFAULT_MESSAGES, MessageTable } from './internal/messages.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
 import { Renderer } from './internal/renderer.js';
@@ -338,6 +338,14 @@ export class AeGrid extends LitElement {
 
   /** Version of `@aetherui-kit/grid` this class comes from. */
   static readonly version: string = '0.1.0';
+
+  /**
+   * Localisation slice: every message key with its default (English) text, as a frozen object.
+   * The keys are what `messages` accepts; start a translation from a copy of it.
+   */
+  static readonly defaultMessages: Readonly<Record<string, string>> = Object.freeze({
+    ...DEFAULT_MESSAGES,
+  });
 
   static properties = {
     columns: { type: Array, noAccessor: true },
@@ -937,6 +945,15 @@ export class AeGrid extends LitElement {
     this._syncRowColumns();
     this._contentVersion++;
     this.requestUpdate();
+    const renderer = this._renderer;
+    if (!renderer) return;
+    // Header cells are built once per column, with their labels: build them again, and keep the
+    // focus on the active cell when its element is one of those replaced.
+    const focused = (this.renderRoot as ShadowRoot).activeElement;
+    const cellHadFocus = !!focused && focused.classList.contains('cell');
+    renderer.resetHeader();
+    this._paint();
+    if (cellHadFocus) renderer.activeElement?.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- end localisation slice
@@ -1527,17 +1544,19 @@ export class AeGrid extends LitElement {
         rowCount: this._dataView.rowCount,
         source,
       });
+      const msg = this._messages.text;
       announce(
         this._sort.length
-          ? `Sorted by ${this._sort
-              .map(
-                (item) =>
-                  `${this._columns.get(item.column)?.header ?? item.column} ${
-                    item.direction === 'asc' ? 'ascending' : 'descending'
-                  }`,
-              )
-              .join(', then ')}`
-          : 'Sorting cleared',
+          ? msg('sortedBy', {
+              columns: this._sort
+                .map((item) =>
+                  msg(item.direction === 'asc' ? 'sortAscending' : 'sortDescending', {
+                    column: this._columns.get(item.column)?.header ?? item.column,
+                  }),
+                )
+                .join(msg('listJoin')),
+            })
+          : msg('sortCleared'),
       );
     }
     const filterJson = JSON.stringify([this._filters, this._quickFilter]);
@@ -1552,7 +1571,12 @@ export class AeGrid extends LitElement {
         totalRowCount: this._source.rowCount,
         source,
       });
-      announce(`${this._dataView.rowCount} of ${this._source.rowCount} rows shown`);
+      announce(
+        this._messages.text('rowsShown', {
+          count: this._dataView.rowCount,
+          total: this._source.rowCount,
+        }),
+      );
     }
     if (this._viewFlag) {
       reason = this._viewFlag.reason;
@@ -2116,6 +2140,7 @@ export class AeGrid extends LitElement {
     this._canvas = root.querySelector('.canvas') as HTMLElement;
     this._body = root.querySelector('.body') as HTMLElement;
     this._renderer = new Renderer(root.querySelector('.header') as HTMLElement, this._body);
+    this._renderer.msg = this._messages.text;
     this._renderer.onHeaderCell = (cell, col) => {
       for (const layer of this._layers) layer.headerCell?.(cell, col);
     };
@@ -2483,14 +2508,14 @@ export class AeGrid extends LitElement {
         ${
           empty
             ? html`<div class="overlay empty" part="empty">
-                <slot name="empty">No rows to show</slot>
+                <slot name="empty">${this._messages.text('empty')}</slot>
               </div>`
             : nothing
         }
         ${
           this.loading
             ? html`<div class="overlay loading" part="loading">
-                <slot name="loading">Loading…</slot>
+                <slot name="loading">${this._messages.text('loading')}</slot>
               </div>`
             : nothing
         }

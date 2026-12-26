@@ -245,7 +245,7 @@ export function editingLayer(): EditingLayer {
     e.control.setAttribute('aria-describedby', message.id);
     if (e.failed !== raw) {
       e.failed = raw;
-      announce(`${e.col.header}: ${text}. Press Escape to discard the change.`);
+      announce((host as GridHost).msg('editInvalid', { column: e.col.header, message: text }));
     }
   }
 
@@ -434,7 +434,7 @@ export function editingLayer(): EditingLayer {
     const raw = readRaw(e);
     // A date typed halfway reads as an empty value; committing it would clear the cell.
     if (e.control === input && input.type === 'date' && input.validity.badInput) {
-      showInvalid(e, 'Enter a complete date', raw);
+      showInvalid(e, h.msg('editDateIncomplete'), raw);
       return false;
     }
     if (raw === e.initial || !canEdit(h, e.source, e.col)) return null;
@@ -443,6 +443,7 @@ export function editingLayer(): EditingLayer {
       locale: locale(h),
       storage: storageOf(h.source.column?.(e.col.field)),
       oldValue: old,
+      msg: h.msg,
     });
     if (!parsed.ok) {
       showInvalid(e, parsed.message, raw);
@@ -468,7 +469,7 @@ export function editingLayer(): EditingLayer {
     const done = write(h, [{ source: e.source, col: e.col, value: newValue }]);
     if (done.length) record(done);
     else if (!sameValue(h.source.value(e.source, e.col), newValue)) {
-      announce(`${e.col.header}: the value could not be changed`);
+      announce(h.msg('editNotChanged', { column: e.col.header }));
     }
   }
 
@@ -703,8 +704,11 @@ export function editingLayer(): EditingLayer {
     } finally {
       replaying = false;
     }
-    const cells = `${done.length} ${done.length === 1 ? 'cell' : 'cells'}`;
-    announce(kind === 'undo' ? `Undo: ${cells} restored` : `Redo: ${cells} changed`);
+    announce(
+      h.msg(kind === 'undo' ? 'editUndo' : 'editRedo', {
+        cells: h.msg('nCells', { count: done.length }),
+      }),
+    );
     if (fromKeyboard && ordered.length && h.source === historySource) {
       const first = step[0];
       const row = h.view.viewIndexOf(first.source);
@@ -770,7 +774,7 @@ export function editingLayer(): EditingLayer {
       }
       let storage = storages.get(col.field);
       if (!storage) storages.set(col.field, (storage = storageOf(h.source.column?.(col.field))));
-      const stored = toStorable(raw.value, storage);
+      const stored = toStorable(raw.value, storage, h.msg);
       if (!stored.ok) {
         reject(rowId, columnId, 'invalid-value');
         continue;
@@ -825,13 +829,14 @@ export function editingLayer(): EditingLayer {
     if (raw === undefined) {
       return {
         ok: false,
-        message: col.editor.kind === 'select' ? 'Not one of the choices' : 'A value is required',
+        message: h.msg(col.editor.kind === 'select' ? 'editNotAChoice' : 'editRequired'),
       };
     }
     return parseEdit(col.editor, raw, {
       locale: locale(h),
       storage: storageOf(h.source.column?.(col.field)),
       oldValue: h.source.value(source, col),
+      msg: h.msg,
     });
   }
 
@@ -848,7 +853,7 @@ export function editingLayer(): EditingLayer {
     const origin = new Map<Item, UserEdit>();
     for (const entry of edits) {
       if (!canEdit(h, entry.source, entry.col)) {
-        rejected.push({ edit: entry, reason: 'read-only', message: 'The cell is read-only' });
+        rejected.push({ edit: entry, reason: 'read-only', message: h.msg('editReadOnly') });
         continue;
       }
       const parsed = validated(h, entry.source, entry.col, entry.value, entry.text);
@@ -866,7 +871,7 @@ export function editingLayer(): EditingLayer {
         rejected.push({
           edit: from,
           reason: 'read-only',
-          message: 'The value could not be stored',
+          message: h.msg('editNotStored'),
         });
       }
     });
@@ -911,7 +916,7 @@ export function editingLayer(): EditingLayer {
     if (!gridEditable(h)) return false;
     const cells = selectedCells(h, active);
     if (!cells) {
-      announce(`Too many cells are selected to clear at once; the limit is ${MAX_CLEAR_CELLS}`);
+      announce(h.msg('editTooManyToClear', { max: MAX_CLEAR_CELLS }));
       return true;
     }
     const data = h.source;
@@ -949,8 +954,12 @@ export function editingLayer(): EditingLayer {
       cleared = done.length;
     }
     if (applies || refused > 0) {
-      const what = `${cleared} ${cleared === 1 ? 'cell' : 'cells'} cleared`;
-      announce(refused > 0 ? `${what}; ${refused} must have a value` : what);
+      const cells = h.msg('nCells', { count: cleared });
+      announce(
+        refused > 0
+          ? h.msg('editClearedRefused', { cells, count: refused })
+          : h.msg('editCleared', { cells }),
+      );
     }
     return true;
   }
@@ -1050,7 +1059,7 @@ export function editingLayer(): EditingLayer {
   function abandon(h: GridHost, e: EditState): void {
     const focused = e.wantsFocus;
     close();
-    announce(`${e.col.header}: editing ended because the cell is no longer shown`);
+    announce(h.msg('editAbandoned', { column: e.col.header }));
     const active = h.active;
     if (focused && active) h.setActive(active.row, active.col.col.id, true);
   }

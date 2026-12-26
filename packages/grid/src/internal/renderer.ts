@@ -1,3 +1,4 @@
+import { defaultMsg, type Msg } from './messages.js';
 import { centerRange, SELECT_COLUMN_ID } from './columns.js';
 import type { ColumnLayout, LaidCol, RenderState, RenderWindow, RowPainter } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT, ROW_DATA } from './contracts.js';
@@ -120,6 +121,9 @@ export class Renderer {
     };
   }
 
+  /** Localisation slice: the grid's messages (set by the element). */
+  msg: Msg = defaultMsg;
+
   private createCell(owner: RowRec, laid: LaidCol): CellRec {
     const header = owner === this.header;
     const special = laid.col.special;
@@ -151,7 +155,7 @@ export class Renderer {
         check.setAttribute('part', 'checkbox');
         check.setAttribute('role', 'checkbox');
         check.setAttribute('aria-checked', 'false');
-        check.setAttribute('aria-label', header ? 'Select all rows' : 'Select row');
+        check.setAttribute('aria-label', this.msg(header ? 'selectAllRows' : 'selectRow'));
         el.appendChild(check);
         rec.check = check;
       } else if (header) {
@@ -230,6 +234,13 @@ export class Renderer {
     }
   }
 
+  /** Localisation slice: drop the header cells, so the next paint builds them with new labels. */
+  resetHeader(): void {
+    for (const [id, rec] of this.header.cells) this.releaseCell(this.header, id, rec);
+    this.header.layoutVersion = -1;
+    this.headerContent = -1;
+  }
+
   /** Make a row hold exactly the pinned cells, the center cells in range, and `keepId`. Returns whether cells were added. */
   private syncCells(
     row: RowRec,
@@ -287,6 +298,12 @@ export class Renderer {
     for (const rec of row.cells.values()) {
       if (rec.check) {
         rec.check.setAttribute('aria-checked', row.selected ? 'true' : 'false');
+        // Localisation slice: the name follows the messages (cells are reused).
+        const label = this.msg('selectRow');
+        if (rec.shown !== label) {
+          rec.check.setAttribute('aria-label', label);
+          rec.shown = label;
+        }
         continue;
       }
       const col = rec.laid.col;
@@ -403,7 +420,8 @@ export class Renderer {
       if (rec.check) {
         rec.check.setAttribute('aria-checked', state.headerCheck ?? 'false');
         rec.check.hidden = state.headerCheck === null;
-        rec.el.setAttribute('aria-label', 'Row selection');
+        rec.el.setAttribute('aria-label', this.msg('rowSelection'));
+        rec.check.setAttribute('aria-label', this.msg('selectAllRows'));
         continue;
       }
       if (rec.shown !== col.header) {

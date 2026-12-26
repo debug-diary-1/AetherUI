@@ -214,6 +214,9 @@ export function rangesLayer(): GridLayer & RangesApi {
 
   const grid = (): AeGrid => (host as GridHost).element as AeGrid;
   const count = (value: number): string => value.toLocaleString((host as GridHost).locale);
+  /** Localisation slice: "3 rows", "1 column": the number grouped, the noun by its plural form. */
+  const counted = (key: 'nRows' | 'nColumns' | 'nCells', value: number): string =>
+    (host as GridHost).msg(key, { count: count(value) }, value);
   const rtl = (): boolean => getComputedStyle((host as GridHost).element).direction === 'rtl';
 
   /** Layout indices of the first and last column that holds data (the checkbox column does not). */
@@ -481,12 +484,12 @@ export function rangesLayer(): GridLayer & RangesApi {
 
   function describe(): string {
     const b = resolved[resolved.length - 1];
-    if (!b) return 'Selection cleared';
-    const rows = b.bottom - b.top + 1;
-    const cols = b.right - b.left + 1;
-    return `${count(rows)} ${rows === 1 ? 'row' : 'rows'} by ${count(cols)} ${
-      cols === 1 ? 'column' : 'columns'
-    } selected`;
+    const msg = (host as GridHost).msg;
+    if (!b) return msg('selectionCleared');
+    return msg('rangeSelected', {
+      rows: counted('nRows', b.bottom - b.top + 1),
+      columns: counted('nColumns', b.right - b.left + 1),
+    });
   }
 
   /** Move the far corner of a range, bring it into view and say what is selected. */
@@ -533,7 +536,7 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (key === 'Escape' && !ctrl && !event.shiftKey) {
       if (stored.length === 0) return false;
       clear('user');
-      announce('Selection cleared');
+      announce(host.msg('selectionCleared'));
       return true;
     }
     if (!NAVIGATION_KEYS.has(key)) return false;
@@ -805,7 +808,7 @@ export function rangesLayer(): GridLayer & RangesApi {
         const info = grid().getRow(viewIndex);
         if (!info || (info.kind !== 'group' && info.kind !== 'total')) return false;
         const rows = info.kind === 'group' ? info.group.count : info.count;
-        label = `${info.kind === 'group' ? info.group.text : 'Total'} (${raw ? rows : count(rows)})`;
+        label = `${info.kind === 'group' ? info.group.text : (host as GridHost).msg('total')} (${raw ? rows : count(rows)})`;
         aggregates = info.kind === 'group' ? info.group.aggregates : info.aggregates;
         labelCol = block.cols.find((col) => !col.aggregate);
         return true;
@@ -907,16 +910,15 @@ export function rangesLayer(): GridLayer & RangesApi {
     };
     h.emit('ae-grid-copy', detail);
     if (!result.written) {
-      announce('Copy failed: the browser did not allow access to the clipboard');
+      announce(h.msg('copyFailed'));
     } else if (result.truncated) {
-      announce(
-        `Copied the first ${count(result.rowCount)} rows; the selection is too large to copy whole`,
-      );
+      announce(h.msg('copyTruncated', { count: count(result.rowCount) }));
     } else {
       announce(
-        `Copied ${count(result.rowCount)} ${result.rowCount === 1 ? 'row' : 'rows'} and ${count(
-          result.columnCount,
-        )} ${result.columnCount === 1 ? 'column' : 'columns'}`,
+        h.msg('copied', {
+          rows: counted('nRows', result.rowCount),
+          columns: counted('nColumns', result.columnCount),
+        }),
       );
     }
   }
@@ -998,7 +1000,7 @@ export function rangesLayer(): GridLayer & RangesApi {
     // Too large to build inside the event: build in slices and give the clipboard a promise.
     if (event) event.preventDefault();
     const abort = (copyAbort = new AbortController());
-    announce(`Copying ${count(rows)} rows…`);
+    announce((host as GridHost).msg('copying', { count: count(rows) }));
     const maxRows = Math.max(1, Math.floor(MAX_COPY_CELLS / columns));
     const built = walkChunked(
       shot,
@@ -1168,20 +1170,17 @@ export function rangesLayer(): GridLayer & RangesApi {
       changed('user');
     }
     if (truncated) {
-      announce(`Paste was limited to ${count(MAX_PASTE_CELLS)} cells`);
+      announce(h.msg('pasteLimited', { count: count(MAX_PASTE_CELLS) }));
     } else if (written) {
       const skipped = detail.rejected.length;
+      const cells = counted('nCells', detail.applied ?? 0);
       announce(
-        `${count(detail.applied ?? 0)} ${detail.applied === 1 ? 'cell' : 'cells'} pasted${
-          skipped > 0 ? `; ${count(skipped)} could not be changed` : ''
-        }`,
+        skipped > 0
+          ? h.msg('pastedSkipped', { cells, count: count(skipped) })
+          : h.msg('pasted', { cells }),
       );
     } else if (rejected.length > 0) {
-      announce(
-        `${count(rejected.length)} pasted ${
-          rejected.length === 1 ? 'value does' : 'values do'
-        } not fit the column and ${rejected.length === 1 ? 'was' : 'were'} skipped`,
-      );
+      announce(h.msg('pasteRejected', { count: count(rejected.length) }, rejected.length));
     }
     return detail;
   }
@@ -1327,8 +1326,8 @@ export function rangesLayer(): GridLayer & RangesApi {
     const label = format === 'csv' ? 'CSV' : 'XLSX';
     announce(
       truncated
-        ? `Exported the first ${count(rows)} rows to ${label}; the rest did not fit`
-        : `Exported ${count(rows)} ${rows === 1 ? 'row' : 'rows'} to ${label}`,
+        ? h.msg('exportTruncated', { count: count(rows), format: label })
+        : h.msg('exported', { count: count(rows), format: label }, rows),
     );
     if (truncated) warn(`export to ${label} stopped after ${rows} rows: the limit was reached`);
     if (plan.downloadFileName !== null) download(blob, fileName(plan.downloadFileName, format));

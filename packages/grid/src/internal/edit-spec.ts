@@ -3,6 +3,7 @@
  * (with the grid's locale) and the rules that decide whether a value may be stored.
  * Nothing here touches the DOM or the grid; `editing.ts` is the only caller besides `columns.ts`.
  */
+import { defaultMsg, type Msg } from './messages.js';
 import type { AeGridColumnType, AeGridEditorKind } from '../types.js';
 import { toEpoch } from './format.js';
 import { describe, warn } from './warn.js';
@@ -376,9 +377,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
  * numbers: an empty value becomes NaN in a floating-point array and is refused by integer and
  * bigint arrays, which have no way to store "no value".
  */
-export function toStorable(value: unknown, storage: Storage): Parsed {
+export function toStorable(value: unknown, storage: Storage, msg: Msg = defaultMsg): Parsed {
   if (typeof value === 'function' || typeof value === 'symbol') {
-    return fail('This value cannot be stored');
+    return fail(msg('editCannotStore'));
   }
   if (value === undefined) value = null;
   if (storage.kind === 'any') return { ok: true, value };
@@ -389,9 +390,9 @@ export function toStorable(value: unknown, storage: Storage): Parsed {
     if (typeof value === 'bigint') big = value;
     else if (typeof value === 'number' && Number.isSafeInteger(value)) big = BigInt(value);
     else if (typeof value === 'string' && /^[+-]?\d{1,30}$/.test(value)) big = BigInt(value);
-    if (big === null) return fail('Enter a whole number');
-    if (big < storage.min) return fail(`Must be at least ${storage.min}`);
-    if (big > storage.max) return fail(`Must be at most ${storage.max}`);
+    if (big === null) return fail(msg('editWholeNumber'));
+    if (big < storage.min) return fail(msg('editMin', { min: String(storage.min) }));
+    if (big > storage.max) return fail(msg('editMax', { max: String(storage.max) }));
     return { ok: true, value: big };
   }
   let number: number;
@@ -400,13 +401,13 @@ export function toStorable(value: unknown, storage: Storage): Parsed {
   else if (typeof value === 'bigint') number = Number(value);
   else if (typeof value === 'string' && value.trim() !== '' && value.length <= 64) {
     number = Number(value);
-    if (number !== number) return fail('Enter a number');
-  } else return fail('Enter a number');
+    if (number !== number) return fail(msg('editNumber'));
+  } else return fail(msg('editNumber'));
   if (storage.kind === 'float') return { ok: true, value: number };
-  if (number !== number) return fail('A value is required');
-  if (!Number.isInteger(number)) return fail('Enter a whole number');
-  if (number < storage.min) return fail(`Must be at least ${storage.min}`);
-  if (number > storage.max) return fail(`Must be at most ${storage.max}`);
+  if (number !== number) return fail(msg('editRequired'));
+  if (!Number.isInteger(number)) return fail(msg('editWholeNumber'));
+  if (number < storage.min) return fail(msg('editMin', { min: String(storage.min) }));
+  if (number > storage.max) return fail(msg('editMax', { max: String(storage.max) }));
   return { ok: true, value: number };
 }
 
@@ -551,6 +552,8 @@ const isoDay = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
 
 export interface ParseContext {
   locale: string | undefined;
+  /** Localisation slice: the grid's messages; the defaults when absent. */
+  msg?: Msg;
   storage: Storage;
   /** The cell's current value: dates and booleans are written back in the form it has. */
   oldValue: unknown;
@@ -566,6 +569,7 @@ export function parseEdit(
   raw: string | boolean | number,
   ctx: ParseContext,
 ): Parsed {
+  const msg = ctx.msg ?? defaultMsg;
   let value: unknown;
   switch (spec.kind) {
     case 'boolean': {
@@ -584,7 +588,7 @@ export function parseEdit(
     case 'select': {
       const option = typeof raw === 'number' ? spec.options[raw] : undefined;
       if (!option || option.value === null || option.value === '') {
-        if (spec.required) return fail('A value is required');
+        if (spec.required) return fail(msg('editRequired'));
         value = option ? option.value : null;
       } else {
         value = option.value;
@@ -594,22 +598,22 @@ export function parseEdit(
     case 'number': {
       const text = String(raw);
       if (text.trim() === '') {
-        if (spec.required) return fail('A value is required');
+        if (spec.required) return fail(msg('editRequired'));
         value = null;
         break;
       }
       const number = parseLocaleNumber(text, ctx.locale);
-      if (number !== number) return fail('Enter a number');
+      if (number !== number) return fail(msg('editNumber'));
       if (spec.min !== null && number < spec.min) {
-        return fail(`Must be at least ${messageNumber(spec.min, ctx.locale)}`);
+        return fail(msg('editMin', { min: messageNumber(spec.min, ctx.locale) }));
       }
       if (spec.max !== null && number > spec.max) {
-        return fail(`Must be at most ${messageNumber(spec.max, ctx.locale)}`);
+        return fail(msg('editMax', { max: messageNumber(spec.max, ctx.locale) }));
       }
       if (spec.step !== null) {
         const steps = (number - (spec.min ?? 0)) / spec.step;
         if (Math.abs(steps - Math.round(steps)) > 1e-9 * Math.max(1, Math.abs(steps))) {
-          return fail(`Must be a multiple of ${messageNumber(spec.step, ctx.locale)}`);
+          return fail(msg('editStep', { step: messageNumber(spec.step, ctx.locale) }));
         }
       }
       // A BigInt array takes whole numbers exactly, beyond what a double can hold.
@@ -620,16 +624,16 @@ export function parseEdit(
     case 'date': {
       const text = String(raw).trim();
       if (text === '') {
-        if (spec.required) return fail('A value is required');
+        if (spec.required) return fail(msg('editRequired'));
         value = null;
         break;
       }
       const epoch = ISO_DAY.test(text) ? Date.parse(text) : NaN;
-      if (epoch !== epoch) return fail('Enter a date');
+      if (epoch !== epoch) return fail(msg('editDate'));
       if (spec.min !== null && epoch < spec.min)
-        return fail(`Must be ${isoDay(spec.min)} or later`);
+        return fail(msg('editDateMin', { min: isoDay(spec.min) }));
       if (spec.max !== null && epoch > spec.max) {
-        return fail(`Must be ${isoDay(spec.max)} or earlier`);
+        return fail(msg('editDateMax', { max: isoDay(spec.max) }));
       }
       const old = ctx.oldValue;
       value =
@@ -642,13 +646,14 @@ export function parseEdit(
     }
     default: {
       const text = String(raw);
-      if (spec.required && text.trim() === '') return fail('A value is required');
-      if (text.length > spec.maxLength) return fail(`Must be at most ${spec.maxLength} characters`);
+      if (spec.required && text.trim() === '') return fail(msg('editRequired'));
+      if (text.length > spec.maxLength)
+        return fail(msg('editMaxLength', { max: String(spec.maxLength) }));
       if (spec.pattern && text !== '' && !spec.pattern.test(text)) {
-        return fail(spec.patternMessage || 'Does not match the required format');
+        return fail(spec.patternMessage || msg('editPattern'));
       }
       value = text;
     }
   }
-  return toStorable(value, ctx.storage);
+  return toStorable(value, ctx.storage, msg);
 }

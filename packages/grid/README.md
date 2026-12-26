@@ -147,8 +147,9 @@ await grid.whenIdle();
 | `columnGroups` | – | `AeGridColumnGroup[]` | `[]` | Spanning header cells above the columns, nested up to 5 levels. See [Column groups](#column-groups). |
 | `rowNumbers` | `row-numbers` | `boolean` | `false` | Adds a pinned column with each row's position in the view. See [Row numbers](#row-numbers). |
 | `rowDrag` | `row-drag` | `boolean` | `false` | Adds a pinned column of drag handles; moving a row fires `ae-grid-row-move`. See [Moving rows](#moving-rows). |
+| `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
 
-Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the static `AeGrid.version`.
+Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
 Give the grid an accessible name with `aria-label` or `aria-labelledby` on the host. The host carries `role="grid"`, `aria-rowcount`, `aria-colcount`, `aria-multiselectable` and `aria-busy`.
 
@@ -981,6 +982,241 @@ grid.readOnlyField = 'locked';                       // rows with locked: true a
 ```
 
 In a grid with at least one visible editable column, every data cell that cannot be edited has `aria-readonly="true"`, as the ARIA grid pattern asks; editable cells have no `aria-readonly`. A grid without editable columns has none at all.
+
+## Localisation
+
+Every text the grid shows or announces comes from one table: menu items, filter panels and the filter row, validation messages, tooltips of controls, status texts and what the live region says. `grid.messages` overrides entries of it:
+
+```js
+grid.locale = 'de';
+grid.messages = {
+  empty: 'Keine Zeilen',
+  menuSortAscending: 'Aufsteigend sortieren',
+  rowsShown: '{count} von {total} Zeilen',
+  nRows: '{count} Zeilen',
+  'nRows#one': '{count} Zeile',
+};
+```
+
+- **It is data.** An object of strings by message key; no functions and no markup (text is always set as text). Unknown keys, values that are not strings and anything that is not a plain object are ignored with a console warning; text longer than 500 characters is cut. Reading `grid.messages` returns a copy of the overrides in effect; assigning `{}` returns to the defaults.
+- **Keys** are listed below and, with their default English texts, in the frozen object `AeGrid.defaultMessages`. Start a translation from a copy of it.
+- **Placeholders** are `{name}` and are replaced by the values named in the default text of the same key (`{count}`, `{column}`, …). A placeholder the message has no value for is left as written. Numbers arrive formatted the way the default shows them (grouped for `grid.locale` where the default groups them).
+- **Plural forms.** A message that counts can have variants keyed `key#one`, `key#few`, `key#many`, `key#zero`, `key#two` (the categories of `Intl.PluralRules` for `grid.locale`); the plain key is used when the category has no variant. Overriding a plain key also replaces the default's own `#one` variant.
+- Column headers, group headers, cell values and `editor.patternMessage` are your data and are shown as given. Booleans, numbers and dates are formatted by `format` and `locale`.
+- Assigning `messages` repaints the grid and rebuilds the header controls; popups that are open keep their texts until they are opened again.
+
+**Right to left.** Set `dir="rtl"` on the grid or an ancestor. Everything is laid out with logical properties: `pin: 'left'` is the inline start (the right edge in a right-to-left grid) and `pin: 'right'` the inline end, and the menu items "Pin left" / "Pin right" mean the same (rename them with `menuPinLeft` / `menuPinRight`, for example to "Pin at start"). ArrowLeft moves to the next column and ArrowRight to the previous one, as the APG grid pattern prescribes; Home and End stay first and last column. Horizontal scroll positions are zero or negative in a right-to-left container (`scrollElement.scrollLeft`), which the grid accounts for; `scrollToColumn` and the keyboard are the portable way to move.
+
+<details>
+<summary>All message keys and their default texts</summary>
+
+| Key | Default text |
+| --- | --- |
+| **Core** | |
+| `empty` | `No rows to show` |
+| `loading` | `Loading…` |
+| `selectAllRows` | `Select all rows` |
+| `selectRow` | `Select row` |
+| `rowSelection` | `Row selection` |
+| `sortedBy` | `Sorted by {columns}` |
+| `sortAscending` | `{column} ascending` |
+| `sortDescending` | `{column} descending` |
+| `listJoin` | `, then ` |
+| `sortCleared` | `Sorting cleared` |
+| `rowsShown` | `{count} of {total} rows shown` |
+| `nRows` | `{count} rows` |
+| `nRows#one` | `{count} row` |
+| `nColumns` | `{count} columns` |
+| `nColumns#one` | `{count} column` |
+| `nCells` | `{count} cells` |
+| `nCells#one` | `{count} cell` |
+| **Busy indicator** | |
+| `working` | `Working…` |
+| `workingAnnounce` | `Working, please wait` |
+| **Column menu** | |
+| `menuSortAscending` | `Sort ascending` |
+| `menuSortDescending` | `Sort descending` |
+| `menuClearSort` | `Clear sort` |
+| `menuFilter` | `Filter…` |
+| `menuClearFilter` | `Clear filter` |
+| `menuPinLeft` | `Pin left` |
+| `menuPinRight` | `Pin right` |
+| `menuUnpin` | `Unpin` |
+| `menuGroup` | `Group by this column` |
+| `menuUngroup` | `Ungroup` |
+| `menuAutoSize` | `Auto-size this column` |
+| `menuAutoSizeAll` | `Auto-size all columns` |
+| `menuHide` | `Hide column` |
+| `menuChoose` | `Choose columns…` |
+| `menuReset` | `Reset columns` |
+| `columnMenuLabel` | `{column} column menu` |
+| `groupedBy` | `Grouped by {column}` |
+| `ungroupedBy` | `No longer grouped by {column}` |
+| `columnPinnedLeft` | `{column} pinned left` |
+| `columnPinnedRight` | `{column} pinned right` |
+| `columnUnpinned` | `{column} unpinned` |
+| `columnHidden` | `{column} hidden` |
+| `columnShown` | `{column} shown` |
+| `columnsHidden` | `{count} columns hidden` |
+| `columnsShown` | `{count} columns shown` |
+| `columnsReset` | `Columns reset` |
+| `lastColumn` | `The last visible column cannot be hidden` |
+| `columnMoved` | `{column} moved to position {position} of {count}` |
+| `columnAlreadyFirst` | `{column} is already first` |
+| `columnAlreadyLast` | `{column} is already last` |
+| `chooserTitle` | `Columns` |
+| `chooserLabel` | `Choose columns` |
+| `chooserSearch` | `Search columns` |
+| `chooserShowAll` | `Show all` |
+| `chooserShowAllResults` | `Show all search results` |
+| `chooserCount` | `{count} of {total} columns shown` |
+| `chooserGroup` | `group` |
+| `close` | `Close` |
+| `clear` | `Clear` |
+| **Filter panel and filter row** | |
+| `filterTitle` | `Filter: {column}` |
+| `filterRowLabel` | `Filter {column}` |
+| `filtered` | `Filtered: {description}` |
+| `filterBy` | `Filter by` |
+| `filterModeCondition` | `Condition` |
+| `filterModeValues` | `Values` |
+| `filterCondition` | `Condition` |
+| `filterValue` | `Value` |
+| `filterFrom` | `From` |
+| `filterTo` | `To` |
+| `filterMatchCase` | `Match case` |
+| `filterSearchValues` | `Search values` |
+| `filterSelectAll` | `Select all` |
+| `filterSelectAllResults` | `Select all search results` |
+| `filterValuesLabel` | `Values` |
+| `filterLoadingValues` | `Loading values…` |
+| `filterValuesGone` | `The values are not available because the data changed.` |
+| `filterTooMany` | `Too many values: the {listed} most frequent of {distinct} are listed. Only checked values are kept.` |
+| `filterBlanks` | `(Blanks)` |
+| `filterAll` | `All` |
+| `filterNumberHint` | `A number, or > 5, >= 5, < 5, <= 5, != 5, 1..5` |
+| `filterIsInvalid` | `not a valid filter, so no rows match` |
+| `filterIsValues` | `{count} values selected` |
+| `filterIsValues#one` | `one value selected` |
+| `filterIsContains` | `contains "{value}"` |
+| `filterIsNotContains` | `does not contain "{value}"` |
+| `filterIsEquals` | `equals "{value}"` |
+| `filterIsNotEquals` | `does not equal "{value}"` |
+| `filterIsStartsWith` | `starts with "{value}"` |
+| `filterIsEndsWith` | `ends with "{value}"` |
+| `filterIsBlank` | `is blank` |
+| `filterIsNotBlank` | `is not blank` |
+| `filterIsNumEquals` | `= {value}` |
+| `filterIsNumNotEquals` | `≠ {value}` |
+| `filterIsLt` | `< {value}` |
+| `filterIsLte` | `≤ {value}` |
+| `filterIsGt` | `> {value}` |
+| `filterIsGte` | `≥ {value}` |
+| `filterIsBetween` | `between {value} and {valueTo}` |
+| `filterIsOn` | `on {value}` |
+| `filterIsNotOn` | `not on {value}` |
+| `filterIsBefore` | `before {value}` |
+| `filterIsAfter` | `after {value}` |
+| `opContains` | `Contains` |
+| `opNotContains` | `Does not contain` |
+| `opEquals` | `Equals` |
+| `opNotEquals` | `Does not equal` |
+| `opStartsWith` | `Starts with` |
+| `opEndsWith` | `Ends with` |
+| `opBlank` | `Is blank` |
+| `opNotBlank` | `Is not blank` |
+| `opLt` | `Less than` |
+| `opLte` | `Less than or equal to` |
+| `opGt` | `Greater than` |
+| `opGte` | `Greater than or equal to` |
+| `opBetween` | `Between` |
+| `opOn` | `On` |
+| `opNotOn` | `Not on` |
+| `opBefore` | `Before` |
+| `opAfter` | `After` |
+| **Grouping** | |
+| `total` | `Total` |
+| `groupEmpty` | `(empty)` |
+| `groupLabel` | `{column}: {value}` |
+| `groupCount` | `({count})` |
+| `aggregateLabel` | `{column} {aggregate}: ` |
+| `aggSum` | `sum` |
+| `aggAvg` | `average` |
+| `aggMin` | `minimum` |
+| `aggMax` | `maximum` |
+| `aggCount` | `count` |
+| `aggCountDistinct` | `distinct count` |
+| `aggFirst` | `first` |
+| `aggLast` | `last` |
+| `groupedByLevels` | `Grouped by {columns}` |
+| `groupingCleared` | `Grouping cleared` |
+| `allGroupsExpanded` | `All groups expanded` |
+| `allGroupsCollapsed` | `All groups collapsed` |
+| `allRowsExpanded` | `All rows expanded` |
+| `allRowsCollapsed` | `All rows collapsed` |
+| **Ranges, clipboard, export** | |
+| `selectionCleared` | `Selection cleared` |
+| `rangeSelected` | `{rows} by {columns} selected` |
+| `copied` | `Copied {rows} and {columns}` |
+| `copyFailed` | `Copy failed: the browser did not allow access to the clipboard` |
+| `copyTruncated` | `Copied the first {count} rows; the selection is too large to copy whole` |
+| `copying` | `Copying {count} rows…` |
+| `pasteLimited` | `Paste was limited to {count} cells` |
+| `pasted` | `{cells} pasted` |
+| `pastedSkipped` | `{cells} pasted; {count} could not be changed` |
+| `pasteRejected` | `{count} pasted values do not fit the column and were skipped` |
+| `pasteRejected#one` | `{count} pasted value does not fit the column and was skipped` |
+| `exported` | `Exported {count} rows to {format}` |
+| `exported#one` | `Exported {count} row to {format}` |
+| `exportTruncated` | `Exported the first {count} rows to {format}; the rest did not fit` |
+| **Editing** | |
+| `editDateIncomplete` | `Enter a complete date` |
+| `editRequired` | `A value is required` |
+| `editNotAChoice` | `Not one of the choices` |
+| `editNotStored` | `The value could not be stored` |
+| `editCannotStore` | `This value cannot be stored` |
+| `editNumber` | `Enter a number` |
+| `editWholeNumber` | `Enter a whole number` |
+| `editDate` | `Enter a date` |
+| `editMin` | `Must be at least {min}` |
+| `editMax` | `Must be at most {max}` |
+| `editStep` | `Must be a multiple of {step}` |
+| `editDateMin` | `Must be {min} or later` |
+| `editDateMax` | `Must be {max} or earlier` |
+| `editMaxLength` | `Must be at most {max} characters` |
+| `editPattern` | `Does not match the required format` |
+| `editTooManyToClear` | `Too many cells are selected to clear at once; the limit is {max}` |
+| `editReadOnly` | `The cell is read-only` |
+| `editInvalid` | `{column}: {message}. Press Escape to discard the change.` |
+| `editNotChanged` | `{column}: the value could not be changed` |
+| `editAbandoned` | `{column}: editing ended because the cell is no longer shown` |
+| `editUndo` | `Undo: {cells} restored` |
+| `editRedo` | `Redo: {cells} changed` |
+| `editCleared` | `{cells} cleared` |
+| `editClearedRefused` | `{cells} cleared; {count} must have a value` |
+| **Column groups** | |
+| `columnGroupCollapsed` | `{group} collapsed, {shown} of {count} columns shown` |
+| `columnGroupExpanded` | `{group} expanded` |
+| **Row features** | |
+| `rowNumberHeader` | `#` |
+| `rowNumberLabel` | `Row number` |
+| `rowDragHeader` | `↕` |
+| `rowDragLabel` | `Move row` |
+| `rowDragHandle` | `Move row {row}` |
+| `rowMoved` | `Row moved to position {position} of {count}` |
+| `rowMoveRequested` | `Requested to move row to position {position} of {count}` |
+| `rowMoveBlocked` | `Rows cannot be moved while the grid is sorted, filtered or grouped` |
+| `rowMoveFirst` | `The row is already first` |
+| `rowMoveLast` | `The row is already last` |
+| `tonePositive` | `positive` |
+| `toneNegative` | `negative` |
+| `toneWarning` | `warning` |
+| `toneInfo` | `information` |
+| `toneMuted` | `muted` |
+| **Touch** | |
+| `touchSelectionStarted` | `Selection started; drag to extend` |
+
+</details>
 
 ## Touch
 

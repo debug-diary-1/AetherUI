@@ -4,6 +4,7 @@
  * that fits its type (text, number or date) or by a set of its distinct values.
  */
 import type { AeGridFilter } from '../types.js';
+import { defaultMsg, type MessageKey, type Msg } from './messages.js';
 import { createCheckList } from './check-list.js';
 import type { CheckItem } from './check-list.js';
 import type { Col, DistinctValues } from './contracts.js';
@@ -15,37 +16,38 @@ export const MAX_SET_FILTER_VALUES = 1000;
 const INPUT_DELAY = 250;
 const MAX_LABEL = 200;
 
-type Op = readonly [op: string, label: string, phrase: string];
+/** An operator, the message that labels it in the panel, and the one that describes it in use. */
+type Op = readonly [op: string, label: MessageKey, phrase: MessageKey];
 
 const TEXT_OPS: readonly Op[] = [
-  ['contains', 'Contains', 'contains'],
-  ['notContains', 'Does not contain', 'does not contain'],
-  ['equals', 'Equals', 'equals'],
-  ['notEquals', 'Does not equal', 'does not equal'],
-  ['startsWith', 'Starts with', 'starts with'],
-  ['endsWith', 'Ends with', 'ends with'],
-  ['blank', 'Is blank', 'is blank'],
-  ['notBlank', 'Is not blank', 'is not blank'],
+  ['contains', 'opContains', 'filterIsContains'],
+  ['notContains', 'opNotContains', 'filterIsNotContains'],
+  ['equals', 'opEquals', 'filterIsEquals'],
+  ['notEquals', 'opNotEquals', 'filterIsNotEquals'],
+  ['startsWith', 'opStartsWith', 'filterIsStartsWith'],
+  ['endsWith', 'opEndsWith', 'filterIsEndsWith'],
+  ['blank', 'opBlank', 'filterIsBlank'],
+  ['notBlank', 'opNotBlank', 'filterIsNotBlank'],
 ];
 const NUMBER_OPS: readonly Op[] = [
-  ['equals', 'Equals', '='],
-  ['notEquals', 'Does not equal', '≠'],
-  ['lt', 'Less than', '<'],
-  ['lte', 'Less than or equal to', '≤'],
-  ['gt', 'Greater than', '>'],
-  ['gte', 'Greater than or equal to', '≥'],
-  ['between', 'Between', 'between'],
-  ['blank', 'Is blank', 'is blank'],
-  ['notBlank', 'Is not blank', 'is not blank'],
+  ['equals', 'opEquals', 'filterIsNumEquals'],
+  ['notEquals', 'opNotEquals', 'filterIsNumNotEquals'],
+  ['lt', 'opLt', 'filterIsLt'],
+  ['lte', 'opLte', 'filterIsLte'],
+  ['gt', 'opGt', 'filterIsGt'],
+  ['gte', 'opGte', 'filterIsGte'],
+  ['between', 'opBetween', 'filterIsBetween'],
+  ['blank', 'opBlank', 'filterIsBlank'],
+  ['notBlank', 'opNotBlank', 'filterIsNotBlank'],
 ];
 const DATE_OPS: readonly Op[] = [
-  ['equals', 'On', 'on'],
-  ['notEquals', 'Not on', 'not on'],
-  ['before', 'Before', 'before'],
-  ['after', 'After', 'after'],
-  ['between', 'Between', 'between'],
-  ['blank', 'Is blank', 'is blank'],
-  ['notBlank', 'Is not blank', 'is not blank'],
+  ['equals', 'opOn', 'filterIsOn'],
+  ['notEquals', 'opNotOn', 'filterIsNotOn'],
+  ['before', 'opBefore', 'filterIsBefore'],
+  ['after', 'opAfter', 'filterIsAfter'],
+  ['between', 'opBetween', 'filterIsBetween'],
+  ['blank', 'opBlank', 'filterIsBlank'],
+  ['notBlank', 'opNotBlank', 'filterIsNotBlank'],
 ];
 
 type ConditionKind = 'text' | 'number' | 'date';
@@ -98,19 +100,17 @@ export function orderOperands(
 }
 
 /** A short description of a filter in words, for the header and the filter row. */
-export function describeFilter(filter: AeGridFilter): string {
+export function describeFilter(filter: AeGridFilter, msg: Msg = defaultMsg): string {
   // What the grid keeps for a filter it could not understand; it matches no rows.
-  if (filter.kind === 'invalid') return 'not a valid filter, so no rows match';
-  if (filter.kind === 'set') {
-    const count = filter.values.length;
-    return count === 1 ? 'one value selected' : `${count} values selected`;
-  }
+  if (filter.kind === 'invalid') return msg('filterIsInvalid');
+  if (filter.kind === 'set') return msg('filterIsValues', { count: filter.values.length });
   const op = opsOf(filter.kind).find((entry) => entry[0] === filter.op);
-  const phrase = op ? op[2] : filter.op;
-  if (filter.op === 'blank' || filter.op === 'notBlank') return phrase;
-  if (filter.kind === 'text') return `${phrase} "${filter.value ?? ''}"`;
-  if (filter.op === 'between') return `between ${filter.value} and ${filter.valueTo}`;
-  return `${phrase} ${filter.value}`;
+  if (!op) return filter.op;
+  // Operands are shown as they are stored, not as formatted numbers.
+  return msg(op[2], {
+    value: String(filter.value ?? ''),
+    valueTo: String('valueTo' in filter ? (filter.valueTo ?? '') : ''),
+  });
 }
 
 function toBooleanKey(value: unknown): number {
@@ -147,6 +147,8 @@ export interface FilterPanelOptions {
   /** Formatted text of the column's cell in a source row. */
   labelOf(sourceIndex: number): string;
   locale: string | undefined;
+  /** Localisation slice: the grid's messages. */
+  msg: Msg;
   close(): void;
   /** The panel changed size. */
   resized(): void;
@@ -166,12 +168,17 @@ function field(label: string, control: HTMLElement): HTMLElement {
 }
 
 export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
-  const { col } = options;
+  const { col, msg } = options;
   const kind = conditionKind(col);
   let current = options.current;
   const el = h('div', 'filter-panel', { part: 'filter-panel' });
   el.appendChild(
-    h('div', 'popup-title', { part: 'popup-title' }, `Filter: ${col.header || col.id}`),
+    h(
+      'div',
+      'popup-title',
+      { part: 'popup-title' },
+      msg('filterTitle', { column: col.header || col.id }),
+    ),
   );
 
   let timer = 0;
@@ -199,7 +206,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     const ops = opsOf(kind);
     const op = h('select', 'popup-input', { part: 'popup-input' });
     for (const [value, label] of ops) {
-      const option = h('option', '', { value }, label);
+      const option = h('option', '', { value }, msg(label));
       op.appendChild(option);
     }
     const inputType = kind === 'text' ? 'text' : kind;
@@ -207,12 +214,12 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     if (kind === 'number') attributes.step = 'any';
     const from = h('input', 'popup-input', attributes);
     const to = h('input', 'popup-input', attributes);
-    const fromField = field('Value', from);
-    const toField = field('To', to);
+    const fromField = field(msg('filterValue'), from);
+    const toField = field(msg('filterTo'), to);
     const matchCase = h('input', '', { type: 'checkbox' });
     const caseField = h('label', 'popup-check');
-    caseField.append(matchCase, h('span', '', undefined, 'Match case'));
-    condition.append(field('Condition', op), fromField, toField);
+    caseField.append(matchCase, h('span', '', undefined, msg('filterMatchCase')));
+    condition.append(field(msg('filterCondition'), op), fromField, toField);
     if (kind === 'text') condition.appendChild(caseField);
 
     const sync = () => {
@@ -220,7 +227,9 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       fromField.hidden = unary;
       toField.hidden = op.value !== 'between';
       caseField.hidden = unary;
-      fromField.firstElementChild!.textContent = op.value === 'between' ? 'From' : 'Value';
+      fromField.firstElementChild!.textContent = msg(
+        op.value === 'between' ? 'filterFrom' : 'filterValue',
+      );
     };
     resetCondition = () => {
       const filter = current && current.kind === kind ? current : undefined;
@@ -295,14 +304,14 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const search = h('input', 'popup-input', {
     part: 'popup-input',
     type: 'search',
-    placeholder: 'Search values',
-    'aria-label': 'Search values',
+    placeholder: msg('filterSearchValues'),
+    'aria-label': msg('filterSearchValues'),
   });
   const selectAll = h('input', '', { type: 'checkbox' });
-  const selectAllLabel = h('span', '', undefined, 'Select all');
+  const selectAllLabel = h('span', '', undefined, msg('filterSelectAll'));
   const selectAllField = h('label', 'popup-check');
   selectAllField.append(selectAll, selectAllLabel);
-  const note = h('div', 'popup-note', { part: 'popup-note' }, 'Loading values…');
+  const note = h('div', 'popup-note', { part: 'popup-note' }, msg('filterLoadingValues'));
   let all: ValueItem[] = [];
   let visible: ValueItem[] = [];
   /** Values of the current filter that the list does not show (only when the list is cut). */
@@ -327,7 +336,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     const list = [...checked, ...extras];
     apply(list.length ? { kind: 'set', values: list } : null);
   };
-  const list = createCheckList<ValueItem>('Values', (items, checked) => {
+  const list = createCheckList<ValueItem>(msg('filterValuesLabel'), (items, checked) => {
     for (const item of items) item.checked = checked;
     syncSelectAll();
     commitValues();
@@ -337,7 +346,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const showVisible = () => {
     const needle = search.value.trim().toLowerCase();
     visible = needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
-    selectAllLabel.textContent = needle ? 'Select all search results' : 'Select all';
+    selectAllLabel.textContent = msg(needle ? 'filterSelectAllResults' : 'filterSelectAll');
     list.setItems(visible);
     syncSelectAll();
     options.resized();
@@ -364,7 +373,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       loading = false;
       values.removeAttribute('aria-busy');
       if (!result) {
-        note.textContent = 'The values are not available because the data changed.';
+        note.textContent = msg('filterValuesGone');
         return;
       }
       loaded = true;
@@ -391,7 +400,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
         items.unshift({
           key: null,
           value: null,
-          label: '(Blanks)',
+          label: msg('filterBlanks'),
           detail: format.format(result.blanks),
           checked: false,
         });
@@ -399,7 +408,10 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
       all = items;
       truncated = result.distinct > result.values.length;
       note.textContent = truncated
-        ? `Too many values: the ${format.format(result.values.length)} most frequent of ${format.format(result.distinct)} are listed. Only checked values are kept.`
+        ? msg('filterTooMany', {
+            listed: format.format(result.values.length),
+            distinct: format.format(result.distinct),
+          })
         : '';
       note.hidden = !truncated;
       resetChecks();
@@ -418,8 +430,8 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   // ------------------------------------------------------------ mode and actions
   const mode = h('select', 'popup-input', { part: 'popup-input' });
   mode.append(
-    h('option', '', { value: 'condition' }, 'Condition'),
-    h('option', '', { value: 'values' }, 'Values'),
+    h('option', '', { value: 'condition' }, msg('filterModeCondition')),
+    h('option', '', { value: 'values' }, msg('filterModeValues')),
   );
   const showMode = () => {
     const byValues = !kind || mode.value === 'values';
@@ -431,12 +443,12 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   if (kind) {
     mode.value = current && current.kind === 'set' ? 'values' : 'condition';
     mode.addEventListener('change', showMode);
-    el.appendChild(field('Filter by', mode));
+    el.appendChild(field(msg('filterBy'), mode));
   }
   el.append(condition, values);
 
-  const clear = h('button', 'popup-button', { part: 'popup-button', type: 'button' }, 'Clear');
-  const close = h('button', 'popup-button', { part: 'popup-button', type: 'button' }, 'Close');
+  const clear = h('button', 'popup-button', { part: 'popup-button', type: 'button' }, msg('clear'));
+  const close = h('button', 'popup-button', { part: 'popup-button', type: 'button' }, msg('close'));
   clear.addEventListener('click', () => {
     clearTimeout(timer);
     pending = null;
