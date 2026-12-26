@@ -40,6 +40,11 @@ export const MAX_SPARK_POINTS = 200;
 export const MAX_SPARK_SCAN = 800;
 /** Charts slice: characters of the name of a key of a point, and of the x of a point as text. */
 export const MAX_SPARK_KEY = 64;
+/**
+ * Charts slice: points of a cell that are written when the cell is written as text, as many as
+ * entries of any list are. (The text of a cell is made for every cell that is painted.)
+ */
+export const MAX_SPARK_TEXT_POINTS = 50;
 const SPARK_AXES: readonly string[] = ['category', 'number', 'time'];
 const MAX_TONE_MAP = 200;
 const MAX_FIELD = 200;
@@ -393,20 +398,32 @@ export function sparkPoints(
   value: unknown,
   spec: Pick<CellSpec, 'xKey' | 'yKey' | 'xAxis'>,
 ): SparkData {
-  if (!Array.isArray(value)) return { values: sparkValues(value), ...NO_X };
+  if (!Array.isArray(value) || !shapedPoints(value)) return { values: sparkValues(value), ...NO_X };
+  return pointsOf(value, spec, MAX_SPARK_POINTS);
+}
+
+/** Whether a list is one of points with an x: its first entry that is not empty is an object. */
+function shapedPoints(value: readonly unknown[]): boolean {
   const scan = Math.min(value.length, MAX_SPARK_SCAN);
-  let shaped = false;
-  for (let i = 0; i < scan && !shaped; i++) {
+  for (let i = 0; i < scan; i++) {
     const entry: unknown = value[i];
-    if (entry !== null && typeof entry === 'object') shaped = true;
-    else if (entry !== null && entry !== undefined && entry !== '') break;
+    if (entry !== null && typeof entry === 'object') return true;
+    if (entry !== null && entry !== undefined && entry !== '') return false;
   }
-  if (!shaped) return { values: sparkValues(value), ...NO_X };
+  return false;
+}
+
+function pointsOf(
+  value: readonly unknown[],
+  spec: Pick<CellSpec, 'xKey' | 'yKey' | 'xAxis'>,
+  most: number,
+): SparkData {
+  const scan = Math.min(value.length, MAX_SPARK_SCAN);
   const placed = spec.xAxis !== 'category';
   const ys: number[] = [];
   const xs: number[] = [];
   const labels: string[] = [];
-  for (let i = 0; i < scan && ys.length < MAX_SPARK_POINTS; i++) {
+  for (let i = 0; i < scan && ys.length < most; i++) {
     const entry: unknown = value[i];
     let x: unknown;
     let y: unknown = entry;
@@ -459,26 +476,27 @@ export function sparkPoints(
 
 /**
  * Charts slice: the text of a sparkline cell whose value is a list of points with an x, for
- * what writes cells as formatted text (copy, export): `x: y` per point, in the order they are
- * drawn. Null for any other value: that is text as it always was.
+ * what writes cells as formatted text (copy, export): `x: y` for the first
+ * `MAX_SPARK_TEXT_POINTS` points, in the order they are drawn. Null for any other value: that is text as it always was.
  */
 export function sparkText(
   value: unknown,
   spec: Pick<CellSpec, 'xKey' | 'yKey' | 'xAxis'>,
 ): string | null {
-  if (!Array.isArray(value)) return null;
-  const data = sparkPoints(value, spec);
-  if (!data.xs && !data.labels) return null;
+  // (A list of numbers, the common cell, is told apart by its first entry and costs nothing here.)
+  if (!Array.isArray(value) || !shapedPoints(value)) return null;
+  const data = pointsOf(value, spec, MAX_SPARK_TEXT_POINTS);
   const parts: string[] = [];
   for (let i = 0; i < data.values.length; i++) {
     let x = '';
     if (data.labels) x = data.labels[i];
     else if (data.xs) {
-      // A date as the grid writes dates in text: ISO 8601, the day alone at midnight UTC.
-      x =
-        spec.xAxis === 'time'
-          ? new Date(data.xs[i]).toISOString().replace('T00:00:00.000Z', '')
-          : String(data.xs[i]);
+      const at = data.xs[i];
+      if (spec.xAxis === 'time') {
+        // A date as the grid writes dates in text: ISO 8601, the day alone at midnight UTC.
+        const iso = new Date(at).toISOString();
+        x = at % 86_400_000 === 0 ? iso.slice(0, 10) : iso;
+      } else x = String(at);
     }
     parts.push(x === '' ? String(data.values[i]) : `${x}: ${data.values[i]}`);
   }

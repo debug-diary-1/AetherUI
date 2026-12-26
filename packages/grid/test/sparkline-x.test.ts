@@ -334,6 +334,56 @@ describe('ae-grid sparkline points with an x', () => {
         'Name,Week,Load,Curve,Plain',
         'a,"Mon: 3, Tue: 8","2024-01-01T06:30:00.000Z: 120, 2024-01-09: 95","0.5: 1, 10: 5","3, 8, 5"',
       ]);
+      // Text that a spreadsheet would run is guarded, whatever the type of the column; and a
+      // long list is its first fifty points.
+      grid.columns = [
+        { id: 'week', header: 'Week', cell: { kind: 'sparkline' } },
+        { id: 'curve', header: 'Curve', type: 'number', cell: { kind: 'sparkline' } },
+        { id: 'plain', header: 'Plain', cell: { kind: 'sparkline', xAxis: 'number' } },
+      ];
+      grid.data = [
+        {
+          week: [['=1+1', 3]],
+          curve: [{ x: '@SUM(A1)', y: 2 }],
+          plain: Array.from({ length: 120 }, (_, i) => [i, i * 2]),
+        },
+      ];
+      await grid.whenIdle();
+      const guarded = await (
+        await grid.exportCsv({ values: 'formatted', headers: false, guardFormulas: true })
+      ).text();
+      const long = Array.from({ length: 50 }, (_, i) => `${i}: ${i * 2}`).join(', ');
+      expect(guarded.trim()).to.equal(`'=1+1: 3,'@SUM(A1): 2,"${long}"`);
+      grid.columns = [
+        { id: 'name', header: 'Name' },
+        { id: 'week', header: 'Week', cell: { kind: 'sparkline' } },
+        {
+          id: 'load',
+          header: 'Load',
+          cell: { kind: 'sparkline', xKey: 'at', yKey: 'ms', xAxis: 'time' },
+        },
+        { id: 'curve', header: 'Curve', cell: { kind: 'sparkline', xAxis: 'number' } },
+        { id: 'plain', header: 'Plain', cell: { kind: 'sparkline' } },
+      ];
+      grid.data = [
+        {
+          name: 'a',
+          week: [
+            ['Mon', 3],
+            ['Tue', 8],
+          ],
+          load: [
+            { at: '2024-01-09', ms: 95 },
+            { at: '2024-01-01T06:30:00Z', ms: 120 },
+          ],
+          curve: [
+            [10, 5],
+            [0.5, 1],
+          ],
+          plain: [3, 8, 5],
+        },
+      ];
+      await grid.whenIdle();
       grid.ranges = [{ startRow: 0, endRow: 0, startColumn: 'name', endColumn: 'plain' }];
       await grid.whenIdle();
       const copied = await grid.copy();

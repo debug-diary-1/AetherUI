@@ -1309,8 +1309,12 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
           if (blank || time !== time) return { kind: 'date', op: 'blank' };
           return { kind: 'date', op: 'equals', value: time };
         }
-        case 'boolean':
-          return { kind: 'set', values: [blank ? null : key === true || key === 'true'] };
+        case 'boolean': {
+          // As the grid reads booleans: true, 1 and 'true'; false, 0 and 'false'; else empty.
+          const yes = key === true || key === 1 || key === 'true';
+          const no = key === false || key === 0 || key === 'false';
+          return { kind: 'set', values: [yes ? true : no ? false : null] };
+        }
         default:
           if (blank) return { kind: 'text', op: 'blank' };
           return { kind: 'text', op: 'equals', value: String(key), caseSensitive: true };
@@ -1328,14 +1332,19 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       }
       const column = col.header || col.id;
       const filters = { ...(filtersOf(host) as AeGridFilters) };
+      const wanted = filterOf(col, current.keys[mark.category]);
       // The one category the grid is filtered to, however that filter was written: it goes.
+      // So does the filter this chart would write, where the chart has not yet been computed
+      // with it (a second key press at once, a chart that does not follow the data).
       const picked = current.selected;
       const same =
-        !!picked &&
-        picked[mark.category] === true &&
-        picked.filter((chosen) => chosen).length === 1;
+        JSON.stringify(filters[col.id]) === JSON.stringify(wanted) ||
+        (!!picked &&
+          picked[mark.category] === true &&
+          picked.filter((chosen) => chosen).length === 1 &&
+          col.id in filters);
       if (same) delete filters[col.id];
-      else filters[col.id] = filterOf(col, current.keys[mark.category]);
+      else filters[col.id] = wanted;
       say(
         same
           ? msg('chartFilterOff', { column })

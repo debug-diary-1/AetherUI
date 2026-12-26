@@ -878,11 +878,13 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       ];
       const words = ['north', 'North', 'NORTH', ' North', 'North ', 'Nörth', 'north'];
       const amounts = [5, '5', 5.0, '05', 50, '5e0', 7];
+      const flags = [true, 1, 'true', false, 0, 'false', null, 'yes', true, false];
       const data = Array.from({ length: 84 }, (_, i) => ({
         id: `e${i}`,
         when: whens[i % whens.length],
         word: words[i % words.length],
         amount: amounts[i % amounts.length],
+        flag: flags[i % flags.length],
         n: 1,
       }));
       const grid = await mount(
@@ -896,6 +898,7 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
             },
             { id: 'word', header: 'Word', collation: 'locale' },
             { id: 'amount', header: 'Amount', type: 'number' },
+            { id: 'flag', header: 'Flag', type: 'boolean' },
             { id: 'n', header: 'N', type: 'number' },
           ],
           data,
@@ -903,9 +906,14 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
         } as never,
         SIZE,
       );
-      grid.charts = [count('w', 'when'), count('t', 'word'), count('a', 'amount')];
+      grid.charts = [
+        count('w', 'when'),
+        count('t', 'word'),
+        count('a', 'amount'),
+        count('f', 'flag'),
+      ];
       await settled(grid);
-      for (const id of ['w', 't', 'a']) {
+      for (const id of ['w', 't', 'a', 'f']) {
         const before = await dataOf(grid, id);
         expect(before.series[0].values.reduce((sum, value) => sum + (value ?? 0), 0)).to.equal(84);
         for (let c = 0; c < before.categories.length; c++) {
@@ -928,6 +936,8 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       expect((await dataOf(grid, 'w')).categories.length).to.equal(4);
       expect((await dataOf(grid, 't')).categories.length).to.equal(6);
       expect((await dataOf(grid, 'a')).series[0].values).to.deep.equal([60, 12, 12]);
+      // true, 1 and 'true'; false, 0 and 'false'; and what is neither.
+      expect((await dataOf(grid, 'f')).categories.length).to.equal(3);
     });
 
     it('a filter written another way is read, and a click on its one category takes it away', async () => {
@@ -954,6 +964,38 @@ describe('ae-grid charts: filtering the grid from a chart', () => {
       expect(grid.filters).to.deep.equal({
         day: { kind: 'date', op: 'equals', value: Date.parse('2024-01-04') },
       });
+    });
+  });
+
+  describe('before the chart is computed again', () => {
+    it('a second Enter at once, and a chart that does not follow the data, take the filter away', async () => {
+      const { grid } = await gridWith([byRegion, { ...byRegion, id: 'still', live: false }]);
+      const names = (await dataOf(grid, 'r')).categories;
+      const plot = plotOf(grid, 'r');
+      plot.focus();
+      key(plot, 'ArrowRight');
+      key(plot, 'Enter');
+      // Nothing has been computed or drawn since: the same key is the way back.
+      await grid.updateComplete;
+      key(plot, 'Enter');
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({});
+      expect(live()).to.equal('Filter on Region cleared. 240 of 240 rows shown');
+      // The frozen chart: a click filters, the next click on the same value takes it away, and
+      // its drawing stays as it was.
+      const drawn = marks(grid, 'still').length;
+      click(markOf(grid, 'still', 'units', 2));
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({
+        region: { kind: 'text', op: 'equals', value: names[2], caseSensitive: true },
+      });
+      expect(marks(grid, 'still').length).to.equal(drawn);
+      expect(outlines(grid, 'still')).to.deep.equal([]);
+      expect(outlines(grid, 'r')).to.deep.equal(['2-2']);
+      click(markOf(grid, 'still', 'units', 2));
+      await settled(grid);
+      expect(grid.filters).to.deep.equal({});
+      expect(outlines(grid, 'r')).to.deep.equal([]);
     });
   });
 
