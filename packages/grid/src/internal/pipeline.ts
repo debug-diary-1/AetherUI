@@ -261,6 +261,8 @@ export class Pipeline {
   private local: PipelineCore = pipelineCore();
   private localCols = new Set<string>();
   private keys = new Map<string, KeyColumn>();
+  /** Per exact key column: the rank of each distinct value, to name a value in a request. */
+  private exactRanks = new Map<string, Map<number | bigint, number>>();
   /** Number columns holding integers beyond 2^53, which sort by exact rank instead of by double. */
   private bigFields = new Set<string>();
   private scanned = new Set<string>();
@@ -299,6 +301,7 @@ export class Pipeline {
   setSource(source: RowSource): void {
     this.source = source;
     this.keys.clear();
+    this.exactRanks.clear();
     this.bigFields.clear();
     this.scanned.clear();
     this.masks.clear();
@@ -317,6 +320,7 @@ export class Pipeline {
   /** Cell editing: forget every copy of a key column; it is extracted again when next needed. */
   private dropKey(id: string): void {
     this.keys.delete(id);
+    this.exactRanks.delete(id);
     if (this.localCols.delete(id)) this.local.drop(id);
     if (this.workerCols.delete(id)) this.worker?.postMessage({ t: 'drop', id });
     this.edited(id);
@@ -619,7 +623,23 @@ export class Pipeline {
     }
     key = { kind: 'n', type: 'number', data };
     this.keys.set(id, key);
+    this.exactRanks.set(id, ranks);
     return key;
+  }
+
+  /**
+   * The exact sort key (see `exactKeyColumn`) of a group key of a big-integer column; undefined
+   * when no row holds that value.
+   */
+  private exactRank(col: Col, key: string | number | boolean): number | undefined {
+    this.exactKeyColumn(col);
+    const ranks = this.exactRanks.get(exactKeyId(col));
+    if (!ranks || typeof key === 'boolean') return undefined;
+    // 1 and 1n share a rank but are different map keys: try the value in both forms.
+    const big =
+      typeof key === 'string' ? toBigInt(key) : Number.isInteger(key) ? BigInt(key) : null;
+    const number = big !== null ? Number(big) : Number(key);
+    return (big !== null ? ranks.get(big) : undefined) ?? ranks.get(number);
   }
 
   /** Start producing the key column behind an id. */
@@ -827,8 +847,8 @@ export class Pipeline {
         if (!col) return undefined;
         if (key === null) return null;
         if (col.type === 'text') return typeof key === 'string' ? key : String(key);
-        // Exact ranks (integers beyond 2^53) cannot be named from here.
-        if (col.type === 'number' && this.isBig(col)) return undefined;
+        // The key column of such a column holds exact ranks (integers beyond 2^53).
+        if (col.type === 'number' && this.isBig(col)) return this.exactRank(col, key);
         if (typeof key === 'boolean') return key ? 1 : 0;
         const number = Number(key);
         return number === number ? number : undefined;

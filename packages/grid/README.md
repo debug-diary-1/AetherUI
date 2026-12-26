@@ -169,7 +169,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `indexOfRow(rowId)` | `number` | Position of a row in the current view, or `-1` if it is filtered out or unknown. |
 | `scrollToRow(rowIndex)` | `void` | Scrolls the minimum distance that makes the row fully visible. Renders synchronously. |
 | `scrollToColumn(columnId)` | `void` | Scrolls the column into view. |
-| `focusCell(rowIndex, columnId)` | `void` | Makes the cell active, scrolls it into view and focuses it. `rowIndex` `-1` is the header row. |
+| `focusCell(rowIndex, columnId)` | `void` | Makes the cell active, scrolls it into view and focuses it. `rowIndex` `-1` is the row of column headers; with header rows above it (pivot mode), `-2` is the row above the column headers, `-3` the one above that. A row that does not exist addresses the column header. |
 | `focus(options?)` | `void` | Scrolls the active cell into view and focuses it. |
 | `getCellElement(rowIndex, columnId)` | `HTMLElement \| null` | The rendered cell, or `null` when it is outside the rendered window. |
 | `setColumnWidth(columnId, width)` | `void` | Sets a width in CSS pixels, clamped to the column's limits. |
@@ -586,7 +586,7 @@ grid.pivot = null;   // back to the rows
 - **Column cap.** When the pivot columns have more combinations than `maxColumns` allows (`floor(maxColumns / values.length)` combinations), the first ones by key are shown, the row totals still cover every row, a console warning and a polite announcement say how many are shown, and `ae-grid-pivot` reports `truncated: true`.
 - **View.** `view.pivot` round-trips; with it, the column state in the view names generated columns. `grid.pivot = null` (or a view without `pivot`) restores the columns of the data exactly as they were. `ae-grid-pivot` fires when a pivot is on display or pivot mode ended: `{ pivot, rowCount, columnCount, totalColumnCount, truncated, source }`.
 - The pivot is computed where sorting runs (the Worker from 50,000 rows); one million rows pivoted by low-cardinality columns works, and only the visible rows, columns and header cells are in the DOM. Opening and closing row groups never recomputes it.
-- Limits: hostile or wrong values (unknown columns, a column used twice, unknown aggregates, `sum`/`avg` of text) are ignored with one warning each. Sorting by a value column whose pivot-column key is an integer beyond 2^53 does not find the column. The cells of the header rows above the column headers are not focusable; the column headers carry the full path as their name.
+- Limits: hostile or wrong values (unknown columns, a column used twice, unknown aggregates, `sum`/`avg` of text) are ignored with one warning each. The cells of the header rows above the column headers have no action of their own (Enter and Space do nothing there); sorting and the column menu are on the column headers, which carry the full path as their name.
 
 ## Status bar
 
@@ -978,7 +978,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 
 | Key | Action |
 | --- | --- |
-| Arrow keys | Move one cell. ArrowUp from the first row enters the header row; ArrowDown from a header enters the first row. |
+| Arrow keys | Move one cell. ArrowUp from the first row enters the header row; ArrowDown from a header enters the first row. With header rows above the column headers (pivot mode), ArrowUp and ArrowDown also move between the header rows, and ArrowLeft/ArrowRight there move one header cell, whatever it spans. |
 | Home / End | First / last cell of the row |
 | Ctrl+Home / Ctrl+End | First cell of the first row / last cell of the last row |
 | PageUp / PageDown | Move by one page of rows |
@@ -1034,7 +1034,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-sort` | `{ sort, rowCount, source }` | The sort changed and has been applied. `rowCount` is the number of filtered data rows. |
 | `ae-grid-filter` | `{ filters, quickFilter, rowCount, totalRowCount, source }` | Filters or the quick filter changed and have been applied. `rowCount` is the number of data rows that pass (`filteredRowCount`). |
 | `ae-grid-select` | `{ rowId, selected, selectedCount, source }` | The selection changed. `rowId` is `null` for changes of several rows; read `selectedRowIds` for the list. |
-| `ae-grid-cell-focus` | `{ rowIndex, rowId, columnId, columnIndex, value }` | The active cell changed. `rowIndex` `-1` (with `rowId` `null`, `value` `undefined`) is the header row; `columnIndex` is one-based. |
+| `ae-grid-cell-focus` | `{ rowIndex, rowId, columnId, columnIndex, value }` | The active cell changed. `rowIndex` `-1` (with `rowId` `null`, `value` `undefined`) is the row of column headers, `-2` and below the header rows above it (`columnId` is then the first column the header cell spans); `columnIndex` is one-based. |
 | `ae-grid-cell-click` | `{ rowIndex, rowId, columnId, value }` | A body cell was clicked. |
 | `ae-grid-column-resize` | `{ columnId, width, source }` | A column was resized: once at the end of a drag, per keyboard step or `setColumnWidth` call, and once per column that auto-sizing changed. |
 | `ae-grid-column-move` | `{ columnId, fromIndex, toIndex, columnOrder, source }` | A column moved. Indices are positions in `view.columnOrder`. |
@@ -1087,7 +1087,7 @@ While rows are grouped the host's role is `treegrid`, and rows carry the tree at
 [part="row total-row"]   the grand-total row: same content as a group row, label "Total", no toggle
 ```
 
-In pivot mode the header has one more `role="row"` per pivot column above the column headers (`part="header-row header-group-row"`, cells `role="columnheader"` with `aria-colindex` and `aria-colspan`), `aria-rowcount` and the rows' `aria-rowindex` count them, and the host's role is `treegrid`. With `statusBar`, a `div part="status-bar" aria-hidden="true"` follows the viewport inside `base`.
+In pivot mode the header has one more `role="row"` per pivot column above the column headers (`part="header-row header-group-row"`, cells `role="columnheader"` with `aria-colindex` and `aria-colspan`, reachable with the arrow keys and part of the single tab stop like every other cell), `aria-rowcount` and the rows' `aria-rowindex` count them, and the host's role is `treegrid`. With `statusBar`, a `div part="status-bar" aria-hidden="true"` follows the viewport inside `base`.
 
 With tree data the host's role is also `treegrid`. Rows keep their cells; each row has `aria-level`, `aria-posinset`, `aria-setsize`, and `aria-expanded` when it has children. The cell that shows the hierarchy has the class `tree-cell` and `data-tree="open" | "closed" | "leaf"`; its toggle is drawn in the cell's padding (`::part(cell)` rules apply to it as to any cell).
 

@@ -36,7 +36,6 @@ import type {
   GridHost,
   GridLayer,
   GroupData,
-  LaidCol,
   PipelineQuery,
   PivotData,
   PivotSortSpec,
@@ -44,9 +43,11 @@ import type {
   RowSource,
   RowView,
 } from './contracts.js';
-import { REGION_CENTER, REGION_LEFT, ROW_DATA } from './contracts.js';
+import { ROW_DATA } from './contracts.js';
 import { defaultEditor } from './edit-spec.js';
 import { groupKey, keyToken } from './grouping.js';
+import { HeaderRows } from './header-rows.js';
+import type { HeaderLevels } from './header-rows.js';
 import { describe, warn } from './warn.js';
 
 /** Id of the generated column that shows the row groups. */
@@ -59,10 +60,6 @@ export const DEFAULT_MAX_COLUMNS = 1000;
 export const HARD_MAX_COLUMNS = MAX_COLUMNS - 100;
 /** Longest text key that goes into a generated column id in full. */
 const MAX_ID_KEY = 500;
-/** `order` of the spacer in a header row; cells pinned to the end follow it (as in the renderer). */
-const SPACER_ORDER = 100000;
-/** Extra pixels of group header cells kept on both sides of the viewport. */
-const HEADER_OVERSCAN = 300;
 
 const AGGREGATES: readonly AeGridAggregate[] = [
   'sum',
@@ -105,18 +102,6 @@ interface Ref {
   combo?: number;
   /** Index into the values. */
   value?: number;
-}
-
-/** A cell of a header row above the column headers: a run of columns that share a key. */
-interface Run {
-  region: 0 | 1 | 2;
-  /** Inline offset inside its region and width. */
-  x: number;
-  width: number;
-  /** Zero-based index of its first column and the number of columns it spans. */
-  index: number;
-  span: number;
-  text: string;
 }
 
 /** How the element formats values for this layer (it may be asked before the layer is connected). */
@@ -609,11 +594,7 @@ export function pivotLayer(): PivotLayer {
   let presentation: { columns: ColumnModel; source: RowSource } | null = null;
 
   // Header rows above the column headers
-  let headerRows: HTMLElement[] = [];
-  let runs: Run[][] = [];
-  let runsKey = '';
-  let runsFor: PivotTable | null = null;
-  let windowKey = '';
+  let header: HeaderRows | null = null;
 
   // Reporting
   let reportedTable: PivotTable | null | undefined;
@@ -644,143 +625,24 @@ export function pivotLayer(): PivotLayer {
 
   // ---------------------------------------------------------------- header rows
 
-  /** The cells of the header rows above the column headers, from the layout alone. */
-  function computeRuns(levels: number, cols: readonly LaidCol[]): Run[][] {
-    const out: Run[][] = [];
-    for (let level = 0; level < levels; level++) {
-      const row: Run[] = [];
-      let last: Run | null = null;
-      let lastKey = '';
-      for (const laid of cols) {
-        const header = table?.headers.get(laid.col.id);
-        const key = `${laid.region}|${header ? header.run[level] : `col:${laid.col.id}`}`;
-        if (last && key === lastKey) {
-          last.width += laid.width;
-          last.span++;
-          continue;
-        }
-        last = {
-          region: laid.region,
-          x: laid.x,
-          width: laid.width,
-          index: laid.index,
-          span: 1,
-          text: header ? (header.text[level] ?? '') : '',
-        };
-        lastKey = key;
-        row.push(last);
-      }
-      out.push(row);
-    }
-    return out;
+  /** The rows above the column headers, one per pivot column: see `header-rows.ts`. */
+  function headerLevels(): HeaderLevels | null {
+    const shown = table;
+    if (!shown) return null;
+    return {
+      levels: shown.data.query.columns.length,
+      token: shown,
+      describe(col, level) {
+        const header = shown.headers.get(col.id);
+        return header ? { text: header.text[level] ?? '', run: header.run[level] } : null;
+      },
+    };
   }
 
-  function headerCell(run: Run, leftWidth: number, rightWidth: number): HTMLElement {
-    const cell = document.createElement('div');
-    cell.setAttribute('role', 'columnheader');
-    cell.setAttribute('part', 'header-group-cell');
-    cell.setAttribute('aria-colindex', String(run.index + 1));
-    if (run.span > 1) cell.setAttribute('aria-colspan', String(run.span));
-    let cls = 'cell header-group-cell';
-    let style: string;
-    if (run.region === REGION_CENTER) {
-      style = `inset-inline-start:${leftWidth + run.x}px;width:${run.width}px;`;
-    } else if (run.region === REGION_LEFT) {
-      cls += ' pinned pinned-left';
-      if (run.x + run.width === leftWidth) cls += ' pinned-edge';
-      style = `inset-inline-start:${run.x}px;order:${run.index};width:${run.width}px;`;
-    } else {
-      cls += ' pinned pinned-right';
-      if (run.x === 0) cls += ' pinned-edge';
-      style = `inset-inline-end:${rightWidth - run.x - run.width}px;order:${SPACER_ORDER + 1 + run.index};width:${run.width}px;`;
-    }
-    cell.className = cls;
-    cell.style.cssText = style;
-    const label = document.createElement('span');
-    label.className = 'header-group-label';
-    label.setAttribute('part', 'header-group-label');
-    label.textContent = run.text;
-    // The label of a wide cell stays in view while its columns scroll underneath.
-    if (run.region === REGION_CENTER) {
-      label.style.insetInlineStart = `calc(${leftWidth}px + var(--ae-grid-cell-padding-x, 0.75rem))`;
-    }
-    cell.appendChild(label);
-    return cell;
-  }
-
-  /**
-   * Keep the header rows above the column headers equal to the layout: one row per pivot column,
-   * its cells spanning the columns that share a key. Cells are placed from the layout's offsets
-   * and only those near the viewport exist.
-   */
   function syncHeader(): void {
-    const h = host;
-    if (!h) return;
-    const levels = table ? table.data.query.columns.length : 0;
-    h.setHeaderRows(levels + 1);
-    while (headerRows.length > levels) (headerRows.pop() as HTMLElement).remove();
-    if (levels === 0) {
-      runsKey = windowKey = '';
-      return;
-    }
-    const leaf = h.header.querySelector('.header-row:not(.header-group-row)');
-    while (headerRows.length < levels) {
-      const row = document.createElement('div');
-      row.className = 'row header-row header-group-row';
-      row.setAttribute('role', 'row');
-      row.setAttribute('part', 'header-row header-group-row');
-      row.setAttribute('aria-rowindex', String(headerRows.length + 1));
-      h.header.insertBefore(row, leaf);
-      headerRows.push(row);
-    }
-    const layout = h.layout;
-    const height = Number((h.element as { headerHeight?: number }).headerHeight) || 36;
-    const key = `${layout.version}|${levels}|${height}`;
-    const relayout = key !== runsKey || !table || runsFor !== table;
-    if (relayout) {
-      runsKey = key;
-      runsFor = table;
-      runs = computeRuns(levels, layout.cols);
-      windowKey = '';
-    }
-    const from = h.scrollX - HEADER_OVERSCAN;
-    const to = h.scrollX + h.viewportWidth - layout.leftWidth - layout.rightWidth + HEADER_OVERSCAN;
-    // The cells in view change only when a run boundary crosses the edges kept around the viewport.
-    const firsts: number[] = [];
-    const lasts: number[] = [];
-    for (let level = 0; level < levels; level++) {
-      const row = runs[level];
-      let first = -1;
-      let last = -1;
-      for (let r = 0; r < row.length; r++) {
-        const run = row[r];
-        if (run.region !== REGION_CENTER) continue;
-        if (run.x + run.width <= from || run.x >= to) continue;
-        if (first < 0) first = r;
-        last = r;
-      }
-      firsts.push(first);
-      lasts.push(last);
-    }
-    const nextWindow = `${firsts.join(',')}|${lasts.join(',')}`;
-    if (!relayout && nextWindow === windowKey) return;
-    windowKey = nextWindow;
-    for (let level = 0; level < levels; level++) {
-      const rowEl = headerRows[level];
-      rowEl.style.cssText = `height:${height}px;width:${layout.totalWidth}px`;
-      const spacer = document.createElement('div');
-      spacer.className = 'spacer';
-      spacer.setAttribute('role', 'presentation');
-      spacer.style.cssText = `order:${SPACER_ORDER};width:${layout.centerWidth}px`;
-      const children: HTMLElement[] = [spacer];
-      const row = runs[level];
-      for (let r = 0; r < row.length; r++) {
-        const run = row[r];
-        if (run.region === REGION_CENTER && (r < firsts[level] || r > lasts[level])) continue;
-        children.push(headerCell(run, layout.leftWidth, layout.rightWidth));
-      }
-      rowEl.replaceChildren(...children);
-    }
+    if (!host) return;
+    header ??= new HeaderRows(host, headerLevels);
+    header.sync();
   }
 
   // ---------------------------------------------------------------- reporting
@@ -860,9 +722,8 @@ export function pivotLayer(): PivotLayer {
     },
 
     disconnect() {
-      for (const row of headerRows) row.remove();
-      headerRows = [];
-      runsKey = windowKey = '';
+      header?.clear();
+      header = null;
     },
 
     extendQuery(query: PipelineQuery, columns: ColumnLookup) {
@@ -942,6 +803,10 @@ export function pivotLayer(): PivotLayer {
     afterPaint() {
       syncHeader();
       report();
+    },
+
+    headerCellAt(row, colId) {
+      return header ? header.cellAt(row, colId) : null;
     },
 
     pivot(columns) {

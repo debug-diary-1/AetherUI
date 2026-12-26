@@ -229,7 +229,10 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (!host) return resolved;
     const layout = host.layout;
     const rows = host.view.rowCount;
-    const key = `${layout.version}|${rows}|${version}`;
+    // The view on display is the previous one while a new one is computed: nothing is cut or
+    // dropped against it, only what fits is drawn.
+    const pending = host.pending;
+    const key = `${layout.version}|${rows}|${version}|${pending}`;
     if (key === resolvedKey) return resolved;
     resolvedKey = key;
     resolved = [];
@@ -238,14 +241,19 @@ export function rangesLayer(): GridLayer & RangesApi {
     for (const range of stored) {
       const a = layout.byId.get(range.anchorCol);
       const f = layout.byId.get(range.focusCol);
-      if (!a || !f || a.col.special || f.col.special) continue;
-      if (Math.min(range.anchorRow, range.focusRow) >= rows) continue;
-      range.anchorRow = Math.min(range.anchorRow, rows - 1);
-      range.focusRow = Math.min(range.focusRow, rows - 1);
+      const top = Math.min(range.anchorRow, range.focusRow);
+      if (!a || !f || a.col.special || f.col.special || top >= rows) {
+        if (pending) kept.push(range);
+        continue;
+      }
+      if (!pending) {
+        range.anchorRow = Math.min(range.anchorRow, rows - 1);
+        range.focusRow = Math.min(range.focusRow, rows - 1);
+      }
       kept.push(range);
       resolved.push({
-        top: Math.min(range.anchorRow, range.focusRow),
-        bottom: Math.max(range.anchorRow, range.focusRow),
+        top,
+        bottom: Math.min(rows - 1, Math.max(range.anchorRow, range.focusRow)),
         left: Math.min(a.index, f.index),
         right: Math.max(a.index, f.index),
       });
@@ -331,7 +339,8 @@ export function rangesLayer(): GridLayer & RangesApi {
       if (value.length > MAX_RANGES) {
         warn(`ranges has ${value.length} entries; only the first ${MAX_RANGES} are used`);
       }
-      const known = host && host.layout.cols.length > 0 ? host.layout.byId : null;
+      // While a new view is on its way, its columns (those of a pivot, say) are not known yet.
+      const known = host && host.layout.cols.length > 0 && !host.pending ? host.layout.byId : null;
       const size = Math.min(value.length, MAX_RANGES);
       for (let i = 0; i < size; i++) {
         const raw = value[i] as Record<string, unknown> | null;

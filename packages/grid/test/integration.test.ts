@@ -3090,3 +3090,540 @@ describe('ae-grid integration: editing one million grouped, sorted and filtered 
     bounded();
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Second wave: pivot mode, chosen aggregates and the status bar with the rest of the grid.
+
+type Sale = Record<string, unknown>;
+
+const saleColumns = [
+  { id: 'id', header: 'ID', type: 'number' as const, width: 80 },
+  { id: 'region', header: 'Region', width: 120 },
+  { id: 'product', header: 'Product', width: 120 },
+  {
+    id: 'year',
+    header: 'Year',
+    type: 'number' as const,
+    format: { kind: 'number' as const, useGrouping: false },
+  },
+  { id: 'half', header: 'Half' },
+  { id: 'amount', header: 'Amount', type: 'number' as const, aggregate: 'sum' as const },
+  { id: 'qty', header: 'Qty', type: 'number' as const },
+];
+
+/** Deterministic rows; amounts in quarter steps, so every sum is exact in a double. */
+function sales(count: number): Sale[] {
+  const regions = ['North', 'South', 'East', 'West'];
+  const products = ['Apple', 'Pear', 'Fig'];
+  const out: Sale[] = [];
+  for (let i = 0; i < count; i++) {
+    const h = Math.imul(i + 1, 2654435761) >>> 0;
+    out.push({
+      id: i,
+      region: regions[h % 4],
+      product: products[(h >>> 3) % 3],
+      year: 2023 + ((h >>> 5) % 3),
+      half: (h >>> 7) % 2 ? 'H2' : 'H1',
+      amount: h % 9 === 0 ? null : ((h >>> 9) % 801) / 4 - 100,
+      qty: (h >>> 4) % 7,
+    });
+  }
+  return out;
+}
+
+const statusOf = (grid: AeGrid) => {
+  const out: Array<{ range: Record<string, unknown> | null }> = [];
+  grid.addEventListener('ae-grid-status-change', (event) =>
+    out.push((event as CustomEvent<{ range: Record<string, unknown> | null }>).detail),
+  );
+  return out;
+};
+
+describe('ae-grid integration: pivot, aggregates and the status bar with the other layers', () => {
+  const saleData = sales(240);
+  const twoLevels = {
+    rows: [{ column: 'region' }, { column: 'product' }],
+    columns: [{ column: 'year' }, { column: 'half' }],
+    values: [
+      { column: 'amount', aggregate: 'sum' as const },
+      { column: 'qty', aggregate: 'max' as const },
+    ],
+    rowTotals: true,
+    grandTotal: true,
+  };
+
+  it('round-trips one view carrying group, aggregates, expansion, ranges and then a pivot', async () => {
+    const grid = await mount(
+      { columns: saleColumns, data: saleData, rowId: 'id' },
+      { width: 1000, height: 420 },
+    );
+    grid.group = [{ column: 'region' }, { column: 'product', direction: 'desc' }];
+    grid.aggregates = { amount: 'avg', qty: 'max', half: 'countDistinct' };
+    grid.grandTotal = true;
+    grid.sort = [{ column: 'amount', direction: 'desc' }];
+    grid.filters = { qty: { kind: 'number', op: 'gte', value: 1 } };
+    grid.setColumnPin('region', 'left');
+    grid.setColumnVisible('id', false);
+    grid.moveColumn('qty', 1);
+    grid.setColumnWidth('amount', 171);
+    await grid.whenIdle();
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    grid.setRowExpanded(1, true);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'qty', endColumn: 'amount' }];
+    await grid.whenIdle();
+
+    const shownRows = (g: AeGrid, count: number) =>
+      Array.from({ length: Math.min(count, g.rowCount) }, (_, i) => {
+        const info = g.getRow(i) as { kind: string; rowId: unknown; group?: { text: string } };
+        if (!info) return `none at ${i} of ${g.rowCount}`;
+        return `${info.kind}:${info.kind === 'group' ? info.group?.text : String(info.rowId)}`;
+      });
+    const saved = JSON.parse(JSON.stringify(grid.getView({ ranges: true }))) as AeGridView;
+    // Everything is in it.
+    expect(saved.group).to.deep.equal(grid.group);
+    expect(saved.aggregates).to.deep.equal({ amount: 'avg', qty: 'max', half: 'countDistinct' });
+    expect(saved.grandTotal).to.equal(true);
+    expect((saved.expansion as { toggled: unknown[] }).toggled.length).to.equal(2);
+    expect(saved.ranges?.length).to.equal(1);
+    expect(saved.pinned).to.deep.equal({ left: ['region'], right: [] });
+    expect(saved.hidden).to.deep.equal(['id']);
+    // The plain view leaves the ranges out; everything else is the same.
+    const plain = JSON.parse(JSON.stringify(grid.view)) as AeGridView;
+    expect('ranges' in plain).to.equal(false);
+    expect({ ...plain, ranges: saved.ranges }).to.deep.equal(saved);
+
+    const fresh = await mount(
+      { columns: saleColumns, data: saleData, rowId: 'id' },
+      { width: 1000, height: 420 },
+    );
+    fresh.view = saved;
+    await fresh.whenIdle();
+    expect(JSON.parse(JSON.stringify(fresh.getView({ ranges: true })))).to.deep.equal(saved);
+    expect(fresh.rowCount).to.equal(grid.rowCount);
+    expect(shownRows(fresh, 12)).to.deep.equal(shownRows(grid, 12));
+    expect((fresh.getRow(0) as { group: { aggregates: unknown } }).group.aggregates).to.deep.equal(
+      (grid.getRow(0) as { group: { aggregates: unknown } }).group.aggregates,
+    );
+    expect(headerIds(fresh)).to.deep.equal(headerIds(grid));
+    expect(shownRanges(fresh).length).to.equal(1);
+
+    // Pivot mode on top: the view names the pivot, the generated columns and a sort on one of
+    // them; group, aggregates and expansion stay in it for when the pivot is left.
+    grid.pivot = twoLevels;
+    await grid.whenIdle();
+    const generated = grid.getPivotColumns();
+    const total = generated[generated.length - 2].id;
+    grid.sort = [{ column: total, direction: 'desc' }];
+    grid.setColumnWidth(total, 190);
+    grid.setColumnPin(total, 'right');
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    grid.ranges = [{ startRow: 0, endRow: 2, startColumn: 'pivot:rows', endColumn: total }];
+    await grid.whenIdle();
+    const pivoted = JSON.parse(JSON.stringify(grid.getView({ ranges: true }))) as AeGridView;
+    expect(pivoted.pivot).to.deep.equal(twoLevels);
+    expect(pivoted.sort).to.deep.equal([{ column: total, direction: 'desc' }]);
+    expect(pivoted.ranges?.length).to.equal(1);
+
+    const second = await mount(
+      { columns: saleColumns, data: saleData, rowId: 'id' },
+      { width: 1000, height: 420 },
+    );
+    second.view = pivoted;
+    await second.whenIdle();
+    expect(JSON.parse(JSON.stringify(second.getView({ ranges: true })))).to.deep.equal(pivoted);
+    expect(second.getPivotColumns()).to.deep.equal(grid.getPivotColumns());
+    expect(second.rowCount).to.equal(grid.rowCount);
+    for (let i = 0; i < grid.rowCount; i++) {
+      expect(second.getRow(i)?.data, `row ${i}`).to.deep.equal(grid.getRow(i)?.data);
+    }
+    expect(headerIds(second)).to.deep.equal(headerIds(grid));
+    // Leaving the pivot on the restored grid brings back what the first view described.
+    second.pivot = null;
+    await second.whenIdle();
+    grid.pivot = null;
+    await grid.whenIdle();
+    expect(second.group).to.deep.equal(grid.group);
+    expect(second.aggregates).to.deep.equal(grid.aggregates);
+    expect(second.filters).to.deep.equal(grid.filters);
+    // The restored grid never had the first grid's column state: its own columns are as defined.
+    expect(headerIds(second)).to.deep.equal(saleColumns.map((column) => column.id));
+    // Which groups were open before the pivot is not part of a pivoted view (its `expansion`
+    // is that of the pivot's rows): the first grid remembers, the restored one starts collapsed.
+    expect(shownRows(grid, 2)).to.deep.equal(shownRows(fresh, 2));
+    expect(grid.rowCount).to.equal(fresh.rowCount);
+    expect(kinds(second).join()).to.equal('group,group,group,group,total');
+  });
+
+  it('reaches the cells of the header rows above the column headers with the arrow keys', async () => {
+    const grid = await mount(
+      { columns: saleColumns, data: saleData, pivot: twoLevels },
+      { width: 700, height: 360 },
+    );
+    await grid.whenIdle();
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 3));
+    const generated = grid.getPivotColumns();
+    const first = generated[1].id; // 2023 / H1 / Amount (sum)
+    const activeText = () => (root(grid).activeElement as HTMLElement).textContent;
+    const tabStops = () =>
+      root(grid).querySelectorAll('[role="grid"] [tabindex="0"], [tabindex="0"]');
+    const focusEvents = collect<{ rowIndex: number; columnId: string }>(grid, 'ae-grid-cell-focus');
+
+    grid.focusCell(-1, first);
+    expect(focused(grid)).to.deep.equal([3, 2]);
+    // Up: the row of halves, then the row of years; further up there is nothing.
+    press(grid, 'ArrowUp');
+    expect(focused(grid)).to.deep.equal([2, 2]);
+    expect(activeText()).to.equal('H1');
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -2, rowId: null, columnId: first });
+    expect(root(grid).activeElement?.getAttribute('role')).to.equal('columnheader');
+    expect(root(grid).activeElement?.getAttribute('aria-colspan')).to.equal('2');
+    press(grid, 'ArrowUp');
+    expect(focused(grid)).to.deep.equal([1, 2]);
+    expect(activeText()).to.equal('2023');
+    expect(root(grid).activeElement?.getAttribute('aria-colspan')).to.equal('4');
+    expect(grid.activeCell?.rowIndex).to.equal(-3);
+    press(grid, 'ArrowUp');
+    expect(focused(grid)).to.deep.equal([1, 2]);
+    expect(focusEvents.map((detail) => detail.rowIndex)).to.deep.equal([-1, -2, -3]);
+    // Exactly one tab stop, and it is the focused cell.
+    expect(tabStops().length).to.equal(1);
+    expect(tabStops()[0] === root(grid).activeElement).to.equal(true);
+    // Enter and Space do nothing there; the sort is untouched.
+    press(grid, 'Enter');
+    press(grid, ' ');
+    expect(grid.sort).to.deep.equal([]);
+
+    // Sideways: one press per cell, whatever it spans.
+    press(grid, 'ArrowRight');
+    expect(activeText()).to.equal('2024');
+    expect(focused(grid)).to.deep.equal([1, 6]);
+    press(grid, 'ArrowDown');
+    expect(activeText()).to.equal('H1');
+    expect(focused(grid)).to.deep.equal([2, 6]);
+    press(grid, 'ArrowRight');
+    expect(activeText()).to.equal('H2');
+    expect(focused(grid)).to.deep.equal([2, 8]);
+    press(grid, 'ArrowLeft');
+    press(grid, 'ArrowLeft');
+    expect(activeText()).to.equal('H2');
+    expect(focused(grid)).to.deep.equal([2, 4]);
+    // Down to the column header and into the body, and back up the same column.
+    press(grid, 'ArrowDown');
+    expect(focused(grid)).to.deep.equal([3, 4]);
+    expect(grid.activeCell?.rowIndex).to.equal(-1);
+    press(grid, 'ArrowDown');
+    expect(focused(grid)).to.deep.equal([4, 4]);
+    press(grid, 'ArrowUp');
+    press(grid, 'ArrowUp');
+    press(grid, 'ArrowUp');
+    expect(activeText()).to.equal('2023');
+
+    // The row-label column names the pivot columns in the rows above its header.
+    press(grid, 'ArrowLeft');
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -3, rowId: null, columnId: 'pivot:rows' });
+    expect(activeText()).to.equal('Year');
+    expect(focused(grid)).to.deep.equal([1, 1]);
+    press(grid, 'ArrowLeft');
+    expect(focused(grid)).to.deep.equal([1, 1]);
+    press(grid, 'ArrowDown');
+    expect(activeText()).to.equal('Half');
+    grid.focusCell(-2, generated[3].id);
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -2, rowId: null, columnId: generated[3].id });
+    expect(activeText()).to.equal('H2');
+    // A row that does not exist addresses the column header.
+    grid.focusCell(-9, 'pivot:rows');
+    expect(grid.activeCell?.rowIndex).to.equal(-1);
+    expect(grid.getCellElement(-3, first)?.textContent).to.equal('2023');
+    expect(grid.getCellElement(-4, first) === null).to.equal(true);
+
+    // End: the last column is a row total; its header rows have one cell, "Total".
+    grid.focusCell(-3, first);
+    press(grid, 'End');
+    // Both row totals are under one "Total" cell, addressed by its first column.
+    expect(grid.activeCell?.columnId).to.equal(generated[generated.length - 2].id);
+    expect(activeText()).to.equal('Total');
+    expect(root(grid).activeElement?.classList.contains('cell')).to.equal(true);
+    expect(tabStops().length).to.equal(1);
+
+    // The focused header cell survives horizontal scrolling, like the active row does.
+    grid.focusCell(-3, first);
+    const cell = root(grid).activeElement;
+    viewport(grid).scrollLeft = 4000;
+    await grid.whenIdle();
+    await wait(30);
+    expect(root(grid).activeElement === cell).to.equal(true);
+    expect((cell as HTMLElement).isConnected).to.equal(true);
+    press(grid, 'ArrowRight');
+    await grid.whenIdle();
+    expect(activeText()).to.equal('2024');
+    const box = (root(grid).activeElement as HTMLElement).getBoundingClientRect();
+    const view = viewport(grid).getBoundingClientRect();
+    expect(box.right > view.left && box.left < view.right, 'the cell is in view').to.equal(true);
+
+    // A press on a header cell above the column headers makes it the active cell.
+    const year = [...root(grid).querySelectorAll<HTMLElement>('[part="header-group-cell"]')].find(
+      (el) => el.textContent === '2025',
+    ) as HTMLElement;
+    year.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }),
+    );
+    expect(root(grid).activeElement === year).to.equal(true);
+    expect(grid.activeCell?.rowIndex).to.equal(-3);
+    await expect(grid).to.be.accessible();
+
+    // A new pivot with one level less: the active cell falls back to a row that exists.
+    grid.pivot = { ...twoLevels, columns: [{ column: 'year' }] };
+    await grid.whenIdle();
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 2));
+    expect(grid.activeCell?.rowIndex).to.be.at.least(-2);
+    expect(tabStops().length).to.equal(1);
+    // Leaving pivot mode: no header rows are left, and the active cell is a column header.
+    grid.pivot = null;
+    await grid.whenIdle();
+    expect(root(grid).querySelectorAll('[part="header-group-cell"]').length).to.equal(0);
+    expect(grid.activeCell?.rowIndex).to.equal(-1);
+    press(grid, 'ArrowUp');
+    expect(grid.activeCell?.rowIndex).to.equal(-1);
+  });
+
+  it('sorts row groups by a pivot column whose key is an integer beyond 2^53', async function () {
+    this.timeout(60_000);
+    const keys = [9007199254740993n, 9007199254740995n, -9007199254740997n, 12n];
+    for (const n of [600, 60_000]) {
+      const big = new BigInt64Array(n);
+      const group = new Uint8Array(n);
+      const amount = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const h = Math.imul(i + 1, 2654435761) >>> 0;
+        big[i] = keys[h % 4];
+        group[i] = (h >>> 4) % 9;
+        amount[i] = ((h >>> 8) % 401) / 4 - 30;
+      }
+      const grid = await mount({
+        columns: [
+          { id: 'group', type: 'number' },
+          { id: 'big', type: 'number' },
+          { id: 'amount', type: 'number' },
+        ],
+        data: { columns: { group, big, amount }, rowCount: n },
+        pivot: {
+          rows: [{ column: 'group' }],
+          columns: [{ column: 'big' }],
+          values: [{ column: 'amount', aggregate: 'sum' }],
+        },
+      });
+      await grid.whenIdle();
+      const generated = grid.getPivotColumns().filter((col) => col.kind === 'value');
+      expect(generated.map((col) => (col.keys as unknown[])[0])).to.deep.equal([
+        '-9007199254740997',
+        12,
+        '9007199254740993',
+        '9007199254740995',
+      ]);
+      for (const [index, want] of [
+        [2, 9007199254740993n],
+        [0, -9007199254740997n],
+        [1, 12n],
+      ] as Array<[number, bigint]>) {
+        const sums = new Float64Array(9);
+        for (let i = 0; i < n; i++) if (big[i] === want) sums[group[i]] += amount[i];
+        const order = [...sums.keys()].sort((a, b) => sums[b] - sums[a] || a - b);
+        grid.sort = [{ column: generated[index].id, direction: 'desc' }];
+        await grid.whenIdle();
+        expect(grid.sort).to.deep.equal([{ column: generated[index].id, direction: 'desc' }]);
+        const shown = Array.from(
+          { length: 9 },
+          (_, i) => (grid.getRow(i) as { pivot: { path: number[] } }).pivot.path[0],
+        );
+        expect(shown, `${n} rows, sorted by ${String(want)}`).to.deep.equal(order);
+        expect((grid.getRow(0) as { data: Sale }).data[generated[index].id]).to.equal(
+          sums[order[0]],
+        );
+      }
+      grid.remove();
+    }
+  });
+
+  it('reports the cells of a range across group rows in the status bar', async () => {
+    const grid = await grouped({ statusBar: true });
+    const status = statusOf(grid);
+    const changes = collect<AeGridRangeChangeEventDetail>(grid, 'ae-grid-range-change');
+    grid.setRowExpanded(0, true);
+    await grid.whenIdle();
+    const first = (grid.getRow(0) as { group: { count: number } }).group.count;
+    // From inside the open group over three group rows to the total row, three columns wide.
+    grid.ranges = [
+      { startRow: 2, endRow: grid.rowCount - 1, startColumn: 'name', endColumn: 'joined' },
+    ];
+    await grid.whenIdle();
+    const numbers: number[] = [];
+    for (let i = 2; i <= first; i++) {
+      const value = (grid.getRow(i) as { data: Person }).data.amount;
+      if (typeof value === 'number') numbers.push(value);
+    }
+    const sum = numbers.reduce((a, b) => a + b, 0);
+    const want = {
+      cellCount: (grid.rowCount - 2) * 3,
+      count: numbers.length,
+      sum,
+      avg: sum / numbers.length,
+      min: Math.min(...numbers),
+      max: Math.max(...numbers),
+      truncated: false,
+    };
+    await until(
+      () => status.length > 0 && status[status.length - 1].range?.cellCount === want.cellCount,
+    );
+    // Group rows and the total row count as rows of the rectangle; their aggregates are not
+    // values of cells, so the numbers are those of the data rows alone.
+    expect(status[status.length - 1].range).to.deep.equal(want);
+    expect(changes[changes.length - 1].cellCount).to.equal(want.cellCount);
+    // Collapsing the group moves other rows under the range: no data cells are left in it.
+    grid.setRowExpanded(0, false);
+    await grid.whenIdle();
+    await until(() => status[status.length - 1].range?.count === 0);
+    const after = status[status.length - 1].range as Record<string, unknown>;
+    expect(after.sum).to.equal(null);
+    expect(after.cellCount).to.equal(changes[changes.length - 1].cellCount);
+  });
+});
+
+describe('ae-grid integration: copy and export of a pivot over one million rows', () => {
+  it('writes the pivot rows on display, in slices, and stays bounded', async function () {
+    this.timeout(180_000);
+    const n = 1_000_000;
+    const low = new Uint8Array(n);
+    const across = new Uint8Array(n);
+    const mid = new Uint16Array(n);
+    const value = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const h = Math.imul(i + 1, 2654435761) >>> 0;
+      low[i] = h % 7;
+      across[i] = (h >>> 3) % 12;
+      mid[i] = (h >>> 7) % 500;
+      value[i] = ((h >>> 8) % 4001) / 4 - 500;
+    }
+    const grid = await mount(
+      {
+        columns: [
+          { id: 'low', type: 'number' },
+          { id: 'across', type: 'number' },
+          { id: 'mid', type: 'number' },
+          { id: 'value', type: 'number' },
+        ],
+        data: { columns: { low, across, mid, value }, rowCount: n },
+        pivot: {
+          rows: [{ column: 'low' }, { column: 'mid' }],
+          columns: [{ column: 'across' }],
+          values: [
+            { column: 'value', aggregate: 'sum' },
+            { column: 'value', aggregate: 'count' },
+          ],
+          rowTotals: true,
+          grandTotal: true,
+        },
+        statusBar: true,
+      },
+      { width: 900, height: 420 },
+    );
+    await grid.whenIdle();
+    grid.expandAll();
+    await grid.whenIdle();
+    const rowCount = 7 + 7 * 500 + 1;
+    expect(grid.rowCount).to.equal(rowCount);
+    // Reference: one pass over the data. Cell (low, mid | all, across | total).
+    const cell = (l: number, m: number, a: number) => ((l * 501 + m) * 13 + a) * 2;
+    const ref = new Float64Array(8 * 501 * 13 * 2);
+    for (let i = 0; i < n; i++) {
+      for (const l of [low[i], 7]) {
+        for (const m of l === 7 ? [500] : [mid[i], 500]) {
+          for (const a of [across[i], 12]) {
+            const at = cell(l, m, a);
+            ref[at] += value[i];
+            ref[at + 1]++;
+          }
+        }
+      }
+    }
+    const generated = grid.getPivotColumns();
+    expect(generated.length).to.equal(1 + 13 * 2);
+    const line = (l: number, m: number, label: string) => {
+      const out = [label];
+      for (let a = 0; a <= 12; a++) {
+        const at = cell(l, m, a);
+        out.push(ref[at + 1] === 0 ? '' : String(ref[at]), String(ref[at + 1]));
+      }
+      return out;
+    };
+    const lines: string[][] = [];
+    for (let l = 0; l < 7; l++) {
+      lines.push(line(l, 500, String(l)));
+      for (let m = 0; m < 500; m++) lines.push(line(l, m, String(m)));
+    }
+    lines.push(line(7, 500, 'Total'));
+    const bounded = () => {
+      expect(root(grid).querySelectorAll('[part="body"] [role="row"]').length).to.be.below(60);
+      expect(root(grid).querySelectorAll('[role="gridcell"]').length).to.be.below(1500);
+    };
+
+    // CSV of the whole view: every pivot row on display, the total row last.
+    const progress = collect<{ rowsDone: number }>(grid, 'ae-grid-export-progress');
+    const csv = (await (await grid.exportCsv({ headers: false })).text()).split('\r\n');
+    expect(csv.length).to.equal(rowCount + 1);
+    for (const i of [0, 1, 2, 250, 501, 502, 1777, rowCount - 2, rowCount - 1]) {
+      expect(csv[i], `csv line ${i}`).to.equal(lines[i].join(','));
+    }
+    let mismatches = 0;
+    for (let i = 0; i < rowCount; i++) if (csv[i] !== lines[i].join(',')) mismatches++;
+    expect(mismatches).to.equal(0);
+    expect(progress.length, 'reported in slices').to.be.above(0);
+
+    // XLSX: the same rows, numbers as numbers, headers flattened to the whole path.
+    const sheet = await sheetRows(await grid.exportXlsx({ compress: false }));
+    expect(sheet.length).to.equal(rowCount + 1);
+    expect(sheet[0]).to.deep.equal(generated.map((col) => col.header));
+    for (const i of [0, 3, 501, 2000, rowCount - 1]) {
+      expect(sheet[i + 1], `sheet row ${i}`).to.deep.equal(lines[i].filter((text) => text !== ''));
+    }
+
+    // A range of 600 rows over every column, copied as raw values; the status bar adds it up.
+    const status = statusOf(grid);
+    grid.ranges = [
+      {
+        startRow: 400,
+        endRow: 999,
+        startColumn: 'pivot:rows',
+        endColumn: generated[generated.length - 1].id,
+      },
+    ];
+    await grid.whenIdle();
+    const copy = (await grid.copy({ values: 'raw' })) as AeGridCopyResult;
+    expect(copy.rowCount).to.equal(600);
+    expect(copy.columnCount).to.equal(27);
+    const copied = copy.text.split('\n');
+    for (let i = 0; i < 600; i++) {
+      if (copied[i] !== lines[400 + i].join('\t')) throw new Error(`copied line ${i} differs`);
+    }
+    let count = 0;
+    let sum = 0;
+    for (let i = 400; i < 1000; i++) {
+      // The row labels are text; the value cells are numbers.
+      for (const text of lines[i].slice(1)) {
+        if (text === '') continue;
+        count++;
+        sum += Number(text);
+      }
+    }
+    await until(() => status.length > 0 && status[status.length - 1].range?.cellCount === 600 * 27);
+    const range = status[status.length - 1].range as { count: number; sum: number };
+    expect(range.sum).to.equal(sum);
+    expect(range.count).to.equal(count);
+    bounded();
+    grid.scrollToRow(3000);
+    await grid.whenIdle();
+    bounded();
+  });
+});

@@ -420,6 +420,12 @@ export interface GridHost {
   readonly scrollOffset: number;
   /** The active cell, or null when the grid has no columns. */
   readonly active: CellRef | null;
+  /**
+   * True while a new view is on its way (the pipeline has to run or is running): `view` and
+   * `layout` are still the previous ones. State that names rows or columns of the coming view
+   * (the cell ranges of an assigned view) must not be checked against them yet.
+   */
+  readonly pending: boolean;
   /** Formatted text of a cell, as rendered. */
   text(sourceIndex: number, col: Col): string;
   /** Raw value of a cell. */
@@ -580,6 +586,15 @@ export interface DistinctValues {
  * An internal feature layer (cell editing, range selection, header menus, ...). Layers receive
  * input before the built-in behavior and are told about paints so overlays can follow.
  */
+/** A cell of a header row above the column headers. */
+export interface HeaderCellRef {
+  /** The element, or null while the cell is not rendered. */
+  el: HTMLElement | null;
+  /** Zero-based layout indices of the first and the last column the cell spans. */
+  first: number;
+  last: number;
+}
+
 export interface GridLayer {
   readonly name: string;
   /** Called once, after the grid's first render. Keep the host for later use. */
@@ -592,6 +607,13 @@ export interface GridLayer {
   transformView?(view: RowView): RowView;
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
+  /**
+   * The cell a column belongs to in a header row above the column headers that this layer draws.
+   * `row` is the grid's row index of that header row: -2 is the row above the column headers, -3
+   * the one above that. Return null when the layer has no such row or the column has no cell in
+   * it. This is what makes those cells reachable with the arrow keys.
+   */
+  headerCellAt?(row: number, colId: string): HeaderCellRef | null;
   /**
    * A layer asked before this one answered a plain navigation key (an arrow, Home, End or a page
    * key without modifiers) by moving the active cell. This layer was not offered the key.

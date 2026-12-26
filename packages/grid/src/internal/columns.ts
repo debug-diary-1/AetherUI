@@ -206,6 +206,9 @@ export interface ColumnState {
  * Owns column definitions and the user-adjustable state on top of them (order, widths, pins,
  * visibility), and derives the layout the renderer and keyboard code use.
  */
+/** Source of layout versions, shared by every `ColumnModel` (see `ColumnModel.version`). */
+let layoutVersions = 0;
+
 export class ColumnModel {
   private defs: Col[] = [];
   private defsById = new Map<string, Col>();
@@ -215,7 +218,12 @@ export class ColumnModel {
   private hiddenState = new Map<string, boolean>();
   private selectColumn = false;
   private cached: ColumnLayout | null = null;
-  private version = 0;
+  /**
+   * Version of the layout. Unique across all models: the grid shows the layout of one model or
+   * of another (the application's columns, or the generated ones of a pivot), and whoever
+   * remembers a version must see a change when the model is swapped.
+   */
+  private version = ++layoutVersions;
   // Aggregates slice: the aggregates the definitions give, and the ones chosen on top of them.
   private aggregateBase = new Map<string, AeGridAggregate | null>();
   private aggregateInput: unknown = undefined;
@@ -359,7 +367,7 @@ export class ColumnModel {
 
   private invalidate(): void {
     this.cached = null;
-    this.version++;
+    this.version = ++layoutVersions;
   }
 
   private ordered(): Col[] {
