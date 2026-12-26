@@ -16,7 +16,7 @@ import type {
   AeGridRowId,
 } from '../src/index';
 import { columnar, headerCells, mount, press, root } from './helpers';
-import { keyPress, media, pause } from './input';
+import { keyPress, media, mouseClick, pause } from './input';
 
 interface Order {
   id: string;
@@ -895,6 +895,688 @@ describe('ae-grid third wave together', () => {
       const summary = root(grid).querySelector('[part="advanced-filter-summary"]') as HTMLElement;
       expect(summary.textContent).to.contain('Size');
       expect(summary.textContent).to.contain('Total');
+    });
+  });
+
+  describe('keys that more than one feature could take', () => {
+    const editorOpen = (grid: AeGrid) => root(grid).querySelector('[part="editor"]') !== null;
+
+    it('gives F2 to the editor and Shift+F2 to the note, whatever the column shows', async () => {
+      const { grid } = await mountOrders(20, { notes: [] });
+      for (const id of ['price', 'name', 'status']) {
+        grid.focusCell(1, id);
+        expect(press(grid, 'F2'), id).to.equal(false);
+        expect(editorOpen(grid), id).to.equal(true);
+        expect(noteEditor(grid), id).to.equal(null);
+        press(grid, 'Escape');
+        expect(editorOpen(grid), id).to.equal(false);
+        expect(press(grid, 'F2', { shiftKey: true }), id).to.equal(false);
+        expect(editorOpen(grid), id).to.equal(false);
+        expect(noteEditor(grid), id).to.not.equal(null);
+        press(grid, 'Escape');
+        expect(noteEditor(grid), id).to.equal(null);
+        expect(root(grid).activeElement === cellAt(grid, 1, id), id).to.equal(true);
+      }
+      // A calculated cell is read-only: F2 opens nothing there, Shift+F2 still writes a note.
+      grid.focusCell(1, 'total');
+      press(grid, 'F2');
+      expect(editorOpen(grid)).to.equal(false);
+      press(grid, 'F2', { shiftKey: true });
+      expect(noteEditor(grid)).to.not.equal(null);
+      press(grid, 'Escape');
+      // A header has no notes: F2 goes to the column's filter there, with or without Shift.
+      grid.focusCell(-1, 'price');
+      press(grid, 'F2', { shiftKey: true });
+      expect(noteEditor(grid)).to.equal(null);
+      expect(root(grid).querySelector('[part~="filter-panel"]')).to.not.equal(null);
+      grid.closePopups();
+    });
+
+    it('performs a link or a button on Enter also where the column can be edited, and edits with F2', async () => {
+      const { grid, data } = await mountOrders(
+        20,
+        { selectionMode: 'multiple' },
+        { ticket: { editable: true } },
+      );
+      const actions = collect<{ rowId: AeGridRowId; columnId: string; action: string }>(
+        grid,
+        'ae-grid-cell-action',
+      );
+      let followed = 0;
+      root(grid).addEventListener(
+        'click',
+        (event) => {
+          if (!(event.target as Element).closest('a')) return;
+          followed++;
+          event.preventDefault();
+        },
+        true,
+      );
+      // Link in an editable column: Enter follows it, Space selects the row, F2 and typing edit.
+      grid.focusCell(2, 'name');
+      expect(press(grid, 'Enter')).to.equal(false);
+      expect(followed).to.equal(1);
+      expect(editorOpen(grid)).to.equal(false);
+      expect(press(grid, ' ')).to.equal(false);
+      expect(grid.selectedRowIds).to.deep.equal(['o2']);
+      expect(followed).to.equal(1);
+      press(grid, 'F2');
+      expect(editorOpen(grid)).to.equal(true);
+      (editorInput(grid) as HTMLInputElement).value = 'Renamed';
+      (editorInput(grid) as HTMLInputElement).dispatchEvent(new Event('input', { bubbles: true }));
+      // Inside the editor Enter commits; it does not follow the link.
+      press(grid, 'Enter');
+      await grid.whenIdle();
+      expect(data[2].name).to.equal('Renamed');
+      expect(followed).to.equal(1);
+      expect(widgetOf(grid, 2, 'name')?.textContent).to.equal('Renamed');
+
+      // Button in an editable column: Enter and Space press it; the row is not selected by it.
+      grid.focusCell(3, 'ticket');
+      expect(press(grid, 'Enter')).to.equal(false);
+      expect(press(grid, ' ')).to.equal(false);
+      expect(
+        actions.map((detail) => `${detail.rowId}/${detail.columnId}/${detail.action}`),
+      ).to.deep.equal(['o3/ticket/open-ticket', 'o3/ticket/open-ticket']);
+      expect(editorOpen(grid)).to.equal(false);
+      expect(grid.selectedRowIds).to.deep.equal(['o2']);
+      press(grid, 'F2');
+      expect(editorOpen(grid)).to.equal(true);
+      press(grid, 'Escape');
+      // A printable key starts an edit there as on any editable cell.
+      press(grid, 'x');
+      expect(editorOpen(grid)).to.equal(true);
+      expect((editorInput(grid) as HTMLInputElement).value).to.equal('x');
+      press(grid, 'Escape');
+      expect(actions.length).to.equal(2);
+      // From any other cell of the row Space selects it.
+      grid.focusCell(3, 'id');
+      press(grid, ' ');
+      expect(grid.selectedRowIds).to.deep.equal(['o2', 'o3']);
+    });
+
+    it('fills with Ctrl+D and Ctrl+R only from a cell, and only while the fill handle is on', async () => {
+      const { grid, data } = await mountOrders(20, { fillHandle: true });
+      const fills = collect<AeGridFillEventDetail>(grid, 'ae-grid-fill');
+      grid.focusCell(3, 'price');
+      expect(press(grid, 'd', { ctrlKey: true })).to.equal(false);
+      await grid.whenIdle();
+      expect(fills.length).to.equal(1);
+      expect(data[3].price).to.equal(data[2].price);
+      // In an editor the key is the editor's: nothing is filled.
+      grid.startEditing(4, 'price');
+      expect(press(grid, 'd', { ctrlKey: true })).to.equal(true);
+      expect(press(grid, 'r', { ctrlKey: true })).to.equal(true);
+      press(grid, 'Escape');
+      // In the find bar it is the field's.
+      grid.openFind();
+      expect(root(grid).activeElement === findInput(grid)).to.equal(true);
+      expect(press(grid, 'd', { ctrlKey: true })).to.equal(true);
+      grid.closeFind();
+      // In an open menu the menu keeps the keys.
+      await openMenu(grid, 5, 'price');
+      press(grid, 'd', { ctrlKey: true });
+      grid.closeContextMenu();
+      await grid.whenIdle();
+      expect(fills.length).to.equal(1);
+      // Off: the browser's.
+      grid.fillHandle = false;
+      await grid.whenIdle();
+      grid.focusCell(6, 'price');
+      expect(press(grid, 'd', { ctrlKey: true })).to.equal(true);
+      expect(fills.length).to.equal(1);
+    });
+
+    it('opens find with Ctrl+F from a cell, and leaves the key to an open editor and to the side bar', async () => {
+      const { grid, data } = await mountOrders(20, { sideBar: { open: 'columns' } });
+      grid.focusCell(1, 'price');
+      expect(press(grid, 'f', { ctrlKey: true })).to.equal(false);
+      expect(root(grid).activeElement === findInput(grid)).to.equal(true);
+      // Again in the bar: the text is selected, a second bar is not opened.
+      expect(press(grid, 'f', { ctrlKey: true })).to.equal(false);
+      expect(root(grid).querySelectorAll('[part~="find-bar"]').length).to.equal(1);
+      grid.closeFind();
+      // In a cell editor every key is the editor's: the grid does not take Ctrl+F there, and
+      // the value being typed is neither committed nor lost.
+      grid.startEditing(1, 'price');
+      const input = editorInput(grid) as HTMLInputElement;
+      input.value = '77';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(press(grid, 'f', { ctrlKey: true })).to.equal(true);
+      expect(editorOpen(grid)).to.equal(true);
+      expect(findBar(grid)).to.equal(null);
+      press(grid, 'Enter');
+      await grid.whenIdle();
+      expect(data[1].price).to.equal(77);
+      // The side bar is a panel of its own, with its own search fields: the key is not taken
+      // there either. From a header cell it is.
+      const tree = root(grid).querySelector('[role="tree"]') as HTMLElement;
+      tree.focus();
+      expect(press(grid, 'f', { ctrlKey: true })).to.equal(true);
+      expect(findBar(grid)).to.equal(null);
+      grid.focusCell(-1, 'price');
+      expect(press(grid, 'f', { ctrlKey: true })).to.equal(false);
+      expect(root(grid).activeElement === findInput(grid)).to.equal(true);
+      grid.closeFind();
+      // Ctrl+Shift+F and Ctrl+Alt+F are not the grid's.
+      grid.focusCell(1, 'price');
+      expect(press(grid, 'f', { ctrlKey: true, shiftKey: true })).to.equal(true);
+      expect(findBar(grid)).to.equal(null);
+    });
+
+    it('opens the cell menu on a cell and the column menu on a header, with Shift+F10 and ContextMenu', async () => {
+      const { grid } = await mountOrders(20, { notes: [], fillHandle: true });
+      for (const [key, init] of [
+        ['F10', { shiftKey: true }],
+        ['ContextMenu', {}],
+      ] as const) {
+        for (const id of ['price', 'name', 'ticket', 'total']) {
+          grid.focusCell(2, id);
+          expect(press(grid, key, init), `${key} on ${id}`).to.equal(false);
+          await grid.whenIdle();
+          expect(contextMenu(grid), `${key} on ${id}`).to.not.equal(null);
+          press(grid, 'Escape');
+          expect(contextMenu(grid)).to.equal(null);
+          expect(root(grid).activeElement === cellAt(grid, 2, id)).to.equal(true);
+        }
+        grid.focusCell(-1, 'price');
+        expect(press(grid, key, init)).to.equal(false);
+        await grid.whenIdle();
+        expect(contextMenu(grid)).to.equal(null);
+        expect(root(grid).querySelector('[role="menu"]')).to.not.equal(null);
+        press(grid, 'Escape');
+        expect(root(grid).querySelector('[role="menu"]')).to.equal(null);
+      }
+      // In an editor the key is the editor's (the browser's menu for the text field).
+      grid.startEditing(2, 'price');
+      expect(press(grid, 'F10', { shiftKey: true })).to.equal(true);
+      expect(contextMenu(grid)).to.equal(null);
+      press(grid, 'Escape');
+    });
+
+    it('closes the innermost thing first on Escape', async () => {
+      const { grid } = await mountOrders(
+        20,
+        {
+          notes: [{ rowId: 'o2', columnId: 'price', text: 'Check this price' }],
+          fillHandle: true,
+          editBatch: true,
+        },
+        { price: { tooltip: 'Net price' } as never },
+      );
+      const note = () => root(grid).querySelector<HTMLElement>('[part~="note"]');
+      grid.openFind();
+      findInput(grid).value = 'Order';
+      findInput(grid).dispatchEvent(new Event('input', { bubbles: true }));
+      grid.focusCell(2, 'price');
+      grid.ranges = [{ startRow: 2, endRow: 4, startColumn: 'price', endColumn: 'qty' }];
+      await grid.whenIdle();
+      // Submenu, menu.
+      await openMenu(grid, 2, 'price');
+      expect(contextMenu(grid)).to.not.equal(null);
+      press(grid, 'Escape');
+      expect(contextMenu(grid)).to.equal(null);
+      expect(grid.ranges.length).to.equal(1);
+      expect(findBar(grid)).to.not.equal(null);
+      // Editor: Escape cancels it and nothing else.
+      press(grid, 'F2');
+      expect(editorOpen(grid)).to.equal(true);
+      press(grid, 'Escape');
+      expect(editorOpen(grid)).to.equal(false);
+      expect(grid.ranges.length).to.equal(1);
+      // Note popover (shown on focus), then the range, then the find bar.
+      grid.showNote(2, 'price');
+      await grid.whenIdle();
+      expect(note()).to.not.equal(null);
+      press(grid, 'Escape');
+      expect(note()).to.equal(null);
+      expect(grid.ranges.length).to.equal(1);
+      expect(findBar(grid)).to.not.equal(null);
+      press(grid, 'Escape');
+      expect(grid.ranges).to.deep.equal([]);
+      expect(findBar(grid)).to.not.equal(null);
+      press(grid, 'Escape');
+      expect(findBar(grid)).to.equal(null);
+      expect(root(grid).activeElement === cellAt(grid, 2, 'price')).to.equal(true);
+      // Nothing left to close: pending edits are not discarded by Escape.
+      await edit(grid, 3, 'price', '99');
+      expect(grid.pendingCount).to.equal(1);
+      press(grid, 'Escape');
+      press(grid, 'Escape');
+      expect(grid.pendingCount).to.equal(1);
+      // Note editor over a find bar: the editor closes, the bar stays.
+      grid.openFind();
+      grid.editNote(4, 'price');
+      await grid.whenIdle();
+      expect(noteEditor(grid)).to.not.equal(null);
+      press(grid, 'Escape');
+      expect(noteEditor(grid)).to.equal(null);
+      expect(findBar(grid)).to.not.equal(null);
+      grid.closeFind();
+    });
+  });
+
+  // ---- side bar
+  const tree = (grid: AeGrid) => root(grid).querySelector('[role="tree"]') as HTMLElement;
+  const treeItems = (grid: AeGrid) =>
+    [...root(grid).querySelectorAll<HTMLElement>('[role="treeitem"]')].sort(
+      (a, b) => Number(a.getAttribute('data-index')) - Number(b.getAttribute('data-index')),
+    );
+  const treeLabels = (grid: AeGrid) =>
+    treeItems(grid).map((el) => el.querySelector('.option-label')?.textContent);
+  const treeItem = (grid: AeGrid, label: string) =>
+    treeItems(grid).find(
+      (el) => el.querySelector('.option-label')?.textContent === label,
+    ) as HTMLElement;
+  const zone = (grid: AeGrid, name: string) =>
+    root(grid).querySelector(`[part="side-zone"][aria-label="${name}"]`) as HTMLElement;
+  const zoneItems = (grid: AeGrid, name: string) =>
+    [...zone(grid, name).querySelectorAll('li')].map(
+      (el) => el.querySelector('.option-label')?.textContent,
+    );
+  const headers = (grid: AeGrid) =>
+    headerCells(grid).map((el) => el.querySelector('[part="header-label"]')?.textContent);
+  function keyOn(target: HTMLElement, name: string, init: KeyboardEventInit = {}): void {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: name,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        ...init,
+      }),
+    );
+  }
+  async function choose(grid: AeGrid, select: HTMLElement, value: string): Promise<void> {
+    (select as HTMLSelectElement).value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await grid.whenIdle();
+    await wait(0);
+  }
+
+  describe('the side bar and the other features', () => {
+    it('lists calculated and renderer columns, hides and reorders them, and aggregates them', async () => {
+      const { grid, data } = await mountOrders(
+        40,
+        { sideBar: { open: 'columns' }, group: [{ column: 'status' }] },
+        {},
+        { width: 1300, height: 500 },
+      );
+      expect(treeLabels(grid)).to.deep.equal([
+        'ID',
+        'Name',
+        'Status',
+        'Price',
+        'Qty',
+        'Total',
+        'Size',
+        'Done',
+        'Ticket',
+      ]);
+      // Hide and show a calculated column and a renderer column.
+      for (const name of ['Total', 'Name', 'Ticket']) {
+        treeItem(grid, name).click();
+        await grid.whenIdle();
+        expect(headers(grid).includes(name), name).to.equal(false);
+        expect(treeItem(grid, name).getAttribute('aria-checked')).to.equal('false');
+        treeItem(grid, name).click();
+        await grid.whenIdle();
+        expect(headers(grid).includes(name), name).to.equal(true);
+      }
+      // A column another formula reads may be hidden: the formula still has its value.
+      treeItem(grid, 'Price').click();
+      await grid.whenIdle();
+      grid.expandAll();
+      await grid.whenIdle();
+      const firstData = (() => {
+        for (let i = 0; i < grid.rowCount; i++) if (grid.getRowKind(i) === 'data') return i;
+        return -1;
+      })();
+      const firstRow = data.find((row) => row.id === grid.getRow(firstData)?.rowId) as Order;
+      expect(textAt(grid, firstData, 'total')).to.equal(String(total(firstRow)));
+      treeItem(grid, 'Price').click();
+      await grid.whenIdle();
+
+      // Reorder with the keyboard: the calculated column moves before Qty, a renderer column too.
+      tree(grid).focus();
+      keyOn(tree(grid), 'Home');
+      for (let i = 0; i < 5; i++) keyOn(tree(grid), 'ArrowDown');
+      keyOn(tree(grid), 'ArrowUp', { altKey: true });
+      await grid.whenIdle();
+      expect(treeLabels(grid).slice(3, 6)).to.deep.equal(['Price', 'Total', 'Qty']);
+      expect(headers(grid).slice(3, 6)).to.deep.equal(['Price', 'Total', 'Qty']);
+      expect(textAt(grid, firstData, 'total')).to.equal(String(total(firstRow)));
+      keyOn(tree(grid), 'End');
+      keyOn(tree(grid), 'ArrowUp', { altKey: true });
+      await grid.whenIdle();
+      expect(treeLabels(grid).slice(-2)).to.deep.equal(['Ticket', 'Done']);
+      expect(widgetOf(grid, firstData, 'ticket')?.textContent).to.equal('Open');
+
+      // Values: the calculated column is there with its aggregate, which can be changed.
+      expect(zoneItems(grid, 'Values')).to.deep.equal(['Total', 'Qty']);
+      const changes = collect<{ columnId: string; aggregate: string | null; source: string }>(
+        grid,
+        'ae-grid-aggregate-change',
+      );
+      const pick = (name: string) =>
+        zone(grid, 'Values').querySelector(`[aria-label="Aggregate of ${name}"]`) as HTMLElement;
+      await choose(grid, pick('Total'), 'max');
+      expect(changes).to.deep.equal([{ columnId: 'total', aggregate: 'max', source: 'user' }]);
+      const group = grid.getRow(0) as unknown as {
+        group: { key: unknown; aggregates: Record<string, unknown> };
+      };
+      const inGroup = data.filter((row) => row.status === group.group.key);
+      expect(group.group.aggregates.total).to.equal(Math.max(...inGroup.map(total)));
+      expect(group.group.aggregates.qty).to.equal(inGroup.reduce((sum, row) => sum + row.qty, 0));
+      // The formula survives the new definitions.
+      expect(grid.columns.find((column) => column.id === 'total')?.formula).to.equal(
+        '[price] * [qty]',
+      );
+      expect(textAt(grid, firstData, 'total')).to.equal(String(total(firstRow)));
+      // A renderer column counts; a text formula has no sum.
+      const add = () => zone(grid, 'Values').querySelector('[data-k="values:add"]') as HTMLElement;
+      await choose(grid, add(), 'name');
+      expect(grid.columns.find((column) => column.id === 'name')?.aggregate).to.equal('count');
+      expect(grid.columns.find((column) => column.id === 'name')?.cell).to.deep.equal({
+        kind: 'link',
+        hrefField: 'url',
+      });
+      expect(widgetOf(grid, firstData, 'name')?.tagName).to.equal('A');
+      await choose(grid, add(), 'size');
+      expect(grid.columns.find((column) => column.id === 'size')?.aggregate).to.equal('count');
+      const ofSize = pick('Size') as HTMLSelectElement;
+      expect([...ofSize.options].map((option) => option.value).includes('sum')).to.equal(false);
+      (
+        zone(grid, 'Values').querySelector(
+          'button[aria-label="Remove Total from Values"]',
+        ) as HTMLElement
+      ).click();
+      await grid.whenIdle();
+      await wait(0);
+      expect(zoneItems(grid, 'Values')).to.deep.equal(['Name', 'Qty', 'Size']);
+      expect(textAt(grid, firstData, 'total')).to.equal(String(total(firstRow)));
+    });
+
+    it('keeps the focused control in sight at 400 px with the side bar, the find bar, a menu and an editor', async function () {
+      this.timeout(60000);
+      const { grid } = await mountOrders(
+        30,
+        {
+          sideBar: { open: 'columns' },
+          notes: [{ rowId: 'o1', columnId: 'name', text: 'Call back' }],
+          fillHandle: true,
+          editBatch: true,
+          advancedFilterBar: true,
+        },
+        {},
+        { width: 400, height: 400 },
+      );
+      const box = () => grid.getBoundingClientRect();
+      /** The element is what a press on its start and on its middle would reach. */
+      const reachable = (el: Element, what: string) => {
+        const rect = el.getBoundingClientRect();
+        expect(rect.width, `${what} width`).to.be.greaterThan(0);
+        for (const x of [rect.left + Math.min(6, rect.width / 2), rect.left + rect.width / 2]) {
+          const hit = root(grid).elementFromPoint(x, rect.top + rect.height / 2);
+          expect(hit === el || el.contains(hit), `${what} is covered at ${Math.round(x)}`).to.equal(
+            true,
+          );
+        }
+      };
+      const inside = (el: Element, what: string) => {
+        const rect = el.getBoundingClientRect();
+        expect(rect.left, `${what} left`).to.be.at.least(box().left - 0.5);
+        expect(rect.right, `${what} right`).to.be.at.most(box().right + 0.5);
+      };
+      const check = async (state: string) => {
+        const focus = root(grid).activeElement as HTMLElement;
+        expect(focus, state).to.not.equal(null);
+        const shown = focus.getAttribute('aria-activedescendant');
+        reachable(shown ? (root(grid).getElementById(shown) as HTMLElement) : focus, state);
+        await expect(grid, state).to.be.accessible();
+      };
+
+      grid.focusCell(0, 'id');
+      await check('side bar');
+      grid.openFind();
+      await grid.whenIdle();
+      inside(findBar(grid) as HTMLElement, 'find bar');
+      await check('find bar');
+      // The bar gets out of the way of what has the focus: the side bar's tree, a cell.
+      tree(grid).focus();
+      await grid.whenIdle();
+      await check('tree with the find bar');
+      inside(findBar(grid) as HTMLElement, 'find bar');
+      for (const [rowIndex, id] of [
+        [0, 'id'],
+        [8, 'id'],
+      ] as const) {
+        grid.focusCell(rowIndex, id);
+        await grid.whenIdle();
+        await check(`cell ${rowIndex} with the find bar`);
+      }
+      // A menu over all of it.
+      await openMenu(grid, 1, 'id');
+      const menu = contextMenu(grid) as HTMLElement;
+      expect(menu.getBoundingClientRect().left).to.be.at.least(0);
+      expect(menu.getBoundingClientRect().right).to.be.at.most(
+        document.documentElement.clientWidth,
+      );
+      await check('context menu');
+      expect(findBar(grid)).to.not.equal(null);
+      press(grid, 'Escape');
+      // An editor, in the narrow viewport that is left.
+      grid.focusCell(1, 'name');
+      press(grid, 'F2');
+      await grid.whenIdle();
+      expect(root(grid).activeElement === editorInput(grid)).to.equal(true);
+      await check('editor');
+      // The same in dark and in forced colours.
+      await media({ colorScheme: 'dark' });
+      grid.style.colorScheme = 'dark';
+      await pause(50);
+      await check('dark');
+      grid.style.colorScheme = '';
+      await media({ forcedColors: 'active' });
+      await pause(50);
+      await check('forced colours');
+      await media({});
+      press(grid, 'Escape');
+      // The builder at this width.
+      grid.closeFind();
+      grid.openAdvancedFilter();
+      await grid.whenIdle();
+      const dialog = root(grid).querySelector('[part~="advanced-filter-popup"]') as HTMLElement;
+      expect(dialog.getBoundingClientRect().right).to.be.at.most(
+        document.documentElement.clientWidth,
+      );
+      await check('builder');
+      // A real press in the builder is the builder's: it does not fall through to the rows.
+      const selects = () => dialog.querySelectorAll('select').length;
+      const before = selects();
+      const add = [...dialog.querySelectorAll('button')].find(
+        (el) => el.textContent === 'Add condition',
+      ) as HTMLElement;
+      const at = add.getBoundingClientRect();
+      await mouseClick(at.left + at.width / 2, at.top + at.height / 2);
+      await grid.whenIdle();
+      expect(root(grid).querySelector('[part~="advanced-filter-popup"]') === dialog).to.equal(true);
+      expect(selects()).to.be.greaterThan(before);
+      grid.closeAdvancedFilter();
+    });
+  });
+
+  describe('removal and re-insertion', () => {
+    it('works again by real interaction, every event once', async function () {
+      this.timeout(60000);
+      const { grid, data } = await mountOrders(
+        30,
+        {
+          sideBar: { open: 'columns' },
+          notes: [],
+          fillHandle: true,
+          editBatch: true,
+          advancedFilterBar: true,
+          selectionMode: 'multiple',
+        },
+        {
+          status: {
+            editor: { kind: 'richSelect', asyncOptions: true } as never,
+          },
+        },
+        { width: 1400, height: 500 },
+      );
+      // Everything was open once before the grid leaves.
+      grid.openFind();
+      await openMenu(grid, 1, 'price');
+      grid.closeContextMenu();
+      grid.showNote(1, 'price');
+      const parent = grid.parentElement as HTMLElement;
+      grid.remove();
+      await wait(20);
+      parent.append(grid);
+      await grid.whenIdle();
+      expect(findBar(grid)).to.equal(null);
+      expect(contextMenu(grid)).to.equal(null);
+
+      const counts: Record<string, number> = {};
+      const names = [
+        'ae-grid-context-menu',
+        'ae-grid-context-menu-action',
+        'ae-grid-note-change',
+        'ae-grid-find',
+        'ae-grid-fill',
+        'ae-grid-pending-change',
+        'ae-grid-edits-commit',
+        'ae-grid-cell-action',
+        'ae-grid-editor-options-request',
+        'ae-grid-filter',
+        'ae-grid-column-visibility',
+        'ae-grid-aggregate-change',
+        'ae-grid-formula-issues',
+      ];
+      for (const name of names) {
+        counts[name] = 0;
+        grid.addEventListener(name, (event) => {
+          if (name === 'ae-grid-find' && (event as CustomEvent).detail.searching) return;
+          counts[name]++;
+        });
+      }
+      const seen = (name: string) => counts[`ae-grid-${name}`];
+
+      // Context menu and a note, by keyboard.
+      grid.focusCell(2, 'total');
+      await keyPress('Shift+F10');
+      await grid.whenIdle();
+      expect(seen('context-menu')).to.equal(1);
+      await chooseItem(grid, 'Add note…');
+      expect(seen('context-menu-action')).to.equal(1);
+      noteArea(grid).value = 'Looks high';
+      noteButton(grid, 'Save').click();
+      await grid.whenIdle();
+      expect(seen('note-change')).to.equal(1);
+      expect(noted(grid)).to.deep.equal(['o2/total']);
+
+      // Find, by real keys.
+      grid.focusCell(0, 'id');
+      await keyPress('Control+f');
+      expect(root(grid).activeElement === findInput(grid)).to.equal(true);
+      const found = finished(grid);
+      findInput(grid).value = 'Order 2';
+      findInput(grid).dispatchEvent(new Event('input', { bubbles: true }));
+      expect((await found).matchCount).to.equal(11);
+      await wait(50);
+      // The count, then the first match the bar went to.
+      expect(seen('find')).to.equal(2);
+      await keyPress('Escape');
+      expect(findBar(grid)).to.equal(null);
+      expect(seen('find')).to.equal(3);
+
+      // Fill and edit: staged; the formula waits for the commit.
+      grid.focusCell(3, 'price');
+      await keyPress('Control+d');
+      await grid.whenIdle();
+      expect(seen('fill')).to.equal(1);
+      expect(seen('pending-change')).to.equal(1);
+      await keyPress('F2');
+      await keyPress('Control+a');
+      await keyPress('4');
+      await keyPress('2');
+      await keyPress('Enter');
+      await grid.whenIdle();
+      expect(seen('pending-change')).to.equal(2);
+      expect(textAt(grid, 3, 'price')).to.equal('42');
+      expect(textAt(grid, 3, 'total')).to.equal(String(total(data[3])));
+      await openMenu(grid, 3, 'price');
+      await chooseItem(grid, 'Commit pending changes');
+      expect(seen('edits-commit')).to.equal(1);
+      expect(seen('context-menu')).to.equal(2);
+      expect(seen('context-menu-action')).to.equal(2);
+      expect(data[3].price).to.equal(42);
+      expect(textAt(grid, 3, 'total')).to.equal(String(42 * data[3].qty));
+      expect(grid.pendingCount).to.equal(0);
+
+      // A button cell and an editor that asks for its options.
+      grid.focusCell(4, 'ticket');
+      await keyPress('Enter');
+      expect(seen('cell-action')).to.equal(1);
+      grid.focusCell(4, 'status');
+      await keyPress('F2');
+      await keyPress('ArrowDown');
+      await wait(400);
+      expect(seen('editor-options-request')).to.equal(1);
+      await keyPress('Escape');
+      await keyPress('Escape');
+      expect(root(grid).querySelector('[part="editor"]')).to.equal(null);
+
+      // The advanced filter, typed; over a calculated column.
+      const field = root(grid).querySelector('[part~="advanced-filter-input"]') as HTMLInputElement;
+      field.focus();
+      field.value = '[Total] >= 100';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await keyPress('Enter');
+      await grid.whenIdle();
+      expect(seen('filter')).to.equal(1);
+      expect(rowIds(grid)).to.deep.equal(
+        data.filter((row) => total(row) >= 100).map((row) => row.id),
+      );
+
+      // The side bar.
+      tree(grid).focus();
+      await keyPress('Space');
+      await grid.whenIdle();
+      expect(seen('column-visibility')).to.equal(1);
+      expect(grid.view.hidden).to.deep.equal(['id']);
+      await choose(
+        grid,
+        zone(grid, 'Values').querySelector('[data-k="values:add"]') as HTMLElement,
+        'price',
+      );
+      expect(seen('aggregate-change')).to.equal(1);
+
+      // A formula that stops making sense is reported once.
+      grid.columns = grid.columns.map((column) =>
+        column.id === 'size' ? { ...column, formula: '[nowhere] + 1' } : column,
+      );
+      await grid.whenIdle();
+      expect(seen('formula-issues')).to.equal(1);
+      expect(grid.formulaIssues.length).to.equal(1);
+      // Nothing fired a second time behind the scenes.
+      expect(counts).to.deep.equal({
+        'ae-grid-context-menu': 2,
+        'ae-grid-context-menu-action': 2,
+        'ae-grid-note-change': 1,
+        'ae-grid-find': 3,
+        'ae-grid-fill': 1,
+        'ae-grid-pending-change': 3,
+        'ae-grid-edits-commit': 1,
+        'ae-grid-cell-action': 1,
+        'ae-grid-editor-options-request': 1,
+        'ae-grid-filter': 1,
+        'ae-grid-column-visibility': 1,
+        'ae-grid-aggregate-change': 1,
+        'ae-grid-formula-issues': 1,
+      });
     });
   });
 });
