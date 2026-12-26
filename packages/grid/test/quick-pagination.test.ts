@@ -12,6 +12,14 @@ import { keyPress } from './input';
 
 const data = people(600);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits for what a resize observer or a server's answer brings, however busy the machine is. */
+async function until(condition: () => boolean, timeout = 15000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > timeout) throw new Error('timed out waiting for a condition');
+    await wait(10);
+  }
+}
 const pager = (grid: AeGrid) => root(grid).querySelector<HTMLElement>('[part="pager"]');
 const button = (grid: AeGrid, go: string) =>
   root(grid).querySelector(`[part="pager-button"][data-go="${go}"]`) as HTMLButtonElement;
@@ -741,10 +749,16 @@ describe('ae-grid pagination', () => {
     it('fits the page to the height with pageSize "auto"', async () => {
       const grid = await paged({ pagination: { pageSize: 'auto' } }, { width: 900, height: 400 });
       // The grid learns its height under the pager from its resize observer.
-      await wait(60);
-      await grid.whenIdle();
       const rowHeight = rows(grid)[0].offsetHeight;
       const header = (root(grid).querySelector('[part="header"]') as HTMLElement).offsetHeight;
+      const fits = () => Math.floor((viewport(grid).clientHeight - header) / rowHeight);
+      await until(
+        () =>
+          page(grid).pageSize === fits() &&
+          viewport(grid).scrollHeight === viewport(grid).clientHeight &&
+          rendered(grid).length === fits(),
+      );
+      await grid.whenIdle();
       const at = page(grid);
       expect(at.pageSize).to.equal(Math.floor((viewport(grid).clientHeight - header) / rowHeight));
       expect(at.pageSize).to.be.greaterThan(3);
@@ -755,7 +769,7 @@ describe('ae-grid pagination', () => {
       expect(sizeList(grid).value).to.equal('auto');
       expect(sizeList(grid).options[0].textContent).to.equal('Fit');
       grid.style.height = '600px';
-      await wait(60);
+      await until(() => page(grid).pageSize === fits() && fits() > at.pageSize + 3);
       await grid.whenIdle();
       expect(page(grid).pageSize).to.be.greaterThan(at.pageSize + 3);
       expect(viewport(grid).scrollHeight).to.equal(viewport(grid).clientHeight);
@@ -792,7 +806,7 @@ describe('ae-grid pagination', () => {
       grid.remote = { rowCount: 5000 };
       grid.pagination = { pageSize: 20, page: 101 };
       await grid.whenIdle();
-      await wait(80);
+      await until(() => grid.getCellElement(2000, 'id')?.textContent === 'r2000');
       await grid.whenIdle();
       expect(page(grid)).to.deep.include({
         page: 101,

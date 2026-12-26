@@ -694,7 +694,7 @@ describe('ae-grid combined column filter: a condition and a value list at once',
       );
       served.filters = { name: nameFilter };
       await served.whenIdle();
-      await wait(50);
+      await until(() => requests.length > 0);
       expect(requests.length).to.be.greaterThan(0);
       expect(requests[requests.length - 1].filters).to.deep.equal({ name: nameFilter });
     });

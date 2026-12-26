@@ -438,6 +438,17 @@ describe('ae-grid fill handle: double click', () => {
     grid.focusCell(0, 'b');
     await grid.whenIdle();
     doubleClick(grid);
+    // The walk down the column and the writes are sliced: wait for the event, then for the
+    // last slice, which sets `applied`.
+    const until = async (done: () => boolean) => {
+      const start = Date.now();
+      while (!done()) {
+        if (Date.now() - start > 45000) throw new Error('timed out waiting for the fill');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    await until(() => seen.length > 0);
+    await until(() => seen[0].applied !== undefined);
     await settle(grid);
     expect(seen.length).to.equal(1);
     expect(seen[0].truncated).to.equal(true);
