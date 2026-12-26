@@ -88,6 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ae-datatable` renders every row when `paginated` is off. It used to show only the first 10 rows with no page controls to reach the rest.
 - `ae-datatable` honours `page-size` when it is set before `data`, and keeps it when `data` is re-assigned instead of returning to 10.
 - The `ae-datatable` page footer follows filtering and page size changes instead of showing the counts from the last data assignment.
+- `<ae-grid>` is released at once when it is removed from the page right after a value was chosen in a chart that filters the grid (`filterByCategory`). A timer that waited to announce the filter used to keep the removed grid for five seconds.
 
 ## [0.4.1] - 2026-12-17
 

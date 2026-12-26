@@ -52,6 +52,8 @@ const SETTLE_MS = 20;
  * is shown below them; its `placement` stays what it is and it returns when there is room.
  */
 const BESIDE_ROOM = 512;
+/** How long a chart that changed the filters waits for the grid's filter event, to say both. */
+const SAY_WAIT_MS = 5000;
 const BELOW = 'min(var(--ae-grid-chart-height, 18rem), 60%)';
 const SIDE = 'min(var(--ae-grid-chart-width, 24rem), 50%)';
 
@@ -214,6 +216,17 @@ function takeTurn(job: () => void): void {
   turnTaken = true;
   setTimeout(nextTurn, 0);
   job();
+}
+
+/**
+ * Stop something after a while, unless it is gone by then. The timer holds it weakly, and this
+ * function is its own scope on purpose: a callback made where the thing is made would share
+ * that scope's variables, the grid among them, and keep them until it runs.
+ */
+function stopLater(thing: { stop(): void }, after: number): void {
+  if (typeof WeakRef !== 'function') return;
+  const held = new WeakRef(thing);
+  setTimeout(() => held.deref()?.stop(), after);
 }
 
 export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
@@ -1353,23 +1366,38 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       host.setFilters(filters, 'user');
     }
 
+    /** The announcement that waits for the grid's filter event; `stop()` gives it up. */
+    let saying: { stop(): void } | null = null;
+
     /**
      * Say what the chart did to the filters, with the rows that are left. The grid announces
      * the rows itself when the filter is applied, and the live region holds one text: both are
      * said together then.
+     *
+     * Nothing here outlives the grid. The listener is on the grid's own element, and the timer
+     * that gives up waiting (a filter that changes nothing fires no event) holds the wait only
+     * weakly: a grid that is removed in the meantime is released at once, not when the timer
+     * runs.
      */
     function say(text: string): void {
       announce(text);
+      saying?.stop();
       const element = host.element;
       const onFilter = (event: Event): void => {
-        element.removeEventListener('ae-grid-filter', onFilter);
+        wait.stop();
         const detail = (event as CustomEvent<{ rowCount: number; totalRowCount: number }>).detail;
         const rows = msg('rowsShown', { count: detail.rowCount, total: detail.totalRowCount });
         queueMicrotask(() => announce(msg('chartFilterSaid', { change: text, rows })));
       };
+      const wait = {
+        stop(): void {
+          element.removeEventListener('ae-grid-filter', onFilter);
+          if (saying === wait) saying = null;
+        },
+      };
+      saying = wait;
       element.addEventListener('ae-grid-filter', onFilter);
-      // A filter that changes nothing fires no event.
-      setTimeout(() => element.removeEventListener('ae-grid-filter', onFilter), 5000);
+      stopLater(wait, SAY_WAIT_MS);
     }
 
     function clearFilter(): void {
@@ -1450,6 +1478,8 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       onDragEnd();
+      // What was to be said with the next filter event is not said to a page the grid has left.
+      saying?.stop();
     }
 
     // ---- computing
