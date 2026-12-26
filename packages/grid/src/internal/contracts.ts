@@ -59,6 +59,9 @@ export interface Col {
   readonly conditional: readonly ConditionalRule[];
   /** Show the full text of a truncated cell in a tooltip on hover and on focus. */
   readonly tooltip: boolean;
+  // --- calculated columns slice
+  /** The text of the column's formula; its values are computed, not read from the data. */
+  readonly formula?: string;
 }
 
 export const REGION_LEFT = 0;

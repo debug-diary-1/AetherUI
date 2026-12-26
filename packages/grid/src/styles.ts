@@ -2026,6 +2026,12 @@ export const gridStyles = css`
     min-width: 0;
   }
 
+  /* ---- calculated columns */
+
+  .cell[data-formula-error] {
+    color: var(--ae-grid-formula-error-color, var(--ae-color-danger, #c62828));
+  }
+
   @media (forced-colors: active) {
     .side-tab[aria-selected='true'] {
       border-color: Highlight;

@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'lit';
 import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
+import type { FormulasLayer } from './internal/formulas.js';
 import type { SideBarLayer } from './internal/side-bar.js';
 import { columnUi } from './internal/column-menu.js';
 import {
@@ -68,6 +69,7 @@ import type {
   AeGridData,
   AeGridEdit,
   AeGridFilterEventDetail,
+  AeGridFormulaIssue,
   AeGridFilters,
   AeGridPasteEventDetail,
   AeGridPasteOptions,
@@ -197,6 +199,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridColumnGroupToggleEventDetail>} ae-grid-column-group-toggle - A column group was collapsed or expanded
  * @fires {CustomEvent<AeGridRowMoveEventDetail>} ae-grid-row-move - A row is about to move (drag of its handle, Alt+ArrowUp/ArrowDown); cancelable. With `editMode="apply"` the grid then moves it in `data`
  * @fires {CustomEvent<AeGridAggregateChangeEventDetail>} ae-grid-aggregate-change - The Values zone of the Columns tool panel set or removed the aggregate of a column
+ * @fires {CustomEvent<AeGridFormulaIssuesEventDetail>} ae-grid-formula-issues - The list of calculated columns that cannot be computed changed (see `formulaIssues`)
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -348,6 +351,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-expression-font-family - Font of the typed expression in the advanced filter bar
  * @cssproperty --ae-grid-side-bar-width - Width of the side bar while a tool panel is open
+ * @cssproperty --ae-grid-formula-error-color - Text color of a calculated cell that shows an error marker
  *
  * @example
  * ```html
@@ -543,6 +547,12 @@ export class AeGrid extends LitElement {
     super();
     this.loading = false;
     this.filterRow = false;
+    // Calculated columns slice: results are computed by the pipeline; when they arrive, cells
+    // that were painted without them are painted again.
+    this._formulas.attach(this._pipeline, this._messages.text);
+    this._pipeline.onCalcChange = () => {
+      this._contentVersion++;
+    };
     // Advanced filter slice: a change of the advanced filter or the row filter is a filter change.
     this._advanced.onChange = (source) => {
       this._pipelineDirty = true;
@@ -1090,6 +1100,24 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end side bar slice
 
+  // ---------------------------------------------------------------- calculated columns slice
+
+  /** The calculated columns layer (internal/formulas.ts). */
+  private get _formulas(): FormulasLayer {
+    return this._layers.find((layer) => layer.name === 'formulas') as FormulasLayer;
+  }
+
+  /**
+   * The calculated columns (`column.formula`) that cannot be computed, one entry per column:
+   * `{ columnId, code, message, position? }`. Empty when every formula is fine. The
+   * `ae-grid-formula-issues` event fires when the list changes.
+   */
+  get formulaIssues(): AeGridFormulaIssue[] {
+    return this._formulas.issues(this._columns);
+  }
+
+  // ---------------------------------------------------------------- end calculated columns slice
+
   /** Number of rows in `data`. */
   get totalRowCount(): number {
     return this._source.rowCount;
@@ -1481,7 +1509,8 @@ export class AeGrid extends LitElement {
     const heldId = held && held.source >= 0 ? previous.rowId(held.source) : null;
     const selectedIds =
       this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
-    this._source = createRowSource(this._dataInput, this._rowId);
+    // Calculated columns slice: the source also answers for columns that have a formula.
+    this._source = this._formulas.wrap(createRowSource(this._dataInput, this._rowId));
     this._pipeline.setSource(this._source);
     this._selection.resize(this._source.rowCount);
     if (selectedIds) this._selection.setIds(this._source, selectedIds);

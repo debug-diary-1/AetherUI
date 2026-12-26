@@ -1,0 +1,376 @@
+/**
+ * Calculated columns slice: the formula language on the main thread. `parseFormula` turns the
+ * text of `column.formula` into a small JSON tree (never into code); `planFormulas` orders the
+ * calculated columns by what they refer to and finds the ones that cannot be computed. The tree
+ * is evaluated by `calc` in the pipeline core (internal/pipeline-core.ts), here and in the
+ * Worker. See INTERNALS.md, "Calculated columns".
+ */
+import type { AeGridFormulaIssue } from '../types.js';
+import type { Col } from './contracts.js';
+import { lex } from './expr-lex.js';
+import type { Token } from './expr-lex.js';
+import type { CoreCalcNode } from './pipeline-core.js';
+
+export const MAX_FORMULA_LENGTH = 1000;
+export const MAX_FORMULA_NODES = 500;
+/** How many calculated columns may build on one another. */
+export const MAX_FORMULA_DEPTH = 16;
+const MAX_NESTING = 48;
+const MAX_ARGUMENTS = 50;
+
+/** Prefix of the field of a calculated column: its values are not a field of the data. */
+export const CALC_FIELD = '\u0001calc\u0001';
+
+export type FormulaIssueCode = AeGridFormulaIssue['code'];
+
+/** What a column that cannot be computed shows in every cell. */
+export const ISSUE_MARKERS: Record<FormulaIssueCode, string> = {
+  syntax: '#ERROR',
+  'too-long': '#ERROR',
+  'too-complex': '#ERROR',
+  arguments: '#ERROR',
+  'too-deep': '#ERROR',
+  'unknown-function': '#NAME?',
+  'unknown-column': '#REF!',
+  'depends-on-error': '#REF!',
+  cycle: '#CYCLE!',
+  'big-integer': '#NUM!',
+};
+
+/** What a cell shows when its row could not be computed, by the code the core gives. */
+export const ROW_MARKERS = ['', '#DIV/0!', '#VALUE!', '#NUM!'] as const;
+
+/** Least and most arguments of every function. */
+const FUNCTIONS = new Map<string, readonly [number, number]>([
+  ['ROUND', [1, 2]],
+  ['FLOOR', [1, 1]],
+  ['CEIL', [1, 1]],
+  ['ABS', [1, 1]],
+  ['MIN', [1, MAX_ARGUMENTS]],
+  ['MAX', [1, MAX_ARGUMENTS]],
+  ['IF', [2, 3]],
+  ['COALESCE', [1, MAX_ARGUMENTS]],
+  ['LEN', [1, 1]],
+  ['LOWER', [1, 1]],
+  ['UPPER', [1, 1]],
+  ['TRIM', [1, 1]],
+  ['CONCAT', [1, MAX_ARGUMENTS]],
+  ['LEFT', [1, 2]],
+  ['RIGHT', [1, 2]],
+  ['MID', [3, 3]],
+  ['YEAR', [1, 1]],
+  ['MONTH', [1, 1]],
+  ['DAY', [1, 1]],
+  ['DATEDIFF', [2, 3]],
+  ['ISBLANK', [1, 1]],
+]);
+
+export type ParsedFormula =
+  | { ok: true; ast: CoreCalcNode; refs: string[] }
+  | { ok: false; code: FormulaIssueCode; pos: number; name?: string };
+
+class ParseFailure {
+  constructor(
+    readonly code: FormulaIssueCode,
+    readonly pos: number,
+    readonly name?: string,
+  ) {}
+}
+
+const COMPARISONS = ['=', '<>', '!=', '<', '<=', '>', '>='];
+
+/**
+ * Parse a formula. Column references become indices into `refs` (the ids as written, each once).
+ *
+ *   or := and { OR and }        and := not { AND not }       not := NOT not | cmp
+ *   cmp := add [ (= <> != < <= > >=) add ]                   add := mul { (+ -) mul }
+ *   mul := pow { (* / %) pow }  pow := unary { ^ unary }     unary := (- +) unary | primary
+ *   primary := number | "text" | [column] | TRUE | FALSE | NAME ( args ) | ( or )
+ */
+export function parseFormula(text: string): ParsedFormula {
+  if (text.length > MAX_FORMULA_LENGTH) return { ok: false, code: 'too-long', pos: 0 };
+  const tokens = lex(text, MAX_FORMULA_LENGTH);
+  if (!Array.isArray(tokens)) {
+    return {
+      ok: false,
+      code: tokens.failure === 'long' ? 'too-complex' : 'syntax',
+      pos: tokens.pos,
+    };
+  }
+  const refs: string[] = [];
+  let at = 0;
+  let nodes = 0;
+  const peek = (): Token => tokens[at];
+  const isOp = (text: string) => peek().type === 'op' && peek().text === text;
+  const isWord = (word: string) => peek().type === 'word' && peek().text.toUpperCase() === word;
+  const node = (...parts: unknown[]): CoreCalcNode => {
+    if (++nodes > MAX_FORMULA_NODES) throw new ParseFailure('too-complex', peek().pos);
+    return parts;
+  };
+  const deeper = (level: number): number => {
+    if (level >= MAX_NESTING) throw new ParseFailure('too-complex', peek().pos);
+    return level + 1;
+  };
+
+  const primary = (level: number): CoreCalcNode => {
+    const token = peek();
+    if (token.type === 'num') {
+      at++;
+      return node('n', Number(token.text));
+    }
+    if (token.type === 'str') {
+      at++;
+      return node('s', token.text);
+    }
+    if (token.type === 'ref') {
+      at++;
+      if (token.text === '') throw new ParseFailure('syntax', token.pos);
+      let index = refs.indexOf(token.text);
+      if (index < 0) index = refs.push(token.text) - 1;
+      return node('r', index);
+    }
+    if (token.type === 'word') {
+      const name = token.text.toUpperCase();
+      at++;
+      if (!isOp('(')) {
+        if (name === 'TRUE') return node('b', true);
+        if (name === 'FALSE') return node('b', false);
+        // A bare word is neither a column (those are in brackets) nor a function call.
+        throw new ParseFailure(
+          FUNCTIONS.has(name) ? 'syntax' : 'unknown-function',
+          token.pos,
+          name,
+        );
+      }
+      const limits = FUNCTIONS.get(name);
+      if (!limits) throw new ParseFailure('unknown-function', token.pos, token.text);
+      at++;
+      const args: CoreCalcNode[] = [];
+      if (!isOp(')')) {
+        for (;;) {
+          if (args.length >= MAX_ARGUMENTS) throw new ParseFailure('arguments', peek().pos, name);
+          args.push(or(deeper(level)));
+          if (!isOp(',')) break;
+          at++;
+        }
+      }
+      if (!isOp(')')) throw new ParseFailure('syntax', peek().pos);
+      at++;
+      if (args.length < limits[0] || args.length > limits[1]) {
+        throw new ParseFailure('arguments', token.pos, name);
+      }
+      return node('f', name, args);
+    }
+    if (isOp('(')) {
+      at++;
+      const inner = or(deeper(level));
+      if (!isOp(')')) throw new ParseFailure('syntax', peek().pos);
+      at++;
+      return inner;
+    }
+    throw new ParseFailure('syntax', token.pos);
+  };
+
+  const unary = (level: number): CoreCalcNode => {
+    if (isOp('-')) {
+      at++;
+      return node('u', unary(deeper(level)));
+    }
+    if (isOp('+')) {
+      at++;
+      return node('p', unary(deeper(level)));
+    }
+    return primary(level);
+  };
+
+  const binary = (
+    next: (level: number) => CoreCalcNode,
+    ops: readonly string[],
+  ): ((level: number) => CoreCalcNode) => {
+    return (level) => {
+      let left = next(level);
+      while (peek().type === 'op' && ops.includes(peek().text)) {
+        const op = peek().text;
+        at++;
+        left = node('o', op, left, next(level));
+      }
+      return left;
+    };
+  };
+
+  const pow = binary(unary, ['^']);
+  const mul = binary(pow, ['*', '/', '%']);
+  const add = binary(mul, ['+', '-']);
+
+  const cmp = (level: number): CoreCalcNode => {
+    const left = add(level);
+    if (peek().type !== 'op' || !COMPARISONS.includes(peek().text)) return left;
+    const op = peek().text === '!=' ? '<>' : peek().text;
+    at++;
+    return node('o', op, left, add(level));
+  };
+
+  const not = (level: number): CoreCalcNode => {
+    if (!isWord('NOT')) return cmp(level);
+    at++;
+    return node('!', not(deeper(level)));
+  };
+
+  const and = (level: number): CoreCalcNode => {
+    let left = not(level);
+    while (isWord('AND')) {
+      at++;
+      left = node('&', left, not(level));
+    }
+    return left;
+  };
+
+  function or(level: number): CoreCalcNode {
+    let left = and(level);
+    while (isWord('OR')) {
+      at++;
+      left = node('|', left, and(level));
+    }
+    return left;
+  }
+
+  try {
+    if (peek().type === 'end') throw new ParseFailure('syntax', 0);
+    const ast = or(0);
+    if (peek().type !== 'end') throw new ParseFailure('syntax', peek().pos);
+    return { ok: true, ast, refs };
+  } catch (error) {
+    if (error instanceof ParseFailure) {
+      return { ok: false, code: error.code, pos: error.pos, name: error.name };
+    }
+    throw error;
+  }
+}
+
+/** What was computed for a calculated column. */
+export interface CalcResult {
+  /** The plan's signature the result belongs to. */
+  signature: string;
+  field: string;
+  type: Col['type'];
+  /** Keys per row (text, or numbers with NaN for blank or failed rows); null with a `marker`. */
+  data: Float64Array | Array<string | null> | null;
+  /** Per row the code of its error, when any row has one. */
+  codes: Uint8Array | null;
+  /** Set when the whole column cannot be computed: what every cell shows. */
+  marker: string | null;
+  /** An issue found while computing (integers beyond 2^53 in a column the formula reads). */
+  runtime: FormulaIssueCode | null;
+}
+
+/** The value of a row of a calculated column, as the grid's cells, copies and exports read it. */
+export function calcValue(result: CalcResult, index: number): unknown {
+  if (result.marker !== null || result.data === null) return result.marker;
+  if (result.codes !== null && result.codes[index] !== 0) return ROW_MARKERS[result.codes[index]];
+  const value = result.data[index];
+  if (result.type === 'text') return value;
+  if (value !== value) return null;
+  return result.type === 'boolean' ? value === 1 : value;
+}
+
+const interned = new Map<string, number>();
+
+/** A short stand-in for a long signature, so that signatures of signatures stay short. */
+function intern(text: string): string {
+  let id = interned.get(text);
+  if (id === undefined) {
+    if (interned.size >= 20_000) interned.clear();
+    id = interned.size + 1;
+    interned.set(text, id);
+  }
+  return `#${id}`;
+}
+
+/** One calculated column, ready for the pipeline. */
+export interface CalcColumn {
+  col: Col;
+  /** Null when the column cannot be computed; `issue` says why. */
+  ast: CoreCalcNode | null;
+  /** The columns the formula reads, in the order of the tree's reference indices. */
+  deps: Col[];
+  issue: { code: FormulaIssueCode; position?: number; name?: string } | null;
+  /** Changes whenever the result could: the formula, the type, what it reads. */
+  signature: string;
+}
+
+/**
+ * The calculated columns in an order in which each comes after the ones it reads. Unknown
+ * references, cycles, chains that are too long and columns that read a column in error are
+ * planned with an issue instead of a tree.
+ */
+export function planFormulas(columns: readonly Col[]): CalcColumn[] {
+  const byId = new Map<string, Col>();
+  for (const col of columns) if (!col.special) byId.set(col.id, col);
+  const plans = new Map<string, CalcColumn>();
+  const refsOf = new Map<string, string[]>();
+  for (const col of columns) {
+    if (typeof col.formula !== 'string') continue;
+    const plan: CalcColumn = { col, ast: null, deps: [], issue: null, signature: '' };
+    plans.set(col.id, plan);
+    const parsed = parseFormula(col.formula);
+    if (!parsed.ok) {
+      plan.issue = { code: parsed.code, position: parsed.pos, name: parsed.name };
+      continue;
+    }
+    refsOf.set(col.id, parsed.refs);
+    for (const ref of parsed.refs) {
+      const dep = byId.get(ref);
+      if (!dep) {
+        plan.issue = { code: 'unknown-column', name: ref };
+        break;
+      }
+      plan.deps.push(dep);
+    }
+    if (!plan.issue) plan.ast = parsed.ast;
+  }
+  // Depth-first over what each column reads: finds cycles and gives the order.
+  const order: CalcColumn[] = [];
+  const state = new Map<string, 'open' | 'done'>();
+  const depth = new Map<string, number>();
+  const fail = (plan: CalcColumn, code: FormulaIssueCode, name?: string) => {
+    plan.ast = null;
+    plan.issue = { code, name };
+  };
+  const visit = (plan: CalcColumn, trail: CalcColumn[]): void => {
+    if (state.get(plan.col.id) === 'done') return;
+    if (state.get(plan.col.id) === 'open') {
+      // Everything from the first visit of this column to here is a cycle.
+      const from = trail.indexOf(plan);
+      for (const member of trail.slice(from)) fail(member, 'cycle', plan.col.id);
+      return;
+    }
+    state.set(plan.col.id, 'open');
+    trail.push(plan);
+    let deepest = 0;
+    for (const dep of plan.deps) {
+      const inner = plans.get(dep.id);
+      if (!inner) continue;
+      visit(inner, trail);
+      deepest = Math.max(deepest, depth.get(dep.id) ?? 0);
+    }
+    trail.pop();
+    state.set(plan.col.id, 'done');
+    depth.set(plan.col.id, deepest + 1);
+    if (plan.ast) {
+      const broken = plan.deps.find((dep) => plans.get(dep.id)?.issue);
+      if (broken) fail(plan, 'depends-on-error', broken.id);
+      else if (deepest + 1 > MAX_FORMULA_DEPTH) fail(plan, 'too-deep');
+    }
+    order.push(plan);
+  };
+  for (const plan of plans.values()) visit(plan, []);
+  for (const plan of order) {
+    const parts = plan.deps.map(
+      (dep) => plans.get(dep.id)?.signature ?? `${dep.type}|${dep.field}`,
+    );
+    plan.signature = plan.issue
+      ? `!${plan.issue.code}`
+      : intern(JSON.stringify([plan.col.formula, plan.col.type, plan.col.field, parts]));
+  }
+  return order;
+}

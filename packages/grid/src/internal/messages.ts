@@ -293,6 +293,22 @@ export const DEFAULT_MESSAGES = {
   'sideFilterCount#one': '{count} column filtered',
   sideFilterActive: '{column}, filtered: {filter}',
   sideFiltersCleared: 'All column filters cleared',
+  // ---- calculated columns
+  formulaSyntax: 'The formula cannot be read',
+  formulaUnknownColumn: 'The formula refers to the unknown column "{name}"',
+  formulaUnknownFunction: 'The formula uses the unknown function "{name}"',
+  formulaArguments: 'Wrong number of arguments for {name}',
+  formulaTooLong: 'The formula is longer than 1,000 characters',
+  formulaTooComplex: 'The formula has too many parts or is nested too deep',
+  formulaCycle: 'The formula refers to itself, directly or through other columns',
+  formulaTooDeep: 'Too many calculated columns build on one another',
+  formulaDependsOnError: 'The formula reads the column "{name}", which cannot be computed',
+  formulaBigInteger: 'The formula reads a column with integers beyond 2^53',
+  formulaDivisionByZero: 'Division by zero',
+  formulaWrongValue: 'A value of the wrong kind for this formula',
+  formulaNotANumber: 'The result is not a number that can be shown',
+  formulaIssuesFound: '{count} calculated columns cannot be computed',
+  'formulaIssuesFound#one': '{count} calculated column cannot be computed',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;
