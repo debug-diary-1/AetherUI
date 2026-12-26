@@ -114,10 +114,12 @@ See the [component docs](https://debug-diary-1.github.io/AetherUI/docs/component
 | **`@aetherui-kit/core`** | The 25 components above, plus generated React 19 JSX types |
 | **`@aetherui-kit/tokens`** | Design tokens and the light / dark / minimal themes |
 | **`@aetherui-kit/datatable`** | Sortable, selectable data table |
-| **`@aetherui-kit/grid`** | Virtualized data grid for very large data sets, with JSON-described columns and view state (new, not yet published) |
+| **`@aetherui-kit/grid`** | Windowed data grid (`<ae-grid>`) for large tables: sorting, filtering, grouping, tree data, cell editing, cell ranges, CSV/XLSX export; columns and view state are plain JSON (new, not yet published) |
 | **`@aetherui-kit/accordion`** | Standalone accordion (re-exports the core implementation) |
 | **`@aetherui-kit/agent`** | Render a validated JSON UI document to AetherUI components — for LLM-generated interfaces |
 | **`@aetherui-kit/mcp`** | MCP server exposing the component catalog and the same validation to agent hosts |
+
+`<ae-grid>` is documented in the [grid README](packages/grid/README.md) (the full reference, including what it does not do yet) and on its [docs page](https://debug-diary-1.github.io/AetherUI/docs/components/grid/). It has Storybook stories under *Components / Grid* and a demo in the playground. For a small table that fits in the DOM, use `<ae-datatable>` from `@aetherui-kit/datatable`.
 
 ## 🤖 Agent-generated UI
 
