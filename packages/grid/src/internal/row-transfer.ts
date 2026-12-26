@@ -136,25 +136,34 @@ export function rowTransferLayer(): RowTransferLayer {
 
   /**
    * Assign new `data` in apply mode. The grid finds its active cell again by row id, which for
-   * a million row objects means indexing them all in one task; a drop knows where the active
-   * cell belongs, so it is parked on the header for the assignment and put at `row` afterwards.
+   * a million row objects means indexing them all in one task. A drop knows where every row of
+   * the old data is in the new one (`moved`: old source index to new, -1 for a row that left),
+   * so the active cell is parked on the header for the assignment and put back on its row
+   * afterwards; when its row left, on the row that took its place.
    */
-  function replaceData(next: unknown[], row: number | null): void {
+  function replaceData(next: unknown[], moved: (sourceIndex: number) => number): void {
     const h = host as GridHost;
     const g = grid();
     const active = h.active;
-    const cell = active && active.row >= 0 ? h.cellElement(active.row, active.col.col.id) : null;
-    const focused = cell !== null && (h.overlay.getRootNode() as ShadowRoot).activeElement === cell;
-    if (active && active.row >= 0) h.setActive(-1, active.col.col.id, false, false);
-    g.data = next;
-    if (!active || active.row < 0) return;
-    const at = row ?? active.row;
+    if (!active || active.row < 0) {
+      g.data = next;
+      return;
+    }
+    const was = active.row;
     const colId = active.col.col.id;
+    const source = h.view.sourceAt(was);
+    const cell = h.cellElement(was, colId);
+    const focused = cell !== null && (h.overlay.getRootNode() as ShadowRoot).activeElement === cell;
+    h.setActive(-1, colId, false, false);
+    g.data = next;
+    const to = source >= 0 ? moved(source) : -1;
     void g.whenIdle().then(() => {
       if (host !== h || h.view.rowCount === 0) return;
       // Only if nothing else became the active cell meanwhile.
       if (h.active && h.active.row >= 0) return;
-      h.setActive(Math.min(at, h.view.rowCount - 1), colId, focused, focused);
+      const found = to >= 0 ? h.view.viewIndexOf(to) : -1;
+      const row = found >= 0 ? found : Math.min(was, h.view.rowCount - 1);
+      h.setActive(row, colId, focused, focused);
     });
   }
 
@@ -362,9 +371,10 @@ export function rowTransferLayer(): RowTransferLayer {
       if (beforeSource >= 0 && (index === 0 ? beforeSource === 0 : prior === beforeSource - 1)) {
         at = beforeSource;
       }
+      const added = rows.length;
       replaceData(
         [...data.slice(0, at), ...rows.map((row) => ({ ...row })), ...data.slice(at)],
-        null,
+        (index) => (index >= at ? index + added : index),
       );
       announce(h.msg('rowsDropped', { count: rows.length, position: at + 1 }));
     } else {
@@ -474,9 +484,20 @@ export function rowTransferLayer(): RowTransferLayer {
     const gone = new Set<unknown>(carried.rows);
     // The rows that left were the selection, or were not selected: nothing to find again.
     if (carried.selected) g.clearSelection();
+    // Where a row that stays is afterwards: before it, the rows that left are missing.
+    const left = carried.indices.slice().sort((x, y) => x - y);
     replaceData(
       data.filter((row) => !gone.has(row)),
-      null,
+      (index) => {
+        let low = 0;
+        let high = left.length;
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          if (left[mid] < index) low = mid + 1;
+          else high = mid;
+        }
+        return left[low] === index ? -1 : index - low;
+      },
     );
   }
 

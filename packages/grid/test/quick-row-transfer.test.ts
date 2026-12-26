@@ -495,6 +495,48 @@ describe('ae-grid rows between grids', () => {
     expect(log.ends[1]).to.deep.include({ dropped: true, effect: 'copy', target: 'element' });
   });
 
+  it('keeps the active cell of both grids on its row, and focus in the grid the rows left', async () => {
+    const { a, b } = await pair();
+    b.focusCell(2, 'name');
+    expect(b.activeCell?.rowId).to.equal('b2');
+    // By pointer, in front of the row above the other grid's active cell.
+    handle(a, 1).scrollIntoView({ block: 'nearest' });
+    await mouseDrag(centre(handle(a, 1)), before(b, 1));
+    await a.whenIdle();
+    await b.whenIdle();
+    expect(ids(b)).to.deep.equal(['b0', 'a1', 'b1', 'b2', 'b3']);
+    expect(b.activeCell?.rowId).to.equal('b2');
+    expect(b.activeCell?.rowIndex).to.equal(3);
+    expect(b.activeCell?.columnId).to.equal('name');
+    // The row that took the place of the one that left is active in the first grid.
+    expect(ids(a)).to.deep.equal(['a0', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']);
+    expect(a.activeCell?.rowId).to.equal('a2');
+    expect(a.activeCell?.rowIndex).to.equal(1);
+    expect(document.activeElement === a).to.equal(true);
+    expect(root(a).activeElement?.getAttribute('role')).to.equal('gridcell');
+
+    // By keyboard, into a grid that orders its own rows: the new row sorts in front.
+    b.sort = [{ column: 'name', direction: 'asc' }];
+    await b.whenIdle();
+    b.focusCell(1, 'name');
+    const held = b.activeCell?.rowId;
+    expect(held).to.equal('b0');
+    a.focusCell(3, 'qty');
+    expect(a.activeCell?.rowId).to.equal('a4');
+    press(a, 'ArrowRight', { altKey: true });
+    await keyPress('Enter');
+    await a.whenIdle();
+    await b.whenIdle();
+    expect(b.getRowIds()).to.deep.equal(['a1', 'a4', 'b0', 'b1', 'b2', 'b3']);
+    expect(b.activeCell?.rowId).to.equal(held);
+    expect(b.activeCell?.rowIndex).to.equal(2);
+    expect(ids(a)).to.deep.equal(['a0', 'a2', 'a3', 'a5', 'a6', 'a7']);
+    expect(a.activeCell?.rowId).to.equal('a5');
+    expect(a.activeCell?.columnId).to.equal('qty');
+    expect(document.activeElement === a).to.equal(true);
+    expect(root(a).activeElement === a.getCellElement(3, 'qty')).to.equal(true);
+  });
+
   it('says so when there is no place to send rows to', async () => {
     const a = await mount({ columns, data: items('a', 3), rowId: 'id', rowDrag: true }, SIZE);
     a.focusCell(1, 'name');
