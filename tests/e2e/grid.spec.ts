@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { storyPlayed, watchStoryPlay } from './story-play';
 
 /**
  * End-to-end flows for <ae-grid> through the published Storybook surface, with a
@@ -25,19 +26,13 @@ interface GridElement extends HTMLElement {
 
 /** Opens a grid story and waits until its play function and the grid have settled. */
 async function openGridStory(page: Page, story: string, globals = ''): Promise<Locator> {
+  await watchStoryPlay(page);
   await page.goto(
     `/iframe.html?id=components-grid--${story}&viewMode=story${globals ? `&globals=${globals}` : ''}`,
   );
   // Every grid story has a play function that drives the grid. Start only when it
   // is done, so a flow never races it and always begins from the documented state.
-  await page.waitForFunction(() => {
-    const preview = (
-      window as unknown as { __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } } }
-    ).__STORYBOOK_PREVIEW__;
-    const phase = preview?.currentRender?.phase;
-    return phase === 'completed' || phase === 'finished';
-  });
-  await expect(page.locator('body.sb-show-errordisplay')).toHaveCount(0);
+  await storyPlayed(page);
   const grid = page.locator('#storybook-root ae-grid');
   await expect(grid).toBeVisible();
   await idle(grid);
