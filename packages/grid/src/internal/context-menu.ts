@@ -36,6 +36,8 @@ const MAX_MENU_ENTRIES = 1000;
 export const MAX_MENU_DEPTH = 3;
 export const MAX_MENU_LABEL = 100;
 const MAX_MENU_ID = 64;
+/** Up to this many rows and cells of the ranges are asked whether the user may change them. */
+const MAX_CHECKED_CELLS = 5000;
 /** Longest text value reported in an event. */
 const MAX_EVENT_TEXT = 2000;
 /** How long a finger rests on a cell before lifting it opens the menu (ms); as in touch.ts. */
@@ -455,11 +457,11 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
     /** A cell that shows a value of a column (a pivot cell too): what is copied; its column. */
     const column = (data || pivot) && !t.col.special;
     /**
-     * Whether Cut, Clear and Fill could change anything: in a range, when any column can be
-     * edited; on one cell, when that cell can (not a calculated or read-only one).
+     * Whether Cut, Clear and Fill could change anything: in a range, when one of its cells can
+     * be edited; on one cell, when that cell can (not a calculated or read-only one).
      */
     const changeable = ranged
-      ? !pivot && anyEditable()
+      ? !pivot && rangesChangeable(t.detail.ranges)
       : cell && t.col.editable && t.cell.getAttribute('aria-readonly') !== 'true';
     switch (id) {
       case 'copy':
@@ -601,8 +603,40 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
   const grouped = () =>
     grid().group.length > 0 || grid().tree !== null || (host as GridHost).source.derived === true;
   const hasNote = (t: Target) => t.source >= 0 && notes.has(t.source, t.col.id);
-  const anyEditable = () =>
-    (host as GridHost).layout.cols.some((laid) => laid.col.editable && !laid.col.special);
+  /**
+   * Whether the user may change any cell of the ranges, asked the way the edit itself is checked
+   * (`GridHost.checkUserEdit`): a read-only column, a calculated column, a read-only row and the
+   * row id say no. Ranges of more cells than are looked at here answer by their columns.
+   */
+  const rangesChangeable = (ranges: readonly AeGridResolvedRange[]): boolean => {
+    const h = host as GridHost;
+    let left = MAX_CHECKED_CELLS;
+    for (const range of ranges) {
+      const from = h.layout.byId.get(range.startColumn);
+      const to = h.layout.byId.get(range.endColumn);
+      if (!from || !to) continue;
+      const cols: Col[] = [];
+      for (let c = Math.min(from.index, to.index); c <= Math.max(from.index, to.index); c++) {
+        const col = h.layout.cols[c].col;
+        if (col.editable && !col.special) cols.push(col);
+      }
+      if (cols.length === 0) continue;
+      const bottom = Math.min(range.endRow, h.view.rowCount - 1);
+      for (let row = Math.max(0, range.startRow); row <= bottom; row++) {
+        if (left <= 0) return true;
+        left--;
+        const source = h.view.kindAt(row) === ROW_DATA ? h.view.sourceAt(row) : -1;
+        if (source < 0 || !h.source.isLoaded(source)) continue;
+        for (const col of cols) {
+          left--;
+          const check = h.checkUserEdit({ source, col, value: null, text: '' });
+          // A value the editor's rules refuse is still a cell the user may change.
+          if (check.ok || check.reason !== 'read-only') return true;
+        }
+      }
+    }
+    return false;
+  };
   const canReadClipboard = () =>
     typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
   /** A range of more than one cell is what the export items write; otherwise the whole view. */

@@ -36,6 +36,20 @@ const otherRows = (grid: AeGrid) => [
   ...root(grid).querySelectorAll<HTMLElement>('[role="row"].group-row, [role="row"].total-row'),
 ];
 
+const labelOf = (el: Element) => el.querySelector('.menu-label')?.textContent ?? '';
+/** The entries of the open cell context menu: label → disabled. */
+function menuState(grid: AeGrid): Record<string, boolean> {
+  const menu = root(grid).querySelector<HTMLElement>('[part~="context-menu"]');
+  const state: Record<string, boolean> = {};
+  if (!menu) return state;
+  for (const el of menu.querySelectorAll<HTMLElement>('[role="menuitem"]')) {
+    if (el.closest('[role="menu"]') === menu) {
+      state[labelOf(el)] = el.getAttribute('aria-disabled') === 'true';
+    }
+  }
+  return state;
+}
+
 describe('fixes: third wave, second batch', () => {
   describe('row ids on rows that are not data rows', () => {
     it('gives the grand total row no row id when its element showed a data row before', async () => {
@@ -78,6 +92,90 @@ describe('fixes: third wave, second batch', () => {
         expect(stale.map((el) => el.getAttribute('data-row-id'))).to.deep.equal([]);
       }
       expect(groupRows).to.be.greaterThan(3);
+    });
+  });
+
+  describe('context menu on cells that cannot be changed', () => {
+    const editableOrders = () => makeOrders(12).map((order, i) => ({ ...order, locked: i === 2 }));
+    const editableColumns = [
+      { id: 'name', width: 140, editable: true },
+      // Not editable.
+      { id: 'status', width: 110 },
+      { id: 'qty', type: 'number' as const, width: 90, editable: true },
+      { id: 'price', type: 'number' as const, width: 90, editable: true },
+      { id: 'total', type: 'number' as const, width: 90, formula: '[qty] * [price]' },
+    ];
+    const mountEditable = () =>
+      mount({
+        columns: editableColumns,
+        data: editableOrders(),
+        rowId: 'id',
+        editMode: 'apply',
+        readOnlyField: 'locked',
+        fillHandle: true,
+        cellSelection: 'range',
+      });
+    const one = (row: number, column: string) => [
+      { startRow: row, endRow: row, startColumn: column, endColumn: column },
+    ];
+    const open = async (grid: AeGrid, row: number, column: string) => {
+      grid.closeContextMenu();
+      expect(grid.openContextMenu(row, column)).to.equal(true);
+      await settle(grid);
+      return menuState(grid);
+    };
+
+    it('disables Cut, Clear and Fill for a one-cell range on a read-only cell', async () => {
+      const grid = await mountEditable();
+      // A column that is not editable, a calculated column, and an editable column in a
+      // read-only row.
+      for (const [row, column] of [
+        [1, 'status'],
+        [1, 'total'],
+        [2, 'name'],
+      ] as const) {
+        grid.ranges = one(row, column);
+        const state = await open(grid, row, column);
+        expect(state.Copy, `copy ${column}`).to.equal(false);
+        expect(state.Cut, `cut ${column}`).to.equal(true);
+        expect(state['Clear cells'], `clear ${column}`).to.equal(true);
+        expect(state['Fill down'], `fill down ${column}`).to.equal(true);
+        expect(state['Fill right'], `fill right ${column}`).to.equal(true);
+      }
+      grid.closeContextMenu();
+    });
+
+    it('keeps them enabled when a cell of the selection can be changed', async () => {
+      const grid = await mountEditable();
+      grid.ranges = one(1, 'name');
+      let state = await open(grid, 1, 'name');
+      expect([state.Copy, state.Cut, state['Clear cells'], state['Fill down']]).to.deep.equal([
+        false,
+        false,
+        false,
+        false,
+      ]);
+      // The read-only row and the next one: the second row can be changed.
+      grid.ranges = [{ startRow: 2, endRow: 3, startColumn: 'name', endColumn: 'status' }];
+      state = await open(grid, 2, 'name');
+      expect([state.Cut, state['Clear cells'], state['Fill down']]).to.deep.equal([
+        false,
+        false,
+        false,
+      ]);
+      // Two ranges, neither with a cell that can be changed.
+      grid.ranges = [
+        { startRow: 0, endRow: 5, startColumn: 'status', endColumn: 'status' },
+        { startRow: 2, endRow: 2, startColumn: 'name', endColumn: 'total' },
+      ];
+      state = await open(grid, 2, 'name');
+      expect([state.Copy, state.Cut, state['Clear cells'], state['Fill down']]).to.deep.equal([
+        false,
+        true,
+        true,
+        true,
+      ]);
+      grid.closeContextMenu();
     });
   });
 });
