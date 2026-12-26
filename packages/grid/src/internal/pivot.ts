@@ -215,6 +215,10 @@ function fields(
       warn(`pivot.${what}: only the first ${limit} entries are used`);
       break;
     }
+    // A limit is a key of `grid.group`: a pivot shows every group of its rows and columns.
+    if (entry.limit !== undefined || entry.limitScope !== undefined) {
+      warn(`pivot.${what}: "limit" belongs to grid.group and is not applied to a pivot`);
+    }
     taken.add(col.id);
     out.push(col);
   }

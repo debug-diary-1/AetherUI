@@ -42,6 +42,12 @@ import { warn } from './warn.js';
 const NS = 'http://www.w3.org/2000/svg';
 /** How long a panel waits for further changes before it computes (ms). */
 const SETTLE_MS = 20;
+/**
+ * Beside the rows there is room for a chart only in a grid that is wide enough: next to the side
+ * bar the rows and the chart need 16rem each. In a narrower grid a chart placed beside the rows
+ * is shown below them; its `placement` stays what it is and it returns when there is room.
+ */
+const BESIDE_ROOM = 512;
 const BELOW = 'min(var(--ae-grid-chart-height, 18rem), 60%)';
 const SIDE = 'min(var(--ae-grid-chart-width, 24rem), 50%)';
 
@@ -142,6 +148,8 @@ interface Panel {
   settled(): Promise<void> | null;
   export(options: unknown): Promise<Blob | null>;
   focus(): boolean;
+  /** Put the panel where its chart belongs for the room there is now. */
+  place(): void;
   destroy(): void;
   /** The dialog a detached chart is shown in, while it is. */
   dialog: HTMLElement | null;
@@ -162,6 +170,35 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
   const msg: GridHost['msg'] = (key, params, plural) => host.msg(key, params, plural);
   const rtl = () => getComputedStyle(host.element).direction === 'rtl';
 
+  let narrow = false;
+  /** The dock a placement means for the room there is. */
+  const dockOf = (placement: 'below' | 'side'): 'below' | 'side' =>
+    placement === 'side' && narrow ? 'below' : placement;
+
+  /** Whether the room beside the rows changed sides of the limit; the panels then move. */
+  function checkRoom(): void {
+    const side = chrome.side.hidden ? 0 : chrome.side.offsetWidth;
+    const next = host.element.clientWidth - side < BESIDE_ROOM;
+    if (next === narrow) return;
+    narrow = next;
+    for (const panel of panels.values()) panel.place();
+    layout();
+  }
+  let roomFrame = 0;
+  // Not in the observer's own turn: moving a dock resizes what is observed.
+  const room =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          if (roomFrame) return;
+          roomFrame = requestAnimationFrame(() => {
+            roomFrame = 0;
+            checkRoom();
+          });
+        })
+      : null;
+  room?.observe(host.element);
+  room?.observe(chrome.side);
+
   function dock(placement: 'below' | 'side'): HTMLElement {
     let el = docks[placement];
     if (!el) {
@@ -175,7 +212,10 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
   /** Show the cells that hold a chart and give them their room; hide the others. */
   function layout(): void {
     const used = { below: false, side: false, dialog: false };
-    for (const panel of panels.values()) used[panel.spec.placement] = true;
+    for (const panel of panels.values()) {
+      const placement = panel.spec.placement;
+      used[placement === 'dialog' ? 'dialog' : dockOf(placement)] = true;
+    }
     if (used.below) dock('below');
     if (used.side) dock('side');
     if (used.dialog) chrome.cell('charts-float');
@@ -1047,7 +1087,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         return;
       }
       lastDock = spec.placement;
-      const parent = dock(spec.placement);
+      const parent = dock(dockOf(spec.placement));
       if (el.parentElement !== parent) parent.appendChild(el);
       if (dialog) {
         header.removeEventListener('pointerdown', onDragStart);
@@ -1096,6 +1136,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
         plot.focus({ preventScroll: true });
         return root.activeElement === plot;
       },
+      place,
       destroy() {
         destroyed = true;
         if (timer) clearTimeout(timer);
@@ -1134,6 +1175,7 @@ export function createChartViews(host: GridHost, api: ChartsApi): ChartViews {
 
   const views: ChartViews = {
     sync(specs) {
+      checkRoom();
       const wanted = new Set<string>();
       for (const spec of specs) {
         wanted.add(spec.id);

@@ -22,6 +22,13 @@ export interface RowMetrics {
    * for an empty page); rows outside have no height and are not rendered. Absent: every row.
    */
   readonly page?: { readonly first: number; readonly last: number };
+  /**
+   * With a page: how far above the first row of the page a row before it lies (0 for the rows
+   * of the page and after it). `top()` is 0 for such a row; a row that is rendered although it
+   * is before the page (the first row of a merged cell that reaches into the page) is placed
+   * that much higher, out of sight, like a row above the viewport.
+   */
+  above?(index: number): number;
 }
 
 export class FixedRowMetrics implements RowMetrics {

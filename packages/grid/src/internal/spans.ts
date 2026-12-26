@@ -353,8 +353,13 @@ export function spansLayer(): GridLayer {
       }
       // Merged over rows: only the part near the viewport is drawn (a cell of thousands of rows
       // is taller than an element can be), with the text held at the top of what is in view.
-      const spanTop = metrics.top(cell.top);
-      const spanBottom = metrics.top(cell.bottom) + rowHeight;
+      // With pages a merged cell shows the part of it that is on the page: its first row may
+      // lie above the page (and is placed there, see `RowMetrics.above`), and it ends with the
+      // last row of the page at the latest.
+      const page = metrics.page;
+      const spanTop = metrics.top(cell.top) - (metrics.above ? metrics.above(cell.top) : 0);
+      const spanBottom =
+        metrics.top(page ? Math.min(cell.bottom, page.last) : cell.bottom) + rowHeight;
       let drawTop = Math.max(spanTop, viewTop - MARGIN);
       let drawBottom = Math.min(spanBottom, viewBottom + MARGIN);
       if (drawBottom < drawTop + rowHeight) {
