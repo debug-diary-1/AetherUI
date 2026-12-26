@@ -1,4 +1,5 @@
 import type { AeGridRowId } from '../types.js';
+import { Slicer } from './chunked.js';
 import type { Col, RowSource } from './contracts.js';
 import { warn } from './warn.js';
 
@@ -51,10 +52,190 @@ export function writeRowField(row: unknown, col: Col, idField: string, value: un
   }
 }
 
+/** Length of one slice of the id index build, in milliseconds. */
+const INDEX_SLICE_MS = 4;
+/** Rows put into the id index between two looks at the clock. */
+const INDEX_STEP = 512;
+/**
+ * Lookups in one task that are answered by reading the rows the index does not hold yet. A
+ * caller that asks for more than these one by one is looking up many ids, and the index is
+ * completed for it there and then.
+ */
+const MAX_ROW_SCANS = 3;
+/**
+ * Rows from which the id index is built ahead of the first lookup, once the page is idle. Below
+ * this a lookup that reads every id takes well under a millisecond, and nothing is prepared.
+ */
+const PREPARE_ROWS = 20_000;
+/**
+ * Rows up to which it is built ahead. The table takes 16 to 32 bytes per row, and above this
+ * that much memory is not taken before a lookup asks for it.
+ */
+const PREPARE_MAX_ROWS = 2_000_000;
+/** How long the build waits for an idle moment before it starts anyway, in milliseconds. */
+const PREPARE_WAIT_MS = 1000;
+
+/** Run `task` when the page has nothing else to do. Returns a function that calls it off. */
+function whenPageIdle(task: () => void): () => void {
+  if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+    const handle = requestIdleCallback(task, { timeout: PREPARE_WAIT_MS });
+    return () => cancelIdleCallback(handle);
+  }
+  const timer = setTimeout(task, 200);
+  return () => clearTimeout(timer);
+}
+
+/** Entries of the filter that rows pass before their id is hashed for `indicesOfIds()` (a power of two). */
+const GATE_SIZE = 65536;
+/** Ids of one `indicesOfIds()` call up to which that filter is worth its while. */
+const GATE_MAX_IDS = 16384;
+/** Places of the table looked at for one id before it goes to (or is looked for in) the overflow. */
+const MAX_PROBES = 64;
+/** Characters of a string id that are hashed from each end when it is longer than twice this. */
+const HASH_ENDS = 128;
+
+const FLOAT = new Float64Array(1);
+const FLOAT_BITS = new Uint32Array(FLOAT.buffer);
+
+/** 32 bits from an id. Ids that are equal (`===`) have equal hashes; `0` and `-0` are equal. */
+function hashId(id: AeGridRowId): number {
+  let h: number;
+  if (typeof id === 'number') {
+    if ((id | 0) === id) {
+      h = id | 0;
+    } else {
+      FLOAT[0] = id;
+      h = FLOAT_BITS[0] ^ Math.imul(FLOAT_BITS[1], 0x9e3779b1);
+    }
+  } else {
+    const length = id.length;
+    h = length;
+    if (length <= 2 * HASH_ENDS) {
+      for (let i = 0; i < length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+    } else {
+      // Bounded work for an id of any length; ids that differ only in the middle share a hash
+      // and are told apart by comparing them.
+      for (let i = 0; i < HASH_ENDS; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+      for (let i = length - HASH_ENDS; i < length; i++) {
+        h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+      }
+    }
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * A number below `GATE_SIZE` from little of an id: its length and last four characters, or the
+ * low bits of a number. Equal ids give equal numbers.
+ */
+function gateKey(id: AeGridRowId): number {
+  let h: number;
+  if (typeof id === 'number') {
+    h = id | 0;
+  } else {
+    const length = id.length;
+    h = length;
+    for (let i = length > 4 ? length - 4 : 0; i < length; i++) {
+      h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
+    }
+  }
+  return (h ^ (h >>> 16)) & (GATE_SIZE - 1);
+}
+
+/**
+ * Id -> number, for the entries added so far: an open-addressing table in two typed arrays (the
+ * number plus one, and the hash of the id), sized once for the entries it will hold. The ids
+ * themselves are not stored: `idAt(number)` reads the id of an entry. The first entry added
+ * with an id keeps it.
+ *
+ * Why not a `Map`: a million string ids cost 0.2 to 0.5 s to put into one (the engine computes
+ * and stores a hash in each string), growing rehashes all entries inside one `set` (15 to 35 ms
+ * at a million, a task of its own), and a `Map` cannot hold more than 2^24 entries.
+ *
+ * An id whose places are all taken after `MAX_PROBES` steps (ids crafted to share a hash) goes
+ * into a `Map` instead, so no input makes a lookup or an addition walk a long chain.
+ */
+class IdTable {
+  private readonly slots: Uint32Array;
+  private readonly tags: Uint32Array;
+  private readonly mask: number;
+  private overflow: Map<AeGridRowId, number> | null = null;
+
+  /** Throws a `RangeError` when the arrays cannot be allocated. */
+  constructor(
+    entries: number,
+    private readonly idAt: (entry: number) => AeGridRowId,
+  ) {
+    // A place is found with a 31-bit mask.
+    if (entries > 0x40000000) throw new RangeError('too many entries for an id table');
+    let capacity = 16;
+    while (capacity < entries * 2) capacity *= 2;
+    this.slots = new Uint32Array(capacity);
+    this.tags = new Uint32Array(capacity);
+    this.mask = capacity - 1;
+  }
+
+  /** Add an entry under its id. False when an earlier entry has that id. */
+  add(entry: number, id: AeGridRowId): boolean {
+    const { slots, tags, mask } = this;
+    const tag = hashId(id);
+    let at = tag & mask;
+    for (let step = 0; step < MAX_PROBES; step++) {
+      const slot = slots[at];
+      if (slot === 0) {
+        slots[at] = entry + 1;
+        tags[at] = tag;
+        return true;
+      }
+      if (tags[at] === tag && this.idAt(slot - 1) === id) return false;
+      at = (at + 1) & mask;
+    }
+    const overflow = (this.overflow ??= new Map());
+    if (overflow.has(id)) return false;
+    overflow.set(id, entry);
+    return true;
+  }
+
+  /** The entry added first with this id, or -1. */
+  find(id: AeGridRowId): number {
+    const { slots, tags, mask } = this;
+    const tag = hashId(id);
+    let at = tag & mask;
+    for (let step = 0; step < MAX_PROBES; step++) {
+      const slot = slots[at];
+      // An id in the overflow found all of these places taken, and places are never emptied.
+      if (slot === 0) return -1;
+      if (tags[at] === tag && this.idAt(slot - 1) === id) return slot - 1;
+      at = (at + 1) & mask;
+    }
+    return this.overflow?.get(id) ?? -1;
+  }
+}
+
 abstract class MemorySource implements RowSource {
   abstract readonly rowCount: number;
   readonly idField: string;
-  private idIndex: Map<AeGridRowId, number> | null = null;
+  /**
+   * Row id -> source index for the rows before `indexed`; the first row with an id has it.
+   * Reading a million ids into the table takes tens of milliseconds, so it is not done in one
+   * go: the first lookup creates the table and starts a build in slices (`build`), and until
+   * that is complete a lookup is answered from the part that exists and, failing that, by
+   * reading the ids of the rows after it, which stores nothing and is quick. A large source is
+   * indexed ahead of the first lookup (`prepare()`), so that lookup usually reads no rows at
+   * all. `null` when the table could not be allocated: every lookup then reads rows.
+   */
+  private table: IdTable | null | undefined = undefined;
+  private indexed = 0;
+  /** The build under way; aborting it pauses the build where it is. */
+  private build: AbortController | null = null;
+  /** Calls off the wait for an idle moment in which `prepare()` starts the build. */
+  private waiting: (() => void) | null = null;
+  /** Lookups answered by reading rows since the build last had a slice (so: within one task). */
+  private scans = 0;
 
   constructor(idField: string) {
     this.idField = idField;
@@ -82,16 +263,148 @@ abstract class MemorySource implements RowSource {
         ? id
         : -1;
     }
-    // Built on first use: selection and focus restoration are the only callers.
-    if (!this.idIndex) {
-      const index = new Map<AeGridRowId, number>();
-      for (let i = 0, n = this.rowCount; i < n; i++) {
-        const key = this.rowId(i);
-        if (!index.has(key)) index.set(key, i);
+    const table = this.index();
+    if (table) {
+      const found = table.find(id);
+      if (found >= 0 || this.indexed >= this.rowCount) return found;
+      if (++this.scans > MAX_ROW_SCANS) {
+        // Many lookups in one task that did not come through `indicesOfIds()`.
+        this.extend(table, null);
+        return table.find(id);
       }
-      this.idIndex = index;
+      this.startBuild();
     }
-    return this.idIndex.get(id) ?? -1;
+    // The table holds every row before `indexed`, so the first row from there on with this id
+    // is the first row with it.
+    for (let i = this.indexed, n = this.rowCount; i < n; i++) {
+      if (this.rowId(i) === id) return i;
+    }
+    return -1;
+  }
+
+  indicesOfIds(ids: readonly unknown[]): number[] {
+    const count = ids.length;
+    const out: number[] = [];
+    const table = this.idField ? this.index() : null;
+    if (!table || this.indexed >= this.rowCount) {
+      for (let k = 0; k < count; k++) {
+        const id = ids[k];
+        out[k] = isIdValue(id) ? this.indexOfId(id) : -1;
+      }
+      return out;
+    }
+    // From the part of the index that exists. The ids it does not hold are looked for together,
+    // in a table of their own: `wanted` maps an id to its first position in `ids`.
+    let wanted: IdTable | null = null;
+    let left = 0;
+    for (let k = 0; k < count; k++) {
+      const id = ids[k];
+      const found = isIdValue(id) ? table.find(id) : -1;
+      out[k] = found;
+      if (found >= 0 || !isIdValue(id)) continue;
+      out[k] = -2;
+      try {
+        wanted ??= new IdTable(count, (position) => ids[position] as AeGridRowId);
+      } catch {
+        // No memory for the table: one by one.
+        out[k] = this.indexOfId(id);
+        continue;
+      }
+      if (wanted.add(k, id)) left++;
+    }
+    if (!wanted) return out;
+    this.startBuild();
+    // Row found for the id at a position of `ids` (the first position with that id).
+    const rows = new Int32Array(count).fill(-1);
+    // One pass over the rows that are not indexed yet, whatever the number of ids. Hashing the
+    // id of every row is most of its cost, so for a moderate number of ids a row first has to
+    // pass a filter on a few characters of its id, which lets no wanted id through unseen.
+    let gate: Uint8Array | null = null;
+    if (left <= GATE_MAX_IDS) {
+      gate = new Uint8Array(GATE_SIZE);
+      for (let k = 0; k < count; k++) {
+        if (out[k] === -2) gate[gateKey(ids[k] as AeGridRowId)] = 1;
+      }
+    }
+    for (let i = this.indexed, n = this.rowCount; i < n && left > 0; i++) {
+      const id = this.rowId(i);
+      if (gate !== null && gate[gateKey(id)] === 0) continue;
+      const position = wanted.find(id);
+      if (position >= 0 && rows[position] < 0) {
+        rows[position] = i;
+        left--;
+      }
+    }
+    for (let k = 0; k < count; k++) {
+      if (out[k] === -2) out[k] = rows[wanted.find(ids[k] as AeGridRowId)];
+    }
+    return out;
+  }
+
+  prepare(): void {
+    if (!this.idField || this.rowCount < PREPARE_ROWS || this.rowCount > PREPARE_MAX_ROWS) return;
+    if (this.build || this.waiting || this.indexed >= this.rowCount) return;
+    this.waiting = whenPageIdle(() => {
+      this.waiting = null;
+      if (this.index()) this.startBuild();
+    });
+  }
+
+  release(): void {
+    this.waiting?.();
+    this.waiting = null;
+    this.build?.abort();
+    this.build = null;
+  }
+
+  /** The table, created at the first lookup. */
+  private index(): IdTable | null {
+    if (this.table === undefined) {
+      try {
+        this.table = new IdTable(this.rowCount, (sourceIndex) => this.rowId(sourceIndex));
+      } catch {
+        this.table = null;
+      }
+    }
+    return this.table;
+  }
+
+  /** Index rows from `indexed` on, until the slice is used up (`null`: to the end). */
+  private extend(table: IdTable, slicer: Slicer | null): void {
+    const n = this.rowCount;
+    let i = this.indexed;
+    while (i < n) {
+      const stop = Math.min(n, i + INDEX_STEP);
+      for (; i < stop; i++) table.add(i, this.rowId(i));
+      // Kept current, so that a row that throws when read leaves the index true to its rows.
+      this.indexed = i;
+      if (slicer && slicer.due) break;
+    }
+  }
+
+  private startBuild(): void {
+    if (this.build || !this.table || this.indexed >= this.rowCount) return;
+    this.waiting?.();
+    this.waiting = null;
+    const build = new AbortController();
+    this.build = build;
+    void this.runBuild(this.table, build);
+  }
+
+  private async runBuild(table: IdTable, build: AbortController): Promise<void> {
+    try {
+      const slicer = new Slicer(build.signal, INDEX_SLICE_MS);
+      while (this.indexed < this.rowCount) {
+        // Never in the task of the lookup that started it: that task has done its reading.
+        await slicer.pause();
+        this.scans = 0;
+        this.extend(table, slicer);
+      }
+    } catch {
+      // Released, or a row threw when it was read: the next lookup starts the build again.
+    } finally {
+      if (this.build === build) this.build = null;
+    }
   }
 }
 
@@ -278,4 +591,22 @@ export function createRowSource(data: unknown, idField: string): RowSource {
     warn('data must be an array of row objects or { columns, rowCount }; showing no rows');
   }
   return new ArraySource([], idField);
+}
+
+/** Source indices of row ids, through the source's own way of finding many at once when it has one. */
+export function indicesOfIds(source: RowSource, ids: readonly unknown[]): number[] {
+  if (source.indicesOfIds) return source.indicesOfIds(ids);
+  return ids.map((id) => (isIdValue(id) ? source.indexOfId(id) : -1));
+}
+
+/**
+ * Let a source that wraps a memory source (calculated columns) find many ids at once the way the
+ * memory source does. Everything else of the wrapper stays as it is.
+ */
+export function shareIdLookup(inner: RowSource, outer: RowSource): RowSource {
+  if (outer !== inner && inner.indicesOfIds && !outer.indicesOfIds) {
+    outer.indicesOfIds = (ids) =>
+      (inner.indicesOfIds as (ids: readonly unknown[]) => number[])(ids);
+  }
+  return outer;
 }

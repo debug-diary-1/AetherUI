@@ -42,6 +42,7 @@ import type {
   UserEdit,
 } from './contracts.js';
 import { MAX_CLEAR_CELLS } from './contracts.js';
+import { indicesOfIds } from './row-source.js';
 import { CsvWriter } from './export-csv.js';
 import { warn } from './warn.js';
 import { XLSX_MAX_OUTLINE, XLSX_MAX_ROWS, XlsxWriter, sheetName } from './xlsx.js';
@@ -1413,10 +1414,17 @@ export function rangesLayer(): GridLayer & RangesApi {
     const edits: UserEdit[] = [];
     const origin = new Map<UserEdit, AeGridPasteChange>();
     const list = Array.isArray(detail.changes) ? detail.changes.slice(0, MAX_PASTE_CELLS) : [];
-    for (const change of list) {
+    // The rows of all changes are found together (see `indicesOfIds` in row-source.ts).
+    const sources = indicesOfIds(
+      h.source,
+      list.map((change) =>
+        change === null || typeof change !== 'object' ? undefined : change.rowId,
+      ),
+    );
+    for (let k = 0; k < list.length; k++) {
+      const change = list[k];
       if (change === null || typeof change !== 'object') continue;
-      const id = change.rowId;
-      const source = typeof id === 'string' || typeof id === 'number' ? h.source.indexOfId(id) : -1;
+      const source = sources[k];
       const col = typeof change.columnId === 'string' ? h.column(change.columnId) : undefined;
       if (source < 0 || !col || col.special) continue;
       const text = typeof change.text === 'string' ? change.text : String(change.value ?? '');

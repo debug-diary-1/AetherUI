@@ -13,7 +13,7 @@
  */
 import type { Col, GridHost, GridLayer, LaidCol, RenderWindow } from './contracts.js';
 import { REGION_CENTER, REGION_LEFT } from './contracts.js';
-import { readPath } from './row-source.js';
+import { indicesOfIds, readPath } from './row-source.js';
 import { describe, warn } from './warn.js';
 import type { AeGridPinnedRow, AeGridPinnedRows, AeGridRowId } from '../types.js';
 
@@ -295,12 +295,18 @@ export function pinnedRowsLayer(): PinnedRowsLayer {
       // The rows to show: every row object, and every id that is a loaded row of the data.
       const source = h.source;
       const shown: Array<{ entry: Entry; index: number }> = [];
-      for (const entry of band.entries) {
+      // The ids of a band are looked up together (see `indicesOfIds` in row-source.ts).
+      const found = indicesOfIds(
+        source,
+        band.entries.map((entry) => (entry.row !== null ? undefined : entry.id)),
+      );
+      for (let k = 0; k < band.entries.length; k++) {
+        const entry = band.entries[k];
         if (entry.row !== null) {
           shown.push({ entry, index: -1 });
           continue;
         }
-        const index = source.indexOfId(entry.id as AeGridRowId);
+        const index = found[k];
         if (index >= 0 && source.isLoaded(index)) shown.push({ entry, index });
       }
       const before = new Map(band.rows.map((row) => [row.entry, row]));

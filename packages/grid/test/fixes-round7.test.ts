@@ -217,12 +217,13 @@ describe('ae-grid evaluation fixes: tooltips', () => {
     expect(box.left).to.be.at.least(0);
     expect(box.right).to.be.at.most(window.innerWidth);
     expect(box.top).to.be.at.least(cut.getBoundingClientRect().bottom);
-    // The header is named already: the tooltip is not read a second time.
+    // The header is named by its text, and refers to the tooltip while it shows.
     expect(cut.getAttribute('aria-label')).to.equal(longHeader);
-    expect(cut.hasAttribute('aria-describedby')).to.equal(false);
+    expect(cut.getAttribute('aria-describedby')).to.equal(tip.id);
     await expect(grid).to.be.accessible();
     over(cut, grid.getCellElement(-1, 'short'), 'pointerout');
     expect(tooltip(grid) === null, 'no tooltip').to.equal(true);
+    expect(cut.hasAttribute('aria-describedby')).to.equal(false);
 
     // A header that fits has none.
     over(grid.getCellElement(-1, 'short') as HTMLElement, null, 'pointerover');

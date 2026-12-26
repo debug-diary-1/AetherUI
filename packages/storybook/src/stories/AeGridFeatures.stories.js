@@ -16,6 +16,7 @@ import {
   tripColumns,
   tripRows,
 } from './grid-feature-data.js';
+import { replaceClipboard } from './grid-story-helpers.js';
 
 const README = 'https://github.com/debug-diary-1/AetherUI/blob/main/packages/grid/README.md';
 
@@ -28,7 +29,7 @@ export default {
     docs: {
       description: {
         component: `
-More of \`<ae-grid>\` (package \`@aetherui-kit/grid\`), one feature per story. Everything shown is set as plain data: there are no callbacks and no cell renderers. The basics (large data, sorting, filtering, grouping, editing, ranges, export, view state) are under **Components / Grid**.
+More of \`<ae-grid>\` (package \`@aetherui-kit/grid\`), one feature per story. Everything shown is set as plain data, without callbacks. The basics (large data, sorting, filtering, grouping, editing, ranges, export, view state) are under **Components / Grid**. The cell menu, find, notes, the fill handle, batch editing, richer editors, cell displays, calculated columns, the advanced filter and the side bar are under **Components / Grid Tools**.
 
 - **Analysis:** pivot tables, chosen aggregates with a status bar and a grand-total row that stays in view, tree data by path with roll-ups, empty values counted the way SQL counts them.
 - **Rows:** server-side rows in blocks, master/detail (a field list or a nested grid), pinned rows, row numbers and moving rows.
@@ -1471,30 +1472,6 @@ const describeCut = (event) => {
     `Cut of ${cellCount} cells: ${readOnly} cannot be edited and ${required} need a value, so they were left.`,
   );
 };
-
-/**
- * Replace `navigator.clipboard` for the length of a play and record what is written.
- * Returns the function that puts the browser's own clipboard back.
- */
-function replaceClipboard(written) {
-  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
-  const stand = {
-    async write(items) {
-      written.push(items);
-    },
-    async writeText(text) {
-      written.push(text);
-    },
-  };
-  Object.defineProperty(Navigator.prototype, 'clipboard', {
-    configurable: true,
-    get: () => stand,
-  });
-  return () => {
-    if (original) Object.defineProperty(Navigator.prototype, 'clipboard', original);
-    else delete Navigator.prototype.clipboard;
-  };
-}
 
 export const Cut = {
   parameters: {

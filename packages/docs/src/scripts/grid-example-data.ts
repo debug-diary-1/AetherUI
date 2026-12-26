@@ -494,3 +494,233 @@ export function answerRowsRequest(rows: Order[], request: RowsRequest) {
   }
   return { rows: result.slice(request.startRow, request.endRow), rowCount: result.length };
 }
+
+// ── Cell menu, find, notes, fill handle, batch editing ───────────────────────
+
+const TOOL_WIDTHS: Record<string, number> = {
+  id: 90,
+  customer: 160,
+  city: 120,
+  status: 110,
+  quantity: 80,
+  total: 110,
+};
+
+/** Order columns that fit the page; customer and quantity can be edited. */
+export const toolColumns: AeGridColumn[] = orderColumns
+  .filter((column) => column.id in TOOL_WIDTHS)
+  .map((column) => ({
+    ...column,
+    width: TOOL_WIDTHS[column.id],
+    ...(column.id === 'customer' ? { editable: true, editor: { required: true } } : {}),
+    ...(column.id === 'quantity' ? { editable: true, editor: { min: 1, max: 99, step: 1 } } : {}),
+  }));
+
+/** The cell menu as data: built-in ids, separators and one item of the page's own. */
+export const toolMenu = {
+  items: [
+    'copy',
+    'editCell',
+    'fillDown',
+    'separator',
+    'editNote',
+    'deleteNote',
+    'separator',
+    'filterByValue',
+    'clearColumnFilter',
+    'separator',
+    { id: 'open-order', label: 'Open order', icon: 'open' },
+  ],
+};
+
+export const createToolNotes = (rows: Order[]) => [
+  { rowId: rows[1].id, columnId: 'total', text: 'Checked against the invoice', author: 'Dana' },
+  { rowId: rows[3].id, columnId: 'customer', text: 'Prefers delivery before noon' },
+];
+
+// ── Richer editors and cell displays ─────────────────────────────────────────
+
+const CITIES: Record<string, string[]> = {
+  Norway: ['Oslo', 'Bergen'],
+  Sweden: ['Stockholm', 'Gothenburg'],
+  Denmark: ['Copenhagen', 'Aarhus'],
+  Germany: ['Berlin', 'Hamburg'],
+};
+
+export const createTasks = () =>
+  (
+    [
+      ['Renew the carrier contract', 'Norway', 'Oslo', ['urgent'], 0.25, 'open', false],
+      ['Audit the warehouse', 'Sweden', 'Stockholm', [], 0.5, 'open', true],
+      ['Train the night shift', 'Germany', 'Berlin', ['training'], 0.1, 'blocked', false],
+      ['Replace the scanners', 'Denmark', 'Aarhus', ['urgent', 'hardware'], 0.75, 'open', false],
+      ['Review customs papers', 'Germany', 'Hamburg', [], 1, 'closed', true],
+      ['Plan the summer rota', 'Norway', 'Bergen', ['training'], 0.05, 'open', false],
+    ] as const
+  ).map(([task, country, city, tags, progress, state, done], index) => ({
+    id: `t-${index + 1}`,
+    task,
+    country,
+    city,
+    tags: [...tags],
+    progress,
+    state,
+    done,
+    due: new Date(Date.UTC(2024, 2, 5 + index * 3)).toISOString().slice(0, 10),
+  }));
+
+export const taskColumns: AeGridColumn[] = [
+  { id: 'task', header: 'Task', width: 200 },
+  {
+    id: 'country',
+    header: 'Country',
+    width: 120,
+    editable: true,
+    editor: {
+      kind: 'richSelect',
+      required: true,
+      options: [
+        { value: 'Norway', description: 'NOK', group: 'Nordic' },
+        { value: 'Sweden', description: 'SEK', group: 'Nordic' },
+        { value: 'Denmark', description: 'DKK', group: 'Nordic' },
+        { value: 'Germany', description: 'EUR', group: 'Central' },
+      ],
+    },
+  },
+  {
+    id: 'city',
+    header: 'City',
+    width: 120,
+    editable: true,
+    editor: { kind: 'richSelect', required: true, optionsFrom: { field: 'country', map: CITIES } },
+  },
+  {
+    id: 'tags',
+    header: 'Tags',
+    width: 150,
+    editable: true,
+    editor: {
+      kind: 'richSelect',
+      multiple: true,
+      allowCustom: true,
+      options: ['urgent', 'training', 'hardware'],
+    },
+  },
+  {
+    id: 'due',
+    header: 'Due',
+    type: 'date',
+    width: 130,
+    editable: true,
+    format: { kind: 'date', dateStyle: 'medium', timeZone: 'UTC' },
+    editor: { min: '2024-01-01' },
+  },
+  {
+    id: 'progress',
+    header: 'Progress',
+    type: 'number',
+    width: 140,
+    editable: true,
+    format: { kind: 'percent' },
+    editor: { spinner: true, min: 0, max: 1 },
+    cell: { kind: 'progress', min: 0, max: 1 },
+  },
+  {
+    id: 'state',
+    header: 'State',
+    width: 110,
+    cell: { kind: 'badge', toneMap: { open: 'info', closed: 'positive', blocked: 'negative' } },
+  },
+  {
+    id: 'done',
+    header: 'Done',
+    type: 'boolean',
+    width: 80,
+    editable: true,
+    editor: { kind: 'checkbox' },
+    cell: { kind: 'boolean' },
+  },
+  {
+    id: 'open',
+    header: 'Action',
+    width: 100,
+    cell: { kind: 'button', label: 'Open', action: 'open-task' },
+  },
+];
+
+// ── Calculated columns ───────────────────────────────────────────────────────
+
+export const createLines = () =>
+  (
+    [
+      ['Pallet wrap', 12.5, 40, 0.1],
+      ['Corner boards', 3.2, 150, 0],
+      ['Strapping', 48, 6, 0.05],
+      ['Stretch hood', 95, 0, 0],
+      ['Edge protectors', 1.75, 320, 0.15],
+      ['Desiccant bags', 0.6, 900, 0],
+    ] as const
+  ).map(([item, price, qty, discount], index) => ({ id: index + 1, item, price, qty, discount }));
+
+export const lineColumns: AeGridColumn[] = [
+  { id: 'item', header: 'Item', width: 150 },
+  {
+    id: 'price',
+    header: 'Price',
+    type: 'number',
+    width: 90,
+    editable: true,
+    format: usd,
+    editor: { min: 0 },
+  },
+  {
+    id: 'qty',
+    header: 'Qty',
+    type: 'number',
+    width: 80,
+    editable: true,
+    editor: { min: 0, step: 1 },
+  },
+  {
+    id: 'discount',
+    header: 'Discount',
+    type: 'number',
+    width: 120,
+    editable: true,
+    format: { kind: 'percent' },
+    editor: { min: 0, max: 1 },
+  },
+  {
+    id: 'net',
+    header: 'Net',
+    width: 110,
+    formula: '[price] * [qty] * (1 - [discount])',
+    aggregate: 'sum',
+    format: usd,
+  },
+  {
+    id: 'size',
+    header: 'Size',
+    type: 'text',
+    width: 90,
+    formula: 'IF([net] >= 500, "large", "small")',
+  },
+  { id: 'unit', header: 'Per piece', width: 110, formula: 'ROUND([net] / [qty], 2)', format: usd },
+];
+
+// ── Advanced filter and side bar ─────────────────────────────────────────────
+
+/** Norway, and either a large total or an open order. */
+export const exampleAdvancedFilter = {
+  op: 'and' as const,
+  conditions: [
+    { column: 'country', kind: 'text' as const, op: 'equals' as const, value: 'Norway' },
+    {
+      op: 'or' as const,
+      conditions: [
+        { column: 'total', kind: 'number' as const, op: 'gt' as const, value: 1000 },
+        { column: 'status', kind: 'text' as const, op: 'equals' as const, value: 'Open' },
+      ],
+    },
+  ],
+};

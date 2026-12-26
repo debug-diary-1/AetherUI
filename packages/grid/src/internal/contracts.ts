@@ -127,6 +127,23 @@ export interface RowSource {
   rowId(sourceIndex: number): AeGridRowId;
   /** Source index of a row id, or -1. */
   indexOfId(id: AeGridRowId): number;
+  /**
+   * Source indices of several row ids at once: -1 for an id that no row has, or that is not a
+   * string or a number. Memory sources have it, because their id index is built in slices after
+   * the first lookup: until it is complete, the ids of one call are found in one pass over the
+   * rows instead of one pass per id. Call it through `indicesOfIds()` in `row-source.ts`.
+   */
+  indicesOfIds?(ids: readonly unknown[]): number[];
+  /**
+   * The grid is going to read this source: work that can be done ahead of the first lookup by id
+   * may start when the page is idle.
+   */
+  prepare?(): void;
+  /**
+   * The grid no longer reads this source (new data, or the element left the document): work the
+   * source does in the background stops. A later lookup starts it again.
+   */
+  release?(): void;
   /** False while a row is not available yet (remote sources). */
   isLoaded(sourceIndex: number): boolean;
   /** Remote sources only: how many rows are loaded now. Cheap (counts blocks, not rows). */
@@ -826,6 +843,11 @@ export interface GridHost {
    */
   setWorking(working: boolean): void;
   // ---- fill, batch editing, richer editors and cell renderers slice
+  /**
+   * Make `whenIdle()` wait for work that finishes in a later task and changes what the grid
+   * shows (the filter pass of a dropdown editor over a very large list).
+   */
+  idleAfter(work: Promise<unknown>): void;
   /**
    * What `applyUserEdits` would do with one value, without writing: the value as it would be
    * stored, or why the cell refuses it (read-only, the editor's rules).

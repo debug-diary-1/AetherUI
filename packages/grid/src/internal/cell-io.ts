@@ -196,21 +196,58 @@ export async function walkChunked(
 }
 
 /**
- * Cells that would be read as a formula by a spreadsheet (OWASP CSV injection guidance): text
- * that starts with a tab or a carriage return, or whose first character after any white space
- * is `=`, `+`, `-` or `@`. A spreadsheet trims a cell before it decides, so `"  =1+1"` and a
- * formula on the second line of a cell count as well.
- *
- * White space here is every character a reader may skip or not show: what `\s` matches (space,
- * tab, line breaks, no-break space U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F,
- * U+205F, U+3000, U+FEFF) and also the next-line control U+0085, U+180E and the zero-width
- * characters U+200B to U+200D and U+2060.
+ * What a program that reads a cell may drop, trim or not show in front of the first character it
+ * looks at. Described by Unicode properties, not by a list of characters: every separator and
+ * white space (`Z`), every control, format, private-use and unassigned character and lone
+ * surrogate (`C`; the byte order mark and the zero-width characters are format characters), and
+ * everything Unicode marks as ignorable by default (variation selectors, fillers, tags).
  */
-const FORMULA_START = /^(?:[\t\r]|[\s\u0085\u180e\u200b-\u200d\u2060]*[=+\-@])/;
+const DROPPED = /^[\p{Z}\p{C}\p{Default_Ignorable_Code_Point}]+/u;
 
-/** Neutralize a text cell that a spreadsheet would run as a formula. */
+/** A symbol that may have a compatibility form of `=`, `+`, `-` or `@` (full-width `＝`, small `﹢`). */
+const SYMBOL = /^[\p{S}\p{P}]/u;
+
+/** `=`, `+`, `-`, `@`. */
+function startsFormulaCode(code: number): boolean {
+  return code === 61 || code === 43 || code === 45 || code === 64;
+}
+
+/**
+ * Whether a spreadsheet would read the text as a formula (OWASP CSV injection guidance): it
+ * starts with a tab or a carriage return, or its first character after everything `DROPPED`
+ * describes is `=`, `+`, `-` or `@`, or a character whose compatibility form (NFKC) is one of
+ * them. A spreadsheet trims a cell before it decides, and a reader of an HTML table or of a file
+ * drops characters it cannot show, so `"  =1+1"`, a formula on the second line of a cell and
+ * `"\u001f=1+1"` count as well.
+ */
+function startsFormula(text: string): boolean {
+  if (text.length === 0) return false;
+  let code = text.charCodeAt(0);
+  if (code === 9 || code === 13) return true;
+  let at = 0;
+  // Printable ASCII is the common first character and is never dropped.
+  if (code <= 32 || code >= 127) {
+    const dropped = DROPPED.exec(text);
+    if (dropped) {
+      at = dropped[0].length;
+      if (at >= text.length) return false;
+      code = text.charCodeAt(at);
+    }
+  }
+  if (code < 128) return startsFormulaCode(code);
+  // Letters and digits of any script stop here; only a symbol is normalized.
+  const rest = at === 0 ? text : text.slice(at, at + 2);
+  if (!SYMBOL.test(rest)) return false;
+  const first = String.fromCodePoint(rest.codePointAt(0) as number).normalize('NFKC');
+  return first.length > 0 && startsFormulaCode(first.charCodeAt(0));
+}
+
+/**
+ * Neutralize a text cell that a spreadsheet would run as a formula. The one guard of every
+ * flavour: the plain-text and HTML flavours of a copy and of a cut, and the delimited exports.
+ */
 export function guardFormula(text: string): string {
-  return FORMULA_START.test(text) ? `'${text}` : text;
+  return startsFormula(text) ? `'${text}` : text;
 }
 
 const NUMERIC = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;

@@ -6,6 +6,7 @@
  * the validation message are the editing layer's as for any editor. See INTERNALS.md.
  */
 import { announce } from './announce.js';
+import { Slicer } from './chunked.js';
 import type { Col, GridHost } from './contracts.js';
 import type { EditorSpec, ParseContext, Parsed } from './edit-spec.js';
 import { toIsoDay, toStorable } from './edit-spec.js';
@@ -27,6 +28,10 @@ import { defaultMsg } from './messages.js';
 const OPTION_HEIGHT = 28;
 const LIST_ROWS = 8;
 const REQUEST_DELAY = 150;
+/** Milliseconds one stretch of filtering the choices may take before other tasks get a turn. */
+const FILTER_SLICE_MS = 24;
+/** Milliseconds a filter pass runs before the list says that it is working. */
+const FILTER_NOTE_DELAY = 150;
 const DAY = 86_400_000;
 const GAP = 2;
 const MARGIN = 8;
@@ -623,6 +628,15 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   let matches = 0;
   /** Row of the active option, -1 for none. */
   let active = -1;
+  /** The filter pass that has not reached the last choice yet. */
+  let search: object | null = null;
+  /** The choices `rows` points into. */
+  let listed: readonly RichOption[] = options;
+  /** A pass has been running for `FILTER_NOTE_DELAY`: the list says so. */
+  let slow = false;
+  let slowTimer = 0;
+  /** The arrow key that opened the list (1 down, -1 up): its first or last choice is active. */
+  let arrow = 0;
   /** Single: the chosen option, or null while the text is free. */
   let chosen: RichOption | null = null;
   /** Multiple: the chosen values and their labels, in the order they were chosen. */
@@ -710,37 +724,119 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   }
 
   // ---- the list
-  function filter(query: string): void {
+  /** Take the rendered options away: the rows they stand for are no longer what the list holds. */
+  function clearRendered(): void {
+    for (const [row, element] of rendered) {
+      rendered.delete(row);
+      element.remove();
+      spare.push(element);
+    }
+  }
+
+  /** The first (`dir` 1) or last (-1) row that is an option, -1 without one. */
+  function edgeRow(dir: number): number {
+    let row = dir > 0 ? 0 : rows.length - 1;
+    while (row >= 0 && row < rows.length && rows[row] < 0) row += dir;
+    return row >= 0 && row < rows.length ? row : -1;
+  }
+
+  /** A list opened with an arrow key has an active choice: the chosen one, else the edge. */
+  function land(): void {
+    if (active < 0 && arrow !== 0) active = edgeRow(arrow);
+  }
+
+  /** Put new rows into the list: nothing of the old ones stays. */
+  function setRows(next: Int32Array, from: readonly RichOption[], count: number): void {
+    rows = next;
+    listed = from;
+    matches = count;
+    active = -1;
+    sizer.style.height = `${rows.length * OPTION_HEIGHT}px`;
+    listbox.scrollTop = 0;
+    clearRendered();
+  }
+
+  /** A pass is over, finished or given up: the list is not working any more. */
+  function endSearch(): void {
+    search = null;
+    slow = false;
+    clearTimeout(slowTimer);
+    slowTimer = 0;
+    listbox.removeAttribute('aria-busy');
+  }
+
+  /**
+   * Fill `rows` with the choices whose label contains the text, the whole label: also what
+   * stands behind the part of a long label that the list shows.
+   *
+   * The pass runs in stretches of `FILTER_SLICE_MS`. A list that is done within the first one,
+   * which is every list but a very large one or one with very long labels, is filtered before
+   * this returns. Otherwise the list keeps the choices it had, marked `aria-busy` and without an
+   * active choice (the arrow keys wait), until the pass has reached the last choice: a count or
+   * an active choice is never one of half the choices. After `FILTER_NOTE_DELAY` it says
+   * "Loading…". `then` runs when the rows are there, and a newer call ends an older pass.
+   */
+  function filter(query: string, then?: () => void): void {
     const needle = query.trim().toLowerCase();
+    const job = {};
+    search = job;
+    active = -1;
+    // Rows of other choices (an answer of the page replaced them) cannot stay.
+    if (listed !== options) setRows(new Int32Array(0), options, 0);
+    const pass = fillRows(job, needle, then);
+    // Still looking: `whenIdle()` resolves when the choices are there.
+    if (search === job) h.idleAfter(pass);
+  }
+
+  async function fillRows(job: object, needle: string, then?: () => void): Promise<void> {
+    const slicer = new Slicer(undefined, FILTER_SLICE_MS);
+    const from = options;
     const out: number[] = [];
-    let group = '';
-    matches = 0;
     // Options the page filtered already (an answered request) are shown as they came.
     const all = needle === '' || extra.asyncOptions;
-    for (let i = 0; i < options.length; i++) {
-      const option = options[i];
-      if (!all && option.lower.indexOf(needle) < 0) continue;
+    let group = '';
+    let found = 0;
+    let exact = -1;
+    let waited = false;
+    for (let i = 0; i < from.length; i++) {
+      if ((i & 127) === 127 && slicer.due) {
+        waited = true;
+        listbox.setAttribute('aria-busy', 'true');
+        slowTimer ||= window.setTimeout(() => {
+          slow = true;
+          if (list.isOpen) draw();
+        }, FILTER_NOTE_DELAY);
+        await slicer.pause();
+        if (search !== job) return;
+      }
+      const option = from[i];
+      if (needle !== '' && exact < 0 && option.lower === needle) exact = i;
+      if (
+        !all &&
+        option.lower.indexOf(needle) < 0 &&
+        (option.whole === '' || option.whole.toLowerCase().indexOf(needle) < 0)
+      ) {
+        continue;
+      }
       if (option.group !== group) {
         group = option.group;
         if (group) out.push(-1 - i);
       }
       out.push(i);
-      matches++;
+      found++;
     }
-    rows = Int32Array.from(out);
-    active = -1;
-    if (needle !== '' && matches > 0) {
+    endSearch();
+    setRows(Int32Array.from(out), from, found);
+    if (needle !== '' && found > 0) {
       // The first match is active, so Enter takes it; an exact label wins.
-      const exact = options.findIndex((option) => option.lower === needle);
-      active = rows.indexOf(exact >= 0 ? exact : (out.find((row) => row >= 0) as number));
+      active = exact >= 0 ? rows.indexOf(exact) : edgeRow(1);
       if (extra.allowCustom && exact < 0) active = -1;
     }
-    sizer.style.height = `${rows.length * OPTION_HEIGHT}px`;
-    listbox.scrollTop = 0;
-    for (const [row, element] of rendered) {
-      rendered.delete(row);
-      element.remove();
-      spare.push(element);
+    if (then) then();
+    if (waited && list.isOpen) {
+      // The callers drew the list as it was; this is the one they asked for.
+      reveal();
+      draw();
     }
   }
 
@@ -753,9 +849,11 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   /** Bring the rendered options in line with the scroll position: a dozen elements at most. */
   function draw(): void {
     const empty = rows.length === 0;
+    // "No matches" is said of a pass that is over, never of one that is still looking.
+    const note =
+      loading || slow ? msg('editorLoading') : empty && !search ? msg('editorNoMatches') : '';
     listbox.hidden = empty;
-    status.hidden = !empty && !loading;
-    const note = loading ? msg('editorLoading') : empty ? msg('editorNoMatches') : '';
+    status.hidden = note === '';
     if (status.textContent !== note) {
       status.textContent = note;
       if (note) announce(note);
@@ -785,7 +883,16 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
       }
       const entry = rows[row];
       if (entry >= 0) {
-        element.setAttribute('aria-selected', isPicked(options[entry].value) ? 'true' : 'false');
+        // One choice: the selected option is the active one, as a combobox's listbox has it,
+        // so that the choice the arrow keys are on is announced. Several: the options that
+        // are selected are the chosen ones, and the active one is `aria-activedescendant`.
+        const taken = isPicked(options[entry].value);
+        const selected = multiple ? taken : row === active;
+        if (element.getAttribute('aria-selected') !== String(selected)) {
+          element.setAttribute('aria-selected', String(selected));
+        }
+        // The check mark of a choice that is taken.
+        element.toggleAttribute('data-chosen', taken);
         element.classList.toggle('active', row === active);
       }
     }
@@ -802,7 +909,8 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     element.removeAttribute('aria-selected');
     element.removeAttribute('aria-posinset');
     element.removeAttribute('aria-setsize');
-    element.removeAttribute('aria-label');
+    element.removeAttribute('aria-description');
+    element.removeAttribute('data-chosen');
     if (entry < 0) {
       element.className = 'editor-group';
       element.setAttribute('role', 'presentation');
@@ -826,18 +934,16 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     }
     element.setAttribute('aria-posinset', String(position));
     if (option.tone) element.setAttribute('data-tone', option.tone);
-    // The name carries what sighted users read next to and above the label.
-    if (option.description || option.group) {
-      element.setAttribute(
-        'aria-label',
-        [option.label, option.description, option.group].filter(Boolean).join(', '),
-      );
-    }
+    // The name is what the row shows, in the order it shows it: the label, then the second
+    // text. (The space is for the name; a flex container does not draw it.) The heading the
+    // choice is listed under stands elsewhere, so it is the option's description.
+    if (option.group) element.setAttribute('aria-description', option.group);
     const label = el('span', 'editor-option-label', {}, option.label);
     if (option.description) {
       element.replaceChildren(
         label,
-        el('span', 'editor-option-description', { 'aria-hidden': 'true' }, option.description),
+        ' ',
+        el('span', 'editor-option-description', {}, option.description),
       );
     } else {
       element.replaceChildren(label);
@@ -854,10 +960,14 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     }
   }
 
-  function show(): void {
+  /** Open the list; `move` is the arrow key that asked (1 down, -1 up), 0 for none. */
+  function show(move = 0): void {
     if (list.isOpen) return;
-    filter(typed ? input.value : '');
-    if (chosen) active = rows.indexOf(options.indexOf(chosen));
+    arrow = move;
+    filter(typed ? input.value : '', () => {
+      if (chosen) active = rows.indexOf(options.indexOf(chosen));
+      land();
+    });
     list.show();
     input.setAttribute('aria-expanded', 'true');
     reveal();
@@ -867,13 +977,15 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
 
   function shut(): void {
     if (!list.isOpen) return;
+    arrow = 0;
     list.hide();
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
   }
 
   function step(delta: number): void {
-    if (rows.length === 0) return;
+    // Not on choices that are about to be replaced.
+    if (rows.length === 0 || search) return;
     const last = rows.length - 1;
     const dir = delta > 0 ? 1 : -1;
     const from = active < 0 ? (dir > 0 ? 0 : last) : Math.max(0, Math.min(last, active + delta));
@@ -934,7 +1046,7 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
         take(provided) {
           loading = false;
           options = provided;
-          filter(typed ? input.value : '');
+          filter(typed ? input.value : '', land);
           draw();
           announce(
             msg(
@@ -958,6 +1070,7 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
   const onInput = (): void => {
     if (firing) return;
     typed = true;
+    arrow = 0;
     if (!multiple && chosen && input.value !== chosen.label) chosen = null;
     if (!list.isOpen) {
       list.show();
@@ -979,7 +1092,9 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
       case 'ArrowUp':
         stop();
         if (event.altKey && event.key === 'ArrowUp') shut();
-        else if (!list.isOpen) show();
+        // Alt+ArrowDown only opens the list; a plain arrow also goes to a choice: the chosen
+        // one, else the first (ArrowDown) or the last (ArrowUp).
+        else if (!list.isOpen) show(event.altKey ? 0 : event.key === 'ArrowDown' ? 1 : -1);
         else step(event.key === 'ArrowDown' ? 1 : -1);
         return;
       case 'PageDown':
@@ -1099,6 +1214,7 @@ function richSelectWidget(ctx: WidgetContext): EditorWidget {
     },
     close(): void {
       clearTimeout(requestTimer);
+      endSearch();
       if (waiting.get(h.element)?.id.startsWith(`${id}-`)) waiting.delete(h.element);
       box.removeEventListener('keydown', onKey, true);
       input.removeEventListener('input', onInput);

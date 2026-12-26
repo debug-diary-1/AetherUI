@@ -163,8 +163,8 @@ export function sideBarLayer(): SideBarLayer {
     tablist.append(...tabs);
     el.append(tablist, panelEl);
     const chrome = chromeOf(grid);
-    chrome.side.setAttribute('aria-label', msg('sideBarLabel'));
-    // (The chrome keeps a ruler of its own in the cell.)
+    // No name on the cell: the tab list inside carries the side bar's, and a cell is named by
+    // what it shows. (The chrome keeps a ruler of its own in the cell.)
     for (const child of Array.from(chrome.side.children)) {
       if (!child.classList.contains('chrome-side-ruler')) child.remove();
     }

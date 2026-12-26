@@ -5,6 +5,7 @@ import type {
   AeGridColumn,
   AeGridColumnGroup,
   AeGridDetail,
+  AeGridNote,
   AeGridPivot,
 } from '@aetherui-kit/grid';
 
@@ -202,9 +203,62 @@ export const shipmentColumnGroups: AeGridColumnGroup[] = [
     header: 'Load',
     collapsible: true,
     collapsedShows: ['cost'],
-    children: ['weight', 'cost', 'insured'],
+    // `rate` is the calculated column; the id takes effect when that column is shown.
+    children: ['weight', 'cost', 'rate', 'insured'],
   },
 ];
+
+/** How two columns draw their values when "Cell displays" is on. The values stay as they are. */
+export const shipmentDisplays: Record<string, Partial<AeGridColumn>> = {
+  status: {
+    cell: {
+      kind: 'badge',
+      toneMap: { Booked: 'info', 'In transit': 'muted', Delivered: 'positive', Delayed: 'warning' },
+    },
+  },
+  insured: { cell: { kind: 'boolean' } },
+};
+
+/** The editors of "Richer editors": searchable dropdowns, a calendar, a spin button, a checkbox. */
+export const shipmentEditors: Record<string, Partial<AeGridColumn>> = {
+  carrier: { editor: { kind: 'richSelect', required: true, options: options(CARRIERS) } },
+  status: { editor: { kind: 'richSelect', required: true, options: options(SHIPMENT_STATUSES) } },
+  shipped: { editable: true, editor: { required: true, min: '2024-01-01', max: '2024-12-31' } },
+  cost: { editor: { required: true, min: 0, step: 0.01, spinner: true } },
+  insured: { editor: { kind: 'checkbox' } },
+};
+
+/** The calculated column: a formula over other columns of the row, as text. */
+export const shipmentRateColumn: AeGridColumn = {
+  id: 'rate',
+  header: 'Cost per kg',
+  width: 130,
+  formula: 'ROUND([cost] / [weight], 2)',
+  format: { kind: 'currency', currency: 'USD' },
+};
+
+/** Notes on two cells of the first rows. */
+export const shipmentNotes: AeGridNote[] = [
+  { rowId: 'SHP-10002', columnId: 'cost', text: 'Rate agreed by phone', author: 'Dana' },
+  { rowId: 'SHP-10004', columnId: 'status', text: 'The customer asked for a later date' },
+];
+
+/** The columns for the column switches that are on. */
+export function shipmentColumnsWith(chosen: {
+  displays: boolean;
+  editors: boolean;
+  formula: boolean;
+}): AeGridColumn[] {
+  const columns = shipmentColumns.map((column) => ({
+    ...column,
+    ...(chosen.displays ? shipmentDisplays[column.id ?? ''] : {}),
+    ...(chosen.editors ? shipmentEditors[column.id ?? ''] : {}),
+  }));
+  if (chosen.formula) {
+    columns.splice(columns.findIndex((column) => column.id === 'cost') + 1, 0, shipmentRateColumn);
+  }
+  return columns;
+}
 
 /** Cost by destination and status: row groups open like a tree, statuses become columns. */
 export const shipmentPivot: AeGridPivot = {
@@ -232,7 +286,15 @@ export type GridDemoOption =
   | 'status-bar'
   | 'row-numbers'
   | 'detail'
-  | 'rtl';
+  | 'rtl'
+  | 'side-bar'
+  | 'filter-bar'
+  | 'fill-handle'
+  | 'batch'
+  | 'notes'
+  | 'displays'
+  | 'editors'
+  | 'formula';
 
 const OPTIONS: [id: GridDemoOption, label: string][] = [
   ['pivot', 'Pivot'],
@@ -242,6 +304,25 @@ const OPTIONS: [id: GridDemoOption, label: string][] = [
   ['detail', 'Detail rows'],
   ['rtl', 'Right to left'],
 ];
+
+const TOOL_OPTIONS: [id: GridDemoOption, label: string][] = [
+  ['side-bar', 'Side bar'],
+  ['filter-bar', 'Advanced filter bar'],
+  ['fill-handle', 'Fill handle'],
+  ['batch', 'Batch edits'],
+  ['notes', 'Notes'],
+  ['displays', 'Cell displays'],
+  ['editors', 'Richer editors'],
+  ['formula', 'Calculated column'],
+];
+
+const switches = (list: [id: GridDemoOption, label: string][], checked: GridDemoOption[]) =>
+  list
+    .map(
+      ([id, label]) =>
+        `  <ae-switch id="grid-${id}" size="sm"${checked.includes(id) ? ' checked' : ''}>${label}</ae-switch>`,
+    )
+    .join('\n');
 
 /**
  * Markup of the demo. `gridAttributes` and the switches that start checked
@@ -255,23 +336,31 @@ export const gridDemoHtml = (gridAttributes = '', options: GridDemoOption[] = []
   <ae-button id="grid-redo" variant="secondary" size="sm">Redo</ae-button>
   <ae-button id="grid-export-csv" variant="secondary" size="sm">Export CSV</ae-button>
   <ae-button id="grid-export-xlsx" variant="secondary" size="sm">Export XLSX</ae-button>
+  <ae-button id="grid-find" variant="secondary" size="sm">Find…</ae-button>
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px;">
-${OPTIONS.map(
-  ([id, label]) =>
-    `  <ae-switch id="grid-${id}" size="sm"${options.includes(id) ? ' checked' : ''}>${label}</ae-switch>`,
-).join('\n')}
+${switches(OPTIONS, options)}
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px;">
+${switches(TOOL_OPTIONS, options)}
+  <ae-button id="grid-save" variant="secondary" size="sm" disabled>Save changes</ae-button>
+  <ae-button id="grid-discard" variant="secondary" size="sm" disabled>Discard changes</ae-button>
 </div>
 <ae-grid id="shipments" aria-label="Shipments" locale="en-US" row-id="id" edit-mode="apply" filter-row${
     gridAttributes ? ` ${gridAttributes}` : ''
   }></ae-grid>
 <p id="grid-status" role="status" style="margin-top: 8px; font-size: 0.8125rem;"></p>`;
 
+/** A property name as it is typed: bare when it is an identifier, quoted otherwise. */
+const keySource = (key: string) => (/^[A-Za-z_$][\w$]*$/.test(key) ? key : toSource(key));
+
 /** Prints plain data as a JavaScript literal, the way it would be typed by hand. */
 function toSource(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(toSource).join(', ')}]`;
   if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value).map(([key, item]) => `${key}: ${toSource(item)}`);
+    const entries = Object.entries(value).map(
+      ([key, item]) => `${keySource(key)}: ${toSource(item)}`,
+    );
     return `{ ${entries.join(', ')} }`;
   }
   if (typeof value === 'string') return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
@@ -283,7 +372,7 @@ const listSource = (items: unknown[]) =>
 
 const objectSource = (value: object) =>
   `{\n${Object.entries(value)
-    .map(([key, item]) => `  ${key}: ${toSource(item)},`)
+    .map(([key, item]) => `  ${keySource(key)}: ${toSource(item)},`)
     .join('\n')}\n}`;
 
 /**
@@ -293,13 +382,15 @@ const objectSource = (value: object) =>
 export const gridDemoScript = `const grid = document.querySelector('#shipments');
 const status = document.querySelector('#grid-status');
 
-grid.columns = ${listSource(shipmentColumns)};
+const columns = ${listSource(shipmentColumns)};
+grid.columns = columns;
 
 // Three of the demo's 2,000 rows. Assign your own array of row objects.
 grid.data = ${listSource(createShipments(3))};
 
 // Sort from the headers, filter from the filter row or the column menus, and
 // double-click a cell to edit it: with edit-mode="apply" the grid writes the edit.
+// A right click on a cell opens the cell menu, and Ctrl+F in the grid finds text.
 document.querySelector('#grid-quick-filter').addEventListener('ae-input-input', (event) => {
   grid.quickFilter = event.detail.value;
 });
@@ -315,6 +406,7 @@ document.querySelector('#grid-export-csv').addEventListener('click', () => {
 document.querySelector('#grid-export-xlsx').addEventListener('click', () => {
   grid.exportXlsx({ sheetName: 'Shipments', downloadFileName: 'shipments.xlsx' });
 });
+document.querySelector('#grid-find').addEventListener('click', () => grid.openFind());
 grid.addEventListener('ae-grid-render', () => {
   status.textContent = grid.filteredRowCount + ' of ' + grid.totalRowCount + ' shipments';
 });
@@ -332,8 +424,59 @@ const option = (id, apply) => {
 };
 // A pivot shows aggregates: editing, row selection and detail rows are off while it is on.
 option('grid-pivot', (on) => (grid.pivot = on ? pivot : null));
+// The side bar can build and remove a pivot too, so the switch follows the grid.
+grid.addEventListener('ae-grid-pivot', () => {
+  document.querySelector('#grid-pivot').checked = grid.pivot !== null;
+});
 option('grid-column-groups', (on) => (grid.columnGroups = on ? columnGroups : []));
 option('grid-status-bar', (on) => (grid.statusBar = on));
 option('grid-row-numbers', (on) => (grid.rowNumbers = on));
 option('grid-detail', (on) => (grid.detail = on ? detail : null));
-option('grid-rtl', (on) => (grid.dir = on ? 'rtl' : 'ltr'));`;
+option('grid-rtl', (on) => (grid.dir = on ? 'rtl' : 'ltr'));
+
+// The tools: a side bar with the Columns and Filters panels, a bar for typing a
+// filter over several columns, a fill handle (also Ctrl+D and Ctrl+R) and notes.
+const notes = ${listSource(shipmentNotes)};
+option('grid-side-bar', (on) => (grid.sideBar = on));
+option('grid-filter-bar', (on) => (grid.advancedFilterBar = on));
+option('grid-fill-handle', (on) => (grid.fillHandle = on));
+option('grid-notes', (on) => (grid.notes = on ? notes : []));
+
+// Batch edits: what the user changes is held until it is saved or discarded.
+// A commit is refused while a pivot is shown, so Save is disabled then.
+const save = document.querySelector('#grid-save');
+const discard = document.querySelector('#grid-discard');
+const showPending = () => {
+  save.disabled = grid.pendingCount === 0 || grid.pivot !== null;
+  discard.disabled = grid.pendingCount === 0;
+};
+option('grid-batch', (on) => {
+  if (!on) grid.discardEdits();
+  grid.editBatch = on;
+  showPending();
+});
+grid.addEventListener('ae-grid-pending-change', showPending);
+grid.addEventListener('ae-grid-pivot', showPending);
+save.addEventListener('click', () => grid.commitEdits());
+discard.addEventListener('click', () => grid.discardEdits());
+
+// Cell displays, richer editors and a calculated column are keys of a column.
+const displays = ${objectSource(shipmentDisplays)};
+const editors = ${objectSource(shipmentEditors)};
+const rate = ${toSource(shipmentRateColumn)};
+const chosen = { displays: false, editors: false, formula: false };
+const applyColumns = () => {
+  const list = columns.map((column) => ({
+    ...column,
+    ...(chosen.displays ? displays[column.id] : {}),
+    ...(chosen.editors ? editors[column.id] : {}),
+  }));
+  if (chosen.formula) list.splice(list.findIndex((column) => column.id === 'cost') + 1, 0, rate);
+  grid.columns = list;
+};
+for (const key of ['displays', 'editors', 'formula']) {
+  option('grid-' + key, (on) => {
+    chosen[key] = on;
+    applyColumns();
+  });
+}`;

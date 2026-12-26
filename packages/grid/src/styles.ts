@@ -14,6 +14,13 @@ export const gridStyles = css`
       var(--ae-border-primary, color-mix(in srgb, CanvasText 16%, Canvas))
     );
     --_accent: var(--ae-grid-accent-color, var(--ae-color-primary, Highlight));
+    /*
+     * Text that reports an error. The error color as it is does not reach 4.5:1 on every
+     * background the grid has (a dark theme's is 3.9:1 on its second background, and the
+     * fallback 3.9:1 on a dark canvas), so it is drawn towards the text color: red on a light
+     * background gets darker, on a dark one lighter, with any theme and with none.
+     */
+    --_error-fg: color-mix(in srgb, var(--ae-color-error, #d92d20) 60%, var(--_fg));
     display: block;
     position: relative;
     box-sizing: border-box;
@@ -729,7 +736,8 @@ export const gridStyles = css`
     line-height: 1.3;
     text-align: start;
     white-space: normal;
-    color: var(--ae-grid-editor-message-fg, var(--ae-text-inverse, Canvas));
+    /* White when there is no theme: the fallback background is the same red in light and dark. */
+    color: var(--ae-grid-editor-message-fg, var(--ae-text-inverse, #fff));
     background: var(
       --ae-grid-editor-message-bg,
       var(--ae-grid-editor-invalid-color, var(--ae-color-error, #d92d20))
@@ -1161,7 +1169,7 @@ export const gridStyles = css`
   }
 
   .filter-input[aria-invalid='true'] {
-    border-color: var(--ae-color-danger, #c62828);
+    border-color: var(--_error-fg);
     border-style: dashed;
   }
 
@@ -1488,7 +1496,7 @@ export const gridStyles = css`
     max-width: 100%;
     height: 100%;
     padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
-    color: var(--ae-grid-row-error-fg, var(--ae-text-danger, var(--_fg)));
+    color: var(--ae-grid-row-error-fg, var(--_error-fg));
   }
 
   .remote-error-text {
@@ -2129,8 +2137,14 @@ export const gridStyles = css`
     width: 0.75rem;
   }
 
-  .editor-option[aria-selected='true']::before {
+  /*
+   * The mark is drawn, not read: an option is named by its texts, and whether it is taken is
+   * the option's state. (The first declaration is for browsers without alternative text for
+   * generated content.)
+   */
+  .editor-option[data-chosen]::before {
     content: '✓';
+    content: '✓' / '';
   }
 
   .editor-option:hover {
@@ -2924,17 +2938,26 @@ export const gridStyles = css`
     display: none;
   }
 
+  /*
+   * One line where there is room for the field (14rem), the summary (10rem) and the buttons.
+   * In a narrower grid the parts wrap: the field takes the first line, the summary and the
+   * buttons the next. The height is the bar's own, never the cell's: the cell follows it
+   * (fitBar in internal/advanced-filter.ts), and one line is 2.5rem with the cell's border.
+   */
   .adv-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.25rem 0.5rem;
     box-sizing: border-box;
-    height: 100%;
-    padding: 0 0.5rem;
+    min-height: calc(2.5rem - 1px);
+    padding: 0.25rem 0.5rem;
   }
 
   .adv-expression {
     flex: 1 1 14rem;
+    /* Never wider than the bar, whatever the basis. */
+    max-width: 100%;
     font-family: var(--ae-grid-expression-font-family, ui-monospace, monospace);
   }
 
@@ -2950,9 +2973,35 @@ export const gridStyles = css`
     );
   }
 
+  /*
+   * Narrow (the parts do not fit on one line): the field has the first line, and the summary
+   * wraps beside the buttons so that it is read whole; only past three lines it is cut, and
+   * then its tooltip has all of it. Without container queries the summary stays one cut line.
+   */
+  .chrome-bar {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 34rem) {
+    .adv-expression {
+      flex-basis: 100%;
+    }
+
+    .adv-summary {
+      display: -webkit-box;
+      flex-basis: 6rem;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
+    }
+  }
+
   .adv-summary.adv-bar-error,
   .adv-error {
-    color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+    color: var(--ae-grid-editor-invalid-color, var(--_error-fg));
   }
 
   .adv-bar .popup-button {
@@ -2966,7 +3015,7 @@ export const gridStyles = css`
   }
 
   .popup-input[aria-invalid='true'] {
-    border-color: var(--ae-grid-editor-invalid-color, var(--ae-color-danger, #c62828));
+    border-color: var(--ae-grid-editor-invalid-color, var(--_error-fg));
     border-style: dashed;
   }
 
@@ -3362,7 +3411,7 @@ export const gridStyles = css`
   /* ---- calculated columns */
 
   .cell[data-formula-error] {
-    color: var(--ae-grid-formula-error-color, var(--ae-color-danger, #c62828));
+    color: var(--ae-grid-formula-error-color, var(--_error-fg));
   }
 
   @media (forced-colors: active) {

@@ -336,10 +336,13 @@ describe('ae-grid richer editors', () => {
       expect(all.map((el) => el.getAttribute('aria-posinset'))).to.deep.equal(
         COUNTRY_OPTIONS.map((_, index) => String(index + 1)),
       );
-      expect(all[0].getAttribute('aria-label')).to.equal('Norway, Kingdom, Nordic');
+      // An option is named by the texts it shows; the heading it stands under describes it.
+      expect(all.some((el) => el.hasAttribute('aria-label'))).to.equal(false);
+      expect(all[0].textContent).to.equal('Norway Kingdom');
+      expect(all[0].getAttribute('aria-description')).to.equal('Nordic');
       expect(all[0].getAttribute('data-tone')).to.equal('positive');
       expect(all[3].getAttribute('data-tone')).to.equal('warning');
-      expect(all[5].hasAttribute('aria-label')).to.equal(false);
+      expect(all[5].hasAttribute('aria-description')).to.equal(false);
       // ArrowUp from the first option does not land on its heading.
       press(grid, 'ArrowUp');
       expect(activeLabel(grid)).to.equal('Norway');
@@ -368,9 +371,18 @@ describe('ae-grid richer editors', () => {
         {},
         { qty: { editor: { kind: 'richSelect', options: many } } },
       );
+      // A pass over so many choices may take more than one stretch on a busy machine: the
+      // list says so with `aria-busy` until it holds the result.
+      const settled = async () => {
+        for (let i = 0; i < 400 && listbox(grid).hasAttribute('aria-busy'); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        expect(listbox(grid).hasAttribute('aria-busy')).to.equal(false);
+      };
       grid.startEditing(0, 'qty');
       expect(input(grid).value).to.equal('Item 5');
       press(grid, 'ArrowDown');
+      await settled();
       expect(options(grid).length).to.be.lessThan(16);
       expect(options(grid)[0].getAttribute('aria-setsize')).to.equal('100000');
       expect(activeLabel(grid)).to.equal('Item 5');
@@ -386,10 +398,12 @@ describe('ae-grid richer editors', () => {
       expect(root(grid).querySelectorAll('[part~="editor-popup"] *').length).to.be.lessThan(60);
       // Filtering 100,000 labels.
       type(grid, 'item 9999');
+      await settled();
       const expected = many.filter((o) => o.label.toLowerCase().includes('item 9999')).length;
       expect(expected).to.equal(11);
       expect(options(grid)[0].getAttribute('aria-setsize')).to.equal(String(expected));
       type(grid, 'Item 77777');
+      await settled();
       expect(labels(grid)).to.deep.equal(['Item 77777']);
       press(grid, 'Enter');
       expect(data[0].qty).to.equal(77777);
@@ -487,8 +501,9 @@ describe('ae-grid richer editors', () => {
             .filter((el) => el.getAttribute('aria-selected') === 'true')
             .map((el) => el.textContent),
         ).to.deep.equal(['red', 'blue']);
-        // Enter toggles the active choice and leaves the list open.
-        press(grid, 'ArrowDown'); // red
+        // The list opened on its first choice (red). Enter toggles the active choice and
+        // leaves the list open.
+        expect(activeLabel(grid)).to.equal('red');
         press(grid, 'ArrowDown'); // green
         press(grid, 'Enter');
         expect(editorOpen(grid)).to.equal(true);
@@ -524,7 +539,6 @@ describe('ae-grid richer editors', () => {
         const seen = edits(grid);
         const before = data[0].tags;
         grid.startEditing(0, 'tags');
-        press(grid, 'ArrowDown');
         press(grid, 'ArrowDown');
         press(grid, 'Enter'); // red off
         press(grid, 'Enter'); // red on again, now last
@@ -1406,7 +1420,6 @@ describe('ae-grid richer editors', () => {
 
       grid.startEditing(1, 'tags');
       press(grid, 'ArrowDown');
-      press(grid, 'ArrowDown');
       press(grid, 'Enter');
       press(grid, 'Tab');
       expect(data[1].tags).to.deep.equal(['red']);
@@ -1462,7 +1475,6 @@ describe('ae-grid richer editors', () => {
       grid.startEditing(0, 'tags');
       press(grid, 'Backspace');
       press(grid, 'Backspace');
-      press(grid, 'ArrowDown');
       press(grid, 'ArrowDown');
       press(grid, 'Enter');
       press(grid, 'ArrowDown');

@@ -1,5 +1,5 @@
 /**
- * Attributes of a body cell that more than one layer writes. A cell has one `part`, one
+ * Attributes of a cell (a body cell or a header cell) that more than one layer writes. A cell has one `part`, one
  * `aria-description` and one `aria-describedby`, and several layers each own a piece of them (a
  * tone and a pending mark are both part names; a note and a formula error are both
  * descriptions). Each layer names itself as the owner of its piece and sets or removes only
@@ -16,7 +16,7 @@ const descriptions = new WeakMap<HTMLElement, Pieces>();
 const references = new WeakMap<HTMLElement, Pieces>();
 
 /** Owners in the order their pieces are written. */
-const ORDER = ['tone', 'pending', 'formula', 'note', 'tooltip'];
+const ORDER = ['tone', 'pending', 'formula', 'note', 'filter', 'tooltip'];
 
 function update(
   store: WeakMap<HTMLElement, Pieces>,
