@@ -358,3 +358,48 @@ export function matchConditional(
   }
   return null;
 }
+
+// ---------------------------------------------------------------- cell spanning slice
+
+/**
+ * The test of one condition (`when`, a column filter as in a conditional rule) for values of a
+ * column type, or null when it cannot be understood. Used by `column.colSpan` rules.
+ */
+export function conditionTest(
+  when: unknown,
+  type: AeGridColumnType,
+  what: string,
+): ((value: unknown) => boolean) | null {
+  if (when === null || typeof when !== 'object' || Array.isArray(when)) {
+    warn(`${what} must be a condition such as { op: 'equals', value: 'total' }`);
+    return null;
+  }
+  const raw = when as Record<string, unknown>;
+  const kind = raw.kind ?? (type === 'boolean' ? 'number' : type);
+  let value = raw.value;
+  if (type === 'boolean' && typeof value === 'boolean') value = value ? 1 : 0;
+  const filter = normalizeFilter(
+    kind === 'compound'
+      ? { kind, join: raw.join, conditions: raw.conditions }
+      : {
+          kind,
+          op: raw.op,
+          value,
+          valueTo: raw.valueTo,
+          values: raw.values,
+          caseSensitive: raw.caseSensitive,
+        },
+    what,
+  );
+  if (filter.kind === 'invalid') return null;
+  if (filter.kind === 'number' && (filter.op === 'top' || filter.op === 'bottom')) {
+    warn(`${what} cannot be "${filter.op}"; the rule was ignored`);
+    return null;
+  }
+  return compile(filter, filter.kind === 'compound' ? type : kindType(filter.kind, type));
+}
+
+/** The value type a condition of a kind is decided for; a set takes the column's own. */
+function kindType(kind: string, type: AeGridColumnType): AeGridColumnType {
+  return kind === 'text' || kind === 'number' || kind === 'date' ? kind : type;
+}

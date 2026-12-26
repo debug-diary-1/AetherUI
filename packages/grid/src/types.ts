@@ -219,6 +219,19 @@ export interface AeGridColumn {
   formula?: string;
   /** How the column shows its values. Default: text. */
   cell?: AeGridCell;
+  // --- cell spanning
+  /**
+   * Merge the cells of this column with the cells below them: `true` merges consecutive rows
+   * that hold equal values; an object says more (`by`, `within`, `blanks`). A merged cell is the
+   * cell of its first row. At most 8,192 rows per merged cell.
+   */
+  rowSpan?: boolean | AeGridRowSpan;
+  /**
+   * Let a cell of this column cover the next columns of its row: a number of columns for every
+   * row, or `{ field, rules }` to decide per row from the data. A cell never leaves its pinned
+   * region; the cells it covers are not shown.
+   */
+  colSpan?: number | AeGridColSpan;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -1061,6 +1074,16 @@ export interface AeGridCopyOptions {
    * Default `false`: only data rows are copied.
    */
   groupRows?: boolean;
+  /**
+   * Notes-in-exports slice: add a last column with the notes of each row's copied cells, one line
+   * per note (`Column: text`, with the author in brackets when the note has one). Default `false`.
+   */
+  notes?: boolean;
+  /**
+   * Cell spanning slice: write spanning cells with `rowspan` and `colspan` in the `text/html`
+   * table. The tab-separated text always holds every row's own values. Default `true`.
+   */
+  spans?: boolean;
 }
 
 export interface AeGridCopyResult {
@@ -1150,7 +1173,7 @@ export interface AeGridPasteOptions {
   delimiter?: 'auto' | '\t' | ',' | ';';
 }
 
-/** What `exportCsv()` and `exportXlsx()` write. Plain data apart from `signal`. */
+/** What `exportCsv()`, `exportXlsx()` and `exportPdf()` write. Plain data apart from `signal`. */
 export interface AeGridExportOptions {
   /**
    * `"view"` (default): every data row that passes the filters, in the grid's order, including the
@@ -1182,6 +1205,13 @@ export interface AeGridExportOptions {
   rowNumbers?: boolean;
   /** `"raw"` (default): values (typed cells in XLSX). `"formatted"`: the text shown in the grid. */
   values?: 'raw' | 'formatted';
+  /**
+   * Notes-in-exports slice: write the cell notes (`grid.notes`). In XLSX each note is a comment on
+   * its cell, with the note's author; at most 100,000. In CSV (and PDF) the notes of each row's
+   * written cells stand in one added last column, one line per note (`Column: text`, with the
+   * author in brackets when the note has one). Default `false`.
+   */
+  notes?: boolean;
   /** When set, the browser also saves the file under this name (the extension is added if missing). */
   downloadFileName?: string;
   /** Aborts the export; the returned promise rejects with an `AbortError`. */
@@ -1202,10 +1232,76 @@ export interface AeGridXlsxExportOptions extends AeGridExportOptions {
   sheetName?: string;
   /** Deflate the file when the browser has `CompressionStream`. Default `true`. */
   compress?: boolean;
+  /**
+   * Cell spanning slice: write the grid's spanning cells as merged cells (at most 100,000). Every
+   * cell keeps its own value in the file. Default `true`.
+   */
+  spans?: boolean;
+}
+
+/**
+ * PDF export slice: what `exportPdf()` writes. Lengths are points (1/72 inch). Unlike the other
+ * exports, `values` defaults to `"formatted"`: a PDF is read, so it holds what the grid shows.
+ */
+export interface AeGridPdfExportOptions extends AeGridExportOptions {
+  /**
+   * Paper: `"a4"` (default), `"a3"`, `"a5"`, `"letter"`, `"legal"`, `"tabloid"`, or a size in
+   * points (each side between 144 and 14,400).
+   */
+  pageSize?:
+    | 'a3'
+    | 'a4'
+    | 'a5'
+    | 'letter'
+    | 'legal'
+    | 'tabloid'
+    | { width: number; height: number };
+  /** Default `"portrait"`. `"landscape"` turns the paper (a custom size is used as given). */
+  orientation?: 'portrait' | 'landscape';
+  /** Space around the table on every side. Default 36 (half an inch); at most a quarter of the shorter side. */
+  margin?: number;
+  /** Size of the text. Default 9; between 4 and 24. */
+  fontSize?: number;
+  /** A heading above the table on the first page; also the document's title. At most 200 characters. */
+  title?: string;
+  /** Write "Page 1 of 9" under every page (the `pdfPage` message). Default `true`. */
+  pageNumbers?: boolean;
+  /** Repeat the header rows at the top of every page. Default `true`. */
+  repeatHeaders?: boolean;
+  /**
+   * How the columns meet the page width. `"width"` (default): a table wider than the page is
+   * made smaller, text included, down to half its size; if it is still too wide, the columns that
+   * do not fit continue on following pages. `"split"`: the table keeps its size and the columns
+   * that do not fit continue on following pages. Column widths are those of the grid (1 CSS
+   * pixel = 0.75 points).
+   */
+  fit?: 'width' | 'split';
+  /** Break long text into lines instead of cutting it with an ellipsis. Default `false`. */
+  wrap?: boolean;
+  /** With `wrap`: lines a cell has at most. Default 4; between 1 and 20. */
+  maxLines?: number;
+  /**
+   * `"rtl"`: the first column stands on the right and `start` is the right side. Default
+   * `"auto"`: the direction of the grid.
+   */
+  direction?: 'auto' | 'ltr' | 'rtl';
+  /** With `groupRows`: start a new page before every outermost group. Default `false`. */
+  groupPageBreaks?: boolean;
+  /** Cell spanning slice: draw spanning cells as one box. Default `true`. */
+  spans?: boolean;
+  /** Deflate the pages when the browser has `CompressionStream`. Default `true`. */
+  compress?: boolean;
 }
 
 export interface AeGridExportEventDetail {
-  format: 'csv' | 'xlsx';
+  format: 'csv' | 'xlsx' | 'pdf';
+  /** PDF only: pages in the file. */
+  pageCount?: number;
+  /**
+   * PDF only: characters that the fonts of the file do not have and that were written as `?`
+   * (see the README for the characters a PDF can show).
+   */
+  replacedCharacters?: number;
   /** Data rows written (the header row is not counted). */
   rowCount: number;
   columnCount: number;
@@ -1216,7 +1312,7 @@ export interface AeGridExportEventDetail {
 }
 
 export interface AeGridExportProgressEventDetail {
-  operation: 'copy' | 'csv' | 'xlsx';
+  operation: 'copy' | 'csv' | 'xlsx' | 'pdf';
   rowsDone: number;
   rowCount: number;
 }
@@ -1635,6 +1731,7 @@ export type AeGridContextMenuBuiltIn =
   | 'export'
   | 'exportCsv'
   | 'exportXlsx'
+  | 'exportPdf'
   | 'editCell'
   | 'clearCells'
   | 'fillDown'
@@ -2110,4 +2207,56 @@ export interface AeGridAggregateChangeEventDetail {
   /** The new aggregate, or `null` for none. */
   aggregate: AeGridAggregate | null;
   source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- cell spanning
+
+/** `column.rowSpan` as an object: when the cells of consecutive rows merge. */
+export interface AeGridRowSpan {
+  /**
+   * Column id or field whose values decide: rows merge while it holds equal values. Default: the
+   * column's own value.
+   */
+  by?: string;
+  /**
+   * Column ids or fields that must hold equal values too (at most 8): `within: ['country']` on a
+   * city column keeps equal city names of different countries apart.
+   */
+  within?: string[];
+  /** Default `false`: an empty cell is never merged. `true` merges empty cells like any value. */
+  blanks?: boolean;
+}
+
+/** One rule of `column.colSpan`: the first rule whose `when` is satisfied gives the number of columns. */
+export interface AeGridColSpanRule {
+  /**
+   * A condition as in conditional formatting: a column filter decided for one value, for example
+   * `{ op: 'equals', value: 'section' }`. Without `kind` it is read as the column's type, or as
+   * text when `field` names another field.
+   */
+  when: AeGridFilter | Record<string, unknown>;
+  /** Column id or field whose value `when` tests. Default: the cell's own value. */
+  field?: string;
+  /** Columns the cell covers, itself included (1–2,000; cut at the end of its pinned region). */
+  span: number;
+}
+
+/** `column.colSpan` as an object: how many columns a cell covers, decided per row. */
+export interface AeGridColSpan {
+  /** Field of the row holding the number of columns (anything below 2 or not a number: 1). */
+  field?: string;
+  /** Rules tried in order before `field` (at most 20). */
+  rules?: AeGridColSpanRule[];
+}
+
+/** What `getCellSpan()` answers: the cell that covers a position. */
+export interface AeGridCellSpan {
+  /** View index of the cell's first row. */
+  rowIndex: number;
+  /** Id of the cell's first column. */
+  columnId: string;
+  /** Rows the cell covers (1: not merged). */
+  rowSpan: number;
+  /** Columns the cell covers (1: not wide). */
+  columnSpan: number;
 }

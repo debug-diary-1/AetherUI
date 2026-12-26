@@ -49,6 +49,8 @@ import {
   ROW_TOTAL,
 } from './internal/contracts.js';
 import type { DetailLayer } from './internal/detail.js';
+import type { SpanApi } from './internal/contracts.js';
+import type { SpanRect } from './internal/span-model.js';
 import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
 import { provideOptions } from './internal/editor-widgets.js';
@@ -140,6 +142,8 @@ import type {
   AeGridView,
   AeGridViewChangeEventDetail,
   AeGridXlsxExportOptions,
+  AeGridPdfExportOptions,
+  AeGridCellSpan,
 } from './types.js';
 
 const DEFAULT_ROW_HEIGHT = 32;
@@ -393,6 +397,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart note-text - Text of a note
  * @csspart note-editor - The note editor popup (also has `popup`)
  * @csspart note-input - Text area of the note editor
+ * @csspart merged-cell - A body cell that covers several rows or columns (`rowSpan`, `colSpan`), in addition to `cell`
  * @csspart editor-popup - Popup of an editor: the list of a `richSelect` (`editor-listbox-popup`) or the calendar (`editor-calendar`)
  * @csspart editor-listbox - The listbox of a `richSelect` editor
  * @csspart editor-option - A choice in that listbox; `editor-option-group` is a group heading
@@ -528,6 +533,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-note-bg - Background of the note popover
  * @cssproperty --ae-grid-note-fg - Text color of the note popover
  * @cssproperty --ae-grid-note-border-color - Border of the note popover
+ * @cssproperty --ae-grid-merged-cell-bg - Background of a cell merged over rows (default: that of its row)
  * @cssproperty --ae-grid-chrome-bg - Background of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-chrome-fg - Text color of the advanced filter bar and the side bar
  * @cssproperty --ae-grid-pager-height - Server slice: height of the pager (default 2.5rem)
@@ -827,6 +833,9 @@ export class AeGrid extends LitElement {
   // Fill, batch editing, richer editors and cell renderers slice (internal/sheet.ts)
   private _sheet = this._layers.find((layer) => layer.name === 'sheet') as SheetLayer;
   private _cellWidget: CellWidget | null = null;
+  /** Cell spanning slice: the spanning layer's answers, once it is connected. */
+  private _spans: SpanApi | null = null;
+  private _spanRect: SpanRect = { top: 0, bottom: 0, left: 0, right: 0 };
   // Advanced filter slice (the behavior lives in internal/advanced-filter.ts)
   private _advanced = this._layers.find(
     (layer) => layer.name === 'advanced-filter',
@@ -2291,8 +2300,54 @@ export class AeGrid extends LitElement {
    * `rowIndex` is an index in the current view; -1 addresses the header row.
    */
   getCellElement(rowIndex: number, columnId: string): HTMLElement | null {
-    return this._renderer?.cellElement(rowIndex, columnId) ?? null;
+    // Cell spanning slice: a position a spanning cell covers is that cell.
+    return this._cellAt(rowIndex, columnId);
   }
+
+  // ---------------------------------------------------------------- cell spanning slice
+
+  /** The element of the cell that covers a position: the position's own unless a spanning cell covers it. */
+  private _cellAt(row: number, colId: string): HTMLElement | null {
+    const renderer = this._renderer;
+    if (!renderer) return null;
+    const spans = this._spans;
+    if (spans && row >= 0 && spans.active) {
+      const layout = this._columns.layout;
+      const laid = layout.byId.get(colId);
+      if (laid) {
+        const rect = spans.cellAt(row, laid.index, this._spanRect);
+        if (rect.top !== row || rect.left !== laid.index) {
+          return renderer.cellElement(rect.top, layout.cols[rect.left].col.id);
+        }
+      }
+    }
+    return renderer.cellElement(row, colId);
+  }
+
+  /**
+   * The cell that covers a position of the view: `{ rowIndex, columnId, rowSpan, columnSpan }`,
+   * where `rowIndex` and `columnId` name the cell's first row and first column. A cell that is
+   * not merged answers with itself and spans of 1. Null for a row or column that is not shown.
+   * See `column.rowSpan` and `column.colSpan`.
+   */
+  getCellSpan(rowIndex: number, columnId: string): AeGridCellSpan | null {
+    const layout = this._columns.layout;
+    const laid = typeof columnId === 'string' ? layout.byId.get(columnId) : undefined;
+    if (!laid || !Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) {
+      return null;
+    }
+    const spans = this._spans;
+    if (!spans || !spans.active) return { rowIndex, columnId, rowSpan: 1, columnSpan: 1 };
+    const rect = spans.cellAt(rowIndex, laid.index);
+    return {
+      rowIndex: rect.top,
+      columnId: layout.cols[rect.left].col.id,
+      rowSpan: rect.bottom - rect.top + 1,
+      columnSpan: rect.right - rect.left + 1,
+    };
+  }
+
+  // ---------------------------------------------------------------- end cell spanning slice
 
   /** Index in the current view of the row with this id, or -1 when it is filtered out or unknown. */
   indexOfRow(rowId: AeGridRowId): number {
@@ -2672,6 +2727,17 @@ export class AeGrid extends LitElement {
     return (await this._rangesReady()).exportXlsx(options);
   }
 
+  /**
+   * PDF export slice: write the current view or the selected ranges as a PDF with real,
+   * searchable text: the header row on every page, page numbers, columns fitted to the paper.
+   * Runs in slices like the other exports; at most 50,000 pages. The file uses the standard
+   * Helvetica fonts, which hold the characters of Windows-1252 (Western European Latin); any
+   * other character is written as `?` and counted in `ae-grid-export` (`replacedCharacters`).
+   */
+  async exportPdf(options?: AeGridPdfExportOptions): Promise<Blob> {
+    return (await this._rangesReady()).exportPdf(options);
+  }
+
   // --- cell editing
 
   /**
@@ -2699,7 +2765,12 @@ export class AeGrid extends LitElement {
    * edited or an open editor holds an invalid value.
    */
   startEditing(rowIndex: number, columnId: string): boolean {
-    return this._editing ? this._editing.start(rowIndex, columnId) : false;
+    if (!this._editing) return false;
+    // Cell spanning slice: the editor opens on the cell that covers the position.
+    const cell = this._spans && this._spans.active ? this.getCellSpan(rowIndex, columnId) : null;
+    return cell
+      ? this._editing.start(cell.rowIndex, cell.columnId)
+      : this._editing.start(rowIndex, columnId);
   }
 
   /**
@@ -3313,6 +3384,12 @@ export class AeGrid extends LitElement {
   /** Change the active cell, bring it into view, render it and optionally focus it. */
   private _setActive(row: number, colId: string, focus: boolean, reveal = true): void {
     if (row < HEADER_ROW) row = HEADER_ROW;
+    // Cell spanning slice: a position a spanning cell covers is not a cell; that cell is.
+    if (this._spans && row >= 0 && this._spans.active) {
+      const target = this._spans.target(row, colId, this._activeRow, this._activeColId);
+      row = target.row;
+      colId = target.columnId;
+    }
     const changed = row !== this._activeRow || colId !== this._activeColId;
     this._heldActive = null;
     this._activeRow = row;
@@ -3919,7 +3996,8 @@ export class AeGrid extends LitElement {
       value: (sourceIndex, col) => grid._shownSource().value(sourceIndex, col),
       displayText: (sourceIndex, col) =>
         grid._sheet.cells.label(sourceIndex, col, grid._text(sourceIndex, col)),
-      cellElement: (row, colId) => renderer.cellElement(row, colId),
+      // Cell spanning slice: a covered position answers with the cell that covers it.
+      cellElement: (row, colId) => grid._cellAt(row, colId),
       setActive: (row, colId, focus, reveal) => grid._setActive(row, colId, focus, reveal),
       repaint: (contentChanged) => {
         if (contentChanged) grid._contentVersion++;
@@ -4140,6 +4218,15 @@ export class AeGrid extends LitElement {
       },
       // Quick slice
       isRowSelected: (sourceIndex) => grid._isSelected(sourceIndex),
+      // Cell spanning, PDF and notes-in-exports slice
+      get spans() {
+        return grid._spans;
+      },
+      setSpans: (api) => {
+        grid._spans = api;
+      },
+      renderedCell: (row, colId) => renderer.cellElement(row, colId),
+      rowNotes: (sourceIndex) => grid._cfn.notes.rowNotes(sourceIndex),
     };
   }
 
@@ -4278,6 +4365,7 @@ export class AeGrid extends LitElement {
             ? this._cellDecors[0]
             : this._decorAll,
       cellWidget: this._cellWidget,
+      spanKeep: this._spans && this._spans.active ? this._spans.keep : null,
     };
   }
 

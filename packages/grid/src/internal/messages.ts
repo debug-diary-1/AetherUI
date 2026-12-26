@@ -293,6 +293,15 @@ export const DEFAULT_MESSAGES = {
   exported: 'Exported {count} rows to {format}',
   'exported#one': 'Exported {count} row to {format}',
   exportTruncated: 'Exported the first {count} rows to {format}; the rest did not fit',
+  // ---- PDF export
+  /** The line under every page of a PDF. */
+  pdfPage: 'Page {page} of {pages}',
+  pdfReplaced: 'Exported to PDF; {count} characters are not in its fonts and were written as ?',
+  'pdfReplaced#one': 'Exported to PDF; {count} character is not in its fonts and was written as ?',
+  // ---- notes in copies and exports
+  notesColumn: 'Notes',
+  noteLine: '{column}: {text}',
+  noteLineBy: '{column}: {text} ({author})',
   // ---- editing
   editDateIncomplete: 'Enter a complete date',
   editRequired: 'A value is required',
@@ -355,6 +364,8 @@ export const DEFAULT_MESSAGES = {
   contextExportCsvRange: 'CSV (selected range)',
   contextExportXlsx: 'Excel (current view)',
   contextExportXlsxRange: 'Excel (selected range)',
+  contextExportPdf: 'PDF (current view)',
+  contextExportPdfRange: 'PDF (selected range)',
   /** File name of an export started from the menu; the extension is added. */
   contextExportFileName: 'export',
   contextExportFailed: 'Export failed',

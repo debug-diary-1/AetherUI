@@ -114,7 +114,7 @@ await grid.whenIdle();
 | Select cells | `grid.ranges = [{ startRow: 0, endRow: 9, startColumn: 'id', endColumn: 'total' }]`; read: `grid.ranges`; clear: `grid.ranges = []` |
 | Copy the selected cells | `const { text, written } = await grid.copy()` (from a click handler); raw values: `grid.copy({ values: 'raw' })` |
 | Paste text | `grid.paste(text)` fires `ae-grid-paste` with the typed changes and returns its detail. With `editMode="apply"` the grid then writes them as one undo step; otherwise you apply them (see [Paste](#paste)) |
-| Export | `const blob = await grid.exportCsv()` / `await grid.exportXlsx()`; save as a file: `grid.exportCsv({ downloadFileName: 'orders.csv' })`; with group rows and totals: `grid.exportCsv({ groupRows: true })` |
+| Export | `const blob = await grid.exportCsv()` / `await grid.exportXlsx()`; save as a file: `grid.exportCsv({ downloadFileName: 'orders.csv' })`; with group rows and totals: `grid.exportCsv({ groupRows: true })`; for print: `grid.exportPdf({ orientation: 'landscape', title: 'Orders' })` |
 | Which build is this | `AeGrid.version` is the package version. A build handed over as a tarball is made with `pnpm --filter @aetherui-kit/grid build`, then `pnpm pack` in `packages/grid`; the tarball is named `aetherui-kit-grid-<version>-<short commit>.tgz` after the commit it was built from (`git rev-parse --short HEAD`), and contains `dist/`, `README.md`, `LICENSE` and `package.json`. |
 
 ## Properties
@@ -195,6 +195,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `focusCell(rowIndex, columnId)` | `void` | Makes the cell active, scrolls it into view and focuses it. `rowIndex` `-1` (or any negative number) is the row of column headers. The header group cells above it (column groups, or the keys of a pivot) are not addressed by the API: they are reached from a column header with ArrowUp. |
 | `focus(options?)` | `void` | Scrolls the active cell into view and focuses it. |
 | `getCellElement(rowIndex, columnId)` | `HTMLElement \| null` | The rendered cell, or `null` when it is outside the rendered window. |
+| `getCellSpan(rowIndex, columnId)` | `{ rowIndex, columnId, rowSpan, columnSpan } \| null` | The cell that covers a position: where it starts and how many rows and columns it covers (1 and 1 for a plain cell). `null` outside the view or for a column that is not shown. See [Cell spanning](#cell-spanning). |
 | `setColumnWidth(columnId, width)` | `void` | Sets a width in CSS pixels, clamped to the column's limits. |
 | `moveColumn(columnId, toIndex)` | `void` | Moves a column to the zero-based index `toIndex` of `view.columnOrder` (all columns, hidden ones included; pinned regions are applied on top of that order). The index is clamped. |
 | `setColumnVisible(columnId, visible)` | `void` | Shows or hides a column. The last visible column cannot be hidden. |
@@ -213,6 +214,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `paste(text, options?)` | `AeGridPasteEventDetail \| null` | Parses `text` and fires `ae-grid-paste`, as Ctrl/⌘+V does; returns the event's detail, or `null` when there is nothing to paste or nowhere to paste it. With `editMode="apply"` the changes are then written, and `detail.applied` says how many. See [Paste](#paste). |
 | `exportCsv(options?)` | `Promise<Blob>` | The current view or the selected ranges as CSV. See [Export](#export). |
 | `exportXlsx(options?)` | `Promise<Blob>` | The current view or the selected ranges as an XLSX workbook. See [Export](#export). |
+| `exportPdf(options?)` | `Promise<Blob>` | The current view or the selected ranges as a PDF with searchable text. See [PDF](#pdf). |
 | `applyEdits(edits)` | `{ applied, rejected }` | Writes `[{ rowId, columnId, value }, …]` into `data` in place, as one undo step. See [Changing cells from code](#changing-cells-from-code). |
 | `provideRows(requestId, { rows, rowCount? })` | `boolean` | Server-side rows: answers an `ae-grid-rows-request`. `false` when the request is outdated or unknown. See [Server-side rows](#server-side-rows). |
 | `failRows(requestId, message?)` | `boolean` | Server-side rows: the request failed; its rows show `message` (text, at most 300 characters) and a Retry button. |
@@ -274,6 +276,8 @@ A column is a plain object. Unknown keys are ignored; there are no callbacks.
 | `conditional` | `AeGridConditionalRule[]` | – | Rules that mark cells by their value, see [Conditional formatting](#conditional-formatting). At most 20. |
 | `tooltip` | `boolean` | `false` | `true`: a cell whose text is cut off shows all of it in a tooltip, see [Cell tooltips](#cell-tooltips). |
 | `cell` | `AeGridCell` | text | How the values are shown: `{ kind: 'link' \| 'badge' \| 'progress' \| 'rating' \| 'boolean' \| 'image' \| 'sparkline' \| 'button' \| 'custom' \| 'text', … }`, see [Cell renderers](#cell-renderers). |
+| `rowSpan` | `boolean \| { by?, within?, blanks? }` | – | Merge the column's cells over consecutive rows with equal values, see [Cell spanning](#cell-spanning). |
+| `colSpan` | `number \| { field?, rules? }` | – | Let a cell of the column cover the columns after it in its row, see [Cell spanning](#cell-spanning). |
 
 ### Column sizing
 
@@ -1521,6 +1525,54 @@ Keyboard: ArrowDown on the header and ArrowUp on the first row lead into the top
 
 The pinned **ids** round-trip through `view.pinnedRows` (`{ top, bottom }`); row objects are not view state and stay where they are when a view is assigned (the ids of the view take the places of the ids there were, in order; further ids follow at the end). Setting `pinnedRows` fires `ae-grid-view-change` with reason `'pinned-rows'` when the ids changed.
 
+## Cell spanning
+
+A cell can cover several rows or several columns. Both are described per column, as data:
+
+```js
+grid.columns = [
+  // Consecutive rows with the same region show one tall cell.
+  { id: 'region', rowSpan: true },
+  // Countries merge only inside one region: "Total" under two regions stays two cells.
+  { id: 'country', rowSpan: { within: ['region'] } },
+  // The cell of a row whose `kind` is "section" covers this column and the next two.
+  { id: 'title', colSpan: { rules: [{ when: { kind: 'text', op: 'equals', value: 'section' }, field: 'kind', span: 3 }] } },
+  { id: 'qty', type: 'number' },
+  { id: 'price', type: 'number' },
+];
+```
+
+**`rowSpan`** merges the column's cells downwards: a run of consecutive rows of the view with equal values is one cell, shown in its first row.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `true` | | Merge rows whose value in this column is equal (the same text, number or boolean; the same instant for dates). |
+| `by` | the column | A field (or column id) whose value decides instead: `{ by: 'orderId' }` merges the cells of one order whatever they show. |
+| `within` | `[]` | Fields (or column ids) that must be equal too, at most 8: the cell never reaches over a change of an outer column. |
+| `blanks` | `false` | `true`: empty cells (`null`, `undefined`, `''`, `NaN`) merge with each other like any other value. By default an empty cell is never merged. |
+
+**`colSpan`** makes a cell cover the columns that follow it in its row (in display order):
+
+| Form | Meaning |
+| --- | --- |
+| a number | Every cell of the column covers that many columns. |
+| `{ field }` | The number of columns is read from that field of the row; anything that is not a whole number above 1 means one column. |
+| `{ rules }` | At most 20 rules `{ when, field?, span }`. `when` is a [filter](#filtering) condition (`{ kind, op, value }`), tested against the row's value of `field` (default: the column itself); the first rule that matches gives `span`. `field` beside `rules` is the fallback. |
+
+What a spanning cell is:
+
+- **One cell.** It is the grid's own cell of its first row and first column, made taller or wider, with `aria-rowspan` / `aria-colspan` and `part="cell merged-cell"`. The positions it covers have no cell: their elements are hidden and are not in the accessibility tree. It shows the value of its first row; the other rows keep their own values in the data (they are equal, unless `by` says otherwise) and are what sorting, filtering, aggregates, find and CSV read.
+- **The text stays in sight.** While a merged cell is taller than the viewport, its text stands at the top of the part that is visible.
+- **Rows first, never both.** A cell spans rows or columns. A cell that takes part in a column span is not merged with the rows above or below it.
+- **Where a merged cell ends**: at a row that is not a data row (a group row, the total row), at a row that is not loaded ([server-side rows](#server-side-rows)), at a row with an open [detail](#masterdetail), at an empty value (without `blanks`), and after **8,192 rows**: longer runs are shown as cells of at most 8,192 rows that start at multiples of 8,192, which bounds the work per scroll position (a cell is found by reading at most that many rows of one column, never the whole column). A wide cell ends at the edge of its pinned region (pinned columns are never covered by an unpinned cell or the other way round), before a column the grid adds itself (checkboxes, row numbers, detail toggles) and at the last column; at most 2,000 columns.
+- **Windowing is unchanged.** Only the rows and columns near the viewport are in the DOM. A merged cell whose first row is far above the viewport is still that row's cell: the row stays rendered (one extra row per merged column at most) and its cell is drawn over the visible part. The same holds for a wide cell whose first column is scrolled out to the side.
+- **Keyboard.** The active cell is always a whole cell: a position that is covered (from `focusCell()`, a click on the lower part of a merged cell, or a row that moved under a merged cell after a sort) leads to the cell that covers it. Arrow keys step over a spanning cell as one cell. A walk along a row that passes through a merged cell comes out in the row it came in on, and a walk along a column that passes through a wide cell comes out in its column. Enter, F2 and typing edit the cell, which writes the row it shows.
+- **Ranges.** A [cell range](#cell-ranges) holds whole cells: it grows over every spanning cell it touches, and `grid.ranges`, `cellCount`, the drawn rectangle and `aria-selected` are those of the grown range. Shift+arrow moves the edge by whole cells: it grows past the cells at the edge, and shrinks to the nearest place where no merged cell is cut. Ranges of more than 2,048 rows look for wide cells in their first and last 2,048 rows only.
+- **Copy and export.** The tab-separated text of a [copy](#copy) and [CSV](#export) hold every row's own values, so the data stays complete for whoever reads it. The `text/html` table of a copy writes spanning cells with `rowspan` and `colspan` (`spans: false` turns that off), [XLSX](#export) writes merged cells (`spans`, at most 100,000; every cell keeps its value, a spreadsheet shows the first one of each merged region), and a [PDF](#pdf) draws one box, with the text repeated at the top of the next page when the cell goes on. A range or a column list that holds only part of a spanning cell gets that part.
+- **`grid.getCellSpan(rowIndex, columnId)`** answers which cell covers a position; `grid.getCellElement()` returns that cell's element.
+
+Spans are descriptions, validated like every column key: a wrong type, an unknown field name, a negative or absurd count is ignored (or cut to the limit) with one console warning, and the column shows plain cells. Spanning is not applied to the cells of a [pivot](#pivot)'s generated columns, to [pinned rows](#pinned-rows) (they are text) or to group rows. Not supported: a cell that spans rows and columns at once, merged cells inside the rows pinned in bands, and spans that reach across the pinned regions.
+
 ## View state
 
 `grid.view` (or `getView()`) returns the complete view as JSON:
@@ -1641,6 +1693,8 @@ Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`gri
 | `html` | `true` | Also write the `text/html` table. |
 | `guardFormulas` | `false` | Prefix text cells and copied headers with `'` when they start with a tab or a carriage return, or when their first character after everything a spreadsheet may drop or trim (white space of any kind, control and format characters such as U+001F, zero-width characters, the byte order mark; decided by Unicode properties, not by a list) is `=`, `+`, `-` or `@`, or a compatibility form of one of them such as the full-width `＝`, in the plain-text and the HTML flavour alike. A boolean shown through `format.trueText` / `falseText` counts as text. |
 | `groupRows` | `false` | Also copy the group rows and the total row inside the selection (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
+| `notes` | `false` | Add a last column, headed "Notes", with the [notes](#cell-notes) of each row's copied cells: one line per note, `Column: text`, with the author in brackets when the note has one. The column is text like any other (quoted when it has several lines, and guarded with `guardFormulas`). |
+| `spans` | `true` | Write [spanning cells](#cell-spanning) with `rowspan` and `colspan` in the `text/html` table. The tab-separated text always holds every row's own values. |
 
 How the clipboard is reached:
 
@@ -1716,12 +1770,13 @@ Ctrl/⌘+V, or `grid.paste(text)`, reads tab-separated text (what spreadsheets p
 ```js
 const csv = await grid.exportCsv(); // Blob, text/csv
 const xlsx = await grid.exportXlsx({ sheetName: 'Orders' }); // Blob, .xlsx
+const pdf = await grid.exportPdf({ orientation: 'landscape', title: 'Orders' }); // Blob, application/pdf
 await grid.exportCsv({ scope: 'range', bom: true, downloadFileName: 'selection.csv' });
 ```
 
-Both methods wait for pending sorting and filtering, then write **the current view**: every data row that passes the filters, in the order the grid shows them (with grouping: group by group, including the rows of collapsed groups), the visible columns in display order, with a header row. They return a `Promise<Blob>` and fire `ae-grid-export` (`{ format, rowCount, columnCount, size, truncated }`) when done. The work runs in slices of about 10 ms, so the page keeps responding; `ae-grid-export-progress` (`{ operation, rowsDone, rowCount }`) fires about ten times a second. A million rows take seconds rather than minutes; how many depends on the data, the format and the machine.
+The three methods wait for pending sorting and filtering, then write **the current view**: every data row that passes the filters, in the order the grid shows them (with grouping: group by group, including the rows of collapsed groups), the visible columns in display order, with a header row. They return a `Promise<Blob>` and fire `ae-grid-export` (`{ format, rowCount, columnCount, size, truncated }`, for a PDF also `pageCount` and `replacedCharacters`) when done. The work runs in slices of about 10 ms, so the page keeps responding; `ae-grid-export-progress` (`{ operation, rowsDone, rowCount }`) fires about ten times a second. A million rows take seconds rather than minutes; how many depends on the data, the format and the machine.
 
-Options common to both (plain data except `signal`):
+Options common to all three (plain data except `signal`):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -1729,7 +1784,8 @@ Options common to both (plain data except `signal`):
 | `groupRows` | `false` | Also write the group rows and the total row; the file then holds the rows as displayed (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 | `columns` | visible columns | Column ids to write, in this order (`scope: 'view'` and `'page'`). Hidden and unknown ids are ignored. |
 | `headers` | `true` | Write the header row. |
-| `values` | `'raw'` | `'raw'`: values (typed cells in XLSX). `'formatted'`: the text the grid shows. |
+| `values` | `'raw'` (PDF: `'formatted'`) | `'raw'`: values (typed cells in XLSX). `'formatted'`: the text the grid shows. |
+| `notes` | `false` | Write the [cell notes](#cell-notes). XLSX: every note is a comment on its cell, with the note's author (at most 100,000; a note's time is not written, a comment has none). CSV and PDF: one added last column, headed "Notes", with one line per note of the row's written cells, `Column: text`, with the author in brackets when the note has one. In CSV that cell goes through the formula guard and the quoting like every text cell. Only the notes of cells that are written are written: not those of hidden columns or of rows that are filtered out. |
 | `downloadFileName` | – | Also save the file through the browser under this name. Unsafe characters are removed and the extension is added if missing. |
 | `signal` | – | An `AbortSignal`; aborting rejects the promise with an `AbortError`. |
 
@@ -1747,6 +1803,7 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 | --- | --- | --- |
 | `sheetName` | `'Sheet1'` | Characters a sheet name cannot contain are removed; at most 31 are used. |
 | `compress` | `true` | Deflate the worksheet with the browser's `CompressionStream`. Without it (or with `false`) the file is stored uncompressed and is several times larger. |
+| `spans` | `true` | Write [spanning cells](#cell-spanning) as merged cells (`<mergeCells>`), at most 100,000; the rest stay unmerged, with one console warning. Every cell keeps its own value. |
 
 - With `values: 'raw'`, number columns become numeric cells, date columns date cells (serial numbers with a `yyyy-mm-dd` or `yyyy-mm-dd hh:mm:ss` format), boolean columns boolean cells, everything else text. Currency, percent and fixed-fraction number formats become the matching number format of the cell. A value that does not fit its column's type is written as text.
 - Dates are written as their UTC wall-clock time; a sheet has no time zones.
@@ -1755,13 +1812,41 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 - **Outline levels.** With `groupRows: true` the rows carry outline levels (row grouping in the sheet): a group row has the depth of its group (0 for the outermost), the data rows under it one more, and with tree data each row has its tree depth. Group rows stand above their rows (`summaryBelow="0"`), so the sheet's outline buttons collapse the same rows the grid's group rows do. A sheet has at most 7 outline levels; deeper rows are written at level 7.
 - The header row is bold and frozen; column widths follow the grid.
 - **Limits**: a worksheet holds 1,048,576 rows including the header, so at most 1,048,575 data rows are written. Either format stops at 50,000,000 cells. When rows are left out, `truncated` is `true` in `ae-grid-export`, and it is announced and logged with `console.warn`.
+### PDF
+
+`exportPdf()` writes a PDF the grid builds itself, with no dependency: real text that can be searched, selected and read aloud, not a picture of the grid. It takes the common options above (with `values: 'formatted'` as the default: a PDF is for reading, so numbers and dates are written as the grid shows them) and these:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `pageSize` | `'a4'` | `'a3'`, `'a4'`, `'a5'`, `'letter'`, `'legal'`, `'tabloid'`, or `{ width, height }` in points (1/72 inch; each side between 144 and 14,400). |
+| `orientation` | `'portrait'` | `'landscape'` turns a named paper size. |
+| `margin` | `36` | Space around the table in points, at most a quarter of the shorter side. |
+| `fontSize` | `9` | Between 4 and 24. |
+| `title` | – | A heading on the first page and the document's title (at most 200 characters). |
+| `pageNumbers` | `true` | "Page 1 of 9" under every page (the `pdfPage` message). |
+| `repeatHeaders` | `true` | The header row (and the column group rows with `groupHeaders`) at the top of every page. |
+| `fit` | `'width'` | How the columns meet the page. `'width'`: a table wider than the page is made smaller, text included, down to half its size; if it is still too wide, the columns that do not fit continue on the following pages. `'split'`: the table keeps its size and the columns that do not fit continue on the following pages (rows first: all pages of the first rows, then the next rows). Column widths are those of the grid, 1 CSS pixel = 0.75 points. |
+| `wrap` | `false` | Break long text into lines. Without it text is cut with an ellipsis and line breaks are spaces. |
+| `maxLines` | `4` | With `wrap`: lines per cell, 1 to 20; the last one is cut with an ellipsis. |
+| `direction` | `'auto'` | `'rtl'`: the first column stands on the right and `start` is the right side. `'auto'`: the direction of the grid. |
+| `groupPageBreaks` | `false` | With `groupRows`: every outermost group starts a new page. |
+| `spans` | `true` | Draw [spanning cells](#cell-spanning) as one box. |
+| `compress` | `true` | Deflate the pages with the browser's `CompressionStream`. |
+
+- **Pages.** Rows are never cut: a row that does not fit starts the next page. Group rows and the total row (`groupRows: true`) are bold on a grey band, with the rows of a group indented under it; the aggregates stand in their columns. With `scope: 'range'` every range is a table of its own, starting on a new page.
+- **Text is text.** Cell text is written as it is; markup in the data is shown as characters, and nothing in a cell can become part of the file's structure. A formula guard is not needed: a PDF evaluates nothing.
+- **Which characters.** The file uses the two fonts every PDF reader has, Helvetica and Helvetica-Bold, and no font is embedded. They hold the characters of **Windows-1252**: ASCII, the Latin-1 letters (`é ü ñ ø ß å ç …`), and `€ ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – — ˜ ™ š › œ ž Ÿ`. That covers English and the Western European languages. What number and date formats emit is mapped: every Unicode space (no-break, narrow no-break, thin, figure space, …) is written as a space, the minus sign U+2212 and the hyphens U+2010 to U+2012 as `-`, the fraction slash as `/`; a letter followed by a combining accent becomes the one character when Windows-1252 has it. Characters that are not shown anyway are left out (direction marks, zero-width characters, the soft hyphen, control characters). **Every other character is written as `?`**: Greek, Cyrillic, Central European letters such as `ł` or `ő`, Arabic, Hebrew, Chinese, Japanese, Korean, Indic scripts, symbols such as `✓` and emoji. This is never silent: `ae-grid-export` reports the count as `replacedCharacters`, the grid announces it ("Exported to PDF; 12 characters are not in its fonts and were written as ?") and logs one console warning. For such data use XLSX or CSV, which are Unicode.
+- **Right to left** mirrors the table (column order and alignment). Since the fonts have no Arabic or Hebrew letters, text in those scripts is replaced as described above; there is no bidirectional reordering.
+- **Limits**: 50,000 pages and 50,000,000 cells; text of a cell is read up to 4,000 characters. When rows are left out, `truncated` is `true`, as for the other formats. The file is not a tagged PDF (it has no structure tree for assistive technology beyond its text and reading order) and has no bookmarks or links.
+- Like the other exports it runs in slices with `ae-grid-export-progress` (`operation: 'pdf'`) and stops on `signal`; a page is finished and compressed before the next one is started, so memory holds the compressed file, not its text. As a measure: 1,000,000 rows of 7 columns became 21,740 A4 pages (39 MB) in 11 to 16 seconds on a busy four-core machine, with the page drawing frames throughout.
+
 ### Group rows in ranges, copies and exports
 
 With [grouping](#grouping-and-aggregation), a cell range is still a rectangle of displayed rows and columns:
 
 - Group rows and the total row inside the rectangle count as rows of it (also in `cellCount`), and the rectangle is drawn across them. They have no cells of their own, so they are never marked `aria-selected`, take no pasted values, and are not cleared by Delete.
 - Expanding, collapsing or changing `group` moves other rows under a range, the same way sorting does; the range keeps its positions, is cut when the view gets shorter and is dropped when it starts beyond the last row (`ae-grid-range-change` with `source: 'api'`).
-- **Copy and export write data rows only by default**, the same in every format. With `groupRows: true` (an option of `copy()`, `clipboardOptions`, `exportCsv()` and `exportXlsx()`), group rows and the total row are written as rows too: the first written column that has no `aggregate` holds the group's key as displayed and its row count (`Oslo (12)`; `Total (300)` for the total row), every column with an `aggregate` holds its aggregate, and the other cells are empty. With `values: 'raw'` aggregates are written as values (numeric cells in XLSX); with `'formatted'` as the grid shows them.
+- **Copy and export write data rows only by default**, the same in every format. With `groupRows: true` (an option of `copy()`, `clipboardOptions`, `exportCsv()`, `exportXlsx()` and `exportPdf()`), group rows and the total row are written as rows too: the first written column that has no `aggregate` holds the group's key as displayed and its row count (`Oslo (12)`; `Total (300)` for the total row), every column with an `aggregate` holds its aggregate, and the other cells are empty. With `values: 'raw'` aggregates are written as values (numeric cells in XLSX); with `'formatted'` as the grid shows them.
 - An export of the whole view without `groupRows` holds every filtered data row, in grouped order, whether or not its group is expanded: the file does not depend on which groups happen to be open. With `groupRows: true` it holds the rows as displayed, so rows of collapsed groups are not in it. A copy and an export with `scope: 'range'` always read the displayed rows.
 
 Tree data has no group rows: every row is a data row and is copied and exported as one.
@@ -2038,7 +2123,7 @@ The default menu has these items. An item that can never apply to the cell is le
 | `groupByColumn` | Group by this column / Ungroup | Groupable columns. |
 | `pin` | Pin column ▸ `pinLeft`, `pinRight`, `unpin` | |
 | `hideColumn`, `autoSizeColumn` | Hide column / Auto-size this column | Hiding needs another visible column. |
-| `export` | Export ▸ `exportCsv`, `exportXlsx` | The selected range when there is one of more than one cell, otherwise the current view; the file is downloaded as `export.csv` / `export.xlsx` (message `contextExportFileName`). |
+| `export` | Export ▸ `exportCsv`, `exportXlsx`, `exportPdf` | The selected range when there is one of more than one cell, otherwise the current view; the file is downloaded as `export.csv` / `export.xlsx` / `export.pdf` (message `contextExportFileName`). |
 
 **On other kinds of rows.** The menu only offers what the cell under it can do:
 
@@ -2142,7 +2227,7 @@ Every change fires the cancelable `ae-grid-note-change` with `{ rowId, columnId,
 
 **Which rows have notes.** A note belongs to a cell of a row of the data. Group rows, the total row and the cells of a [pivot](#pivot) have none: `showNote()` and `editNote()` return `false` there, Shift+F2 does nothing, and notes set for the data stay in `notes` untouched and show again when the pivot ends. With [server-side rows](#server-side-rows) set `rowId`: a note is found by the id of the loaded row, shows when its row is loaded, and a row that is loading or failed has no notes and takes none (its id is not known). [Pinned rows](#pinned-rows) are text: a row pinned by id shows its note marker and popover in its place among the scrolling rows, not in the band.
 
-**Copies and exports hold no notes.** A [copy](#copy) (its plain-text and its HTML flavour), a cut, a CSV file and an XLSX file carry cell values only: no note text, author or time, no marker, and no cell comments in XLSX. A note belongs to its cell (row id and column id), not to the value in it: cutting, clearing with Delete, pasting into or filling a cell changes the value and leaves the note where it is, and pasting or filling the value of a cell that has a note brings no note along. To copy, move or export notes, read and write `notes` yourself.
+**Notes in copies and exports.** By default [`copy()`](#copy) and the [exports](#export) carry cell values only. With `notes: true`, `exportXlsx()` writes every note of a written cell as a comment on that cell (author included), and `exportCsv()`, `exportPdf()` and `copy()` add a last column "Notes" with one line per note of the row's cells (`Amount: Checked against the invoice (Dana)`). `grid.clipboardOptions = { notes: true }` makes it the default for Ctrl/⌘+C. Notes are not pasted.
 
 ## Batch editing
 
@@ -2459,6 +2544,12 @@ grid.messages = {
 | `exported` | `Exported {count} rows to {format}` |
 | `exported#one` | `Exported {count} row to {format}` |
 | `exportTruncated` | `Exported the first {count} rows to {format}; the rest did not fit` |
+| `pdfPage` | `Page {page} of {pages}` |
+| `pdfReplaced` | `Exported to PDF; {count} characters are not in its fonts and were written as ?` |
+| `pdfReplaced#one` | `Exported to PDF; {count} character is not in its fonts and was written as ?` |
+| `notesColumn` | `Notes` |
+| `noteLine` | `{column}: {text}` |
+| `noteLineBy` | `{column}: {text} ({author})` |
 | **Editing** | |
 | `editDateIncomplete` | `Enter a complete date` |
 | `editRequired` | `A value is required` |
@@ -2601,6 +2692,8 @@ grid.messages = {
 | `contextExportCsvRange` | `CSV (selected range)` |
 | `contextExportXlsx` | `Excel (current view)` |
 | `contextExportXlsxRange` | `Excel (selected range)` |
+| `contextExportPdf` | `PDF (current view)` |
+| `contextExportPdfRange` | `PDF (selected range)` |
 | `contextExportFileName` | `export` |
 | `contextExportFailed` | `Export failed` |
 | `contextEditCell` | `Edit cell` |
@@ -2890,6 +2983,8 @@ When several features could take a key, the more specific one wins:
 
 A group row and the total row are one cell that spans all columns; ArrowUp/ArrowDown, Home/End, PageUp/PageDown and Ctrl+Home/Ctrl+End move through them like through any other row. When a group closes over the focused row, focus moves to that group row.
 
+[Spanning cells](#cell-spanning) are one cell for every key: the arrow keys, Home/End and the page keys never stop on a covered position, a walk through a merged or wide cell keeps its row or column, and Shift+arrow grows and shrinks a range by whole cells.
+
 Master/detail: Enter or Space on a row's toggle cell opens or closes its detail, F2 there moves focus into the detail, Escape or F6 inside it moves focus back to the toggle cell. Pinned rows: the arrow keys cross from the header and from the first and last row into the bands and back (see [Pinned rows](#pinned-rows)). Server-side rows: Enter or Space on a row that failed to load asks for it again. Groups and tree rows of the server take the keys of the grid's own groups (ArrowRight opens or moves to the first child, ArrowLeft closes or moves to the parent, Enter or Space toggles a group row). The pager is a tab stop after the cells: Tab moves through its select, buttons and page field, Enter in the page field goes to that page; a detail that failed to load has its Retry button as a tab stop.
 
 When focus enters the grid (Tab, or `grid.focus()`), the active cell is scrolled into view.
@@ -2924,7 +3019,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-copy` | `{ rowCount, columnCount, cellCount, written, truncated, source }` | A copy finished. `written` is `false` when the browser refused the clipboard. |
 | `ae-grid-cut` | `{ rowCount, columnCount, cellCount, written, truncated, cleared, requested, readOnly, required, source }` | A cut finished: what was copied (as in `ae-grid-copy`, which fires too) and what became of the cells. See [Cut](#cut). |
 | `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** With `editMode="request"` the grid does not apply the changes; with `"apply"` it writes them after the event unless a listener called `preventDefault()`, and adds `applied` (see [Paste](#paste)). |
-| `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }` | `exportCsv()` or `exportXlsx()` finished. |
+| `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }`; for `format: 'pdf'` also `pageCount` and `replacedCharacters` | `exportCsv()`, `exportXlsx()` or `exportPdf()` finished. |
 | `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter?, group?, groupKeys?, aggregates?, grandTotal?, parentId?, parentIds?, pivot?, pivotSort?, page?, pageSize?, detailOf? }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive) of one level, or (`detailOf`) the detail of a row. Answer with `provideRows()` or `failRows()`. See [What else the server can do](#what-else-the-server-can-do). |
@@ -3005,6 +3100,7 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Rows and body cells are recycled and positioned with transforms, so their DOM order is not visual order; use the indices. Header cells are the exception: the column headers, and the group header cells of each level and pinned side, stand in the document in the order they are shown in, also after a column was hidden and shown again, moved, pinned or scrolled out and back. A header cell that holds the focus or an open popup is never taken out of the document for that; the others are moved around it.
 - The advanced filter bar and the side bar are inside one more row (`part="chrome"`, `role="row"`) with a `role="gridcell"` each, because `role="grid"` may only own rows. These cells carry no label of their own: the bar is a `role="group"` named "Advanced filter" (message `advBarLabel`), and the side bar's tab list is named "Tool panels" (`sideBarLabel`).
+- [Cell spanning](#cell-spanning): a cell that covers several rows or columns has `data-span="rows"` or `data-span="columns"`, `aria-rowspan` or `aria-colspan`, and `part="cell merged-cell"`; it is the cell of its first row and column (its row can be above the rendered window and is then kept in the DOM). The elements of the positions it covers stay in their rows with `data-span="covered"` and `display: none`. The rows a merged cell crosses have `data-span-row` and an inline `z-index` (upper rows above lower ones), which is what lets the cell paint over the rows below its own.
 - With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels (a wheel step moves the rows by its delta whatever its size, also several viewports at once; a touch pan or fling by its own distance as long as one scroll step stays under three viewport heights), while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
 - A header cell also contains its controls: `[part="filter-indicator"]`, `[part="header-menu-button"]` (`role="button"`) and, with `filterRow`, `[part="filter-cell"]` holding a `[part="filter-input"]` or `[part="filter-summary"]`. The header cell is named by its text through `aria-label` and has `aria-haspopup="menu"`.
 - A popup (`[part~="popup"]`: column menu, filter panel, column chooser) is a child of a header cell in the shadow root, because `role="grid"` may only own rows; it is drawn in the browser's top layer (`popover`), so it is not clipped by the grid and flips to stay inside the window. While one is open, `textContent` of that header cell includes the popup's text; with `filterRow` it also includes the option labels of a boolean column's select and the text of a summary button. Read `[part="header-label"]` for the header text alone.
@@ -3032,6 +3128,7 @@ Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
 Pagination: `pager`, `pager-size`, `pager-status`, `pager-button` (each has `data-go="first | previous | next | last"`), `pager-page`. Rows to another grid: `row-drag-ghost`, `row-send-menu` (in addition to `popup menu`).
+Cell spanning: `merged-cell` (in addition to `cell`, on a cell that covers several rows or columns).
 
 Fill handle: `fill-handle`, `fill-preview`. Batch editing: `cell-pending` (on a staged cell, next to `cell`).
 
@@ -3100,6 +3197,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-find-current-bg`, `--ae-grid-find-current-fg` | The current match (default: the accent color with inverse text; it also has an outline, so it does not differ by colour alone) |
 | `--ae-grid-note-marker-color`, `--ae-grid-note-marker-size` | Corner marker of a cell with a note (default `--ae-color-warning`, `7px`) |
 | `--ae-grid-note-bg`, `--ae-grid-note-fg`, `--ae-grid-note-border-color` | Note popover (default: the popup colors) |
+| `--ae-grid-merged-cell-bg` | Background of a cell merged over rows (default: the background of its row). It should be opaque: the cell lies over the rows it covers. |
 | `--ae-grid-pending-color`, `--ae-grid-pending-strength` | Corner mark and background tint of a staged cell (batch editing); default: the warning color at 10% |
 | `--ae-grid-fill-handle-color`, `--ae-grid-fill-preview-color` | Fill handle and the outline of the cells a drag would fill (default: the range border color) |
 | `--ae-grid-link-color` | Link cells (default: the primary color) |
@@ -3164,6 +3262,7 @@ What the first sort or the first grouping of a column costs depends on the colum
 | Unique integers beyond 2^53 (BigInt) | 0.6–1.2 s | 0.06–0.15 s | 0.6–1.0 s (1,000,000 groups) |
 
 The lower end of each range was measured on a 4-core development machine; the upper end is that time doubled, and it covers what a second, slower machine measured for the two cases tried there (0.6 to 1.2 s for a first sort of long text with repeated values, 0.8 to 1.0 s for grouping by unique ids). Read the table for its proportions: a first sort of a text column with a million different long strings takes seconds, the same column with some thousand different strings about a second or less, and numbers a fraction of a second. `collation: 'binary'` skips the collator and takes about half the time for text that is all different. The order found for a column is kept per collation, so sorting it again, reversing it, or grouping by a column that was sorted before (and the reverse) does not run the collator again.
+- [Cell spanning](#cell-spanning) costs nothing for the rows that are not on screen: which cell covers a position is found on demand, by reading at most 8,192 rows of the merging column around it (about half a millisecond for a column of objects, measured at 1,000,000 rows), and remembered while the window stays inside that cell. There is no pass over all rows when the data, the sort or the filter changes. Scrolling 1,000,000 rows with three merging columns (one of them pinned) and a column of wide cells holds the frame rate of the same grid without spans.
 
 ### Busy indicator
 
@@ -3193,11 +3292,11 @@ The contract is `agent-contract.mjs` in this package's repository folder; see th
 
 ## TypeScript
 
-The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, `AeGridContextMenu`, `AeGridContextMenuItem`, `AeGridContextMenuCustomItem`, `AeGridContextMenuSubmenu`, `AeGridContextMenuBuiltIn`, `AeGridFind`, `AeGridNote`, `AeGridRemote`, `AeGridRowsResponse`, `AeGridFilterValuesResponse`, `AeGridDetail`, `AeGridDetailField`, `AeGridPinnedRow`, `AeGridPinnedRows`, and one `…EventDetail` type per event.
+The package exports the `AeGrid` class, `defineAeGrid`, and types for everything above: `AeGridColumn`, `AeGridFormat`, `AeGridData`, `AeGridColumnarData`, `AeGridSortItem`, `AeGridFilter`, `AeGridFilters`, `AeGridView`, `AeGridRowId`, `AeGridCellPosition`, `AeGridAggregate`, `AeGridGroupItem`, `AeGridGroupKey`, `AeGridExpansion`, `AeGridGroupInfo`, `AeGridRowInfo`, `AeGridTree`, `AeGridTreeInfo`, `AeGridRange`, `AeGridResolvedRange`, `AeGridCopyOptions`, `AeGridCopyResult`, `AeGridPasteChange`, `AeGridPasteRejection`, `AeGridPasteOptions`, `AeGridExportOptions`, `AeGridCsvExportOptions`, `AeGridXlsxExportOptions`, `AeGridPdfExportOptions`, `AeGridRowSpan`, `AeGridColSpan`, `AeGridColSpanRule`, `AeGridCellSpan`, `AeGridEditor`, `AeGridEditorKind`, `AeGridEditorOption`, `AeGridEdit`, `AeGridApplyEditsResult`, `AeGridRejectedEdit`, `AeGridContextMenu`, `AeGridContextMenuItem`, `AeGridContextMenuCustomItem`, `AeGridContextMenuSubmenu`, `AeGridContextMenuBuiltIn`, `AeGridFind`, `AeGridNote`, `AeGridRemote`, `AeGridRowsResponse`, `AeGridFilterValuesResponse`, `AeGridDetail`, `AeGridDetailField`, `AeGridPinnedRow`, `AeGridPinnedRows`, and one `…EventDetail` type per event.
 
 ## Not yet supported
 
-Cell spanning (merging vertically adjacent cells with equal values, or cells across columns: `rowSpan` / `colSpanField` are not implemented and are ignored), big-integer arithmetic in formulas, regular expressions in find, notes in copies and exports (XLSX cell comments, a CSV column), editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, a server's pivot with `applyRowChanges()` (refresh it instead), moving a row to another group or position with an `update` of `applyRowChanges()` (remove and add it), `selectAll()` beyond the loaded rows of a server, details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
+A cell that spans rows and columns at once, embedded fonts and scripts beyond Windows-1252 in PDF (see [PDF](#pdf)), tagged PDF, big-integer arithmetic in formulas, regular expressions in find, pasting notes, editing set lists and match-case conditions in the advanced filter builder (the typed expression and the `advancedFilter` property take them, and the builder keeps them as they are), resizing the side bar by the user (set `--ae-grid-side-bar-width`), the labels of `asyncOptions` choices in cells (the cell shows the stored value, and a paste into such a column is accepted until the editor has been given choices), reordering inside the column chooser list (the side bar's Columns panel reorders), more than two conditions per column filter (the advanced filter takes any number), dragging a whole column group, merged cells for group headers in XLSX, moving several rows at once or moving rows while sorted, filtered (also by `advancedFilter` or `rowFilter`), grouped, pivoted or served by `remote`, tooltips and conditional formats on pinned rows, group rows, the total row and pivot cells, text wrapping with automatic row heights, conditional formats in exports, rows invented for missing path prefixes in a path tree, a total row for tree data, a server's pivot with `applyRowChanges()` (refresh it instead), moving a row to another group or position with an `update` of `applyRowChanges()` (remove and add it), `selectAll()` beyond the loaded rows of a server, details of other kinds than a nested grid or a field list, and pinning rows from the UI. The internals are laid out for these; see `INTERNALS.md` in the repository. Features that do not work together are listed under [Not supported together](#not-supported-together).
 
 ## Not supported together
 

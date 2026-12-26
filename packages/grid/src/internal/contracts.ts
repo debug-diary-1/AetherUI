@@ -8,6 +8,7 @@ import type { ConditionalRule } from './conditional.js';
 import type { EditorSpec } from './edit-spec.js';
 import type { Msg } from './messages.js';
 import type { RowMetrics } from './viewport.js';
+import type { ColSpanSpec, RowSpanSpec, SpanRect } from './span-model.js';
 import type {
   AeGridAggregate,
   AeGridChangeSource,
@@ -82,6 +83,11 @@ export interface Col {
   // --- quick slice
   /** What the column's filter panel shows before the column has a filter; absent: a condition. */
   readonly filterMode?: 'condition' | 'values' | 'both';
+  // --- cell spanning slice
+  /** `column.rowSpan`, validated: the column's cells merge with equal cells below them. */
+  readonly rowSpan?: RowSpanSpec | null;
+  /** `column.colSpan`, validated: a cell of the column can cover the next columns of its row. */
+  readonly colSpan?: ColSpanSpec | null;
 }
 
 /** Every id of a generated pivot column starts with this; no column of the data should. */
@@ -559,7 +565,72 @@ export interface RenderState {
   // ---- cell renderers slice
   /** Shows a data cell's value as a widget; true when it does (the cell's text node stays empty). */
   readonly cellWidget: CellWidget | null;
+  // ---- cell spanning slice
+  /** Cells that reach into the window from outside it, or null while no column spans. */
+  readonly spanKeep?: SpanKeep | null;
 }
+
+// ---------------------------------------------------------------- cell spanning slice
+
+/**
+ * What the renderer asks so that a cell whose own row or column is outside the window is drawn:
+ * a merged cell is the cell of its first row, a wide cell the cell of its first column.
+ */
+export interface SpanKeep {
+  /**
+   * View rows above `first` whose cells reach into the rows `first..last`, for the columns on
+   * display (the pinned ones and the unpinned `c0..c1`). They are rendered like the active row,
+   * but no further than `SPAN_ROW_REACH` above the viewport.
+   */
+  rows(first: number, last: number, c0: number, c1: number): readonly number[];
+  /** Id of the unpinned column before `c0` whose cell in this row reaches into the window, or null. */
+  column(viewIndex: number, c0: number): string | null;
+}
+
+/**
+ * How far above the viewport (CSS pixels) a row is placed at most when it is rendered only
+ * because one of its cells reaches into the window. Its true place can be millions of pixels
+ * away, where a transform no longer has whole-pixel precision.
+ */
+export const SPAN_ROW_REACH = 100_000;
+
+/** Which cell covers a position (see span-model.ts). Rows are view rows, columns layout indices. */
+export interface SpanLookup {
+  /** False while no shown column spans: every position is then its own cell. */
+  readonly active: boolean;
+  /** Changes whenever an answer may have (new view, layout, cell values). */
+  readonly stamp: number;
+  /** Layout indices of the columns whose cells can merge down, ascending. */
+  readonly rowSpanColumns: readonly number[];
+  /** Whether any shown column has `colSpan`. */
+  readonly hasColumnSpans: boolean;
+  cellAt(viewIndex: number, columnIndex: number, out?: SpanRect): SpanRect;
+  /** The smallest rectangle of whole cells that contains `rect`. */
+  expand(rect: SpanRect): SpanRect;
+  /** Where a range's lower edge can stop at or above `from` without cutting a merged cell of the columns. */
+  cutAbove(from: number, left: number, right: number): number;
+  /** Where a range's upper edge can stop at or below `from` without cutting a merged cell of the columns. */
+  cutBelow(from: number, left: number, right: number): number;
+  /** The same questions for another view of the same data (an export of every filtered row). */
+  over(view: RowView, source: RowSource): SpanLookup;
+}
+
+/** What the spanning layer gives the element (`GridHost.setSpans`). */
+export interface SpanApi extends SpanLookup {
+  readonly keep: SpanKeep;
+  /**
+   * Where a request to make `(row, columnId)` the active cell leads: the cell that covers the
+   * position. A step by key out of the cell the active cell is in goes past the whole cell.
+   */
+  target(
+    row: number,
+    columnId: string,
+    fromRow: number,
+    fromColumnId: string | null,
+  ): { row: number; columnId: string };
+}
+
+// ---------------------------------------------------------------- end cell spanning slice
 
 /**
  * Row features slice: decorate a data cell (tone, tooltip target, drag handle). It is called every
@@ -919,6 +990,26 @@ export interface GridHost {
    * source. The caller moves the active cell.
    */
   replaceSource(source: RowSource, view: RowView): void;
+  // ---- cell spanning, PDF and notes-in-exports slice
+  /** Which cell covers a position, or null before the spanning layer is connected. */
+  readonly spans: SpanLookup | null;
+  /** The spanning layer registers itself; the element then asks it before it paints and moves the active cell. */
+  setSpans(api: SpanApi | null): void;
+  /**
+   * The element at a position itself, also when a spanning cell covers it (the element is then
+   * hidden). `cellElement()` answers with the covering cell's element instead.
+   */
+  renderedCell(row: number, colId: string): HTMLElement | null;
+  /** Notes-in-exports slice: the notes of a data row by column id, or null when it has none. */
+  rowNotes(sourceIndex: number): ReadonlyMap<string, CellNote> | null;
+}
+
+/** A cell's note as the notes part keeps it. */
+export interface CellNote {
+  readonly text: string;
+  readonly author: string;
+  /** Epoch milliseconds, or NaN. */
+  readonly time: number;
 }
 
 // ---- fill, batch editing, richer editors and cell renderers slice

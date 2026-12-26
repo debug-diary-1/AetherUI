@@ -10,7 +10,7 @@
 import type { AeGridNote, AeGridNoteChangeEventDetail, AeGridRowId } from '../types.js';
 import { announce } from './announce.js';
 import { setCellDescription } from './cell-attrs.js';
-import type { CellRef, Col, GridHost } from './contracts.js';
+import type { CellNote, CellRef, Col, GridHost } from './contracts.js';
 import { dataRowAt } from './contracts.js';
 import type { MenuNotes } from './context-menu.js';
 import { h as make, openPopup } from './popup.js';
@@ -74,6 +74,8 @@ export interface NotesPart extends MenuNotes {
   keydown(event: KeyboardEvent, active: CellRef | null): boolean;
   afterPaint(): void;
   decorate(cell: HTMLElement, viewIndex: number, sourceIndex: number, col: Col): void;
+  /** Notes-in-exports slice: the notes of a data row by column id, or null when it has none. */
+  rowNotes(sourceIndex: number): ReadonlyMap<string, CellNote> | null;
 }
 
 const topLayer = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
@@ -614,5 +616,11 @@ export function notesPart(): NotesPart {
     },
 
     decorate,
+    rowNotes(sourceIndex) {
+      const h = host;
+      if (!h || count === 0 || sourceIndex < 0) return null;
+      if (h.source.derived || !h.source.isLoaded(sourceIndex)) return null;
+      return byRow.get(String(h.source.rowId(sourceIndex))) ?? null;
+    },
   };
 }

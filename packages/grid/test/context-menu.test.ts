@@ -282,6 +282,7 @@ describe('ae-grid context menu', () => {
       expect(items(submenu(grid) as HTMLElement).map(labelOf)).to.deep.equal([
         'CSV (current view)',
         'Excel (current view)',
+        'PDF (current view)', // PDF export slice
       ]);
       // Moving to another item closes it.
       item(grid, 'Copy').dispatchEvent(
@@ -560,6 +561,7 @@ describe('ae-grid context menu', () => {
       expect(items(submenu(grid) as HTMLElement).map(labelOf)).to.deep.equal([
         'CSV (selected range)',
         'Excel (selected range)',
+        'PDF (selected range)', // PDF export slice
       ]);
       const exported = nextEvent<{ format: string; rowCount: number }>(grid, 'ae-grid-export');
       await choose(grid, 'CSV (selected range)');
