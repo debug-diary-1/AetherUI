@@ -2,8 +2,9 @@ import type { AeGrid } from '@aetherui-kit/grid';
 import {
   createShipments,
   shipmentColumnGroups,
-  shipmentColumns,
+  shipmentColumnsWith,
   shipmentDetail,
+  shipmentNotes,
   shipmentPivot,
 } from '../data/grid-demo-data';
 
@@ -33,7 +34,10 @@ export function wireGridDemo(root: Element): void {
     grid.grandTotal = grouped;
   };
 
-  grid.columns = shipmentColumns;
+  // Cell displays, richer editors and the calculated column are keys of a column,
+  // so their switches assign the columns again.
+  const chosen = { displays: false, editors: false, formula: false };
+  grid.columns = shipmentColumnsWith(chosen);
   // Fresh rows per demo instance: edits are written into this array in place.
   grid.data = createShipments();
   if (grid.dataset.pgGrouped !== undefined) setGrouped(true);
@@ -56,14 +60,30 @@ export function wireGridDemo(root: Element): void {
       apply((event as CustomEvent<{ checked: boolean }>).detail.checked),
     );
   };
-  option('grid-pivot', (checked) => {
-    grid.pivot = checked ? shipmentPivot : null;
+  const pivotSwitch = root.querySelector<HTMLElement & { checked: boolean }>('#grid-pivot');
+  const saveButton = root.querySelector<HTMLElement & { disabled: boolean }>('#grid-save');
+  const discardButton = root.querySelector<HTMLElement & { disabled: boolean }>('#grid-discard');
+  const showPending = () => {
+    // A commit is refused while a pivot is shown; discarding still works.
+    if (saveButton) saveButton.disabled = grid.pendingCount === 0 || grid.pivot !== null;
+    if (discardButton) discardButton.disabled = grid.pendingCount === 0;
+  };
+  const showPivot = () => {
+    const pivoted = grid.pivot !== null;
+    if (pivotSwitch && pivotSwitch.checked !== pivoted) pivotSwitch.checked = pivoted;
     // A pivot shows aggregates under its own header rows, so these settings
     // have nothing to act on until the rows are shown again.
     for (const id of ['grid-column-groups', 'grid-row-numbers', 'grid-detail', 'grid-group']) {
-      root.querySelector(`#${id}`)?.toggleAttribute('disabled', checked);
+      root.querySelector(`#${id}`)?.toggleAttribute('disabled', pivoted);
     }
+    showPending();
+  };
+  option('grid-pivot', (checked) => {
+    grid.pivot = checked ? shipmentPivot : null;
+    showPivot();
   });
+  // The side bar can build and remove a pivot too, so the switch follows the grid.
+  grid.addEventListener('ae-grid-pivot', showPivot);
   option('grid-column-groups', (checked) => {
     grid.columnGroups = checked ? shipmentColumnGroups : [];
   });
@@ -80,10 +100,41 @@ export function wireGridDemo(root: Element): void {
     grid.dir = checked ? 'rtl' : 'ltr';
   });
 
+  // The tools.
+  option('grid-side-bar', (checked) => {
+    grid.sideBar = checked;
+  });
+  option('grid-filter-bar', (checked) => {
+    grid.advancedFilterBar = checked;
+  });
+  option('grid-fill-handle', (checked) => {
+    grid.fillHandle = checked;
+  });
+  option('grid-notes', (checked) => {
+    grid.notes = checked ? shipmentNotes.map((note) => ({ ...note })) : [];
+  });
+  option('grid-batch', (checked) => {
+    // Turning batch edits off lets go of what is held.
+    if (!checked) grid.discardEdits();
+    grid.editBatch = checked;
+    showPending();
+  });
+  grid.addEventListener('ae-grid-pending-change', showPending);
+  for (const key of ['displays', 'editors', 'formula'] as const) {
+    option(`grid-${key}`, (checked) => {
+      if (chosen[key] === checked) return;
+      chosen[key] = checked;
+      grid.columns = shipmentColumnsWith(chosen);
+    });
+  }
+
   on('grid-quick-filter', 'ae-input-input', (event) => {
     grid.quickFilter = (event as CustomEvent<{ value: string }>).detail.value;
   });
   on('grid-group', 'click', () => setGrouped(grid.group.length === 0));
+  on('grid-find', 'click', () => grid.openFind());
+  on('grid-save', 'click', () => void grid.commitEdits());
+  on('grid-discard', 'click', () => void grid.discardEdits());
   on('grid-undo', 'click', () => grid.undo());
   on('grid-redo', 'click', () => grid.redo());
   on('grid-export-csv', 'click', () => void grid.exportCsv({ downloadFileName: 'shipments.csv' }));
