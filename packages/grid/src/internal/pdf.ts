@@ -308,6 +308,8 @@ interface Cell {
 const ROW_HEAD = 0;
 const ROW_DATA = 1;
 const ROW_SUMMARY = 2;
+/** Size of the pieces the file is collected in. */
+const BUFFER = 1 << 18;
 
 /**
  * Writes the rows of a snapshot as a table over as many pages as it takes. Use: `header()` for
@@ -316,6 +318,9 @@ const ROW_SUMMARY = 2;
  */
 export class PdfWriter implements RowSink {
   private parts: Uint8Array[] = [];
+  /** Small pieces are gathered here, so the file has thousands of parts and not millions. */
+  private buffer = new Uint8Array(BUFFER);
+  private used = 0;
   private offset = 0;
   /** Byte offset of every object, by object number. */
   private offsets: number[] = [0];
@@ -378,8 +383,23 @@ export class PdfWriter implements RowSink {
   private started = false;
 
   private put(bytes: Uint8Array): void {
-    this.parts.push(bytes);
     this.offset += bytes.length;
+    if (bytes.length > BUFFER - this.used) {
+      this.flush();
+      if (bytes.length >= BUFFER >> 2) {
+        this.parts.push(bytes);
+        return;
+      }
+    }
+    this.buffer.set(bytes, this.used);
+    this.used += bytes.length;
+  }
+
+  private flush(): void {
+    if (this.used === 0) return;
+    this.parts.push(this.buffer.subarray(0, this.used));
+    this.buffer = new Uint8Array(BUFFER);
+    this.used = 0;
   }
 
   private object(id: number, body: string, stream?: Uint8Array): void {
@@ -774,9 +794,16 @@ export class PdfWriter implements RowSink {
     }
   }
 
-  /** Close the last page and write the page tree, the fonts and the cross-reference table. */
-  async finish(): Promise<Uint8Array[]> {
+  /**
+   * Close the last page and write the page tree, the fonts and the cross-reference table. A file
+   * of tens of thousands of pages has as many footers and page objects, so this is sliced too:
+   * `pause` is asked after every few hundred objects and yields when the slice is used up.
+   */
+  async finish(pause?: () => Promise<void> | null): Promise<Uint8Array[]> {
     const { options } = this;
+    const breathe = async (index: number): Promise<void> => {
+      if (pause && index % 256 === 255) await pause();
+    };
     this.endPage();
     await this.drain();
     const media = `[0 0 ${num(options.width)} ${num(options.height)}]`;
@@ -810,6 +837,7 @@ export class PdfWriter implements RowSink {
       pageIds.push(this.nextId++);
       contentsOf.push(contents);
       level.push({ id: pageIds[i], count: 1 });
+      await breathe(i);
     }
     // The page tree: nodes of at most 32 children, so a reader finds a page in a few steps.
     const parentOf = new Map<number, number>();
@@ -835,6 +863,7 @@ export class PdfWriter implements RowSink {
         pageIds[i],
         `<< /Type /Page /Parent ${parentOf.get(pageIds[i])} 0 R /Contents ${contentsOf[i]} >>`,
       );
+      await breathe(i);
     }
     for (const node of nodes) {
       this.object(
@@ -870,12 +899,18 @@ export class PdfWriter implements RowSink {
     let xref = `xref\n0 ${size}\n0000000000 65535 f \n`;
     for (let id = 1; id < size; id++) {
       xref += `${String(this.offsets[id]).padStart(10, '0')} 00000 n \n`;
+      if (id % 4096 === 0) {
+        this.put(bytesOf(xref));
+        xref = '';
+        await breathe(255);
+      }
     }
     this.put(
       bytesOf(
         `${xref}trailer\n<< /Size ${size} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${start}\n%%EOF\n`,
       ),
     );
+    this.flush();
     return this.parts;
   }
 }

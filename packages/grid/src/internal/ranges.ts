@@ -1891,7 +1891,7 @@ export function rangesLayer(): GridLayer & RangesApi {
       maxRows,
       progressReporter('pdf', plan.rows),
     );
-    const parts = await writer.finish();
+    const parts = await writer.finish(() => (slicer.due ? slicer.pause() : null));
     const blob = new Blob(parts as BlobPart[], { type: 'application/pdf' });
     const replaced = writer.replaced;
     const done = finishExport('pdf', blob, plan, walked.rows, walked.stopped, {
