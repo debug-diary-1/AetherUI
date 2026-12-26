@@ -492,7 +492,7 @@ grid.advancedFilter = null; // remove it
 
 ### Bar and typed expressions
 
-`advancedFilterBar` adds a bar above the header: a text field, the filter in words (`Country equals "Norway" AND (Total > 100 OR Status is blank)`), an Edit button that opens the builder and a Clear button. The grid body gives up the height of the bar (2.5rem).
+`advancedFilterBar` adds a bar above the header: a text field, the filter in words (`Country equals "Norway" AND (Total > 100 OR Status is blank)`), an Edit button that opens the builder and a Clear button. The grid body gives up the height of the bar (2.5rem while it is one line). In a grid too narrow for the field, the summary and the buttons side by side (below about 35rem, a phone held upright), the parts wrap instead of shrinking: the field takes the first line at the full width of the bar, the summary and the buttons the next, in reading order in right-to-left layouts too, and the body gives up the height of both lines. A summary, or the message for an expression that cannot be read, that is longer than its line is cut with an ellipsis and has the whole text as its tooltip; the field is described by it in full for assistive technology.
 
 The field shows the filter as an expression and applies what you type with Enter; Escape puts the filter in effect back. The grammar is fixed and parsed by a small recursive-descent parser (never evaluated as code):
 

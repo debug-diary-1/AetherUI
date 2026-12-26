@@ -590,3 +590,153 @@ describe('ae-grid fixes: the id index is built in slices, not inside the first l
     }
   });
 });
+
+describe('ae-grid fixes: the advanced filter bar in a narrow grid', () => {
+  const columns = [
+    { id: 'country', header: 'Country' },
+    { id: 'total', header: 'Total', type: 'number' as const },
+    { id: 'status', header: 'Status' },
+  ];
+  const data = Array.from({ length: 40 }, (_, i) => ({
+    country: i % 2 ? 'Norway' : 'Peru',
+    total: i * 10,
+    status: i % 3 ? 'open' : '',
+  }));
+  const filter = {
+    op: 'and' as const,
+    conditions: [
+      { column: 'country', kind: 'text' as const, op: 'equals' as const, value: 'Norway' },
+      {
+        op: 'or' as const,
+        conditions: [
+          { column: 'total', kind: 'number' as const, op: 'gt' as const, value: 100 },
+          { column: 'status', kind: 'text' as const, op: 'blank' as const },
+        ],
+      },
+    ],
+  };
+
+  const frames = async (grid: { whenIdle(): Promise<unknown> }) => {
+    for (let i = 0; i < 3; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    await grid.whenIdle();
+  };
+  const part = (grid: Element, name: string) =>
+    (grid.shadowRoot as ShadowRoot).querySelector(`[part~="${name}"]`) as HTMLElement;
+
+  /** The bar and its parts, measured. */
+  function measured(grid: Element) {
+    const bar = part(grid, 'advanced-filter-bar');
+    const input = part(grid, 'advanced-filter-input') as HTMLInputElement;
+    const summary = part(grid, 'advanced-filter-summary');
+    const buttons = [...bar.querySelectorAll<HTMLElement>('button')];
+    const parts = [input, summary, ...buttons];
+    const rects = parts.map((el) => el.getBoundingClientRect());
+    const cell = (bar.parentElement as HTMLElement).getBoundingClientRect();
+    const host = grid.getBoundingClientRect();
+    let overlaps = 0;
+    for (let a = 0; a < rects.length; a += 1) {
+      for (let b = a + 1; b < rects.length; b += 1) {
+        const x = Math.min(rects[a].right, rects[b].right) - Math.max(rects[a].left, rects[b].left);
+        const y = Math.min(rects[a].bottom, rects[b].bottom) - Math.max(rects[a].top, rects[b].top);
+        if (x > 0.5 && y > 0.5) overlaps += 1;
+      }
+    }
+    return {
+      bar,
+      input,
+      summary,
+      buttons,
+      rects,
+      cell,
+      host,
+      overlaps,
+      /** Parts that reach outside the bar's cell or the grid, on any side. */
+      outside: rects.filter(
+        (rect) =>
+          rect.left < host.left - 0.5 ||
+          rect.right > host.right + 0.5 ||
+          rect.top < cell.top - 0.5 ||
+          rect.bottom > cell.bottom + 0.5,
+      ).length,
+      headerTop: part(grid, 'header').getBoundingClientRect().top,
+    };
+  }
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    it(`gives the field a line of its own at 320 px and keeps every part whole (${dir})`, async () => {
+      const grid = await mount(
+        { columns, data, advancedFilterBar: true, advancedFilter: filter, dir },
+        { width: 320, height: 400 },
+      );
+      await frames(grid);
+      const narrow = measured(grid);
+      // The field was about 95 px wide; it now has the width of the bar.
+      expect(narrow.input.getBoundingClientRect().width).to.be.at.least(280);
+      expect(narrow.overlaps, 'parts drawn over each other').to.equal(0);
+      expect(narrow.outside, 'parts outside the bar').to.equal(0);
+      expect(narrow.bar.scrollWidth, 'no sideways overflow').to.be.at.most(narrow.bar.clientWidth);
+      // Buttons show their whole label.
+      for (const button of narrow.buttons) {
+        expect(button.scrollWidth, button.textContent as string).to.be.at.most(button.clientWidth);
+      }
+      // The summary is one line under the field. Text that does not fit is cut and is the tooltip.
+      const [inputRect, summaryRect] = narrow.rects;
+      expect(summaryRect.top).to.be.at.least(inputRect.bottom - 0.5);
+      expect(narrow.summary.textContent).to.contain('Norway');
+      expect(narrow.summary.scrollWidth).to.be.greaterThan(narrow.summary.clientWidth);
+      expect(narrow.summary.title).to.equal(narrow.summary.textContent);
+      // In reading order: the field starts at the inline start of the bar.
+      const barRect = narrow.bar.getBoundingClientRect();
+      if (dir === 'ltr') expect(inputRect.left - barRect.left).to.be.below(12);
+      else expect(barRect.right - inputRect.right).to.be.below(12);
+      // The rows start under the bar, which is as tall as its lines.
+      expect(narrow.cell.height).to.be.greaterThan(60);
+      expect(narrow.headerTop).to.be.at.least(narrow.cell.bottom - 0.5);
+
+      // An expression that cannot be read: the message replaces the summary, tooltip included.
+      narrow.input.focus();
+      narrow.input.value = '[Country] = ';
+      narrow.input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      await frames(grid);
+      expect(narrow.input.getAttribute('aria-invalid')).to.equal('true');
+      expect(narrow.summary.textContent).to.not.contain('Norway');
+      expect(narrow.summary.title).to.equal(narrow.summary.textContent);
+      const failed = measured(grid);
+      expect(failed.overlaps).to.equal(0);
+      expect(failed.outside).to.equal(0);
+      narrow.input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+
+      // Wide again: one line of the height it always had, the rows right under it.
+      grid.style.width = '900px';
+      await frames(grid);
+      const wide = measured(grid);
+      expect(wide.cell.height).to.be.closeTo(40, 1);
+      expect(wide.overlaps).to.equal(0);
+      expect(wide.outside).to.equal(0);
+      expect(Math.abs(wide.rects[1].top - wide.rects[0].top)).to.be.below(wide.rects[0].height);
+      expect(wide.headerTop).to.be.closeTo(wide.cell.bottom, 1);
+    });
+  }
+
+  it('is accessible at 320 px, and gives the height back when the bar is turned off', async () => {
+    const grid = await mount(
+      { columns, data, advancedFilterBar: true, advancedFilter: filter },
+      { width: 320, height: 400 },
+    );
+    await frames(grid);
+    await expect(grid).to.be.accessible();
+    const top = () =>
+      part(grid, 'header').getBoundingClientRect().top - grid.getBoundingClientRect().top;
+    expect(top()).to.be.greaterThan(60);
+    grid.advancedFilterBar = false;
+    await frames(grid);
+    expect(top()).to.be.below(2);
+    grid.advancedFilterBar = true;
+    await frames(grid);
+    expect(top()).to.be.greaterThan(60);
+  });
+});

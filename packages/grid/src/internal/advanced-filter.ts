@@ -110,6 +110,9 @@ function normalizeRowFilter(input: unknown): RowFilterState | null {
   };
 }
 
+/** Height of the bar's cell while the bar is one line: its lines and the cell's bottom border. */
+const BAR_HEIGHT = '2.5rem';
+
 export function advancedFilterLayer(): AdvancedFilterLayer {
   let host: GridHost | null = null;
   const instance = ++instances;
@@ -124,6 +127,10 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
 
   // The bar (built on first use).
   let bar: HTMLElement | null = null;
+  /** Height the bar's cell was given; follows the lines of the bar (`fitBar`). */
+  let barHeight = '';
+  let barObserver: ResizeObserver | null = null;
+  let barFrame = 0;
   let expression!: HTMLInputElement;
   let summary!: HTMLElement;
   let editButton!: HTMLButtonElement;
@@ -155,6 +162,8 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
   const showError = (text: string) => {
     expression.setAttribute('aria-invalid', 'true');
     summary.textContent = text;
+    // The message is cut like the summary when it is longer than its line: the tooltip has all of it.
+    summary.title = text;
     summary.classList.add('adv-bar-error');
     announce(text);
   };
@@ -228,7 +237,31 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
     const chrome = chromeOf(next);
     chrome.bar.setAttribute('aria-label', msg('advBarLabel'));
     chrome.bar.appendChild(bar);
+    // The parts wrap onto more lines in a narrow grid: the rows give up the height the bar has.
+    barObserver?.disconnect();
+    // The cell is resized in the next frame, not inside the observer: resizing it resizes the
+    // rows, whose own observer would otherwise be left with an undelivered notification.
+    barObserver =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(barFrame);
+            barFrame = requestAnimationFrame(fitBar);
+          });
+    barObserver?.observe(bar);
   };
+
+  /** Give the bar's cell the height of the bar's lines (and of its bottom border). */
+  function fitBar(): void {
+    if (!host || !barOn || !bar) return;
+    const lines = bar.getBoundingClientRect().height;
+    // Not rendered (the grid is hidden): the height it had stays.
+    if (lines <= 0) return;
+    const height = `${Math.ceil(lines) + 1}px`;
+    if (height === barHeight) return;
+    barHeight = height;
+    chromeOf(host).setBar(height);
+  }
 
   /** Bring the bar up to date with the filter; `force` also replaces text being typed. */
   function syncBar(force = false): void {
@@ -264,8 +297,12 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
     const chrome = chromeOf(host);
     if (barOn) {
       syncBar(true);
-      chrome.setBar('2.5rem');
+      // One line until the bar is measured (`fitBar`).
+      barHeight = BAR_HEIGHT;
+      chrome.setBar(BAR_HEIGHT);
+      fitBar();
     } else if (bar) {
+      barHeight = '';
       chrome.setBar(null);
     }
   };
@@ -293,6 +330,7 @@ export function advancedFilterLayer(): AdvancedFilterLayer {
 
     disconnect() {
       popup?.close(false);
+      cancelAnimationFrame(barFrame);
     },
 
     get(columns) {
