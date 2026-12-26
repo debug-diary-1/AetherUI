@@ -296,6 +296,7 @@ export const gridStyles = css`
   .cell.group-cell {
     overflow: visible;
     padding: 0;
+    background: inherit;
   }
 
   .group-lead {

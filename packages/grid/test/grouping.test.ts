@@ -555,6 +555,50 @@ describe('ae-grid aggregation', () => {
     });
   });
 
+  it('handles infinities and groups by exact big-integer keys', async () => {
+    const ids = [
+      9007199254740993n,
+      9007199254740992n,
+      9007199254740993n,
+      5n,
+      5,
+      '90071992547409930',
+    ];
+    const grid = await mount({
+      columns: [
+        { id: 'big', type: 'number' },
+        { id: 'v', type: 'number', aggregate: 'sum' },
+        { id: 'w', field: 'v', type: 'number', aggregate: 'avg' },
+      ],
+      data: ids.map((big, i) => ({ big, v: [Infinity, 2, 3, -Infinity, Infinity, -Infinity][i] })),
+      group: [{ column: 'big' }],
+      grandTotal: true,
+    });
+    // 2^53 and 2^53 + 1 are different groups; 5n and 5 are the same one.
+    expect(
+      displayed(grid).map((info) =>
+        info?.kind === 'group'
+          ? [info.group.key, info.group.count, info.group.aggregates.v, info.group.aggregates.w]
+          : info?.kind === 'total'
+            ? ['total', info.count, info.aggregates.v, info.aggregates.w]
+            : null,
+      ),
+    ).to.deep.equal([
+      [5, 2, null, null],
+      ['9007199254740992', 1, 2, 2],
+      ['9007199254740993', 2, Infinity, Infinity],
+      ['90071992547409930', 1, -Infinity, -Infinity],
+      ['total', 6, null, null],
+    ]);
+    grid.setGroupExpanded(['9007199254740993'], true);
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(7);
+    expect(grid.view.expansion).to.deep.equal({
+      default: 'collapsed',
+      toggled: [['9007199254740993']],
+    });
+  });
+
   it('shows formatted aggregates under their columns and a total row without grouping', async () => {
     const grid = await mount({
       columns: [
@@ -731,6 +775,29 @@ describe('ae-grid group expansion and view state', () => {
     expect(fired).to.equal(1);
     expect(grid.rowCount).to.equal(600);
     expect(grid.getAttribute('role')).to.equal('grid');
+  });
+
+  it('keeps expansion across new data and ignores calls while the groups are stale', async () => {
+    const grid = await mount({ columns, data, rowId: 'id', group: [{ column: 'city' }] });
+    grid.setGroupExpanded(['Oslo'], true);
+    await grid.whenIdle();
+    const before = grid.rowCount;
+    const half = data.slice(0, 300);
+    grid.data = half;
+    // Nothing is grouped until the pipeline has run for the new rows.
+    expect(grid.setRowExpanded(0, true)).to.equal(false);
+    expect(grid.getRow(0)).to.equal(null);
+    await grid.whenIdle();
+    expect(grid.rowCount).to.be.lessThan(before);
+    expect(grid.rowCount).to.equal(4 + half.filter((p) => p.city === 'Oslo').length);
+    expect(grid.getRow(2)).to.have.nested.property('group.expanded', true);
+    grid.data = [];
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(0);
+    expect(root(grid).querySelector('[part="empty"]')).to.not.equal(null);
+    grid.data = data;
+    await grid.whenIdle();
+    expect(grid.rowCount).to.equal(before);
   });
 
   it('round-trips grouping, expansion and the total row through the view', async () => {
@@ -955,6 +1022,50 @@ describe('ae-grid grouping keyboard, pointer and accessibility', () => {
     down(toggle());
     await grid.whenIdle();
     expect(row(grid, 0)?.getAttribute('aria-expanded')).to.equal('false');
+  });
+
+  it('keeps the group label in view while scrolling sideways', async () => {
+    const wideColumns = [
+      { id: 'city', width: 300 },
+      ...Array.from({ length: 30 }, (_, i) => ({
+        id: `n${i}`,
+        field: 'amount',
+        type: 'number' as const,
+        width: 160,
+        aggregate: 'sum' as const,
+      })),
+    ];
+    const grid = await mount({ columns: wideColumns, data, group: [{ column: 'city' }] });
+    const box = grid.getBoundingClientRect();
+    const label = () => row(grid, 0)?.querySelector('[part="group-lead"]') as HTMLElement;
+    expect(label().getBoundingClientRect().left).to.be.closeTo(box.left + 1, 1);
+    const element = grid.scrollElement as HTMLElement;
+    element.scrollLeft = 2000;
+    element.dispatchEvent(new Event('scroll'));
+    await grid.whenIdle();
+    expect(label().getBoundingClientRect().left).to.be.closeTo(box.left + 1, 1);
+    expect(label().getBoundingClientRect().width).to.be.at.most(300);
+    // Aggregates stay under their columns, also for columns that scrolled into view.
+    const header = root(grid).querySelector(
+      '[role="columnheader"][data-column-id="n14"]',
+    ) as HTMLElement;
+    const value = row(grid, 0)?.querySelector(
+      '[part="group-value"][data-column-id="n14"]',
+    ) as HTMLElement;
+    expect(value.getBoundingClientRect().left).to.be.closeTo(
+      header.getBoundingClientRect().left,
+      0.5,
+    );
+    grid.setColumnWidth('city', 400);
+    await grid.whenIdle();
+    expect(value.isConnected).to.equal(false);
+    const moved = row(grid, 0)?.querySelector(
+      '[part="group-value"][data-column-id="n14"]',
+    ) as HTMLElement;
+    expect(moved.getBoundingClientRect().left).to.be.closeTo(
+      header.getBoundingClientRect().left,
+      0.5,
+    );
   });
 
   it('exposes treegrid semantics on group rows and their rows', async () => {

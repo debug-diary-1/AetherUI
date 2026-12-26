@@ -264,6 +264,14 @@ export function groupingLayer(): GroupingLayer {
 
   // ---------------------------------------------------------------- group tree
 
+  /**
+   * The group data of the rows on screen. Null when rows are not grouped, and also between an
+   * assignment of new `data` and the pipeline's result for it, when the old groups are stale.
+   */
+  function live(): GroupData | null {
+    return data && (!host || host.source === data.source) ? data : null;
+  }
+
   function rowAt(d: GroupData, position: number): number {
     return d.index ? d.index[position] : position;
   }
@@ -531,7 +539,7 @@ export function groupingLayer(): GroupingLayer {
 
   /** The group the active cell belongs to: its own node for a group row, else the innermost group. */
   function activeNode(): number {
-    const d = data;
+    const d = live();
     const active = host?.active;
     if (!d || !active || d.depth === 0 || !locate(active.row)) return -1;
     return locNode;
@@ -539,7 +547,7 @@ export function groupingLayer(): GroupingLayer {
 
   /** After the layout changed, put the active cell back on its row, or on the closed group hiding it. */
   function restoreActive(node: number, wasGroupRow: boolean): void {
-    const d = data;
+    const d = live();
     const h = host;
     const active = h?.active;
     if (!d || !h || !active || node < 0 || node >= d.nodeCount) return;
@@ -572,7 +580,7 @@ export function groupingLayer(): GroupingLayer {
   }
 
   function setNode(node: number, expanded: boolean, source: AeGridChangeSource): void {
-    const d = data;
+    const d = live();
     if (!d || node < 0 || node >= d.nodeCount || (open[node] === 1) === expanded) return;
     open[node] = expanded ? 1 : 0;
     remember(pathOf(d, node), expanded);
@@ -591,7 +599,7 @@ export function groupingLayer(): GroupingLayer {
 
   /** Fill the full-width cell of a group row or of the total row. */
   function paint(cell: HTMLElement, viewIndex: number, state: RenderState): void {
-    const d = data;
+    const d = live();
     const h = host;
     if (!d || !h) return;
     const total = showTotal && viewIndex === dataEnd;
@@ -664,7 +672,7 @@ export function groupingLayer(): GroupingLayer {
   function decorate(): void {
     const h = host;
     if (!h) return;
-    const d = data;
+    const d = live();
     const role = h.element.getAttribute('role');
     const wanted = d && d.depth > 0 ? 'treegrid' : 'grid';
     if ((role === 'grid' || role === 'treegrid') && role !== wanted) {
@@ -765,7 +773,8 @@ export function groupingLayer(): GroupingLayer {
 
   const onDoubleClick = (event: MouseEvent): void => {
     const i = rowIndexOf(event);
-    if (!data || data.depth === 0 || onToggle(event) || !locate(i) || locOffset !== 0) return;
+    const d = live();
+    if (!d || d.depth === 0 || onToggle(event) || !locate(i) || locOffset !== 0) return;
     setNode(locNode, open[locNode] === 0, 'user');
   };
 
@@ -884,7 +893,7 @@ export function groupingLayer(): GroupingLayer {
     },
 
     keydown(event, active: CellRef | null) {
-      const d = data;
+      const d = live();
       const h = host;
       if (!d || !h || d.depth === 0 || !active || active.row < 0) return false;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
@@ -918,7 +927,7 @@ export function groupingLayer(): GroupingLayer {
     },
 
     pointerdown(event, hit) {
-      const d = data;
+      const d = live();
       const h = host;
       if (!d || !h || hit || event.button !== 0) return false;
       const i = rowIndexOf(event);
@@ -967,7 +976,8 @@ export function groupingLayer(): GroupingLayer {
     },
 
     setRowExpanded(rowIndex, expanded, source) {
-      if (!data || data.depth === 0 || !locate(rowIndex) || locOffset !== 0) return false;
+      const d = live();
+      if (!d || d.depth === 0 || !locate(rowIndex) || locOffset !== 0) return false;
       setNode(locNode, expanded, source);
       return true;
     },
@@ -978,7 +988,8 @@ export function groupingLayer(): GroupingLayer {
         warn(`group key path ${describe(input)} was ignored`);
         return;
       }
-      const node = data ? findNode(data, path) : -1;
+      const d = live();
+      const node = d ? findNode(d, path) : -1;
       if (node >= 0) {
         setNode(node, expanded, source);
         return;
@@ -989,7 +1000,7 @@ export function groupingLayer(): GroupingLayer {
     },
 
     describeRow(rowIndex, formatter) {
-      const d = data;
+      const d = live();
       if (!d) return null;
       if (showTotal && rowIndex === dataEnd) {
         return {

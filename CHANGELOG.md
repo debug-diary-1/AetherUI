@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `@aetherui-kit/grid` 0.1.0, a new package with one element, `<ae-grid>`: a data grid that renders only the visible rows and columns, so a million rows and hundreds of columns scroll smoothly. It has pinned columns, column resizing, multi-column sorting, text, number, date and set filters with a quick filter, row selection, and the ARIA grid keyboard model. Columns and the whole view (sort, filters, column order, widths, pins, visibility) are plain JSON that can be saved and restored. The package is not published yet.
 
+- `<ae-grid>` row grouping and aggregation: `group` (one or more levels, described as data and stored in `view`), a column `aggregate` (`sum`, `avg`, `min`, `max`, `count`, `countDistinct`, `first`, `last`) shown on group rows and on an optional grand-total row (`grandTotal`), groups ordered by key, row count or an aggregate, expand and collapse by method, keyboard (treegrid pattern) and pointer with the state kept in `view.expansion`, and group rows reported by `getRow()`. Sums are exact (correctly rounded; BigInt for integers beyond 2^53). Grouping runs in the Worker, so a million rows in hundreds of thousands of groups stay usable.
+
 ### Changed
 - `ae-datatable` keeps its current page when `data` or `columns` is re-assigned and moves to the last remaining page when that page no longer exists, including after filtering. It used to return to the first page.
 - `@aetherui-kit/datatable` no longer lists the `virtualization` keyword, and its README no longer describes server-side data processing or `striped` and `bordered` attributes, none of which exist. `ColumnDef.frozen` is marked deprecated because it was never implemented.
