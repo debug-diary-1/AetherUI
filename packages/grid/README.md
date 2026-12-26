@@ -770,7 +770,7 @@ grid.editMode = 'apply';
 | `kind` | `'text' \| 'number' \| 'date' \| 'boolean' \| 'select'` | – | The control. Default: the column's `type`. |
 | `options` | `{ value, label? }[]` | `select` | The choices, at most 1,000. `value` is a string, number, boolean or `null`; `label` defaults to the value as text. A `select` editor without usable options falls back to the column's type. |
 | `required` | `boolean` | all but `boolean` | An empty value is rejected. Default `false`. |
-| `min`, `max` | `number`; for dates an ISO 8601 string or epoch milliseconds | `number`, `date` | Inclusive bounds. If `min` is greater than `max`, `min` is ignored. |
+| `min`, `max` | `number`, or a string of digits / BigInt for whole numbers beyond 2^53; for dates an ISO 8601 string or epoch milliseconds | `number`, `date` | Inclusive bounds. If `min` is greater than `max`, `min` is ignored. |
 | `step` | `number` > 0 | `number` | The value must be `min` (or 0) plus a whole multiple of `step`. |
 | `maxLength` | `number` | `text` | Longest accepted text, 1–100,000. Default 10,000; at most 256 when `pattern` is set. |
 | `pattern` | `string` | `text` | Regular expression source that the whole text must match (empty text is checked by `required` only). See below for what is refused. |
@@ -779,12 +779,24 @@ grid.editMode = 'apply';
 | `kind` | Control | Value produced |
 | --- | --- | --- |
 | `text` | text input | The text as typed: a string, `''` when emptied. |
-| `number` | text input (`inputmode="decimal"`) | A number; `null` when emptied. |
+| `number` | text input (`inputmode="decimal"`) | A number; `null` when emptied. In a column that holds big integers: the same kind of value the column holds, with every digit (see [Big integers](#big-integers-in-editors)). |
 | `date` | `<input type="date">` | The chosen calendar day (UTC), in the form the cell had: epoch milliseconds if the old value was a number, a `Date` if it was a `Date`, otherwise the string `YYYY-MM-DD`; `null` when emptied. A time of day in the old value is dropped. |
 | `boolean` | checkbox | `true` or `false`; `1` or `0` if the old value was a number; `'true'` or `'false'` if it was one of those strings. |
 | `select` | `<select>` | The chosen option's `value` in its own type. Unless `required`, an empty choice is offered, which produces `null`. |
 
 Numbers are read as they are written in the grid's `locale`: its decimal separator (a `.` is also accepted where it cannot be a grouping separator), grouping separators in their proper places, the locale's digits, a leading sign, an exponent (`1e3`) and a trailing percent sign (`12%` is `0.12`). With `locale="de-DE"`, `1.234,5` is 1234.5 and `1.5` is rejected; with `en-US` it is the other way round. Nothing is guessed. The editor shows the stored number with every digit, the locale's decimal separator and no grouping, whatever the column's `format`.
+
+#### Big integers in editors
+
+A number column whose values are whole numbers beyond 2^53 (BigInt values, strings of 16 or more digits such as `"1234567890123456789"`, or a `BigInt64Array` / `BigUint64Array`) is edited without loss:
+
+- The editor shows every digit, and what is typed is read as digits, never through a double. Whole numbers of up to 30 digits are kept exact; more are refused (`Enter at most 30 digits`).
+- The value written, and reported as `newValue`, has **the kind the column holds**: a string of digits stays a string of digits, a BigInt stays a BigInt, a BigInt array gets a BigInt. This also holds for a small number typed there (`42` becomes `"42"` or `42n`). The kind is taken from the cell's own value, else from the first big integer among at most 256 sampled rows (the rows around the cell and the first rows of the data).
+- `min`, `max` and a whole-number `step` are compared exactly. Give bounds beyond 2^53 as a string of digits or a BigInt.
+- Nothing is rounded silently. A whole number that the place cannot hold exactly is refused with `This whole number is too large to be stored exactly here`: a number typed digit by digit into a column of ordinary numbers or a floating-point typed array when a double cannot represent it (`9007199254740993`; `9007199254740992` and `1e21` are fine), and a fraction next to a whole part beyond 2^53 in a big-integer column.
+- [Paste](#paste) and `applyEdits()` follow the same rule: in a big-integer column a whole number given as BigInt, digits or a safe integer is stored in the column's kind, and a JavaScript number beyond 2^53 (which was rounded before the grid saw it) is rejected (`invalid`, `invalid-value`). `applyEdits()` into a floating-point typed array rejects a BigInt or digit string the array cannot hold exactly.
+
+Fractions are doubles as everywhere in JavaScript; exactness is about whole numbers.
 
 A `pattern` is checked on the main thread, so a pattern that could take too long to match is ignored with a warning: one with backreferences, with a repeated group that contains a repetition of variable length or an alternation (`(a+)+`, `(a|ab)*`), or with so many optional and repeated parts that they combine in more than about a million ways (four open-ended repetitions such as `\w+`, or more than twenty optional parts). The check is conservative and also refuses some harmless patterns; everyday ones such as `[A-Z]{2}-\d{4}` or `\S+@\S+\.\S+` pass. Text checked against a pattern is limited to 256 characters.
 
@@ -847,7 +859,7 @@ const { applied, rejected } = grid.applyEdits([
 ]);
 ```
 
-`applyEdits()` writes each value as given (`undefined` as `null`), as described in the table above, in both edit modes, whatever the column's `editable`, read-only fields and editor rules say: it is your code's write. It dispatches no `ae-grid-cell-edit`, so calling it from that event's listener cannot loop. Edits whose value equals the current one (or are both empty) are skipped. `applied` is the number of cells that changed. `rejected` lists up to 1,000 edits that were not written, each `{ rowId, columnId, reason }` with `reason` one of `unknown-row`, `unknown-column`, `not-writable` (see above) and `invalid-value` (the value cannot be stored there, for example text in a typed array). One call takes at most 100,000 edits and is one undo step. It works once the grid has rendered. Before the grid has rendered for the first time (`await grid.whenIdle()` after adding it to the document) `applyEdits()`, `undo()` and `redo()` change nothing.
+`applyEdits()` writes each value as given (`undefined` as `null`; in a column of big integers in the kind the column holds, see [Big integers](#big-integers-in-editors)), as described in the table above, in both edit modes, whatever the column's `editable`, read-only fields and editor rules say: it is your code's write. It dispatches no `ae-grid-cell-edit`, so calling it from that event's listener cannot loop. Edits whose value equals the current one (or are both empty) are skipped. `applied` is the number of cells that changed. `rejected` lists up to 1,000 edits that were not written, each `{ rowId, columnId, reason }` with `reason` one of `unknown-row`, `unknown-column`, `not-writable` (see above) and `invalid-value` (the value cannot be stored there, for example text in a typed array). One call takes at most 100,000 edits and is one undo step. It works once the grid has rendered. Before the grid has rendered for the first time (`await grid.whenIdle()` after adding it to the document) `applyEdits()`, `undo()` and `redo()` change nothing.
 
 Called before the grid has rendered for the first time (right after `data` was assigned, for example), `applyEdits()` cannot reach the data yet: the call is queued and carried out with the first render, in order, each call as its own undo step. Such a call returns `{ applied: 0, rejected: [] }`; `await grid.whenIdle()` first if you need the result.
 

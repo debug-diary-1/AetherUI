@@ -26,10 +26,12 @@ import {
   parseEdit,
   sameValue,
   storageOf,
+  toBigKind,
   toIsoDay,
   toStorable,
 } from './edit-spec.js';
-import type { EditorSpec, Parsed, Storage } from './edit-spec.js';
+import type { BigKind, EditorSpec, Parsed, Storage } from './edit-spec.js';
+import { toBigInt } from './format.js';
 import { warn } from './warn.js';
 
 /** Undo steps kept; the oldest are dropped. */
@@ -46,6 +48,8 @@ const MAX_REJECTED = 1000;
 /** Rows Tab looks through for the next editable cell before it gives up. */
 const MAX_ROW_SCAN = 100;
 const MAX_NUMBER_TEXT = 64;
+/** Big integers in editors: rows looked at to learn what kind of big integers a column holds. */
+const BIG_SAMPLE_ROWS = 256;
 
 /** What the element calls for its public editing methods. */
 export interface EditingLayer extends GridLayer {
@@ -223,6 +227,47 @@ export function editingLayer(): EditingLayer {
   function readOnly(source: number, col: Col): boolean {
     const h = host;
     return !!h && gridEditable(h) && !col.special && !canEdit(h, source, col);
+  }
+
+  // ---------------------------------------------------------------- big integers in editors
+
+  /** Per data source: the kind of big integers each number field was found to hold. */
+  let bigKinds = new Map<string, BigKind>();
+  let bigKindsSource: RowSource | null = null;
+
+  function kindOfValue(value: unknown): BigKind {
+    if (typeof value === 'bigint') return 'bigint';
+    return typeof value === 'string' && toBigInt(value) !== null ? 'string' : null;
+  }
+
+  /**
+   * What kind of big integers a number column holds in row objects or a plain array: the kind
+   * of the cell's own value, else of the first big integer among a bounded sample of rows (the
+   * rows around the cell, then the first rows). Typed arrays are described by `storageOf`.
+   */
+  function bigKind(h: GridHost, col: Col, source: number): BigKind {
+    if (col.type !== 'number' || col.editor.kind !== 'number') return null;
+    if (ArrayBuffer.isView(h.source.column?.(col.field))) return null;
+    const own = kindOfValue(h.source.value(source, col));
+    if (own) return own;
+    if (bigKindsSource !== h.source) {
+      bigKindsSource = h.source;
+      bigKinds = new Map();
+    }
+    let kind = bigKinds.get(col.field);
+    if (kind !== undefined) return kind;
+    kind = null;
+    const count = h.source.rowCount;
+    const half = BIG_SAMPLE_ROWS / 2;
+    const near = Math.max(0, Math.min(source - half / 2, count - half));
+    for (let k = 0; k < BIG_SAMPLE_ROWS && kind === null; k++) {
+      const row = k < half ? near + k : k - half;
+      if (row >= count) continue;
+      kind = kindOfValue(h.source.value(row, col));
+    }
+    if (bigKinds.size > 200) bigKinds.clear();
+    bigKinds.set(col.field, kind);
+    return kind;
   }
 
   // ---------------------------------------------------------------- validation feedback
@@ -443,6 +488,7 @@ export function editingLayer(): EditingLayer {
       locale: locale(h),
       storage: storageOf(h.source.column?.(e.col.field)),
       oldValue: old,
+      big: bigKind(h, e.col, e.source),
     });
     if (!parsed.ok) {
       showInvalid(e, parsed.message, raw);
@@ -627,7 +673,11 @@ export function editingLayer(): EditingLayer {
       if (!list) touched.set(item.col, (list = []));
       list.push(item.source);
     }
-    for (const [col, sources] of touched) h.cellsChanged(col, sources);
+    for (const [col, sources] of touched) {
+      // What was learnt about the column from a sample of its rows may no longer hold.
+      bigKinds.delete(col.field);
+      h.cellsChanged(col, sources);
+    }
     return done;
   }
 
@@ -770,7 +820,9 @@ export function editingLayer(): EditingLayer {
       }
       let storage = storages.get(col.field);
       if (!storage) storages.set(col.field, (storage = storageOf(h.source.column?.(col.field))));
-      const stored = toStorable(raw.value, storage);
+      let stored = toStorable(raw.value, storage);
+      // Big integers: a column of BigInt values or digit strings keeps its kind and its digits.
+      if (stored.ok) stored = toBigKind(stored.value, bigKind(h, col, source));
       if (!stored.ok) {
         reject(rowId, columnId, 'invalid-value');
         continue;
@@ -811,7 +863,12 @@ export function editingLayer(): EditingLayer {
         return at < 0 ? undefined : at;
       }
       case 'number':
-        return empty ? '' : typeof value === 'number' ? formatEditNumber(value, locale(h)) : text;
+        if (empty) return '';
+        if (typeof value === 'number') return formatEditNumber(value, locale(h));
+        // Big integers: the digits themselves, not the text they were read from (which may be
+        // grouped in another locale's way).
+        if (typeof value === 'bigint') return value.toString();
+        return typeof value === 'string' && /^[+-]?\d{1,64}$/.test(value) ? value : text;
       case 'date':
         return empty ? '' : toIsoDay(value);
       default:
@@ -832,6 +889,7 @@ export function editingLayer(): EditingLayer {
       locale: locale(h),
       storage: storageOf(h.source.column?.(col.field)),
       oldValue: h.source.value(source, col),
+      big: bigKind(h, col, source),
     });
   }
 

@@ -74,10 +74,14 @@ export interface AeGridEditor {
   kind?: AeGridEditorKind;
   /** Choices of a `select` editor (at most 1,000). */
   options?: AeGridEditorOption[];
-  /** Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. */
-  min?: number | string;
+  /**
+   * Smallest accepted value: a number, or for dates an ISO 8601 string or epoch milliseconds. A
+   * number editor also takes a string of digits (`"9007199254740993"`) or a BigInt, which is
+   * compared exactly with whole numbers beyond 2^53.
+   */
+  min?: number | string | bigint;
   /** Largest accepted value, as `min`. */
-  max?: number | string;
+  max?: number | string | bigint;
   /** Numbers must be `min` (or 0) plus a whole multiple of `step`. */
   step?: number;
   /** Longest accepted text. Default 10,000; 256 when `pattern` is set. */

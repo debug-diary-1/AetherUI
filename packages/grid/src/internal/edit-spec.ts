@@ -35,6 +35,12 @@ export interface EditorSpec {
   /** Lower bound: a number, or epoch milliseconds for dates. */
   readonly min: number | null;
   readonly max: number | null;
+  /**
+   * Big integers in editors: the bounds of a number editor as exact whole numbers, when they
+   * are whole. A bound beyond 2^53 is only exact here; `min` and `max` hold its nearest double.
+   */
+  readonly minExact: bigint | null;
+  readonly maxExact: bigint | null;
   readonly step: number | null;
   readonly maxLength: number;
   readonly required: boolean;
@@ -53,6 +59,8 @@ export function defaultEditor(type: AeGridColumnType): EditorSpec {
       options: [],
       min: null,
       max: null,
+      minExact: null,
+      maxExact: null,
       step: null,
       maxLength: DEFAULT_MAX_LENGTH,
       required: false,
@@ -211,10 +219,24 @@ function bound(value: unknown, kind: AeGridEditorKind, what: string): number | n
   let number = NaN;
   if (kind === 'date') number = toEpoch(value);
   else if (typeof value === 'number') number = value;
+  // Big integers in editors: a bound may be a string of digits or a BigInt, as in number filters.
+  else if (typeof value === 'bigint') number = Number(value);
+  else if (typeof value === 'string' && NUMERIC_BOUND.test(value.trim())) number = Number(value);
   if (Number.isFinite(number)) return number;
   warn(
-    `${what} must be ${kind === 'date' ? 'an ISO date or epoch milliseconds' : 'a finite number'} and was ignored`,
+    `${what} must be ${kind === 'date' ? 'an ISO date or epoch milliseconds' : 'a finite number or a string of digits'} and was ignored`,
   );
+  return null;
+}
+
+const NUMERIC_BOUND = /^[+-]?(\d{1,40}\.?\d{0,40}|\.\d{1,40})(e[+-]?\d{1,3})?$/i;
+const WHOLE_BOUND = /^[+-]?\d{1,40}$/;
+
+/** The exact whole number of a number editor's bound, or null when it is not whole. */
+function exactBound(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? BigInt(value) : null;
+  if (typeof value === 'string' && WHOLE_BOUND.test(value.trim())) return BigInt(value.trim());
   return null;
 }
 
@@ -292,9 +314,13 @@ export function normalizeEditor(
   const ranged = kind === 'number' || kind === 'date';
   let min = ranged ? bound(raw.min, kind, `${what}.min`) : null;
   const max = ranged ? bound(raw.max, kind, `${what}.max`) : null;
-  if (min !== null && max !== null && min > max) {
+  let minExact = kind === 'number' && min !== null ? exactBound(raw.min) : null;
+  const maxExact = kind === 'number' && max !== null ? exactBound(raw.max) : null;
+  // Compared exactly where both are whole: two bounds beyond 2^53 can share a double.
+  if (min !== null && max !== null && (minExact ?? min) > (maxExact ?? max)) {
     warn(`${what}: min is greater than max; min was ignored`);
     min = null;
+    minExact = null;
   }
   let step: number | null = null;
   if (raw.step !== undefined && kind === 'number') {
@@ -322,7 +348,19 @@ export function normalizeEditor(
   if (pattern) maxLength = Math.min(maxLength, MAX_PATTERN_INPUT);
   const patternMessage =
     typeof raw.patternMessage === 'string' ? raw.patternMessage.slice(0, MAX_LABEL) : '';
-  return { kind, options, min, max, step, maxLength, required, pattern, patternMessage };
+  return {
+    kind,
+    options,
+    min,
+    max,
+    minExact,
+    maxExact,
+    step,
+    maxLength,
+    required,
+    pattern,
+    patternMessage,
+  };
 }
 
 // ---------------------------------------------------------------- storage
@@ -356,6 +394,37 @@ export function storageOf(column: unknown): Storage {
 }
 
 export type Parsed = { ok: true; value: unknown } | { ok: false; message: string };
+
+/** Big integers in editors: the value has more digits than its place can hold. */
+const INEXACT = 'This whole number is too large to be stored exactly here';
+/** Whole numbers are kept exact up to this many digits (what a BigInt array column accepts). */
+const MAX_EXACT_DIGITS = 30;
+
+/**
+ * Big integers in editors: the kind of big integers a number column holds in row objects or a
+ * plain array (`bigint` values or strings of digits), or null when it holds ordinary numbers.
+ */
+export type BigKind = 'bigint' | 'string' | null;
+
+const WHOLE_TEXT = /^[+-]?\d{1,30}$/;
+
+/**
+ * Big integers in editors: bring a value written from code (`applyEdits`) into the kind of a
+ * big-integer column. Whole numbers given as BigInt, digits or a safe integer are stored in the
+ * column's kind; a number beyond 2^53 has been rounded before it got here and is refused.
+ */
+export function toBigKind(value: unknown, kind: BigKind): Parsed {
+  if (kind === null) return { ok: true, value };
+  let whole: bigint | null = null;
+  if (typeof value === 'bigint') whole = value;
+  else if (typeof value === 'string' && WHOLE_TEXT.test(value.trim())) whole = BigInt(value.trim());
+  else if (typeof value === 'number' && Number.isInteger(value)) {
+    if (!Number.isSafeInteger(value)) return fail(INEXACT);
+    whole = BigInt(value);
+  }
+  if (whole === null) return { ok: true, value };
+  return { ok: true, value: kind === 'bigint' ? whole : whole.toString() };
+}
 
 const fail = (message: string): Parsed => ({ ok: false, message });
 
@@ -397,10 +466,17 @@ export function toStorable(value: unknown, storage: Storage): Parsed {
   let number: number;
   if (value === null || value === '') number = NaN;
   else if (typeof value === 'number') number = value;
-  else if (typeof value === 'bigint') number = Number(value);
-  else if (typeof value === 'string' && value.trim() !== '' && value.length <= 64) {
+  else if (typeof value === 'bigint') {
+    number = Number(value);
+    // Big integers in editors: a whole number a double cannot hold is refused, never rounded.
+    if (BigInt(number) !== value) return fail(INEXACT);
+  } else if (typeof value === 'string' && value.trim() !== '' && value.length <= 64) {
     number = Number(value);
     if (number !== number) return fail('Enter a number');
+    const text = value.trim();
+    if (WHOLE_BOUND.test(text) && Number.isFinite(number) && BigInt(number) !== BigInt(text)) {
+      return fail(INEXACT);
+    }
   } else return fail('Enter a number');
   if (storage.kind === 'float') return { ok: true, value: number };
   if (number !== number) return fail('A value is required');
@@ -470,15 +546,27 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** A number as typed: its double, and its exact value when it is a whole number. */
+interface TypedNumber {
+  number: number;
+  /**
+   * The exact whole number, when the text denotes one of at most 30 digits; `'long'` for a whole
+   * number with more digits than are kept exact; null for a fraction.
+   */
+  whole: bigint | 'long' | null;
+  /** Written with an exponent (`1e21`): the person asked for a double, not for digits. */
+  scientific: boolean;
+}
+
 /**
  * Read a number as people type it in `locale`: the locale's decimal separator, optional grouping
  * in its proper places, the locale's digits, a leading sign, an optional exponent and an optional
- * trailing percent sign (`"25%"` is 0.25). Returns NaN for anything else; never guesses.
+ * trailing percent sign (`"25%"` is 0.25). Null for anything else; never guesses.
  */
-export function parseLocaleNumber(text: string, locale: string | undefined): number {
+function readLocaleNumber(text: string, locale: string | undefined): TypedNumber | null {
   const syntax = numberSyntax(locale);
   let s = typed(text).trim();
-  if (s === '' || s.length > 64) return NaN;
+  if (s === '' || s.length > 64) return null;
   if (syntax.digits) {
     let mapped = '';
     for (const ch of s) mapped += syntax.digits.get(ch) ?? ch;
@@ -497,7 +585,7 @@ export function parseLocaleNumber(text: string, locale: string | undefined): num
     s = s.slice(1).trim();
   }
   const exponent = /^(.*?)(?:[eE]([+-]?\d{1,3}))?$/.exec(s);
-  if (!exponent) return NaN;
+  if (!exponent) return null;
   let mantissa = exponent[1];
   // A plain "." is accepted as the decimal separator wherever it cannot be a grouping separator.
   const decimal = mantissa.includes(syntax.decimal) || syntax.group === '.' ? syntax.decimal : '.';
@@ -507,20 +595,48 @@ export function parseLocaleNumber(text: string, locale: string | undefined): num
     fraction = mantissa.slice(at + decimal.length);
     mantissa = mantissa.slice(0, at);
   }
-  if (!/^\d*$/.test(fraction)) return NaN;
+  if (!/^\d*$/.test(fraction)) return null;
   if (syntax.group && mantissa.includes(syntax.group)) {
     const g = escapeRegExp(syntax.group);
     const grouped = new RegExp(
       syntax.pairs ? `^\\d{1,3}(?:${g}\\d{2})*${g}\\d{3}$` : `^\\d{1,3}(?:${g}\\d{3})+$`,
     );
-    if (!grouped.test(mantissa)) return NaN;
+    if (!grouped.test(mantissa)) return null;
     mantissa = mantissa.split(syntax.group).join('');
   }
-  if (!/^\d*$/.test(mantissa) || (mantissa === '' && fraction === '')) return NaN;
+  if (!/^\d*$/.test(mantissa) || (mantissa === '' && fraction === '')) return null;
   let number = Number(`${mantissa || '0'}.${fraction || '0'}e${exponent[2] ?? '0'}`);
-  if (!Number.isFinite(number)) return NaN;
+  if (!Number.isFinite(number)) return null;
   if (percent) number /= 100;
-  return negative ? -number : number;
+  // Big integers in editors: the digits of a whole number, before a double has rounded them.
+  let whole: bigint | 'long' | null = null;
+  if (!percent) {
+    let digits = (mantissa + fraction).replace(/^0+(?=\d)/, '');
+    const shift = Number(exponent[2] ?? '0') - fraction.length;
+    if (shift < 0) {
+      const cut = digits.length + shift;
+      // Whole only if everything behind the decimal point is zero.
+      digits = /^0*$/.test(digits.slice(Math.max(0, cut)))
+        ? cut > 0
+          ? digits.slice(0, cut)
+          : '0'
+        : '';
+    } else if (digits !== '0' && digits !== '') {
+      digits = digits.length + shift > MAX_EXACT_DIGITS ? 'long' : digits + '0'.repeat(shift);
+    }
+    if (digits === 'long' || digits.length > MAX_EXACT_DIGITS) whole = 'long';
+    else if (digits !== '') whole = BigInt(negative ? `-${digits}` : digits);
+  }
+  return { number: negative ? -number : number, whole, scientific: exponent[2] !== undefined };
+}
+
+/**
+ * Read a number as people type it in `locale` (see `readLocaleNumber`). Returns NaN for anything
+ * that is not a number; never guesses.
+ */
+export function parseLocaleNumber(text: string, locale: string | undefined): number {
+  const read = readLocaleNumber(text, locale);
+  return read ? read.number : NaN;
 }
 
 /** A number as the editor shows it: every digit, the locale's decimal separator, no grouping. */
@@ -544,7 +660,7 @@ export function toIsoDay(value: unknown): string {
   return /^\d{4}-/.test(iso) ? iso.slice(0, 10) : '';
 }
 
-const messageNumber = (value: number, locale: string | undefined) =>
+const messageNumber = (value: number | bigint, locale: string | undefined) =>
   numberFormat(locale, { maximumFractionDigits: 20 }).format(value);
 
 const isoDay = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
@@ -554,6 +670,8 @@ export interface ParseContext {
   storage: Storage;
   /** The cell's current value: dates and booleans are written back in the form it has. */
   oldValue: unknown;
+  /** Big integers in editors: the kind of big integers the column holds, if it holds any. */
+  big?: BigKind;
 }
 
 /**
@@ -598,23 +716,61 @@ export function parseEdit(
         value = null;
         break;
       }
-      const number = parseLocaleNumber(text, ctx.locale);
-      if (number !== number) return fail('Enter a number');
-      if (spec.min !== null && number < spec.min) {
-        return fail(`Must be at least ${messageNumber(spec.min, ctx.locale)}`);
+      const read = readLocaleNumber(text, ctx.locale);
+      if (!read) return fail('Enter a number');
+      const number = read.number;
+      const big = ctx.big ?? null;
+      const exactPlace = big !== null || ctx.storage.kind === 'bigint';
+      if (read.whole === 'long') {
+        // More digits than are kept exact. Only a number written with an exponent, in a place
+        // that holds doubles, is meant as a double.
+        if (exactPlace) return fail(`Enter at most ${MAX_EXACT_DIGITS} digits`);
+        if (!read.scientific) return fail(INEXACT);
       }
-      if (spec.max !== null && number > spec.max) {
-        return fail(`Must be at most ${messageNumber(spec.max, ctx.locale)}`);
+      const whole = typeof read.whole === 'bigint' ? read.whole : null;
+      // Compared as exact whole numbers where possible: a bigint and a number compare exactly.
+      const v: number | bigint = whole !== null ? whole : number;
+      const min = spec.minExact ?? spec.min;
+      const max = spec.maxExact ?? spec.max;
+      if (min !== null && v < min) {
+        return fail(`Must be at least ${messageNumber(min, ctx.locale)}`);
+      }
+      if (max !== null && v > max) {
+        return fail(`Must be at most ${messageNumber(max, ctx.locale)}`);
       }
       if (spec.step !== null) {
-        const steps = (number - (spec.min ?? 0)) / spec.step;
-        if (Math.abs(steps - Math.round(steps)) > 1e-9 * Math.max(1, Math.abs(steps))) {
-          return fail(`Must be a multiple of ${messageNumber(spec.step, ctx.locale)}`);
+        const base = spec.minExact ?? (spec.min === null ? BigInt(0) : null);
+        if (whole !== null && base !== null && Number.isSafeInteger(spec.step)) {
+          if ((whole - base) % BigInt(spec.step) !== BigInt(0)) {
+            return fail(`Must be a multiple of ${messageNumber(spec.step, ctx.locale)}`);
+          }
+        } else {
+          const steps = (number - (spec.min ?? 0)) / spec.step;
+          if (Math.abs(steps - Math.round(steps)) > 1e-9 * Math.max(1, Math.abs(steps))) {
+            return fail(`Must be a multiple of ${messageNumber(spec.step, ctx.locale)}`);
+          }
         }
       }
-      // A BigInt array takes whole numbers exactly, beyond what a double can hold.
-      value =
-        ctx.storage.kind === 'bigint' && /^[+-]?\d{1,30}$/.test(text.trim()) ? text.trim() : number;
+      if (whole !== null && ctx.storage.kind === 'bigint') {
+        // A BigInt array takes whole numbers exactly, beyond what a double can hold.
+        value = whole;
+      } else if (whole !== null && big !== null) {
+        // A column of big integers keeps its kind: BigInt values, or strings of digits.
+        value = big === 'bigint' ? whole : whole.toString();
+      } else if (
+        whole !== null &&
+        !read.scientific &&
+        ctx.storage.kind !== 'int' &&
+        BigInt(number) !== whole
+      ) {
+        // Every digit was typed, a double would round them, and the place holds doubles.
+        return fail(INEXACT);
+      } else if (whole === null && big !== null && Math.abs(number) > Number.MAX_SAFE_INTEGER) {
+        // A fraction next to a whole part that large loses digits in a double.
+        return fail(INEXACT);
+      } else {
+        value = number;
+      }
       break;
     }
     case 'date': {

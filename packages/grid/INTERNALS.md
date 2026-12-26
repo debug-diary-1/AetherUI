@@ -383,6 +383,10 @@ What follows an unprevented event is `applyPaste()`: `detail.changes`, as the li
 
 `ColumnModel` calls `normalizeEditor()` for editable columns, so a `Col` carries `editable`, `editor` (a validated `EditorSpec`, the default for the type when none was given) and `readOnlyField`. `normalizeEditor` caps options (1,000), lengths and `maxLength`, drops bad bounds, and compiles `pattern` only if `isSafePattern()` accepts it: no backreferences, no repeated group containing a variable-length repetition or an alternation, and a bounded product of the choices a backtracking matcher has (lengths of each repetition, alternatives of each group; at most 2^20). With the 256-character cap on pattern-checked text this bounds the regex work, which runs on the main thread at commit.
 
+### Big integers
+
+`readLocaleNumber()` (edit-spec.ts) returns the double and, for a whole number of at most 30 digits, the exact `bigint` built from the typed digits before any `Number()` call. `parseEdit` compares `min`/`max` (`EditorSpec.minExact`/`maxExact` when the bound is whole) and a whole `step` with that bigint, and decides the stored kind from `ParseContext.big` (`'bigint' | 'string' | null`) and the storage: BigInt arrays get a bigint, a big-integer column gets its own kind, and a place that holds doubles refuses a typed whole number whose double differs (`INEXACT`). The editing layer's `bigKind()` supplies the kind without scanning the column: the cell's own value, else a cached sample of 256 rows (dropped when the column is written). `toStorable` refuses to round a bigint or digit string into a typed number array, and `toBigKind` gives `applyEdits()` values the kind of a big-integer column. `rawFor()` hands a pasted digit string or bigint to `parseEdit` as digits.
+
 ### The editor element
 
 One `div.editor` (with one `<input>` whose `type` is switched, one `<select>`, and the message element) exists per grid. While editing it is a child **of the active cell's element**. This departs from the earlier advice to put it in `host.body`:
@@ -454,7 +458,7 @@ Tests in `test/` cross the public interface only: properties, methods, events, a
 - Clipboard: no cut. Copy of several ranges stacks them without checking that they line up. Dates pasted with month names are parsed by `Date`, which depends on the engine.
 - XLSX: dates are written as UTC wall-clock time whatever the column's `timeZone`; optional fraction digits and compact notation fall back to the General format. Generated files were read back by the test suite, by openpyxl and by LibreOffice, not by Microsoft Excel.
 - The copy limit (20,000,000 cells) and the 4 GB ZIP limit are not reached by any test.
-- Cell editing: an edit cannot be started by IME composition on a cell; validation messages are English only; the date editor works on the UTC calendar day and drops a time of day; a number typed with more than 15–17 significant digits is stored as a double even in a column that otherwise holds bigints; the validation message of the only row of a one-row grid relies on `overflow-clip-margin` (clipped where that is unsupported).
+- Cell editing: an edit cannot be started by IME composition on a cell; validation messages are English only; the date editor works on the UTC calendar day and drops a time of day; the validation message of the only row of a one-row grid relies on `overflow-clip-margin` (clipped where that is unsupported).
 - `applyEdits()` with a `rowId` field builds the id index on first use (one pass over the rows); so does applying a paste. `applyEdits()` queued before the first render returns `{ applied: 0, rejected: [] }`.
 - Undo and redo of a step with many cells dispatch one `ae-grid-cell-edit` per cell. A paste applied in `apply` mode validates and writes up to 200,000 cells in one task.
 - A copy or export with `groupRows` that runs in slices reads group rows live; expanding or collapsing while it runs changes what is written.
