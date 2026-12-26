@@ -1749,6 +1749,10 @@ grid.messages = {
 | `contextEditCell` | `Edit cell` |
 | `contextClearCell` | `Clear cell` |
 | `contextClearCells` | `Clear cells` |
+| `contextFillDown` | `Fill down` |
+| `contextFillRight` | `Fill right` |
+| `contextCommitEdits` | `Commit pending changes` |
+| `contextDiscardEdits` | `Discard pending changes` |
 | `contextSelectAll` | `Select all` |
 | `contextShowNote` | `Show note` |
 | `contextAddNote` | `Add note…` |
@@ -2024,7 +2028,7 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-pending-change` | `{ count, reason }` | The staged edits of [batch editing](#batch-editing) changed. |
 | `ae-grid-edits-commit` | `{ edits, count }` | `commitEdits()` is about to commit the batch. **Cancelable.** |
 | `ae-grid-fill` | `{ source, target, direction, mode, changes, skipped, skippedCount, truncated, trigger, applied? }` | Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R). **Cancelable**; listeners may edit `changes`. See [Fill handle](#fill-handle). |
-| `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter (or Space, where rows cannot be selected) on its cell. |
+| `ae-grid-cell-action` | `{ rowId, columnId, action }` | The button of a `cell: { kind: 'button' }` column was pressed: a click, or Enter or Space on its cell (also in an editable column, and where rows can be selected). |
 | `ae-grid-row-move` | `{ rowId, fromIndex, toIndex, beforeRowId, source }` | A row is about to move (handle drag, Alt+ArrowUp/ArrowDown). **Cancelable.** Indices are positions in the view; `beforeRowId` is the row it lands in front of, `null` at the end. With `editMode="apply"` the grid then moves it in `data`. See [Moving rows](#moving-rows). |
 | `ae-grid-context-menu` | `{ rowIndex, rowId, columnId, value, ranges, rowKind, trigger }` | The cell context menu is about to open. **Cancelable.** See [Cell context menu](#cell-context-menu). |
 | `ae-grid-context-menu-action` | `{ id, builtIn, rowIndex, rowId, columnId, value, ranges }` | An item of the cell context menu was chosen. **Cancelable** (for a built-in item, the grid then does nothing). |
