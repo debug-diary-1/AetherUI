@@ -64,8 +64,8 @@ interface Editing {
 }
 
 export interface NotesPart extends MenuNotes {
-  /** The `notes` property: the assigned array, or null while notes are off. */
-  list: AeGridNote[] | null;
+  /** The `notes` property: the assigned array (the grid's own empty one until then). */
+  list: AeGridNote[];
   close(): void;
   connect(host: GridHost): void;
   disconnect(): void;
@@ -78,8 +78,9 @@ const topLayer = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElem
 
 export function notesPart(): NotesPart {
   let host: GridHost | null = null;
-  /** The array as assigned; null while notes are off. */
-  let input: AeGridNote[] | null = null;
+  /** The array as assigned; the grid's own until the application assigns one. */
+  let input: AeGridNote[] = [];
+  let timeFormat: { locale: string | undefined; format: Intl.DateTimeFormat | null } | null = null;
   /** Row id (as text) -> column id -> note. */
   let byRow = new Map<string, Map<string, Note>>();
   let count = 0;
@@ -100,7 +101,6 @@ export function notesPart(): NotesPart {
     byRow = new Map();
     count = 0;
     const list = input;
-    if (!list) return;
     let skipped = 0;
     // Bounded whatever is assigned: entries beyond the cap are not looked at.
     const length = Math.min(list.length, MAX_NOTES);
@@ -163,14 +163,19 @@ export function notesPart(): NotesPart {
     const h = host as GridHost;
     let time = '';
     if (note.time === note.time) {
-      try {
-        time = new Intl.DateTimeFormat(h.locale, {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(note.time);
-      } catch {
-        time = new Date(note.time).toISOString();
+      // One formatter per locale: this runs for every painted cell that has a dated note.
+      if (!timeFormat || timeFormat.locale !== h.locale) {
+        let format: Intl.DateTimeFormat | null = null;
+        try {
+          format = new Intl.DateTimeFormat(h.locale, { dateStyle: 'medium', timeStyle: 'short' });
+        } catch {
+          // An unknown locale: the ISO form below.
+        }
+        timeFormat = { locale: h.locale, format };
       }
+      time = timeFormat.format
+        ? timeFormat.format.format(note.time)
+        : new Date(note.time).toISOString();
     }
     if (note.author && time) return h.msg('noteBy', { author: note.author, time });
     return note.author || time;
@@ -379,7 +384,7 @@ export function notesPart(): NotesPart {
     if (!h.emit('ae-grid-note-change', detail, true)) return false;
     // The application owns the notes: the grid changes them only when it is the one that applies
     // edits, as with cell values.
-    if (grid().editMode !== 'apply' || !input) return true;
+    if (grid().editMode !== 'apply') return true;
     const list = input;
     if (!existing && list.length >= MAX_NOTES) {
       warn(`notes: the list is full (${MAX_NOTES}); the new note was not added`);
@@ -414,7 +419,7 @@ export function notesPart(): NotesPart {
   function edit(rowIndex: unknown, columnId: unknown): boolean {
     const h = host;
     const at = target(rowIndex, columnId);
-    if (!h || !at || !input) return false;
+    if (!h || !at) return false;
     // An open cell editor commits first; one with an invalid value stays, and nothing opens.
     if (!grid().stopEditing()) return false;
     closeEditor('cancel', false);
@@ -425,7 +430,7 @@ export function notesPart(): NotesPart {
     if (!cell) return false;
     const existing = noteOf(at.source, at.col.id);
     const msg = h.msg;
-    const content = make('div', 'note-editor', { part: 'note-editor-content' });
+    const content = make('div', 'note-editor');
     const area = make('textarea', 'popup-input note-input', {
       part: 'popup-input note-input',
       'aria-label': msg('noteText'),
@@ -496,22 +501,18 @@ export function notesPart(): NotesPart {
     get list() {
       return input;
     },
-    set list(value: AeGridNote[] | null) {
-      if (value === null || value === undefined) {
-        input = null;
-      } else if (Array.isArray(value)) {
+    set list(value: AeGridNote[]) {
+      if (Array.isArray(value)) {
         input = value;
       } else {
-        warn('notes must be an array of { rowId, columnId, text } and was ignored');
-        input = null;
+        if (value !== null && value !== undefined) {
+          warn('notes must be an array of { rowId, columnId, text } and was ignored');
+        }
+        input = [];
       }
       rebuild();
       hide();
       host?.repaint(true);
-    },
-
-    get enabled() {
-      return input !== null;
     },
 
     has: (sourceIndex, columnId) => noteOf(sourceIndex, columnId) !== null,
@@ -571,7 +572,7 @@ export function notesPart(): NotesPart {
         hide();
         return true;
       }
-      if (event.key === 'F2' && event.shiftKey && !modified && input && active) {
+      if (event.key === 'F2' && event.shiftKey && !modified && active) {
         // The key is the note's on every cell that can have one, also when nothing opens
         // (a cell editor with an invalid value stays).
         if (!target(active.row, active.col.col.id)) return false;

@@ -561,6 +561,14 @@ describe('ae-grid find', () => {
       );
       expect((grid.getCellElement(row, 'city') as HTMLElement).textContent).to.equal('Bergen');
 
+      // A recount with the same result does not talk over other announcements.
+      const said = 'Something else was announced';
+      (document.querySelector('[data-ae-grid-announcer]') as HTMLElement).textContent = said;
+      done = finished(grid);
+      grid.applyEdits([{ rowId: list[row].id, columnId: 'name', value: 'Zed' }]);
+      expect((await done).matchCount).to.equal(before.length - 1);
+      expect(live()).to.equal(said);
+
       // A cell starts matching through the editor.
       done = finished(grid);
       grid.startEditing(row, 'city');
@@ -621,6 +629,12 @@ describe('ae-grid find', () => {
     it('leaves every cell as it was after scrolling with marks and closing', async () => {
       const grid = await mount({ columns: textColumns, data, rowId: 'id' });
       grid.find = { query: 'a' };
+      // Scrolling searches nothing again and reports nothing.
+      const quiet = collect(grid);
+      await scrollTo(grid, 600);
+      await scrollTo(grid, 0, 40);
+      await grid.whenIdle();
+      expect(quiet.length).to.equal(0);
       for (const top of [900, 4000, 2500, 0, 8000]) {
         await scrollTo(grid, top);
         expectCellTexts(grid, data);

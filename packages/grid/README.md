@@ -150,7 +150,7 @@ await grid.whenIdle();
 | `messages` | – | `Record<string, string>` | `{}` | Overrides for the texts the grid shows and announces. See [Localisation](#localisation). |
 | `contextMenu` | – | `boolean \| AeGridContextMenu` | `true` | The menu of body cells: `true` for the default items, `false` for none (the browser's menu shows), or `{ items: [...] }`. See [Cell context menu](#cell-context-menu). |
 | `find` | – | `AeGridFind \| null` | `null` | What is being searched for: `{ query, matchCase?, wholeCell?, columns?, expandGroups? }`. See [Find in grid](#find-in-grid). |
-| `notes` | – | `AeGridNote[] \| null` | `null` | Notes on cells: `[{ rowId, columnId, text, author?, time? }]`. See [Cell notes](#cell-notes). |
+| `notes` | – | `AeGridNote[]` | `[]` | Notes on cells: `[{ rowId, columnId, text, author?, time? }]`. See [Cell notes](#cell-notes). |
 
 Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data rows that pass the filters, displayed or inside collapsed groups), `totalRowCount`, `selectedCount`, `activeCell` (`{ rowIndex, rowId, columnId }` or `null`), `scrollElement`, and the statics `AeGrid.version` and `AeGrid.defaultMessages` (every message key with its default text, see [Localisation](#localisation)).
 
@@ -202,7 +202,7 @@ Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (defa
 | `openFind()` / `closeFind()` | `void` | Opens the find bar and focuses its field / closes it, which also ends the find (`find` becomes `null`). |
 | `findNext()` / `findPrevious()` | `void` | Goes to the next / previous match and makes it the active cell. Does nothing while `find` is `null`. |
 | `showNote(rowIndex, columnId)` | `boolean` | Scrolls to a cell and shows its note. `false` when the cell has none. |
-| `editNote(rowIndex, columnId)` | `boolean` | Opens the note editor on a data cell, as Shift+F2 does. `false` when notes are off (`notes` is `null`) or the cell cannot have one. |
+| `editNote(rowIndex, columnId)` | `boolean` | Opens the note editor on a data cell, as Shift+F2 does. `false` when the cell cannot have a note (a group or total row, a row number), or an open cell editor holds an invalid value. |
 | `closeNote()` | `void` | Closes the note popover, or the note editor without saving. |
 
 ## Columns
@@ -999,7 +999,7 @@ A right click on a body cell, Shift+F10 or the ContextMenu key on the active cel
 
 A header cell opens the [column menu](#column-menu) instead, as before. **Shift+right click and Ctrl+right click always show the browser's own menu**, so it is never out of reach; so do `contextMenu = false` and a right click in the text field of an open cell editor. An open cell editor is committed before the menu opens; when its value is invalid, the editor stays and no menu opens.
 
-The default menu has these items. An item that can never apply to the cell is left out (cell items on a group row, group items in an ungrouped grid, note items in a grid without notes); one that does not apply right now is shown disabled (`aria-disabled="true"`).
+The default menu has these items. An item that can never apply to the cell is left out (cell items on a group row, group items in an ungrouped grid); one that does not apply right now is shown disabled (`aria-disabled="true"`).
 
 | Id | Item | Applies |
 | --- | --- | --- |
@@ -1009,7 +1009,7 @@ The default menu has these items. An item that can never apply to the cell is le
 | `editCell` | Edit cell | An editable data cell. |
 | `clearCells` | Clear cell / Clear cells | Editable cells in the range or the cell; the same as [Delete](#delete). |
 | `selectAll` | Select all | `cellSelection="range"` or `selectionMode="multiple"`; the same as Ctrl/⌘+A. |
-| `showNote`, `editNote`, `deleteNote` | Show note / Add note… or Edit note… / Delete note | Data cells of a grid with [notes](#cell-notes). |
+| `showNote`, `editNote`, `deleteNote` | Show note / Add note… or Edit note… / Delete note | Data cells; see [Cell notes](#cell-notes). Leave them out of `contextMenu.items` in a grid that has no use for notes. |
 | `expand`, `collapse` | Expand / Collapse | A group row, or a tree row with children. |
 | `expandAll`, `collapseAll` | Expand all / Collapse all | A grouped grid or tree data. |
 | `sort` | Sort ▸ `sortAscending`, `sortDescending`, `clearSort` | Sortable columns. |
@@ -1086,7 +1086,7 @@ grid.notes = [
 ];
 ```
 
-`rowId` is the row's id (the value of the `rowId` field; **without `rowId` it is the row's index in `data`**, so such notes do not survive the data being replaced or rows being moved), `columnId` a column id, `text` the note, `author` and `time` (an ISO 8601 string or epoch milliseconds) optional. Notes follow their row through sorting, filtering, grouping and row moves; a note of a hidden column is kept and shows again with the column. `null`, the default, turns notes off; `[]` turns them on with none yet. The first 100,000 entries are used, texts are cut at 2,000 characters and authors at 100; malformed entries are ignored with one console warning. The list is indexed by row id once when it is assigned, so painting never walks it; assign a new array (or the same one again) after changing it yourself.
+`rowId` is the row's id (the value of the `rowId` field; **without `rowId` it is the row's index in `data`**, so such notes do not survive the data being replaced or rows being moved), `columnId` a column id, `text` the note, `author` and `time` (an ISO 8601 string or epoch milliseconds) optional. Notes follow their row through sorting, filtering, grouping and row moves; a note of a hidden column is kept and shows again with the column. The default is an empty list of the grid's own; anything that is not an array empties it. The first 100,000 entries are used, texts are cut at 2,000 characters and authors at 100; malformed entries are ignored with one console warning. The list is indexed by row id once when it is assigned, so painting never walks it; assign a new array (or the same one again) after changing it yourself.
 
 A cell with a note:
 
@@ -1099,7 +1099,7 @@ A cell with a note:
 Every change fires the cancelable `ae-grid-note-change` with `{ rowId, columnId, rowIndex, text, previous }` (`text` is `null` for a deletion, `previous` is `null` for a new note). Who then changes the list follows [`editMode`](#who-writes-the-data), exactly as for cell values:
 
 - `editMode="request"` (the default): the grid changes nothing. Update your own list and assign it.
-- `editMode="apply"`: unless a listener called `preventDefault()`, the grid changes the assigned array in place (a new entry is appended as `{ rowId, columnId, text }`; an edited one keeps its other fields) and announces "Note saved" / "Note deleted". A frozen array is left alone and `grid.notes` becomes a changed copy. Note changes are not part of undo and redo.
+- `editMode="apply"`: unless a listener called `preventDefault()`, the grid changes the array (the assigned one, or its own) in place (a new entry is appended as `{ rowId, columnId, text }`; an edited one keeps its other fields) and announces "Note saved" / "Note deleted". A frozen array is left alone and `grid.notes` becomes a changed copy. Note changes are not part of undo and redo.
 
 Notes are not copied, pasted or exported: [`copy()`](#copy), CSV and XLSX carry cell values only.
 
@@ -1456,7 +1456,7 @@ The grid is a single tab stop: the active cell has `tabindex="0"`, every other c
 | Shift+F10 or the ContextMenu key on a body cell | Open the [cell context menu](#cell-context-menu) (on a header cell: the column menu) |
 | Ctrl/⌘+F | Open the [find bar](#find-in-grid) |
 | F3 / Shift+F3 | Next / previous match, while something is being found |
-| Shift+F2 on a data cell | Add or edit the cell's [note](#cell-notes), in a grid with notes |
+| Shift+F2 on a data cell | Add or edit the cell's [note](#cell-notes) |
 
 The range keys are described under [Cell ranges](#cell-ranges); with `cell-selection="none"` the grid leaves Shift+Arrow alone. In right-to-left layouts ArrowLeft and ArrowRight follow the visual direction, and pinned `left`/`right` mean inline start/end.
 

@@ -264,8 +264,6 @@ interface GridElement extends HTMLElement {
 
 /** What the menu needs of the notes part (same slice). */
 export interface MenuNotes {
-  /** Notes are on: `notes` holds an array. */
-  readonly enabled: boolean;
   has(sourceIndex: number, columnId: string): boolean;
   show(rowIndex: number, columnId: string): boolean;
   edit(rowIndex: number, columnId: string): boolean;
@@ -451,17 +449,17 @@ export function contextMenuPart(notes: MenuNotes): ContextMenuPart {
           disabled: g.cellSelection !== 'range' && g.selectionMode !== 'multiple',
         };
       case 'showNote':
-        if (!data || !notes.enabled) return null;
+        if (!data) return null;
         return { label: msg('contextShowNote'), disabled: !cell || !hasNote(t) };
       case 'editNote':
-        if (!data || !notes.enabled) return null;
+        if (!data) return null;
         return {
           label: msg(hasNote(t) ? 'contextEditNote' : 'contextAddNote'),
           disabled: !cell,
           opensDialog: true,
         };
       case 'deleteNote':
-        if (!data || !notes.enabled) return null;
+        if (!data) return null;
         return { label: msg('contextDeleteNote'), disabled: !cell || !hasNote(t) };
       case 'expand':
       case 'collapse': {

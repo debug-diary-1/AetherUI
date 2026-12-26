@@ -81,7 +81,8 @@ describe('ae-grid notes', () => {
   describe('as data', () => {
     it('marks the cells that have a note and describes them to assistive technology', async () => {
       const grid = await mount({ columns, data: people(300), rowId: 'id' });
-      expect(grid.notes).to.equal(null);
+      // A grid starts with an empty list of its own.
+      expect(grid.notes).to.deep.equal([]);
       expect(markers(grid).length).to.equal(0);
       const list = notesFor();
       grid.notes = list;
@@ -116,14 +117,15 @@ describe('ae-grid notes', () => {
       await scrollTo(grid, 0);
       expect(marked(grid)).to.deep.equal(['p2/name', 'p5/city']);
 
-      // A new list replaces the old one; null turns notes off.
+      // A new list replaces the old one; null empties it.
       grid.notes = [{ rowId: 'p1', columnId: 'id', text: 'Only this' }];
       await grid.whenIdle();
       expect(marked(grid)).to.deep.equal(['p1/id']);
       expect(cellEl.hasAttribute('aria-description')).to.equal(false);
       expect(cellEl.hasAttribute('data-note')).to.equal(false);
-      grid.notes = null;
+      grid.notes = null as never;
       await grid.whenIdle();
+      expect(grid.notes).to.deep.equal([]);
       expect(markers(grid).length).to.equal(0);
       expect(root(grid).querySelector('[aria-description]')).to.equal(null);
     });
@@ -144,7 +146,7 @@ describe('ae-grid notes', () => {
       const grid = await mount({ columns, data: people(20), rowId: 'id' });
       for (const value of ['notes', 5, {}, () => []]) {
         grid.notes = value as never;
-        expect(grid.notes).to.equal(null);
+        expect(grid.notes).to.deep.equal([]);
       }
       grid.notes = [
         null,
@@ -300,11 +302,6 @@ describe('ae-grid notes', () => {
         ) as HTMLElement;
       expect(item('Show note').getAttribute('aria-disabled')).to.equal('true');
       expect(item('Delete note').getAttribute('aria-disabled')).to.equal('true');
-      grid.closeContextMenu();
-      // A grid without notes has no note items.
-      grid.notes = null;
-      const off = await openMenu(grid, 3, 'name');
-      expect(off.some((label) => /note/i.test(label))).to.equal(false);
       grid.closeContextMenu();
     });
 
@@ -521,7 +518,7 @@ describe('ae-grid notes', () => {
       // The frozen array is as it was; the grid holds a changed copy.
       expect(list[0].text).to.equal('Call back on Monday');
       expect(grid.notes === list).to.equal(false);
-      expect(grid.notes?.[0].text).to.equal('Changed');
+      expect(grid.notes[0].text).to.equal('Changed');
       expect(cellAt(grid, 2, 'name').getAttribute('aria-description')).to.equal('Note: Changed');
     });
 
@@ -628,7 +625,7 @@ describe('ae-grid notes', () => {
       await grid.whenIdle();
       expect(marked(grid)).to.deep.equal(['p5/city']);
       expect(grid.showNote(2, 'name')).to.equal(false);
-      expect(grid.notes?.length).to.equal(3);
+      expect(grid.notes.length).to.equal(3);
       grid.setColumnVisible('name', true);
       grid.moveColumn('name', 0);
       await grid.whenIdle();
@@ -742,7 +739,7 @@ describe('ae-grid notes', () => {
           previous: 'Call back on Monday',
         },
       ]);
-      expect(grid.notes?.[0].text).to.equal('Call back on Monday!');
+      expect(grid.notes[0].text).to.equal('Call back on Monday!');
     });
   });
 

@@ -170,7 +170,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} rowDrag - Show a pinned column of drag handles; moving a row fires `ae-grid-row-move`
  * @property {Record<string, string>} messages - Overrides for the texts the grid shows and announces, by message key
  * @property {boolean|AeGridContextMenu} contextMenu - The cell context menu: `true` (default) for the built-in menu, `false` for none, or `{ items }` as JSON
- * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns }`, or `null`
+ * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
  * @property {AeGridNote[]} notes - Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
@@ -349,6 +349,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-find-current-bg - Background of matching text in the current match
  * @cssproperty --ae-grid-find-current-fg - Color of matching text in the current match
  * @cssproperty --ae-grid-note-marker-color - Color of the note marker
+ * @cssproperty --ae-grid-note-marker-size - Size of the note marker (default 7px)
  * @cssproperty --ae-grid-note-bg - Background of the note popover
  * @cssproperty --ae-grid-note-fg - Text color of the note popover
  * @cssproperty --ae-grid-note-border-color - Border of the note popover
@@ -1079,16 +1080,16 @@ export class AeGrid extends LitElement {
   }
 
   /**
-   * Notes on cells: `[{ rowId, columnId, text, author?, time? }, …]`, or null (the default) for a
-   * grid without notes. The application owns the list; with `editMode="apply"` the grid changes
-   * the assigned array in place when the user adds, edits or deletes a note. At most 100,000
-   * notes of at most 2,000 characters are used.
+   * Notes on cells: `[{ rowId, columnId, text, author?, time? }, …]` (default `[]`). The
+   * application owns the list; with `editMode="apply"` the grid changes the array in place when
+   * the user adds, edits or deletes a note. At most 100,000 notes of at most 2,000 characters
+   * are used.
    */
-  get notes(): AeGridNote[] | null {
+  get notes(): AeGridNote[] {
     return this._cfn.notes.list;
   }
 
-  set notes(value: AeGridNote[] | null) {
+  set notes(value: AeGridNote[]) {
     const old = this.notes;
     this._cfn.notes.list = value;
     this.requestUpdate('notes', old);

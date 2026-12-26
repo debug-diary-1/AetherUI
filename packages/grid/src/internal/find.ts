@@ -204,6 +204,8 @@ export function findPart(): FindPart {
   /** The grid is leaving the document: the bar closes, the find stays. */
   let detaching = false;
   let working = false;
+  /** The count as it was last announced. */
+  let lastSaid = '';
   const marked = new WeakMap<HTMLElement, Marked>();
   /** Ids of the columns being searched, for the decorator. */
   let searched: ReadonlySet<string> = new Set();
@@ -309,7 +311,12 @@ export function findPart(): FindPart {
   }
 
   /** Bring the bar's count up to date; with `say`, also the live region and the event. */
-  function report(say: boolean): void {
+  /**
+   * Bring the bar's count up to date and, with `say`, tell the application and the user. A count
+   * made again because something was painted or edited (`recount`) is spoken only when it reads
+   * differently: it must not talk over what the edit, or anything else, just announced.
+   */
+  function report(say: boolean, recount = false): void {
     const h = host;
     if (!h) return;
     const text = statusText();
@@ -328,7 +335,8 @@ export function findPart(): FindPart {
       searching: !!matcher && (!s || !s.done),
       current: position,
     };
-    if (text) announce(text);
+    if (text && !(recount && text === lastSaid)) announce(text);
+    lastSaid = text;
     h.emit('ae-grid-find', detail);
   }
 
@@ -473,7 +481,7 @@ export function findPart(): FindPart {
     const finish = () => {
       s.done = true;
       syncWorking();
-      report(true);
+      report(true, true);
     };
     const work = (): void => {
       if (scan !== s || host !== h) return;
@@ -703,6 +711,7 @@ export function findPart(): FindPart {
     spec = next;
     matcher = next ? makeMatcher(next) : null;
     matcherId++;
+    lastSaid = '';
     searchedLayout = -1;
     if (!matcher) current = null;
     if (!fromBar) syncBar();

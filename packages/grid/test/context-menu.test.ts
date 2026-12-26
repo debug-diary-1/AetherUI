@@ -135,6 +135,9 @@ describe('ae-grid context menu', () => {
         'Edit cell',
         'Clear cell',
         'Select all',
+        'Show note',
+        'Add note…',
+        'Delete note',
         'Sort',
         'Filter by this value',
         "Clear this column's filter",
@@ -146,7 +149,9 @@ describe('ae-grid context menu', () => {
       ]);
       // Focus is on the first item.
       expect(activeLabel(grid)).to.equal('Copy');
-      // Nothing here can be edited and nothing is filtered.
+      // Nothing here can be edited, nothing is filtered, and there is no note.
+      expect(disabled(grid, 'Show note')).to.equal(true);
+      expect(disabled(grid, 'Add note…')).to.equal(false);
       expect(disabled(grid, 'Edit cell')).to.equal(true);
       expect(disabled(grid, 'Clear cell')).to.equal(true);
       expect(disabled(grid, "Clear this column's filter")).to.equal(true);
@@ -206,7 +211,7 @@ describe('ae-grid context menu', () => {
       press(grid, 's');
       expect(activeLabel(grid)).to.equal('Select all');
       press(grid, 's');
-      expect(activeLabel(grid)).to.equal('Sort');
+      expect(activeLabel(grid)).to.equal('Show note');
       await pause(650);
       // Several letters typed quickly match a longer prefix.
       press(grid, 'h');
@@ -1014,6 +1019,9 @@ describe('ae-grid context menu', () => {
           "'@x",
           '7',
         ]);
+        // The same in a CSV file of the range.
+        const csv = await (await grid.exportCsv({ scope: 'range' })).text();
+        expect(csv).to.equal("'=HEAD(),'@b,N\r\n'=1+1,'+2,-5\r\n'-3,'@x,7\r\n");
       } finally {
         clipboard.restore();
       }
