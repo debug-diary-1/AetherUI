@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `@aetherui-kit/grid` 0.1.0, a new package with one element, `<ae-grid>`: a data grid that renders only the visible rows and columns, so a million rows and hundreds of columns scroll smoothly. It has pinned columns, column resizing, multi-column sorting, text, number, date and set filters with a quick filter, row selection, and the ARIA grid keyboard model. Columns and the whole view (sort, filters, column order, widths, pins, visibility) are plain JSON that can be saved and restored. The package is not published yet.
+- `<ae-grid>` cell editing: columns take `editable`, an `editor` description (`text`, `number`, `date`, `boolean` or `select`, with `required`, `min`, `max`, `step`, `maxLength` and `pattern` as data) and `readOnlyField`. One editor opens inside the active cell on Enter, F2, a printable key or a double click, commits with Enter, Tab or blur and cancels with Escape. A commit fires the cancelable `ae-grid-cell-edit` event; `editMode="apply"` makes the grid write the value into `data` itself. `applyEdits()` changes cells from code, and Ctrl+Z / Ctrl+Y (or `undo()` / `redo()`) revert and repeat those writes. Sorting and filtering follow each edit, also at a million rows.
 
 ### Changed
 - `ae-datatable` keeps its current page when `data` or `columns` is re-assigned and moves to the last remaining page when that page no longer exists, including after filtering. It used to return to the first page.
