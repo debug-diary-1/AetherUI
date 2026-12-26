@@ -2046,6 +2046,21 @@ export type AeGridCell =
        * Alt+ArrowLeft / Alt+ArrowRight on the cell. Default true.
        */
       tooltip?: boolean;
+      /**
+       * Charts slice. Points with an x: the cell holds pairs `[x, y]` or objects, read by these
+       * two keys (own properties; default `'x'` and `'y'`; at most 64 characters).
+       */
+      xKey?: string;
+      yKey?: string;
+      /**
+       * Charts slice. What the x of a point is. `'category'` (default): a name; the points are
+       * spread evenly in the order given. `'number'`: a number, and `'time'`: a date (a `Date`,
+       * milliseconds, or text `Date.parse` reads); the points stand where their x is, in its
+       * order, and a point whose x is neither is dropped.
+       */
+      xAxis?: 'category' | 'number' | 'time';
+      /** Charts slice. The time zone the dates of `xAxis: 'time'` are named in; default: the browser's. */
+      timeZone?: string;
     }
   | {
       /**

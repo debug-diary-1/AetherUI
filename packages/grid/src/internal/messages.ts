@@ -443,6 +443,9 @@ export const DEFAULT_MESSAGES = {
   cellNo: 'No',
   cellSparkline: 'Trend of {count} values: lowest {min}, highest {max}, latest {last}',
   'cellSparkline#one': 'Trend of {count} value: {last}',
+  cellSparklineSpan:
+    'Trend of {count} values from {from} to {to}: lowest {min}, highest {max}, latest {last}',
+  'cellSparklineSpan#one': 'Trend of {count} value: {last} at {from}',
   // ---- batch editing
   pendingCell: 'Pending change',
   batchFull: 'No more than {max} cells can be pending; commit or discard the pending changes first',
@@ -651,6 +654,8 @@ export const DEFAULT_MESSAGES = {
   // ---- sparkline points
   sparkPoint: '{index} of {count}: {value}',
   sparkPointNoted: '{index} of {count}: {value} ({notes})',
+  sparkPointAt: '{x}: {value}',
+  sparkPointAtNoted: '{x}: {value} ({notes})',
   sparkFirst: 'first',
   sparkLast: 'last',
   sparkLowest: 'lowest',

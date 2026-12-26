@@ -39,11 +39,49 @@ export interface SparkGeometry {
 
 const r = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * Where the points of a sparkline stand along its width. Without `at` they are spread evenly
+ * (a line from edge to edge, bars in equal slots); with `at` (the share of the width of each
+ * point, 0 to 1, ascending: an x axis of numbers or of time) a point stands at its share, and a
+ * bar is as wide as the nearest two points allow, with half of that room at both ends.
+ */
+export function sparkPlaces(
+  count: number,
+  at: readonly number[] | null,
+  bars: boolean,
+  width: number,
+): { x(index: number): number; bar: number } {
+  if (!at || at.length !== count) {
+    const slot = count > 0 ? width / count : width;
+    const stepX = count > 1 ? width / (count - 1) : 0;
+    return {
+      x: (index) => (bars ? r((index + 0.5) * slot) : count > 1 ? r(index * stepX) : width / 2),
+      bar: Math.max(0.5, slot * 0.8),
+    };
+  }
+  if (!bars) return { x: (index) => r(at[index] * width), bar: 0 };
+  let gap = 1;
+  for (let i = 1; i < count; i++) {
+    const step = at[i] - at[i - 1];
+    if (step > 0 && step < gap) gap = step;
+  }
+  // The shares are of the room between the middles of the first and the last bar.
+  const slot = Math.max(
+    width / Math.max(count, 1) / 8,
+    Math.min(width / count, (width * gap) / (1 + gap)),
+  );
+  return {
+    x: (index) => r(slot / 2 + at[index] * (width - slot)),
+    bar: Math.max(0.5, slot * 0.8),
+  };
+}
+
 export function sparkGeometry(
   values: readonly number[],
   variant: CellSpec['variant'],
   width: number,
   height: number,
+  at: readonly number[] | null = null,
 ): SparkGeometry {
   const count = values.length;
   let low = Infinity;
@@ -74,12 +112,11 @@ export function sparkGeometry(
     : (value: number) => (value / 2 - low / 2) / (high / 2 - low / 2);
   const yOf = (value: number) => r(pad + (1 - share(value)) * (height - 2 * pad));
   const base = yOf(Math.min(Math.max(0, low), high));
-  const slot = count > 0 ? width / count : width;
-  const bar = Math.max(0.5, slot * 0.8);
-  const stepX = count > 1 ? width / (count - 1) : 0;
+  const places = sparkPlaces(count, at, bars, width);
+  const bar = places.bar;
   return {
     count,
-    x: (index) => (bars ? r((index + 0.5) * slot) : count > 1 ? r(index * stepX) : width / 2),
+    x: places.x,
     y: (index) => yOf(values[index]),
     base,
     lowest,
@@ -89,7 +126,7 @@ export function sparkGeometry(
       for (let i = 0; i < count; i++) {
         if (!pick(i)) continue;
         const top = yOf(values[i]);
-        const x = r(i * slot + (slot - bar) / 2);
+        const x = r(places.x(i) - bar / 2);
         const h = Math.abs(base - top) < 0.5 ? 0.5 : r(base - top);
         d += `M${x} ${base}v${-h}h${r(bar)}v${h}z`;
       }
@@ -130,6 +167,10 @@ const SVG = 'http://www.w3.org/2000/svg';
 export interface SparkWidget {
   root: SVGSVGElement;
   values: readonly number[];
+  /** Where the points stand (shares of the width), when they are not spread evenly. */
+  at: readonly number[] | null;
+  /** What each point is called by its x, when the points have one. */
+  names: readonly string[] | null;
   variant: CellSpec['variant'];
   /** Changes with what the widget shows. */
   key: string;
@@ -196,7 +237,13 @@ export function createSparkPoints(
   }
 
   /** What the tooltip of a point says: its place, its value and what is special about it. */
-  function textOf(h: GridHost, values: readonly number[], index: number, kinds: number): string {
+  function textOf(
+    h: GridHost,
+    values: readonly number[],
+    index: number,
+    kinds: number,
+    names: readonly string[] | null,
+  ): string {
     const notes: string[] = [];
     for (const [bit, key] of NOTES) if (kinds & bit) notes.push(h.msg(key));
     let list = notes.join(', ');
@@ -205,17 +252,35 @@ export function createSparkPoints(
     } catch {
       // The joined list stands.
     }
-    return h.msg(notes.length > 0 ? 'sparkPointNoted' : 'sparkPoint', {
-      index: index + 1,
-      count: values.length,
-      value: number(h, values[index]),
-      notes: list,
-    });
+    // A point with an x is called by it; one without, by its place in the row.
+    const named = names !== null && names[index] !== undefined && names[index] !== '';
+    return h.msg(
+      named
+        ? notes.length > 0
+          ? 'sparkPointAtNoted'
+          : 'sparkPointAt'
+        : notes.length > 0
+          ? 'sparkPointNoted'
+          : 'sparkPoint',
+      {
+        index: index + 1,
+        count: values.length,
+        x: named ? (names as readonly string[])[index] : '',
+        value: number(h, values[index]),
+        notes: list,
+      },
+    );
   }
 
   function show(h: GridHost, cell: HTMLElement, widget: SparkWidget, index: number): string {
-    const geometry = sparkGeometry(widget.values, widget.variant, width, height);
-    const text = textOf(h, widget.values, index, sparkKinds(widget.values, geometry, index));
+    const geometry = sparkGeometry(widget.values, widget.variant, width, height, widget.at);
+    const text = textOf(
+      h,
+      widget.values,
+      index,
+      sparkKinds(widget.values, geometry, index),
+      widget.names,
+    );
     // Without the top layer a tooltip inside the cell would be clipped by it.
     if (!topLayer) return text;
     if (!el || !cursor) {
@@ -262,10 +327,21 @@ export function createSparkPoints(
     }
     const share = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
     const bars = widget.variant === 'bar' || widget.variant === 'column';
-    const index = Math.min(
-      count - 1,
-      bars ? Math.floor(share * count) : Math.round(share * (count - 1)),
-    );
+    let index: number;
+    if (widget.at && widget.at.length === count) {
+      // Points that stand where their x is: the one nearest to the pointer.
+      const places = sparkPlaces(count, widget.at, bars, width);
+      const x = share * width;
+      index = 0;
+      for (let i = 1; i < count; i++) {
+        if (Math.abs(places.x(i) - x) < Math.abs(places.x(index) - x)) index = i;
+      }
+    } else {
+      index = Math.min(
+        count - 1,
+        bars ? Math.floor(share * count) : Math.round(share * (count - 1)),
+      );
+    }
     if (tip && tip.cell === cell && tip.index === index && tip.key === widget.key) return;
     show(h, cell, widget, index);
   }

@@ -2467,7 +2467,7 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 | `rating` | `max` (1–10, default 5) | Filled and empty stars for the rounded value, at least none and at most `max`. | An image named by the stars drawn, `3 of 5`: 1.43 is `1 of 5`, 44 on a scale of 5 is `5 of 5`. |
 | `boolean` | – | ✓ or ✗ for `true`/`false` (also `1`/`0`, `'true'`/`'false'`). | An image named `Yes` / `No`, or the column's `trueText` / `falseText`. |
 | `image` | `srcField` (default: the cell's value), `altField`, `size` (12–96, default 24) | A square image of fixed size. Loaded only from `http:`/`https:` or a `data:image/png|jpeg|gif|webp|avif;base64,…` URL of at most 32,768 characters (no SVG); with `referrerpolicy="no-referrer"`. | The image with `altField`'s value as its text (decorative when there is none). |
-| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'`, `'column'`; `points`; `axis`; `tooltip` (see [Sparkline points](#sparkline-points)) | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`; each point is said when the keyboard reaches it. |
+| `sparkline` | `variant`: `'line'` (default), `'bar'`, `'area'`, `'column'`; `points`; `axis`; `tooltip` (see [Sparkline points](#sparkline-points)); `xKey`, `yKey`, `xAxis`, `timeZone` (see [Sparkline points with an x](#sparkline-points-with-an-x)) | A small chart of the cell's numbers: an array, or text with `,` `;` `|` or spaces between them. The first 200 numbers are drawn, what is not a number is dropped. Inline SVG built with DOM calls. | An image named `Trend of 4 values: lowest 3, highest 8, latest 8`; each point is said when the keyboard reaches it. |
 | `button` | `label` (default: the cell's text), `action` (default: the column id; at most 64 characters) | A button. Pressing it fires `ae-grid-cell-action` with `{ rowId, columnId, action }`. | A button. |
 
 - **The value is untouched.** Sorting, filtering, grouping, copy, paste, fill, CSV and XLSX work on the cell's value exactly as for a text column; a copy of a rating is `4`, of a sparkline `3, 5, 4, 8`. Conditional tones, tooltips (of the cell's text), ranges, the fill handle and the pending mark of batch editing apply as usual, and an editable column opens its editor over the widget.
@@ -2493,6 +2493,30 @@ grid.addEventListener('ae-grid-cell-action', (e) => openOrder(e.detail.rowId)); 
 **Tooltip.** Moving the pointer along a sparkline shows the point under it: its position, its value in the grid's locale and what is special about it (`5 of 10: -5 (lowest, negative)`), and marks it on the drawing. With the keyboard, **Alt+ArrowRight** and **Alt+ArrowLeft** on the cell step through the points, **Alt+Home** and **Alt+End** go to the first and last one, and each point is also announced; Escape, any other key, scrolling or a change of the value closes the tooltip. The tooltip is one element for the grid (`part="sparkline-tooltip"`, `role="tooltip"`), placed inside the cell it describes. The sign of a value is never told by colour alone: a negative bar hangs below the axis line, and a negative point lies below it. Under forced colours all bars take the text colour and marked points the system highlight colour.
 
 A sparkline that sets none of these is drawn exactly as before, as one path. An option the grid does not understand is ignored with one console warning.
+
+### Sparkline points with an x
+
+```js
+// pairs
+{ id: 'week', cell: { kind: 'sparkline' } }                       // [['Mon', 3], ['Tue', 8], ['Wed', 5]]
+// objects, read by two keys
+{ id: 'load', cell: { kind: 'sparkline', xKey: 'at', yKey: 'ms', xAxis: 'time', timeZone: 'UTC' } }
+                                                                   // [{ at: '2024-01-01', ms: 120 }, { at: '2024-01-09', ms: 95 }]
+```
+
+A cell whose value is a list of pairs `[x, y]` or of objects is a list of points with an x. Lists of plain numbers and text are read as before.
+
+| Option | Values | Default | Limits |
+| --- | --- | --- | --- |
+| `xKey` | The key of an object that holds the x of the point. | `'x'` | A string of at most 64 characters. Only an own property is read. |
+| `yKey` | The key of an object that holds its value. | `'y'` | As `xKey`. |
+| `xAxis` | What the x is. `'category'`: a name; the points are spread evenly, in the order given. `'number'`: a number, and `'time'`: a date (a `Date`, milliseconds since 1970, or text that `Date.parse` reads, of at most 64 characters); the points stand where their x is, in the order of x, so a gap in the numbers or the dates is a gap in the drawing. | `'category'` | A point whose x is no finite number (`'number'`) or no date (`'time'`, also beyond ±8.64e15 ms) is dropped. |
+| `timeZone` | The time zone the dates of `xAxis: 'time'` are named in. | the browser's | An IANA name of at most 64 characters; one the browser does not know is ignored with a warning. |
+
+- **What is read.** The first 800 entries of the list are looked at and the first 200 points with a finite value are kept; this is decided before anything is sorted or drawn, so a cell with a million entries costs what one with 800 does. A value that is no finite number (also as text) drops its point; an entry that is neither a pair, an object nor a number is dropped.
+- **Where points stand.** With `'number'` and `'time'`, a line or area runs from the first x to the last. Bars (`'bar'`, `'column'`) stand in the middle of their x and are as wide as the two nearest points allow (never thinner than an eighth of an even share), with half of that room at both ends. Points with the same x stand in the same place, in the order given. `points`, `axis` and the colours work as without an x.
+- **Tooltip and name.** A point with an x is called by it instead of by its place: `Tue: 8 (highest)`, `Jan 11, 2024: 7 (highest)`, `4: 3`. Numbers and dates are written in the grid's `locale`; dates with the time of day when all points lie within three days and are not all at midnight in the zone. The image is named with the span: `Trend of 4 values from Jan 1, 2024 to Jan 21, 2024: lowest 2, highest 7, latest 3`. On a placed axis the pointer shows the nearest point; Alt+ArrowLeft/ArrowRight walk the points in the order of x.
+- **Elsewhere.** The cell's value is not changed: sorting, filtering, copying and exporting see what the data holds. A `'time'` sparkline has no ticks of its own (there is no room for names in a cell); it is the placing and the naming of points that follow the dates.
 
 ### Renderers in code
 
@@ -3096,6 +3120,8 @@ grid.messages = {
 | `cellNo` | `No` |
 | `cellSparkline` | `Trend of {count} values: lowest {min}, highest {max}, latest {last}` |
 | `cellSparkline#one` | `Trend of {count} value: {last}` |
+| `cellSparklineSpan` | `Trend of {count} values from {from} to {to}: lowest {min}, highest {max}, latest {last}` |
+| `cellSparklineSpan#one` | `Trend of {count} value: {last} at {from}` |
 | **Richer editors** | |
 | `editTime` | `Enter a time` |
 | `calendarOpen` | `Choose a date` |
@@ -3324,6 +3350,8 @@ grid.messages = {
 | **Sparkline points** | |
 | `sparkPoint` | `{index} of {count}: {value}` |
 | `sparkPointNoted` | `{index} of {count}: {value} ({notes})` |
+| `sparkPointAt` | `{x}: {value}` |
+| `sparkPointAtNoted` | `{x}: {value} ({notes})` |
 | `sparkFirst` | `first` |
 | `sparkLast` | `last` |
 | `sparkLowest` | `lowest` |

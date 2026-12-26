@@ -4,7 +4,7 @@
  * touches the DOM; `cell-render.ts` draws what this file describes.
  */
 import type { AeGridConditionalTone } from '../types.js';
-import { SPARK_ALL, SPARK_POINT_NAMES } from './spark.js';
+import { SPARK_ALL, SPARK_POINT_NAMES, sparkPlaces } from './spark.js';
 import { describe, warn } from './warn.js';
 
 export type CellKind =
@@ -36,6 +36,11 @@ export const MAX_HREF = 2_048;
 /** Characters of a `data:image/…` URL an image cell loads at most (about 24 KB of image). */
 export const MAX_DATA_URL = 32_768;
 export const MAX_SPARK_POINTS = 200;
+/** Charts slice: entries of a list of points that are looked at for those 200. */
+export const MAX_SPARK_SCAN = 800;
+/** Charts slice: characters of the name of a key of a point, and of the x of a point as text. */
+export const MAX_SPARK_KEY = 64;
+const SPARK_AXES: readonly string[] = ['category', 'number', 'time'];
 const MAX_TONE_MAP = 200;
 const MAX_FIELD = 200;
 const MAX_LABEL = 100;
@@ -66,6 +71,12 @@ export interface CellSpec {
   readonly axis: boolean;
   /** sparkline, charts slice: a tooltip per point. */
   readonly tip: boolean;
+  /** sparkline, charts slice: the keys of a point given as an object, and what its x is. */
+  readonly xKey: string;
+  readonly yKey: string;
+  readonly xAxis: 'category' | 'number' | 'time';
+  /** sparkline, charts slice: the zone the dates of a time axis are named in; `''`: the runtime's. */
+  readonly timeZone: string;
   /** button */
   readonly label: string;
   readonly action: string;
@@ -137,6 +148,10 @@ export function normalizeCell(input: unknown, columnId: string): CellSpec | null
     points: 0,
     axis: false,
     tip: true,
+    xKey: 'x',
+    yKey: 'y',
+    xAxis: 'category' as CellSpec['xAxis'],
+    timeZone: '',
     label: '',
     action: '',
     name: '',
@@ -220,6 +235,23 @@ export function normalizeCell(input: unknown, columnId: string): CellSpec | null
       if (raw.tooltip === false) spec.tip = false;
       else if (raw.tooltip !== undefined && raw.tooltip !== null && raw.tooltip !== true) {
         warn(`${what}.tooltip must be true or false and was ignored`);
+      }
+      // charts slice: points with an x (pairs, or objects read by two keys) and what the x is.
+      spec.xKey = text(raw, 'xKey', what, MAX_SPARK_KEY) || 'x';
+      spec.yKey = text(raw, 'yKey', what, MAX_SPARK_KEY) || 'y';
+      if (raw.xAxis !== undefined && raw.xAxis !== null) {
+        if (typeof raw.xAxis === 'string' && SPARK_AXES.includes(raw.xAxis)) {
+          spec.xAxis = raw.xAxis as CellSpec['xAxis'];
+        } else warn(`${what}.xAxis must be "category", "number" or "time" and was ignored`);
+      }
+      if (raw.timeZone !== undefined && raw.timeZone !== null) {
+        const zone = text(raw, 'timeZone', what, MAX_SPARK_KEY);
+        try {
+          if (zone !== '') new Intl.DateTimeFormat(undefined, { timeZone: zone });
+          spec.timeZone = zone;
+        } catch {
+          warn(`${what}.timeZone ${describe(zone)} is not a time zone and was ignored`);
+        }
       }
       break;
     case 'button':
@@ -319,12 +351,122 @@ export function sparkValues(value: unknown): number[] {
   return out;
 }
 
-/** The `d` of a sparkline path in a box of `width` × `height` (y grows downwards). */
+/** Charts slice: the points of a sparkline cell, and what their x says about them. */
+export interface SparkData {
+  values: number[];
+  /**
+   * The x of each point: a number, or the milliseconds of a date. Null when the points have no
+   * x that places them (plain numbers, or an x axis of categories).
+   */
+  xs: number[] | null;
+  /** The share of the width each point stands at (0 to 1, ascending); null: spread evenly. */
+  at: number[] | null;
+  /** The x of each point as it was given, as text (an x axis of categories); null without one. */
+  labels: string[] | null;
+}
+
+const NO_X: Pick<SparkData, 'xs' | 'at' | 'labels'> = { xs: null, at: null, labels: null };
+
+/** An own data property of a point; anything else (inherited, a getter that throws) is nothing. */
+function ownOf(point: object, key: string): unknown {
+  try {
+    return Object.prototype.hasOwnProperty.call(point, key)
+      ? (point as Record<string, unknown>)[key]
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const numberOf = (part: unknown): number =>
+  typeof part === 'number' ? part : typeof part === 'string' && part !== '' ? Number(part) : NaN;
+
+/**
+ * Charts slice: the points of a sparkline cell. Plain numbers (an array, or text) are what
+ * `sparkValues` reads. A list whose entries are pairs `[x, y]` or objects (read by the column's
+ * `xKey` and `yKey`, own properties only) is a list of points with an x: at most
+ * `MAX_SPARK_SCAN` entries are looked at, the first `MAX_SPARK_POINTS` with a finite y are kept,
+ * and with `xAxis: 'number'` or `'time'` those whose x is no number (no date) are dropped and the
+ * rest stand in the order of x.
+ */
+export function sparkPoints(
+  value: unknown,
+  spec: Pick<CellSpec, 'xKey' | 'yKey' | 'xAxis'>,
+): SparkData {
+  if (!Array.isArray(value)) return { values: sparkValues(value), ...NO_X };
+  const scan = Math.min(value.length, MAX_SPARK_SCAN);
+  let shaped = false;
+  for (let i = 0; i < scan && !shaped; i++) {
+    const entry: unknown = value[i];
+    if (entry !== null && typeof entry === 'object') shaped = true;
+    else if (entry !== null && entry !== undefined && entry !== '') break;
+  }
+  if (!shaped) return { values: sparkValues(value), ...NO_X };
+  const placed = spec.xAxis !== 'category';
+  const ys: number[] = [];
+  const xs: number[] = [];
+  const labels: string[] = [];
+  for (let i = 0; i < scan && ys.length < MAX_SPARK_POINTS; i++) {
+    const entry: unknown = value[i];
+    let x: unknown;
+    let y: unknown = entry;
+    if (Array.isArray(entry)) {
+      x = entry[0];
+      y = entry[1];
+    } else if (entry instanceof Date) {
+      continue;
+    } else if (entry !== null && typeof entry === 'object') {
+      x = ownOf(entry, spec.xKey);
+      y = ownOf(entry, spec.yKey);
+    }
+    const n = numberOf(y);
+    if (!Number.isFinite(n)) continue;
+    if (placed) {
+      let at = NaN;
+      if (spec.xAxis === 'number') at = numberOf(x);
+      else if (x instanceof Date) at = x.getTime();
+      else if (typeof x === 'number') at = x;
+      else if (typeof x === 'string' && x !== '' && x.length <= MAX_SPARK_KEY) at = Date.parse(x);
+      // What a date can be bounds the times; a number only has to be finite.
+      if (!Number.isFinite(at) || (spec.xAxis === 'time' && Math.abs(at) > 8.64e15)) continue;
+      xs.push(at);
+    } else {
+      let label = '';
+      if (typeof x === 'string') label = x.slice(0, MAX_SPARK_KEY);
+      else if (typeof x === 'number' || typeof x === 'boolean' || typeof x === 'bigint') {
+        label = String(x);
+      } else if (x instanceof Date && x.getTime() === x.getTime()) {
+        label = x.toISOString().slice(0, 10);
+      }
+      labels.push(label);
+    }
+    ys.push(n);
+  }
+  if (!placed) return { values: ys, xs: null, at: null, labels };
+  const order = ys.map((_y, i) => i).sort((a, b) => xs[a] - xs[b] || a - b);
+  const sortedX = order.map((i) => xs[i]);
+  const low = sortedX.length > 0 ? sortedX[0] : 0;
+  const high = sortedX.length > 0 ? sortedX[sortedX.length - 1] : 0;
+  // Two numbers at the ends of what a double holds: their distance is taken at half scale.
+  const span = high / 2 - low / 2;
+  return {
+    values: order.map((i) => ys[i]),
+    xs: sortedX,
+    at: sortedX.map((x) => (span > 0 ? (x / 2 - low / 2) / span : 0.5)),
+    labels: null,
+  };
+}
+
+/**
+ * The `d` of a sparkline path in a box of `width` × `height` (y grows downwards). With `at`
+ * (charts slice) the points stand at those shares of the width instead of evenly.
+ */
 export function sparkPath(
   values: readonly number[],
   variant: CellSpec['variant'],
   width: number,
   height: number,
+  at: readonly number[] | null = null,
 ): string {
   const count = values.length;
   if (count === 0) return '';
@@ -344,14 +486,16 @@ export function sparkPath(
   const y = (value: number) =>
     Math.round((pad + (1 - (value - low) / span) * (height - 2 * pad)) * 100) / 100;
   const r = (n: number) => Math.round(n * 100) / 100;
+  const places =
+    at && at.length === count ? sparkPlaces(count, at, variant === 'bar', width) : null;
   if (variant === 'bar') {
     const slot = width / count;
-    const bar = Math.max(0.5, slot * 0.8);
+    const bar = places ? places.bar : Math.max(0.5, slot * 0.8);
     const base = y(Math.min(Math.max(0, low), high));
     let d = '';
     for (let i = 0; i < count; i++) {
       const top = y(values[i]);
-      const x = r(i * slot + (slot - bar) / 2);
+      const x = places ? r(places.x(i) - bar / 2) : r(i * slot + (slot - bar) / 2);
       // A value of zero still gets a hairline, so that the bar is there.
       const h = Math.abs(base - top) < 0.5 ? 0.5 : r(base - top);
       d += `M${x} ${base}v${-h}h${r(bar)}v${h}z`;
@@ -361,7 +505,8 @@ export function sparkPath(
   const stepX = count > 1 ? width / (count - 1) : 0;
   let d = '';
   for (let i = 0; i < count; i++) {
-    d += `${i === 0 ? 'M' : 'L'}${r(count > 1 ? i * stepX : 0)} ${y(values[i])}`;
+    const x = places ? places.x(i) : r(count > 1 ? i * stepX : 0);
+    d += `${i === 0 ? 'M' : 'L'}${count > 1 ? x : 0} ${y(values[i])}`;
   }
   if (count === 1) d += `L${width} ${y(values[0])}`;
   if (variant === 'area') {

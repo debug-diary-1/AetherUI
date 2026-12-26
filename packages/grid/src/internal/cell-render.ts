@@ -6,7 +6,8 @@
  */
 import type { AeGridConditionalTone } from '../types.js';
 import type { CellSpec } from './cell-spec.js';
-import { fillTemplate, safeHref, safeImageSrc, sparkPath, sparkValues } from './cell-spec.js';
+import type { SparkData } from './cell-spec.js';
+import { fillTemplate, safeHref, safeImageSrc, sparkPath, sparkPoints } from './cell-spec.js';
 import type { CellRef, CellWidget, Col, GridHost } from './contracts.js';
 import { ROW_DATA } from './contracts.js';
 import {
@@ -73,6 +74,9 @@ interface WidgetRec {
   marks?: SVGPathElement;
   /** Sparkline, charts slice: the numbers on display, for the tooltip of a point. */
   values?: number[];
+  /** Sparkline, charts slice: the points with their x, and their names once someone asked. */
+  data?: SparkData;
+  names?: string[] | null;
   /** What the widget shows now, so that an unchanged cell costs one comparison. */
   key: string;
 }
@@ -225,6 +229,68 @@ export function createCells(): CellsPart {
     }
   };
 
+  // charts slice: what the x of a sparkline point is called. A date is named in the grid's
+  // locale and the column's zone, with the time of day when the points lie within three days
+  // and are not all at midnight there.
+  const dates = new Map<string, Intl.DateTimeFormat>();
+  const dateOf = (h: GridHost, spec: CellSpec, time: number, timed: boolean): string => {
+    const key = `${h.locale ?? ''}|${spec.timeZone}|${timed}`;
+    let format = dates.get(key);
+    if (!format) {
+      const options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' };
+      if (timed) options.timeStyle = 'short';
+      if (spec.timeZone !== '') options.timeZone = spec.timeZone;
+      try {
+        format = new Intl.DateTimeFormat(h.locale, options);
+      } catch {
+        format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+      }
+      if (dates.size >= 16) dates.clear();
+      dates.set(key, format);
+    }
+    return format.format(time);
+  };
+  /** How far the wall clock of the column's zone is ahead of UTC at `time`, in milliseconds. */
+  const aheadAt = (spec: CellSpec, time: number): number => {
+    if (spec.timeZone === 'UTC') return 0;
+    if (spec.timeZone === '') return -new Date(time).getTimezoneOffset() * 60_000;
+    const key = `clock|${spec.timeZone}`;
+    let format = dates.get(key);
+    if (!format) {
+      format = new Intl.DateTimeFormat('en-US', {
+        timeZone: spec.timeZone,
+        hourCycle: 'h23',
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+      });
+      dates.set(key, format);
+    }
+    let seconds = 0;
+    for (const part of format.formatToParts(time)) {
+      if (part.type === 'hour') seconds += Number(part.value) * 3600;
+      else if (part.type === 'minute') seconds += Number(part.value) * 60;
+      else if (part.type === 'second') seconds += Number(part.value);
+    }
+    const utc = ((Math.floor(time / 1000) % 86_400) + 86_400) % 86_400;
+    return (seconds - utc) * 1000;
+  };
+  /** Whether the dates of a sparkline are told apart by the time of day. */
+  const timedOf = (spec: CellSpec, xs: readonly number[]): boolean => {
+    if (xs.length === 0 || xs[xs.length - 1] - xs[0] >= 3 * 86_400_000) return false;
+    const ahead = aheadAt(spec, xs[0]);
+    for (const x of xs) if ((x + ahead) % 86_400_000 !== 0) return true;
+    return false;
+  };
+  /** The x of point `index` as text: a date, a number, or the text it was given as. */
+  const xText = (h: GridHost, spec: CellSpec, data: SparkData, index: number): string => {
+    if (data.labels) return data.labels[index] ?? '';
+    if (!data.xs) return '';
+    const xs = data.xs;
+    if (spec.xAxis !== 'time') return compact(h, xs[index]);
+    return dateOf(h, spec, xs[index], timedOf(spec, xs));
+  };
+
   /** Bring a widget in line with a cell's value. False when the value has no widget (plain text). */
   function update(h: GridHost, rec: WidgetRec, source: number, col: Col, text: string): boolean {
     const spec = rec.spec;
@@ -340,11 +406,15 @@ export function createCells(): CellsPart {
         return true;
       }
       case 'sparkline': {
-        const values = sparkValues(value);
+        // charts slice: points with an x (pairs, objects) stand where their x says.
+        const data = sparkPoints(value, spec);
+        const values = data.values;
         if (values.length === 0) return false;
         // The message as it stands (placeholders unfilled) and the locale are part of the key,
         // so the name follows `messages` and `locale` without being composed for every cell.
-        const key = `${values.join(',')}\n${h.locale ?? ''}\n${h.msg('cellSparkline', undefined, values.length)}`;
+        const placed = data.xs ? `\n${data.xs.join(',')}` : '';
+        const labelled = data.labels ? `\n${data.labels.join('\u0001')}` : '';
+        const key = `${values.join(',')}${placed}${labelled}\n${h.locale ?? ''}\n${h.msg(data.xs ? 'cellSparklineSpan' : 'cellSparkline', undefined, values.length)}`;
         if (key !== rec.key) {
           rec.key = key;
           let low = values[0];
@@ -355,10 +425,13 @@ export function createCells(): CellsPart {
           }
           // charts slice: a column sparkline draws its bars by sign; markers and the axis line.
           rec.values = values;
+          rec.data = data;
+          rec.names = undefined;
+          const at = data.at;
           const column = spec.variant === 'column';
           const geometry =
             column || rec.axisPath || rec.negative || rec.marks
-              ? sparkGeometry(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT)
+              ? sparkGeometry(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT, at)
               : null;
           if (geometry) {
             const bars = column || spec.variant === 'bar';
@@ -379,20 +452,27 @@ export function createCells(): CellsPart {
             'd',
             column && geometry
               ? geometry.bars((index) => values[index] >= 0)
-              : sparkPath(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT),
+              : sparkPath(values, spec.variant, SPARK_WIDTH, SPARK_HEIGHT, at),
           );
+          const said = {
+            count: values.length,
+            min: compact(h, low),
+            max: compact(h, high),
+            last: compact(h, values[values.length - 1]),
+          };
           root.setAttribute(
             'aria-label',
-            h.msg(
-              'cellSparkline',
-              {
-                count: values.length,
-                min: compact(h, low),
-                max: compact(h, high),
-                last: compact(h, values[values.length - 1]),
-              },
-              values.length,
-            ),
+            data.xs
+              ? h.msg(
+                  'cellSparklineSpan',
+                  {
+                    ...said,
+                    from: xText(h, spec, data, 0),
+                    to: xText(h, spec, data, values.length - 1),
+                  },
+                  values.length,
+                )
+              : h.msg('cellSparkline', said, values.length),
           );
         }
         return true;
@@ -483,7 +563,7 @@ export function createCells(): CellsPart {
       }
       case 'sparkline':
         // A chart shows no text; its values are not what a reader would look for.
-        return sparkValues(h.value(source, col)).length > 0 ? '' : text;
+        return sparkPoints(h.value(source, col), spec).values.length > 0 ? '' : text;
       case 'button':
         return spec.label || text;
       default:
@@ -541,9 +621,19 @@ export function createCells(): CellsPart {
       const rec = cell ? recs.get(cell) : undefined;
       if (!cell || !rec || rec.spec.kind !== 'sparkline' || !rec.spec.tip) return null;
       if (rec.root.parentNode !== cell || !rec.values || rec.values.length === 0) return null;
+      // charts slice: the names of the points are made when a tooltip first asks for them.
+      const data = rec.data;
+      if (rec.names === undefined) {
+        rec.names =
+          data && (data.xs || data.labels)
+            ? rec.values.map((_value, index) => xText(host as GridHost, rec.spec, data, index))
+            : null;
+      }
       return {
         root: rec.root as SVGSVGElement,
         values: rec.values,
+        at: data ? data.at : null,
+        names: rec.names,
         variant: rec.spec.variant,
         key: rec.key,
       };
