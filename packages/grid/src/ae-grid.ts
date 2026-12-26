@@ -632,7 +632,10 @@ export class AeGrid extends LitElement {
     this.filterRow = false;
     this.statusBar = false;
     // Pivot slice: row and column keys are formatted like cells of their columns.
-    this._pivoting.formatWith((value, col) => this._formatter.text(value, col));
+    this._pivoting.formatWith(
+      (value, col) => this._formatter.text(value, col),
+      this._messages.text,
+    );
     // One header above the columns: while a pivot is on display, the header rows show the pivot
     // keys of its generated columns; the application's column groups return with its columns.
     this._colGroups.setGenerated(() => this._pivoting.headerGroups());
@@ -1496,6 +1499,9 @@ export class AeGrid extends LitElement {
   set messages(value: Record<string, string>) {
     this._messages.set(value);
     this._syncRowColumns();
+    // A pivot's generated headers are made of messages: it is computed again.
+    if (this._pivoting.active(this._userColumns)) this._pipelineDirty = true;
+    this._detail.retext();
     this._contentVersion++;
     this.requestUpdate();
     const renderer = this._renderer;

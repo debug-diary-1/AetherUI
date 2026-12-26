@@ -44,7 +44,12 @@ const DEFAULT_MAX_BLOCKS = 50;
 const DEFAULT_DEBOUNCE = 60;
 /** How long a rows request may stay unanswered before its rows are shown as failed. */
 const DEFAULT_TIMEOUT = 30_000;
-const TIMEOUT_MESSAGE = 'The server did not answer in time';
+/**
+ * Failures the grid itself reports: a block remembers which, and the text is the message of that
+ * key when the row is drawn (so it follows `grid.messages`).
+ */
+const TIMEOUT_MESSAGE = '\u0000remoteTimeout';
+const NO_ROWS_MESSAGE = '\u0000remoteNoRows';
 const MAX_MESSAGE = 300;
 /** Unanswered requests for filter values are given up after this long (ms). */
 const VALUES_TIMEOUT = 30_000;
@@ -627,7 +632,11 @@ export function remoteLayer(): RemoteLayer {
     block.rows = NO_ROWS;
     block.message = typeof message === 'string' ? message.slice(0, MAX_MESSAGE) : '';
     const start = b * s.size;
-    announce(`Rows ${start + 1} to ${Math.min(start + s.size, s.count)} could not be loaded`);
+    if (host) {
+      announce(
+        host.msg('remoteFailed', { from: start + 1, to: Math.min(start + s.size, s.count) }),
+      );
+    }
     show(s, false);
   }
 
@@ -636,7 +645,7 @@ export function remoteLayer(): RemoteLayer {
     if (!block || block.state !== FAILED) return;
     s.blocks.delete(b);
     request(s, b);
-    announce('Loading rows');
+    if (host) announce(host.msg('remoteLoading'));
     show(s, false);
   }
 
@@ -707,7 +716,14 @@ export function remoteLayer(): RemoteLayer {
     const s = live();
     if (!s) return;
     const b = Math.floor(viewIndex / s.size);
-    const message = s.blocks.get(b)?.message ?? '';
+    const msg = (host as GridHost).msg;
+    const stored = s.blocks.get(b)?.message ?? '';
+    const message =
+      stored === TIMEOUT_MESSAGE
+        ? msg('remoteTimeout')
+        : stored === NO_ROWS_MESSAGE
+          ? msg('remoteNoRows')
+          : stored;
     const key = `${b}\u0000${message}`;
     if (painted.get(cell) === key && cell.firstChild) return;
     painted.set(cell, key);
@@ -717,14 +733,12 @@ export function remoteLayer(): RemoteLayer {
     box.setAttribute('part', 'row-error');
     const text = document.createElement('span');
     text.className = 'remote-error-text';
-    text.textContent = message
-      ? `These rows could not be loaded: ${message}`
-      : 'These rows could not be loaded.';
+    text.textContent = message ? msg('remoteErrorWith', { message }) : msg('remoteError');
     const button = document.createElement('span');
     button.className = 'retry-button';
     button.setAttribute('part', 'retry-button');
     button.setAttribute('role', 'button');
-    button.textContent = 'Retry';
+    button.textContent = msg('remoteRetry');
     box.append(text, button);
     cell.replaceChildren(box);
   }
@@ -816,7 +830,7 @@ export function remoteLayer(): RemoteLayer {
       const { s, b, block } = taken;
       if (!isObject(response) || !Array.isArray(response.rows)) {
         warn('provideRows() needs { rows: [...] }; the block is shown as failed');
-        failBlock(s, b, block, 'The answer held no rows.');
+        failBlock(s, b, block, NO_ROWS_MESSAGE);
         return false;
       }
       const start = b * s.size;
@@ -856,7 +870,8 @@ export function remoteLayer(): RemoteLayer {
       s.fill(b, block, rows);
       trim(s);
       const active = activeRow();
-      if (active >= start && active < start + s.size) announce('Rows loaded');
+      if (active >= start && active < start + s.size)
+        announce((host as GridHost).msg('remoteLoaded'));
       show(s, before !== s.count || wasKnown !== s.known);
       return true;
     },

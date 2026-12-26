@@ -4567,3 +4567,390 @@ describe('ae-grid integration: one view carries the state of every layer', () =>
     expect(changes.length - quiet).to.be.at.most(1);
   });
 });
+
+describe('ae-grid integration: every text of every layer is a message', () => {
+  // Every message is replaced by a marker without Latin letters, and so are the headers and the
+  // values. Whatever Latin text is then found in the shadow DOM, in an attribute read to users or
+  // in an announcement was written past the message table.
+  const markers = (): Record<string, string> => {
+    const defaults = (customElements.get('ae-grid') as unknown as typeof AeGrid).defaultMessages;
+    return Object.fromEntries(Object.keys(defaults).map((key, i) => [key, `§${i}`]));
+  };
+  const ATTRIBUTES = [
+    'aria-label',
+    'aria-description',
+    'aria-roledescription',
+    'aria-valuetext',
+    'aria-placeholder',
+    'placeholder',
+    'title',
+    'alt',
+  ];
+  const latin = (text: string) => /[A-Za-z]{2,}/.test(text.replace(/§\d+/g, ''));
+
+  function leaks(grid: AeGrid): string[] {
+    const bad: string[] = [];
+    const visit = (shadow: ShadowRoot) => {
+      const walker = document.createTreeWalker(shadow, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || parent.tagName === 'STYLE') continue;
+        const text = node.nodeValue ?? '';
+        if (latin(text)) {
+          bad.push(
+            `"${text.trim()}" in <${parent.tagName.toLowerCase()} part="${parent.getAttribute('part')}" class="${parent.className}">`,
+          );
+        }
+      }
+      for (const el of shadow.querySelectorAll('*')) {
+        for (const name of ATTRIBUTES) {
+          const value = el.getAttribute(name);
+          if (value !== null && latin(value)) bad.push(`${name}="${value}"`);
+        }
+        // A nested grid of a detail speaks with the same messages.
+        if (el.shadowRoot && el.localName === 'ae-grid') visit(el.shadowRoot);
+      }
+    };
+    visit(root(grid));
+    return bad;
+  }
+
+  /** Everything the grids announce while a test runs. */
+  function listen(): { said: string[]; stop(): void } {
+    let region = document.querySelector('[data-ae-grid-announcer]');
+    if (!region) {
+      region = document.createElement('div');
+      region.setAttribute('aria-live', 'polite');
+      region.setAttribute('data-ae-grid-announcer', '');
+      document.body.appendChild(region);
+    }
+    const said: string[] = [];
+    const observer = new MutationObserver(() => {
+      const text = (region as Element).textContent ?? '';
+      if (text) said.push(text);
+    });
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    return { said, stop: () => observer.disconnect() };
+  }
+
+  const WORDS = ['αβγ', 'δεζ', 'ηθι', ''];
+  const columns = [
+    { id: 'n', header: 'Ν', type: 'number' as const, aggregate: 'sum' as const, width: 90 },
+    {
+      id: 't',
+      header: 'Τ',
+      width: 140,
+      editable: true,
+      tooltip: true,
+      editor: { kind: 'textarea' as const, required: true },
+      conditional: [{ when: { op: 'contains' as const, value: 'β' }, tone: 'positive' as const }],
+    },
+    {
+      id: 'k',
+      header: 'Κ',
+      type: 'number' as const,
+      width: 90,
+      editable: true,
+      editor: { min: 0 },
+    },
+    {
+      id: 'b',
+      header: 'Β',
+      type: 'boolean' as const,
+      format: { kind: 'boolean' as const, trueText: '✓', falseText: '✗' },
+      width: 90,
+    },
+  ];
+  const makeRows = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: i,
+      n: i * 3,
+      t: WORDS[i % WORDS.length],
+      k: i % 5,
+      b: i % 2 === 0,
+      more: [{ x: i, y: 'λμ' }],
+    }));
+
+  it('finds no text outside the message table in a flat grid with every option on', async function () {
+    this.timeout(60000);
+    const heard = listen();
+    const grid = await mount(
+      {
+        columns,
+        data: makeRows(60),
+        rowId: 'id',
+        messages: markers(),
+        editMode: 'apply',
+        selectionMode: 'multiple',
+        checkboxSelection: true,
+        filterRow: true,
+        statusBar: true,
+        rowNumbers: true,
+        rowDrag: true,
+        grandTotal: true,
+        pinnedRows: { top: [0], bottom: [{ t: 'νξο', n: 1 }] },
+        detail: {
+          template: 'keyValue',
+          fields: [
+            { field: 't', label: 'Τ' },
+            { field: 'n', label: 'Ν' },
+          ],
+          height: 80,
+        },
+        columnGroups: [{ id: 'g', header: 'Γ', children: ['n', 't'], collapsible: true }],
+      },
+      { width: 900, height: 420 },
+    );
+    await grid.whenIdle();
+    expect(leaks(grid), 'at rest').to.deep.equal([]);
+
+    // The status bar with numbers selected, an open detail, a collapsed column group.
+    grid.ranges = [{ startRow: 1, endRow: 4, startColumn: 'n', endColumn: 'k' }];
+    grid.setDetailExpanded(2, true);
+    await grid.whenIdle();
+    await wait(450);
+    expect(leaks(grid), 'range, status bar and detail').to.deep.equal([]);
+    grid.setColumnGroupCollapsed('g', true);
+    await grid.whenIdle();
+    grid.setColumnGroupCollapsed('g', false);
+    await grid.whenIdle();
+
+    // Filters, a compound one among them: the filter row's summaries and the header labels.
+    grid.filters = {
+      t: {
+        kind: 'compound',
+        join: 'or',
+        conditions: [
+          { kind: 'text', op: 'contains', value: 'β' },
+          { kind: 'text', op: 'startsWith', value: 'η' },
+        ],
+      },
+      n: { kind: 'number', op: 'gte', value: 3 },
+    };
+    await grid.whenIdle();
+    expect(leaks(grid), 'filters in force').to.deep.equal([]);
+
+    // The column menu (with the aggregate chooser), the filter panels and the chooser.
+    for (const id of ['n', 't', 'b']) {
+      grid.openColumnMenu(id);
+      await grid.whenIdle();
+      expect(leaks(grid), `menu of ${id}`).to.deep.equal([]);
+      const sub = [...root(grid).querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (el) => el.getAttribute('aria-haspopup') === 'true' || el.hasAttribute('aria-expanded'),
+      );
+      if (sub) {
+        sub.click();
+        await grid.whenIdle();
+        expect(leaks(grid), `submenu of ${id}`).to.deep.equal([]);
+        // Choosing an aggregate is announced.
+        const choices = [
+          ...root(grid).querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]'),
+        ];
+        choices[choices.length - 2].click();
+        await grid.whenIdle();
+      }
+      grid.closePopups();
+      grid.openColumnFilter(id);
+      await wait(60);
+      expect(leaks(grid), `filter panel of ${id}`).to.deep.equal([]);
+      for (const select of root(grid).querySelectorAll<HTMLSelectElement>(
+        '[part="filter-panel"] select',
+      )) {
+        for (const option of select.options) {
+          select.value = option.value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          await wait(40);
+          expect(leaks(grid), `filter panel of ${id}, ${option.value}`).to.deep.equal([]);
+        }
+      }
+      grid.closePopups();
+    }
+    grid.openColumnChooser();
+    await grid.whenIdle();
+    expect(leaks(grid), 'chooser').to.deep.equal([]);
+    grid.closePopups();
+    grid.filters = {};
+    await grid.whenIdle();
+
+    // An editor that refuses its value shows why; a cut says what it did.
+    grid.focusCell(1, 't');
+    press(grid, 'F2');
+    await grid.whenIdle();
+    const input = root(grid).querySelector<HTMLTextAreaElement>('[part="editor"] textarea');
+    expect(input !== null, 'the textarea editor is open').to.equal(true);
+    (input as HTMLTextAreaElement).value = '';
+    (input as HTMLTextAreaElement).dispatchEvent(new Event('input', { bubbles: true }));
+    press(grid, 'Enter', { ctrlKey: true });
+    await grid.whenIdle();
+    expect(leaks(grid), 'a refused edit').to.deep.equal([]);
+    press(grid, 'Escape');
+    press(grid, 'Escape');
+    grid.focusCell(3, 'k');
+    press(grid, 'F2');
+    await grid.whenIdle();
+    const number = root(grid).querySelector<HTMLInputElement>('[part="editor"] input');
+    (number as HTMLInputElement).value = '-5';
+    (number as HTMLInputElement).dispatchEvent(new Event('input', { bubbles: true }));
+    press(grid, 'Enter');
+    await grid.whenIdle();
+    expect(leaks(grid), 'a number below the minimum').to.deep.equal([]);
+    press(grid, 'Escape');
+    press(grid, 'Escape');
+    grid.ranges = [{ startRow: 5, endRow: 6, startColumn: 'n', endColumn: 'k' }];
+    await grid.cut();
+    await grid.whenIdle();
+    grid.sort = [{ column: 'n', direction: 'desc' }];
+    await grid.whenIdle();
+    await grid.exportCsv();
+    expect(leaks(grid), 'after a cut, a sort and an export').to.deep.equal([]);
+
+    // Nothing to show, and loading.
+    grid.quickFilter = 'ωωω';
+    await grid.whenIdle();
+    expect(leaks(grid), 'no rows').to.deep.equal([]);
+    grid.quickFilter = '';
+    grid.loading = true;
+    await grid.whenIdle();
+    expect(leaks(grid), 'loading').to.deep.equal([]);
+    grid.loading = false;
+    await wait(450);
+    heard.stop();
+    expect(heard.said.length).to.be.greaterThan(3);
+    expect(heard.said.filter(latin), 'announcements').to.deep.equal([]);
+  });
+
+  it('finds none in groups, a tree, a pivot and a nested detail grid', async function () {
+    this.timeout(60000);
+    const heard = listen();
+    const data = makeRows(80).map((row, i) => ({ ...row, t: i % 9 === 0 ? null : row.t }));
+    const grid = await mount(
+      {
+        columns,
+        data,
+        rowId: 'id',
+        messages: markers(),
+        emptyValues: 'sql',
+        group: [{ column: 't' }],
+        grandTotal: true,
+        statusBar: true,
+        detail: {
+          field: 'more',
+          columns: [
+            { id: 'x', header: 'Χ', type: 'number' },
+            { id: 'y', header: 'Υ' },
+          ],
+          height: 120,
+        },
+      },
+      { width: 900, height: 480 },
+    );
+    await grid.whenIdle();
+    grid.expandAll();
+    await grid.whenIdle();
+    expect(leaks(grid), 'groups').to.deep.equal([]);
+    let first = 0;
+    while (grid.getRowKind(first) !== 'data') first++;
+    grid.setDetailExpanded(grid.getRow(first)?.rowId as number, true);
+    await grid.whenIdle();
+    await wait(60);
+    expect(root(grid).querySelector('ae-grid') !== null, 'a nested grid').to.equal(true);
+    expect(leaks(grid), 'a nested detail grid').to.deep.equal([]);
+    grid.group = [];
+    grid.detail = null;
+
+    // A tree whose parent links needed repairs.
+    grid.data = makeRows(12).map((row, i) => ({ ...row, parent: i === 0 ? 99 : i === 3 ? 3 : 0 }));
+    grid.tree = { parentField: 'parent' };
+    await grid.whenIdle();
+    expect(grid.treeIssues !== null).to.equal(true);
+    expect(leaks(grid), 'a tree').to.deep.equal([]);
+    grid.tree = null;
+
+    // A pivot: generated headers, the header groups above them, totals, an empty key.
+    grid.data = data;
+    grid.pivot = {
+      rows: [{ column: 'b' }],
+      columns: [{ column: 't' }, { column: 'k' }],
+      values: [
+        { column: 'n', aggregate: 'sum' },
+        { column: 'n', aggregate: 'countDistinct' },
+      ],
+      rowTotals: true,
+      grandTotal: true,
+      maxColumns: 8,
+    };
+    await grid.whenIdle();
+    expect(grid.getPivotColumns().length).to.be.greaterThan(4);
+    expect(leaks(grid), 'a pivot').to.deep.equal([]);
+    grid.openColumnMenu(grid.getPivotColumns()[1].id);
+    await grid.whenIdle();
+    expect(leaks(grid), 'the menu of a pivot column').to.deep.equal([]);
+    grid.closePopups();
+    const text = await (await grid.exportCsv({ groupHeaders: true })).text();
+    expect(latin(text), 'the exported headers of a pivot').to.equal(false);
+    grid.pivot = null;
+    await grid.whenIdle();
+    await wait(450);
+    heard.stop();
+    expect(heard.said.filter(latin), 'announcements').to.deep.equal([]);
+  });
+
+  it('finds none while rows are remote: loading, failed and timed-out blocks', async function () {
+    this.timeout(60000);
+    const heard = listen();
+    const grid = await mount(
+      {
+        columns: columns.map((column) => ({ ...column, editable: false })),
+        rowId: 'id',
+        messages: markers(),
+        statusBar: true,
+        filterRow: true,
+        pivot: { rows: [{ column: 'b' }], values: [{ column: 'n', aggregate: 'sum' }] },
+      },
+      { width: 900, height: 360 },
+    );
+    const requests: Array<{ requestId: number; startRow: number; endRow: number }> = [];
+    grid.addEventListener('ae-grid-rows-request', (event) => {
+      requests.push((event as CustomEvent).detail);
+    });
+    grid.remote = { rowCount: 400, blockSize: 20, timeout: 1000 };
+    await grid.whenIdle();
+    await wait(60);
+    // Nothing answered yet: placeholders.
+    expect(requests.length).to.be.greaterThan(0);
+    expect(leaks(grid), 'loading rows').to.deep.equal([]);
+    // One block fails without a reason, the next request is answered, the last one times out.
+    grid.failRows(requests[0].requestId);
+    await grid.whenIdle();
+    expect(grid.getRowKind(0)).to.equal('error');
+    expect(leaks(grid), 'a failed block').to.deep.equal([]);
+    const retry = root(grid).querySelector<HTMLElement>('[part="retry-button"]') as HTMLElement;
+    const before = requests.length;
+    retry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    retry.click();
+    await grid.whenIdle();
+    await wait(40);
+    expect(requests.length).to.be.greaterThan(before);
+    const again = requests[requests.length - 1];
+    grid.provideRows(again.requestId, {
+      rows: makeRows(again.endRow).slice(again.startRow),
+      rowCount: 400,
+    });
+    await grid.whenIdle();
+    expect(grid.getRowKind(0)).to.equal('data');
+    grid.ranges = [{ startRow: 0, endRow: 60, startColumn: 'n', endColumn: 'k' }];
+    grid.openColumnFilter('t');
+    await wait(60);
+    expect(leaks(grid), 'loaded rows, a partial range, a filter panel').to.deep.equal([]);
+    grid.closePopups();
+    grid.scrollToRow(200);
+    await grid.whenIdle();
+    await wait(1400);
+    await grid.whenIdle();
+    expect(grid.getRowKind(200)).to.equal('error');
+    expect(leaks(grid), 'a block that timed out').to.deep.equal([]);
+    await wait(450);
+    heard.stop();
+    expect(heard.said.filter(latin), 'announcements').to.deep.equal([]);
+  });
+});

@@ -4,6 +4,7 @@
  * `GridHost.setSort`, `setFilters`, `setGroup` and `setColumnState`, so events and `grid.view` stay the single
  * record of what happened. See INTERNALS.md, "Column menus".
  */
+import type { MessageKey } from './messages.js';
 import type {
   AeGridAggregate,
   AeGridChangeSource,
@@ -51,14 +52,14 @@ export function columnUi(element: HTMLElement): ColumnUi | undefined {
 }
 
 /** Aggregates slice: what the "Aggregate" submenu of a column menu offers. */
-const AGGREGATE_CHOICES: ReadonlyArray<{ fn: AeGridAggregate | null; label: string }> = [
-  { fn: 'sum', label: 'Sum' },
-  { fn: 'avg', label: 'Average' },
-  { fn: 'min', label: 'Minimum' },
-  { fn: 'max', label: 'Maximum' },
-  { fn: 'count', label: 'Count' },
-  { fn: 'countDistinct', label: 'Distinct count' },
-  { fn: null, label: 'None' },
+const AGGREGATE_CHOICES: ReadonlyArray<{ fn: AeGridAggregate | null; label: MessageKey }> = [
+  { fn: 'sum', label: 'menuAggSum' },
+  { fn: 'avg', label: 'menuAggAvg' },
+  { fn: 'min', label: 'menuAggMin' },
+  { fn: 'max', label: 'menuAggMax' },
+  { fn: 'count', label: 'menuAggCount' },
+  { fn: 'countDistinct', label: 'menuAggCountDistinct' },
+  { fn: null, label: 'menuAggNone' },
 ];
 
 /** The public properties of the element this layer reads. */
@@ -276,12 +277,12 @@ export function columnMenuLayer(): GridLayer {
       items.push(
         {
           id: 'aggregate',
-          label: 'Aggregate',
+          label: host.msg('menuAggregate'),
           submenu: AGGREGATE_CHOICES.filter(
             (choice) => numeric || (choice.fn !== 'sum' && choice.fn !== 'avg'),
           ).map((choice) => ({
             id: `aggregate:${choice.fn ?? 'none'}`,
-            label: choice.label,
+            label: host.msg(choice.label),
             checked: col.aggregate === choice.fn,
             radio: true,
           })),
@@ -344,7 +345,16 @@ export function columnMenuLayer(): GridLayer {
     const choice = AGGREGATE_CHOICES.find((item) => id === `aggregate:${item.fn ?? 'none'}`);
     if (choice) {
       host.setAggregate(col.id, choice.fn, 'user');
-      announce(choice.fn ? `${name}: ${choice.label.toLowerCase()}` : `${name}: no aggregate`);
+      announce(
+        choice.fn
+          ? host.msg('aggregateChosen', {
+              column: name,
+              aggregate: host.msg(
+                `agg${choice.fn[0].toUpperCase()}${choice.fn.slice(1)}` as MessageKey,
+              ),
+            })
+          : host.msg('aggregateNone', { column: name }),
+      );
     }
     switch (id) {
       case 'sort-asc':

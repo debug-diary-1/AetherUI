@@ -112,6 +112,66 @@ export const DEFAULT_MESSAGES = {
   filterJoinOr: ' or ',
   // Searching all values of a column whose list was cut
   filterSearchAll: 'Search all values',
+  // ---- pivot
+  /** Header of a generated value column: the column's header and the name of the aggregate. */
+  pivotValue: '{column} ({aggregate})',
+  pivotTruncated: 'Pivot shows the first {shown} of {total} value columns.',
+  pivotShown: 'Pivot: {rows} rows, {columns} value columns',
+  pivotCleared: 'Pivot cleared',
+  // ---- status bar
+  statusRows: 'Rows',
+  statusLoaded: 'Loaded',
+  statusFiltered: 'Filtered',
+  statusSelected: 'Selected',
+  statusCount: 'Count',
+  statusSum: 'Sum',
+  statusAvg: 'Average',
+  statusMin: 'Min',
+  statusMax: 'Max',
+  /** Label and value of the note that the numbers cover a part of the selected cells. */
+  statusTruncatedLabel: 'Of the first',
+  statusTruncatedValue: '{cells} cells',
+  statusPartialLabel: 'Of',
+  statusPartialValue: 'the loaded rows',
+  statusAnnounce:
+    'Selected numbers: count {count}, sum {sum}, average {avg}, minimum {min}, maximum {max}',
+  statusAnnounceTruncated: '{text}, of the first {cells} cells',
+  statusAnnouncePartial: '{text}, of the loaded rows',
+  // ---- server-side rows
+  remoteLoading: 'Loading rows',
+  remoteLoaded: 'Rows loaded',
+  remoteFailed: 'Rows {from} to {to} could not be loaded',
+  remoteError: 'These rows could not be loaded.',
+  remoteErrorWith: 'These rows could not be loaded: {message}',
+  remoteRetry: 'Retry',
+  remoteTimeout: 'The server did not answer in time',
+  remoteNoRows: 'The answer held no rows.',
+  // ---- master/detail
+  detailLabel: 'Details',
+  detailShown: 'Details shown',
+  detailHidden: 'Details hidden',
+  // ---- cut
+  cutTooMany: 'Too many cells are selected to cut at once; the limit is {limit}',
+  cutFailed: 'Cut failed: the browser did not allow access to the clipboard; nothing was cleared',
+  cutChanged: 'Copied; the selection changed meanwhile, so nothing was cleared',
+  cutDone: 'Cut {cells}',
+  cutRequested: 'Copied {cells}; {count} changes requested',
+  'cutRequested#one': 'Copied {cells}; {count} change requested',
+  cutReadOnly: '{text}; {count} cannot be edited and were left',
+  'cutReadOnly#one': '{text}; {count} cannot be edited and was left',
+  cutRequired: '{text}; {count} must have a value',
+  // ---- aggregate chooser of the column menu
+  menuAggregate: 'Aggregate',
+  menuAggSum: 'Sum',
+  menuAggAvg: 'Average',
+  menuAggMin: 'Minimum',
+  menuAggMax: 'Maximum',
+  menuAggCount: 'Count',
+  menuAggCountDistinct: 'Distinct count',
+  menuAggNone: 'None',
+  /** Announced when an aggregate is chosen for a column. */
+  aggregateChosen: '{column}: {aggregate}',
+  aggregateNone: '{column}: no aggregate',
   filterSearchMorePartial:
     '{listed} matching values are listed and more match. Type more to narrow the search.',
   filterSearchMore:

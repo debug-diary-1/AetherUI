@@ -126,6 +126,8 @@ export interface DetailLayer extends GridLayer {
   isExpanded(rowId: unknown): boolean;
   /** The content of an open, rendered detail. */
   element(rowId: unknown): HTMLElement | null;
+  /** The grid's messages changed: the open details are built again with the new texts. */
+  retext(): void;
 }
 
 function isId(value: unknown): value is AeGridRowId {
@@ -398,7 +400,7 @@ export function detailLayer(): DetailLayer {
     h.viewChanged('detail', source);
     const detail: AeGridDetailToggleEventDetail = { rowId: id, rowIndex, expanded: on, source };
     h.emit('ae-grid-detail-toggle', detail);
-    announce(on ? 'Details shown' : 'Details hidden');
+    announce(h.msg(on ? 'detailShown' : 'detailHidden'));
     return true;
   }
 
@@ -443,7 +445,7 @@ export function detailLayer(): DetailLayer {
     region.className = 'detail';
     region.setAttribute('part', 'detail');
     region.setAttribute('role', 'group');
-    region.setAttribute('aria-label', 'Details');
+    region.setAttribute('aria-label', h.msg('detailLabel'));
     region.id = `ae-grid-detail-${++serial}`;
     const row = h.source.row(index);
     let content: HTMLElement;
@@ -454,10 +456,13 @@ export function detailLayer(): DetailLayer {
         Record<string, unknown>;
       nested.className = 'detail-grid';
       nested.setAttribute('part', 'detail-grid');
-      nested.setAttribute('aria-label', 'Details');
+      nested.setAttribute('aria-label', h.msg('detailLabel'));
       const rows = row?.[c.field];
       const locale = (h.element as HTMLElement & { locale?: unknown }).locale;
       if (typeof locale === 'string' && locale) nested.locale = locale;
+      // The nested grid speaks with the same messages.
+      const messages = (h.element as HTMLElement & { messages?: unknown }).messages;
+      if (messages && typeof messages === 'object') nested.messages = messages;
       nested.columns = c.columns;
       if (c.rowId) nested.rowId = c.rowId;
       nested.data = Array.isArray(rows) ? rows : [];
@@ -536,7 +541,7 @@ export function detailLayer(): DetailLayer {
     button.className = 'detail-toggle';
     button.setAttribute('part', 'detail-toggle');
     button.setAttribute('role', 'button');
-    button.setAttribute('aria-label', 'Details');
+    button.setAttribute('aria-label', (host as GridHost).msg('detailLabel'));
     button.setAttribute('aria-expanded', 'false');
     return button;
   }
@@ -663,6 +668,10 @@ export function detailLayer(): DetailLayer {
 
     get config() {
       return config ? publicConfig(config) : null;
+    },
+
+    retext() {
+      configTick++;
     },
 
     configure(input) {

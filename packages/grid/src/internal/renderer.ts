@@ -189,7 +189,7 @@ export class Renderer {
         if (header) {
           const name = document.createElement('span');
           name.className = 'visually-hidden';
-          name.textContent = 'Details';
+          name.textContent = this.msg('detailLabel');
           el.appendChild(name);
         }
       } else if (header) {

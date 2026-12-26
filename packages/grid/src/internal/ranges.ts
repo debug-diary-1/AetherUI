@@ -1140,7 +1140,7 @@ export function rangesLayer(): GridLayer & RangesApi {
     if (cells > MAX_CLEAR_CELLS) {
       // Half a cut (copied, not cleared) would be worse than none.
       if (event) event.preventDefault();
-      announce(`Too many cells are selected to cut at once; the limit is ${MAX_CLEAR_CELLS}`);
+      announce(h.msg('cutTooMany', { limit: count(MAX_CLEAR_CELLS) }));
       return Promise.resolve({
         text: '',
         rowCount: 0,
@@ -1159,24 +1159,26 @@ export function rangesLayer(): GridLayer & RangesApi {
       let counts = none;
       let text: string;
       if (!result.written) {
-        text = 'Cut failed: the browser did not allow access to the clipboard; nothing was cleared';
+        text = h.msg('cutFailed');
       } else if (host !== h || selectionKey() !== key) {
-        text = 'Copied; the selection changed meanwhile, so nothing was cleared';
+        text = h.msg('cutChanged');
       } else {
         counts = h.clearUserCells() ?? none;
-        const cell = (n: number) => `${count(n)} ${n === 1 ? 'cell' : 'cells'}`;
+        const cell = (n: number) => h.msg('nCells', { count: count(n) }, n);
         text =
           grid().editMode === 'apply'
-            ? `Cut ${cell(counts.cleared)}`
-            : `Copied ${cell(result.cellCount)}; ${count(counts.requested)} ${
-                counts.requested === 1 ? 'change' : 'changes'
-              } requested`;
+            ? h.msg('cutDone', { cells: cell(counts.cleared) })
+            : h.msg(
+                'cutRequested',
+                { cells: cell(result.cellCount), count: count(counts.requested) },
+                counts.requested,
+              );
         if (counts.readOnly > 0) {
-          text += `; ${count(counts.readOnly)} cannot be edited and ${
-            counts.readOnly === 1 ? 'was' : 'were'
-          } left`;
+          text = h.msg('cutReadOnly', { text, count: count(counts.readOnly) }, counts.readOnly);
         }
-        if (counts.required > 0) text += `; ${count(counts.required)} must have a value`;
+        if (counts.required > 0) {
+          text = h.msg('cutRequired', { text, count: count(counts.required) });
+        }
       }
       const detail: AeGridCutEventDetail = {
         rowCount: result.rowCount,

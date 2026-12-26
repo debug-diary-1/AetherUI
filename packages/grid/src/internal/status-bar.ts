@@ -13,6 +13,7 @@
  */
 import type { AeGridRangeStats, AeGridResolvedRange, AeGridStatusEventDetail } from '../types.js';
 import { announce } from './announce.js';
+import type { MessageKey } from './messages.js';
 import type { Col, GridHost, GridLayer } from './contracts.js';
 
 /** Cells read per slice, and in total for one selection. */
@@ -41,12 +42,12 @@ interface Box {
 
 const CHANGE_EVENTS = ['ae-grid-range-change', 'ae-grid-selection-change'];
 
-const ITEMS: ReadonlyArray<[keyof AeGridRangeStats, string]> = [
-  ['count', 'Count'],
-  ['sum', 'Sum'],
-  ['avg', 'Average'],
-  ['min', 'Min'],
-  ['max', 'Max'],
+const ITEMS: ReadonlyArray<[keyof AeGridRangeStats, MessageKey]> = [
+  ['count', 'statusCount'],
+  ['sum', 'statusSum'],
+  ['avg', 'statusAvg'],
+  ['min', 'statusMin'],
+  ['max', 'statusMax'],
 ];
 
 export function statusBarLayer(): GridLayer {
@@ -133,16 +134,25 @@ export function statusBarLayer(): GridLayer {
       rangeEl.replaceChildren();
       return;
     }
+    const msg = (host as GridHost).msg;
     const children: HTMLElement[] = [];
     for (const [key, label] of ITEMS) {
       const value = s[key] as number | null;
       if (key !== 'count' && value === null) continue;
-      children.push(item(key, label, number(value as number)));
+      children.push(item(key, msg(label), number(value as number)));
     }
     if (s.truncated) {
-      children.push(item('truncated', 'Of the first', `${number(MAX_STATUS_CELLS)} cells`));
+      children.push(
+        item(
+          'truncated',
+          msg('statusTruncatedLabel'),
+          msg('statusTruncatedValue', { cells: number(MAX_STATUS_CELLS) }),
+        ),
+      );
     }
-    if (s.partial) children.push(item('partial', 'Of', 'the loaded rows'));
+    if (s.partial) {
+      children.push(item('partial', msg('statusPartialLabel'), msg('statusPartialValue')));
+    }
     rangeEl.replaceChildren(...children);
   }
 
@@ -152,13 +162,19 @@ export function statusBarLayer(): GridLayer {
     if (!s || s.count === 0) return;
     announceTimer = setTimeout(() => {
       if (stats !== s || s.sum === null) return;
-      announce(
-        `Selected numbers: count ${number(s.count)}, sum ${number(s.sum)}, average ${number(
-          s.avg as number,
-        )}, minimum ${number(s.min as number)}, maximum ${number(s.max as number)}${
-          s.truncated ? `, of the first ${number(MAX_STATUS_CELLS)} cells` : ''
-        }${s.partial ? ', of the loaded rows' : ''}.`,
-      );
+      const msg = (host as GridHost).msg;
+      let text = msg('statusAnnounce', {
+        count: number(s.count),
+        sum: number(s.sum),
+        avg: number(s.avg as number),
+        min: number(s.min as number),
+        max: number(s.max as number),
+      });
+      if (s.truncated) {
+        text = msg('statusAnnounceTruncated', { text, cells: number(MAX_STATUS_CELLS) });
+      }
+      if (s.partial) text = msg('statusAnnouncePartial', { text });
+      announce(`${text}.`);
     }, ANNOUNCE_DELAY);
   }
 
@@ -273,13 +289,20 @@ export function statusBarLayer(): GridLayer {
     const selected = el.selectedCount;
     const selecting = el.selectionMode !== 'none';
     const loaded = h.source.loadedCount?.();
-    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}|${loaded}`;
+    const msg = h.msg;
+    const nextCounts = `${total}|${filtered}|${selected}|${selecting}|${el.locale}|${loaded}|${msg('statusRows')}|${msg('statusSelected')}`;
     if (nextCounts !== countsKey && countsEl) {
       countsKey = nextCounts;
-      const children = [item('rows', 'Rows', number(total))];
-      if (loaded !== undefined) children.push(item('loaded', 'Loaded', number(loaded)));
-      if (filtered !== total) children.push(item('filtered', 'Filtered', number(filtered)));
-      if (selecting || selected > 0) children.push(item('selected', 'Selected', number(selected)));
+      const children = [item('rows', msg('statusRows'), number(total))];
+      if (loaded !== undefined) {
+        children.push(item('loaded', msg('statusLoaded'), number(loaded)));
+      }
+      if (filtered !== total) {
+        children.push(item('filtered', msg('statusFiltered'), number(filtered)));
+      }
+      if (selecting || selected > 0) {
+        children.push(item('selected', msg('statusSelected'), number(selected)));
+      }
       countsEl.replaceChildren(...children);
     }
     // The selected cells: computed again when the selection, the rows or their values change.

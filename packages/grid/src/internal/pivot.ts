@@ -28,6 +28,8 @@ import type {
   AeGridRowId,
 } from '../types.js';
 import { announce } from './announce.js';
+import { defaultMsg } from './messages.js';
+import type { MessageKey, Msg } from './messages.js';
 import { ColumnModel, MAX_COLUMNS } from './columns.js';
 import type {
   AggregateValues,
@@ -71,15 +73,15 @@ const AGGREGATES: readonly AeGridAggregate[] = [
   'first',
   'last',
 ];
-const FN_LABEL: Record<string, string> = {
-  sum: 'sum',
-  avg: 'average',
-  min: 'minimum',
-  max: 'maximum',
-  count: 'count',
-  countDistinct: 'distinct count',
-  first: 'first',
-  last: 'last',
+const FN_MESSAGE: Record<string, MessageKey> = {
+  sum: 'aggSum',
+  avg: 'aggAvg',
+  min: 'aggMin',
+  max: 'aggMax',
+  count: 'aggCount',
+  countDistinct: 'aggCountDistinct',
+  first: 'aggFirst',
+  last: 'aggLast',
 };
 
 /** The validated pivot: the public JSON and the columns it names. */
@@ -133,7 +135,8 @@ export interface PivotLayer extends GridLayer {
    * Returns whether the layer took the column state.
    */
   holdColumnState(view: Record<string, unknown>, columns: ColumnLookup): boolean;
-  formatWith(format: PivotFormatter): void;
+  /** How keys become text, and the grid's messages (headers of generated columns, "Total"). */
+  formatWith(format: PivotFormatter, msg?: Msg): void;
   /** The generated columns on display, in definition order. */
   describeColumns(): AeGridPivotColumn[];
   /** Where a row of the pivot on display is among the row groups. */
@@ -157,8 +160,8 @@ function valueSuffix(value: PivotValueSpec): string {
   return `${value.col.id}:${value.fn}`;
 }
 
-function valueLabel(value: PivotValueSpec): string {
-  return `${value.col.header} (${FN_LABEL[value.fn]})`;
+function valueLabel(value: PivotValueSpec, msg: Msg): string {
+  return msg('pivotValue', { column: value.col.header, aggregate: msg(FN_MESSAGE[value.fn]) });
 }
 
 /** Validate one list of `{ column }` entries (or column ids) against the columns. */
@@ -373,11 +376,13 @@ class PivotTable implements RowSource {
   constructor(
     readonly data: PivotData,
     private readonly format: PivotFormatter,
+    private readonly msg: Msg,
   ) {
     const query = data.query;
     this.rowCount = data.nodeCount;
     const P = query.columns.length;
-    const rowsHeader = query.rows.map((col) => col.header).join(' / ') || 'Total';
+    const total = msg('total');
+    const rowsHeader = query.rows.map((col) => col.header).join(' / ') || total;
     this.add(
       generated(PIVOT_ROWS_ID, rowsHeader, rowsHeader, null, null),
       { kind: 'rows' },
@@ -394,7 +399,7 @@ class PivotTable implements RowSource {
         const raw = data.source.value(row, col);
         const key = groupKey(raw, col);
         keys.push(key);
-        texts.push(key === null ? '(empty)' : format(raw, col));
+        texts.push(key === null ? msg('groupEmpty') : format(raw, col));
       }
       let prefix = `pivot:${JSON.stringify(keys.map(idKey))}`;
       // Keys that only differ beyond the part an id holds: tell them apart by their order.
@@ -415,7 +420,7 @@ class PivotTable implements RowSource {
         );
       }
       query.values.forEach((value, v) => {
-        const label = valueLabel(value);
+        const label = valueLabel(value, msg);
         this.add(
           generated(
             `${prefix}:${valueSuffix(value)}`,
@@ -431,18 +436,18 @@ class PivotTable implements RowSource {
     }
     if (query.rowTotals && P > 0 && data.totals.length > 0) {
       query.values.forEach((value, v) => {
-        const label = valueLabel(value);
+        const label = valueLabel(value, msg);
         this.add(
           generated(
             `pivot:total:${valueSuffix(value)}`,
-            `Total / ${label}`,
+            `${total} / ${label}`,
             label,
             value.col,
             value.fn,
           ),
           { kind: 'total', value: v },
           // One cell over every header level.
-          [this.headerGroup('total', 'pivot:total', 'Total')],
+          [this.headerGroup('total', 'pivot:total', total)],
         );
       });
     }
@@ -534,7 +539,7 @@ class PivotTable implements RowSource {
 
   private label(node: number): string {
     const data = this.data;
-    if (node === data.totalNode) return 'Total';
+    if (node === data.totalNode) return this.msg('total');
     const col = data.query.rows[data.level[node]];
     if (!col) return '';
     const raw = data.source.value(data.firstRow[node], col);
@@ -617,6 +622,7 @@ export function pivotLayer(): PivotLayer {
   let host: GridHost | null = null;
   let format: PivotFormatter = (value) =>
     value === null || value === undefined ? '' : String(value);
+  let msg: Msg = defaultMsg;
 
   // Requested state
   let input: unknown = undefined;
@@ -695,16 +701,15 @@ export function pivotLayer(): PivotLayer {
     } satisfies AeGridPivotEventDetail);
     if (truncated && data) {
       const shown = data.comboCount * perCombo;
-      const message = `Pivot shows the first ${shown} of ${totalColumnCount} value columns`;
       warn(
-        `${message.replace('Pivot', 'pivot')} (pivot.maxColumns is ${data.query.maxColumns}); filter the data or raise pivot.maxColumns`,
+        `pivot shows the first ${shown} of ${totalColumnCount} value columns (pivot.maxColumns is ${data.query.maxColumns}); filter the data or raise pivot.maxColumns`,
       );
-      announce(`${message}.`);
+      announce(h.msg('pivotTruncated', { shown, total: totalColumnCount }));
     } else if (configChanged) {
       announce(
         table && data
-          ? `Pivot: ${data.nodeCount} rows, ${columnCount} value columns`
-          : 'Pivot cleared',
+          ? h.msg('pivotShown', { rows: data.nodeCount, columns: columnCount })
+          : h.msg('pivotCleared'),
       );
     }
   }
@@ -793,7 +798,7 @@ export function pivotLayer(): PivotLayer {
         return view;
       }
       if (!table || table.data !== data) {
-        table = new PivotTable(data, format);
+        table = new PivotTable(data, format, msg);
         model.setGenerated(table.cols);
         applyHeld();
         presentation = { columns: model, source: table };
@@ -880,8 +885,9 @@ export function pivotLayer(): PivotLayer {
       return true;
     },
 
-    formatWith(next) {
+    formatWith(next, messages) {
       format = next;
+      if (messages) msg = messages;
     },
 
     describeColumns() {
