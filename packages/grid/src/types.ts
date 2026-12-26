@@ -614,7 +614,8 @@ export type AeGridConditionalTone = 'positive' | 'negative' | 'warning' | 'info'
  * The condition of a rule: a column filter without the need to name its kind, which defaults to
  * the column's type (`{ op: 'gt', value: 100 }` on a number column, `{ op: 'contains', value:
  * 'late' }` on a text column, `{ op: 'before', value: '2024-01-01' }` on a date column,
- * `{ op: 'equals', value: true }` on a boolean column). It is decided like the filter.
+ * `{ op: 'equals', value: true }` on a boolean column). It is decided like the filter. Two
+ * conditions are joined the way a filter joins them: `{ kind: 'compound', join, conditions }`.
  */
 export type AeGridConditionalWhen =
   | (Omit<AeGridTextFilter, 'kind'> & { kind?: 'text' })
@@ -623,7 +624,8 @@ export type AeGridConditionalWhen =
       value?: number | string | bigint | boolean;
     })
   | (Omit<AeGridDateFilter, 'kind'> & { kind?: 'date' })
-  | AeGridSetFilter;
+  | AeGridSetFilter
+  | AeGridCompoundFilter;
 
 /** One conditional formatting rule of a column. A rule needs a `tone`, `bold`, or both. */
 export interface AeGridConditionalRule {

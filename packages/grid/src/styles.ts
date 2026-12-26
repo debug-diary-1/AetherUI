@@ -502,28 +502,6 @@ export const gridStyles = css`
     box-shadow: 0 -1px 0 var(--ae-grid-row-border-color, var(--_border));
   }
 
-  /* ---- pivot slice: header rows above the column headers, one per pivot column ---- */
-
-  .cell.header-group-cell {
-    display: flex;
-    align-items: center;
-    line-height: normal;
-    user-select: none;
-    /* Not a scroll container, so the label can stick to the viewport's edge inside the cell. */
-    overflow: clip;
-    border-inline-end: 1px solid
-      var(--ae-grid-header-group-border-color, var(--ae-grid-header-border-color, var(--_border)));
-  }
-
-  .header-group-label {
-    position: sticky;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* ---- end pivot slice ---- */
-
   /* ---- status bar slice: a bar under the viewport; the viewport gives up the height ---- */
 
   .base.has-status-bar {

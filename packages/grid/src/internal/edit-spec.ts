@@ -440,8 +440,6 @@ export function storageOf(column: unknown): Storage {
 
 export type Parsed = { ok: true; value: unknown } | { ok: false; message: string };
 
-/** Big integers in editors: the value has more digits than its place can hold. */
-const INEXACT = 'This whole number is too large to be stored exactly here';
 /** Whole numbers are kept exact up to this many digits (what a BigInt array column accepts). */
 const MAX_EXACT_DIGITS = 30;
 
@@ -458,13 +456,13 @@ const WHOLE_TEXT = /^[+-]?\d{1,30}$/;
  * big-integer column. Whole numbers given as BigInt, digits or a safe integer are stored in the
  * column's kind; a number beyond 2^53 has been rounded before it got here and is refused.
  */
-export function toBigKind(value: unknown, kind: BigKind): Parsed {
+export function toBigKind(value: unknown, kind: BigKind, msg: Msg = defaultMsg): Parsed {
   if (kind === null) return { ok: true, value };
   let whole: bigint | null = null;
   if (typeof value === 'bigint') whole = value;
   else if (typeof value === 'string' && WHOLE_TEXT.test(value.trim())) whole = BigInt(value.trim());
   else if (typeof value === 'number' && Number.isInteger(value)) {
-    if (!Number.isSafeInteger(value)) return fail(INEXACT);
+    if (!Number.isSafeInteger(value)) return fail(msg('editInexact'));
     whole = BigInt(value);
   }
   if (whole === null) return { ok: true, value };
@@ -514,7 +512,7 @@ export function toStorable(value: unknown, storage: Storage, msg: Msg = defaultM
   else if (typeof value === 'bigint') {
     number = Number(value);
     // Big integers in editors: a whole number a double cannot hold is refused, never rounded.
-    if (BigInt(number) !== value) return fail(INEXACT);
+    if (BigInt(number) !== value) return fail(msg('editInexact'));
   } else if (typeof value === 'string' && value.trim() !== '' && value.length <= 64) {
     number = Number(value);
     if (number !== number) return fail(msg('editNumber'));
@@ -812,10 +810,10 @@ export function parseEdit(
         BigInt(number) !== whole
       ) {
         // Every digit was typed, a double would round them, and the place holds doubles.
-        return fail(INEXACT);
+        return fail(msg('editInexact'));
       } else if (whole === null && big !== null && Math.abs(number) > Number.MAX_SAFE_INTEGER) {
         // A fraction next to a whole part that large loses digits in a double.
-        return fail(INEXACT);
+        return fail(msg('editInexact'));
       } else {
         value = number;
       }

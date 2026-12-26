@@ -605,10 +605,11 @@ export interface GridHost {
   readonly headerRows: number;
   /**
    * Make room for `count - 1` header rows (each as tall as the header) above the column headers
-   * and shift the row indices of everything below. The layer creates those rows itself as
-   * children of `header`, before the row of column headers.
+   * and shift the row indices of everything below. One layer draws those rows (the column
+   * groups layer, for `columnGroups` and for the header groups of generated columns): it creates
+   * them as children of `header`, before the row of column headers.
    */
-  setHeaderRows(count: number, owner?: string): void;
+  setHeaderRows(count: number): void;
 
   // ---- aggregates slice
   /**
@@ -722,6 +723,22 @@ export interface ColumnGroupRef {
   readonly header: string;
 }
 
+/**
+ * Header groups of generated columns. A layer that replaces the columns on display (pivot mode)
+ * describes the header cells above them as data; the column groups layer, which draws every
+ * header row above the column headers, shows them instead of `columnGroups` for as long as the
+ * generated columns are on display.
+ */
+export interface GeneratedHeaderGroups {
+  /** Changes whenever `pathOf` may answer differently. */
+  readonly token: unknown;
+  /**
+   * Group ancestry of a column, outermost first. Columns whose paths start with the same object
+   * share a header cell, so the same group must be the same object for all of its columns.
+   */
+  pathOf(columnId: string): readonly ColumnGroupRef[];
+}
+
 /** Most cells one Delete or one cut clears. */
 export const MAX_CLEAR_CELLS = 100_000;
 
@@ -769,15 +786,6 @@ export interface DistinctOptions {
  * An internal feature layer (cell editing, range selection, header menus, ...). Layers receive
  * input before the built-in behavior and are told about paints so overlays can follow.
  */
-/** A cell of a header row above the column headers. */
-export interface HeaderCellRef {
-  /** The element, or null while the cell is not rendered. */
-  el: HTMLElement | null;
-  /** Zero-based layout indices of the first and the last column the cell spans. */
-  first: number;
-  last: number;
-}
-
 export interface GridLayer {
   readonly name: string;
   /** Called once, after the grid's first render. Keep the host for later use. */
@@ -790,13 +798,6 @@ export interface GridLayer {
   transformView?(view: RowView): RowView;
   /** Return true when the key was handled; the grid then stops and prevents the default. */
   keydown?(event: KeyboardEvent, active: CellRef | null): boolean;
-  /**
-   * The cell a column belongs to in a header row above the column headers that this layer draws.
-   * `row` is the grid's row index of that header row: -2 is the row above the column headers, -3
-   * the one above that. Return null when the layer has no such row or the column has no cell in
-   * it. This is what makes those cells reachable with the arrow keys.
-   */
-  headerCellAt?(row: number, colId: string): HeaderCellRef | null;
   /**
    * A layer asked before this one answered a plain navigation key (an arrow, Home, End or a page
    * key without modifiers) by moving the active cell. This layer was not offered the key.

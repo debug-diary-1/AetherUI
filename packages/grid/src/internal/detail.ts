@@ -43,6 +43,10 @@ const LOOKUP_EACH = 32;
 
 /** Events of a nested grid, and input events, that must not reach the outer grid or the page through it. */
 const CONTAINED = [
+  'ae-grid-column-group-toggle',
+  'ae-grid-row-move',
+  'ae-grid-tree-issues',
+  'ae-grid-cut',
   'pointerdown',
   'mousedown',
   'click',

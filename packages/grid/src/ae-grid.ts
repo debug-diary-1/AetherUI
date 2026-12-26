@@ -22,7 +22,6 @@ import type {
   FilterSpec,
   GridHost,
   GridLayer,
-  HeaderCellRef,
   LaidCol,
   PipelineQuery,
   RenderState,
@@ -519,7 +518,6 @@ export class AeGrid extends LitElement {
   private _pivoting = this._layers.find((layer) => layer.name === 'pivot') as PivotLayer;
   /** Number of ARIA header rows: more than 1 while a layer shows rows above the column headers. */
   private _headerRows = 1;
-  private _headerRowsBy = new Map<string, number>();
   // Aggregates slice: the row pinned to the bottom of the viewport and the height it covers.
   private _bandRow = -1;
   private _bandRowName: string | null = null;
@@ -635,6 +633,9 @@ export class AeGrid extends LitElement {
     this.statusBar = false;
     // Pivot slice: row and column keys are formatted like cells of their columns.
     this._pivoting.formatWith((value, col) => this._formatter.text(value, col));
+    // One header above the columns: while a pivot is on display, the header rows show the pivot
+    // keys of its generated columns; the application's column groups return with its columns.
+    this._colGroups.setGenerated(() => this._pivoting.headerGroups());
     // Column groups slice: a collapsed group leaves columns out of the layout.
     this._userColumns.suppressor = (shown) => this._colGroups.suppressed(shown);
     this._colGroups.onToggle = (detail) => {
@@ -715,7 +716,9 @@ export class AeGrid extends LitElement {
     if (!this._autoDirty) return;
     this._autoDirty = false;
     const own = hasOwnColumns(this._columnsInput);
-    if (own || !this._autoColumns) {
+    // Server-side rows: `data` is not what is shown, so nothing is read from it; the page names
+    // the columns (the fields a block will carry are not known before it arrives).
+    if (own || !this._autoColumns || this._remote.config !== null) {
       if (this._autoDefs) {
         this._autoDefs = null;
         this._autoKey = '';
@@ -725,7 +728,9 @@ export class AeGrid extends LitElement {
       if (!own && this._source.rowCount > 0 && !this._autoWarned) {
         this._autoWarned = true;
         warn(
-          'data has rows but there are no columns, so nothing is drawn: assign `columns`, or leave `autoColumns` on',
+          this._remote.config !== null
+            ? 'server-side rows are not drawn without columns: assign `columns` (`autoColumns` reads `data`, which `remote` does not use)'
+            : 'data has rows but there are no columns, so nothing is drawn: assign `columns`, or leave `autoColumns` on',
         );
       }
       return;
@@ -1186,6 +1191,8 @@ export class AeGrid extends LitElement {
   set remote(value: AeGridRemote | null) {
     const old = this._remote.config;
     this._remote.configure(value);
+    // Columns are generated from `data` only while `data` is what is shown.
+    this._autoDirty = true;
     // A pivot is computed from all rows: it waits until rows are local again.
     const was = this._pivoting.active(this._userColumns);
     this._pivoting.setSuspended(this._remote.config !== null);
@@ -1593,17 +1600,15 @@ export class AeGrid extends LitElement {
 
   /**
    * Make a cell the active cell, scroll it into view and move focus to it.
-   * `rowIndex` is an index in the current view; -1 addresses the header row.
+   * `rowIndex` is an index in the current view; -1 (or anything below 0) addresses the row of
+   * column headers. Header group cells above it are reached from there with ArrowUp.
    */
   focusCell(rowIndex: number, columnId: string): void {
     const laid = this._columns.layout.byId.get(columnId);
     if (!laid || !Number.isFinite(rowIndex)) return;
     const count = this._view.rowCount;
-    let row = rowIndex < 0 || count === 0 ? HEADER_ROW : Math.min(count - 1, Math.floor(rowIndex));
-    // -2 and below: a header row above the column headers, when the column has a cell there.
-    if (rowIndex < HEADER_ROW && this._headerCell(Math.floor(rowIndex), laid.col.id)) {
-      row = Math.floor(rowIndex);
-    }
+    const row =
+      rowIndex < 0 || count === 0 ? HEADER_ROW : Math.min(count - 1, Math.floor(rowIndex));
     this._setActive(row, laid.col.id, true);
   }
 
@@ -2406,26 +2411,6 @@ export class AeGrid extends LitElement {
       this._activeRow = count - 1;
       this._activeSource = this._activeRow >= 0 ? this._view.sourceAt(this._activeRow) : -1;
     }
-    // A header row above the column headers: only while a layer has a cell for the column there.
-    if (
-      this._activeRow < HEADER_ROW &&
-      (this._activeColId === null || !this._headerCell(this._activeRow, this._activeColId))
-    ) {
-      this._activeRow = HEADER_ROW;
-    }
-  }
-
-  /**
-   * The cell a column belongs to in a header row above the column headers (`row` -2 is the row
-   * above the column headers), from the layer that draws those rows; null when there is none.
-   */
-  private _headerCell(row: number, colId: string): HeaderCellRef | null {
-    if (row >= HEADER_ROW || row < -this._headerRows) return null;
-    for (const layer of this._layers) {
-      const ref = layer.headerCellAt?.(row, colId);
-      if (ref) return ref;
-    }
-    return null;
   }
 
   private get _bodyHeight(): number {
@@ -2486,13 +2471,7 @@ export class AeGrid extends LitElement {
 
   /** Change the active cell, bring it into view, render it and optionally focus it. */
   private _setActive(row: number, colId: string, focus: boolean, reveal = true): void {
-    if (row < HEADER_ROW) {
-      // A header cell above the column headers is addressed by the first column it spans.
-      const first = this._headerCell(row, colId)?.first;
-      const laid = first === undefined ? undefined : this._columns.layout.cols[first];
-      if (laid) colId = laid.col.id;
-      else row = HEADER_ROW;
-    }
+    if (row < HEADER_ROW) row = HEADER_ROW;
     const changed = row !== this._activeRow || colId !== this._activeColId;
     this._heldActive = null;
     this._activeRow = row;
@@ -2617,28 +2596,18 @@ export class AeGrid extends LitElement {
         }
         // Shift+Arrow is reserved for range selection.
         if (event.shiftKey) return;
-        // A cell of a header row above the column headers spans columns: step over all of them.
-        const group = row < HEADER_ROW ? this._headerCell(row, active.col.col.id) : null;
-        if (group) col = step > 0 ? group.last : group.first;
         col = Math.min(lastCol, Math.max(0, col + step));
         break;
       }
       case 'ArrowDown':
         if (event.shiftKey || event.altKey) return;
         row = Math.min(count - 1, row + 1);
-        // Towards the column headers, skipping header rows in which the column has no cell.
-        while (row < HEADER_ROW && !this._headerCell(row, active.col.col.id)) row++;
         break;
       case 'ArrowUp':
         if (event.shiftKey || event.altKey) return;
-        if (row <= HEADER_ROW) {
-          // The header rows above the column headers, where the column has a cell in one.
-          let above = row - 1;
-          while (above >= -this._headerRows && !this._headerCell(above, active.col.col.id)) above--;
-          if (above >= -this._headerRows) row = above;
-        } else {
-          row = row - 1;
-        }
+        // Above the column headers are the header group cells: the column groups layer takes
+        // ArrowUp there before this runs.
+        row = Math.max(HEADER_ROW, row - 1);
         break;
       case 'Home':
         col = 0;
@@ -2660,8 +2629,6 @@ export class AeGrid extends LitElement {
       }
       case 'Enter':
       case ' ': {
-        // A header cell above the column headers has no action of its own.
-        if (row < HEADER_ROW) return;
         if (row === HEADER_ROW) {
           if (active.col.col.special === 'select') this._toggleAll('user');
           else if (active.col.col.sortable)
@@ -2688,11 +2655,7 @@ export class AeGrid extends LitElement {
         return;
     }
     event.preventDefault();
-    const target = layout.cols[col].col.id;
-    // Sideways in a header row above the column headers: a column without a cell there leads to
-    // its column header.
-    if (row < HEADER_ROW && !this._headerCell(row, target)) row = HEADER_ROW;
-    this._setActive(row, target, true);
+    this._setActive(row, layout.cols[col].col.id, true);
   };
 
   private _onPointerDown = (event: PointerEvent): void => {
@@ -2702,21 +2665,7 @@ export class AeGrid extends LitElement {
         return;
       }
     }
-    if (!hit) {
-      // A cell of a header row above the column headers: it becomes the active cell.
-      const cell = event
-        .composedPath()
-        .find((el) => el instanceof HTMLElement && el.classList.contains('header-group-cell')) as
-        | HTMLElement
-        | undefined;
-      const id = cell?.getAttribute('data-first-column');
-      const index = Number(cell?.parentElement?.getAttribute('aria-rowindex'));
-      const row = index - this._headerRows - 1;
-      if (cell && id && event.button === 0 && this._headerCell(row, id)) {
-        this._setActive(row, id, true, false);
-      }
-      return;
-    }
+    if (!hit) return;
     if (event.button !== 0) return;
     if (hit.part === 'resize') {
       this._startResize(event, hit);
@@ -2924,7 +2873,6 @@ export class AeGrid extends LitElement {
     this._renderer.onHeaderCell = (cell, col) => {
       for (const layer of this._layers) layer.headerCell?.(cell, col);
     };
-    this._renderer.headerCellAt = (row, colId) => this._headerCell(row, colId)?.el ?? null;
     this._viewport.addEventListener('scroll', this._onScrollEvent, { passive: true });
     // Touch and pointer slice: a press on the scroll container itself is a press on its scrollbar;
     // what it scrolls is a position, not the wheel or touch gesture that may just have ended.
@@ -2972,11 +2920,12 @@ export class AeGrid extends LitElement {
   private _measure(): boolean {
     const width = this._viewport.clientWidth;
     const height = this._viewport.clientHeight;
-    if (width === this._viewportWidth && height === this._viewportHeight) return false;
+    const changed = width !== this._viewportWidth || height !== this._viewportHeight;
     this._viewportWidth = width;
     this._viewportHeight = height;
     // Column sizing: flex columns and a fit in force follow the viewport.
-    // Both models know it: the application's columns, and the generated ones of a pivot.
+    // Both models know it: the application's columns, and the generated ones of a pivot (a
+    // model made since the last measure learns the width here; the call is free otherwise).
     const shown = this._columns;
     if (shown !== this._userColumns) this._userColumns.setAvailableWidth(width);
     const sized = shown.setAvailableWidth(width);
@@ -2984,7 +2933,7 @@ export class AeGrid extends LitElement {
       this._viewFlag = { reason: 'column-resize', source: 'api' };
       this.requestUpdate();
     }
-    return true;
+    return changed || sized.layout;
   }
 
   /** Size the scrollable area. Runs before every paint; does nothing when sizes are unchanged. */
@@ -3191,12 +3140,8 @@ export class AeGrid extends LitElement {
       get headerRows() {
         return grid._headerRows;
       },
-      setHeaderRows: (count, owner = '') => {
-        // Each layer that draws header rows says how many there are with its own; the header has
-        // as many as the one that has the most (only one of them draws at a time).
-        const asked = Number.isFinite(count) ? Math.min(17, Math.max(1, Math.floor(count))) : 1;
-        grid._headerRowsBy.set(owner, asked);
-        const rows = Math.max(...grid._headerRowsBy.values());
+      setHeaderRows: (count) => {
+        const rows = Number.isFinite(count) ? Math.min(17, Math.max(1, Math.floor(count))) : 1;
         if (rows === grid._headerRows) return;
         grid._headerRows = rows;
         renderer.setHeaderRows(rows);
@@ -3407,13 +3352,6 @@ export class AeGrid extends LitElement {
       });
     }
     for (const layer of this._layers) layer.afterPaint?.(window);
-    if (this._activeRow < HEADER_ROW) {
-      // The active cell is in a header row a layer has just drawn: give it the tab stop, and the
-      // focus if the cell that had it was replaced.
-      renderer.syncActive(state);
-      const cell = renderer.activeElement;
-      if (cellHadFocus && cell && root.activeElement !== cell) cell.focus({ preventScroll: true });
-    }
   }
 
   protected render() {

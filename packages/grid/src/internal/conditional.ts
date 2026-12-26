@@ -187,6 +187,21 @@ function compile(
         return k === null || k !== k ? blank : keys.has(k);
       };
     }
+    case 'compound': {
+      // Two conditions of one kind, joined; each is decided like the simple filter.
+      const tests: Array<(value: unknown) => boolean> = [];
+      for (const condition of filter.conditions) {
+        const test = compile(condition, type);
+        if (!test) return null;
+        tests.push(test);
+      }
+      if (tests.length === 0) return null;
+      const all = filter.join === 'and';
+      return (value) => {
+        for (const test of tests) if (test(value) !== all) return !all;
+        return all;
+      };
+    }
     default:
       return null;
   }
@@ -239,14 +254,16 @@ export function normalizeConditional(
     let value = when.value;
     if (type === 'boolean' && typeof value === 'boolean') value = value ? 1 : 0;
     const filter = normalizeFilter(
-      {
-        kind,
-        op: when.op,
-        value,
-        valueTo: when.valueTo,
-        values: when.values,
-        caseSensitive: when.caseSensitive,
-      },
+      kind === 'compound'
+        ? { kind, join: when.join, conditions: when.conditions }
+        : {
+            kind,
+            op: when.op,
+            value,
+            valueTo: when.valueTo,
+            values: when.values,
+            caseSensitive: when.caseSensitive,
+          },
       `${what}[${i}].when`,
     );
     const test = filter.kind === 'invalid' ? null : compile(filter, type);

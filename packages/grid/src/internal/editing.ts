@@ -867,7 +867,7 @@ export function editingLayer(): EditingLayer {
       if (!storage) storages.set(col.field, (storage = storageOf(h.source.column?.(col.field))));
       let stored = toStorable(raw.value, storage, h.msg);
       // Big integers: a column of BigInt values or digit strings keeps its kind and its digits.
-      if (stored.ok) stored = toBigKind(stored.value, bigKind(h, col, source));
+      if (stored.ok) stored = toBigKind(stored.value, bigKind(h, col, source), h.msg);
       if (!stored.ok) {
         reject(rowId, columnId, 'invalid-value');
         continue;

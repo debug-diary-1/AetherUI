@@ -3291,28 +3291,30 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
 
     grid.focusCell(-1, first);
     expect(focused(grid)).to.deep.equal([3, 2]);
-    // Up: the row of halves, then the row of years; further up there is nothing.
+    // Up: the row of halves, then the row of years; further up there is nothing. These are the
+    // header group cells every multi-row header has: they take the focus, and the active cell
+    // stays the column header the walk started from.
     press(grid, 'ArrowUp');
     expect(focused(grid)).to.deep.equal([2, 2]);
     expect(activeText()).to.equal('H1');
-    expect(grid.activeCell).to.deep.equal({ rowIndex: -2, rowId: null, columnId: first });
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -1, rowId: null, columnId: first });
     expect(root(grid).activeElement?.getAttribute('role')).to.equal('columnheader');
     expect(root(grid).activeElement?.getAttribute('aria-colspan')).to.equal('2');
     press(grid, 'ArrowUp');
     expect(focused(grid)).to.deep.equal([1, 2]);
     expect(activeText()).to.equal('2023');
     expect(root(grid).activeElement?.getAttribute('aria-colspan')).to.equal('4');
-    expect(grid.activeCell?.rowIndex).to.equal(-3);
     press(grid, 'ArrowUp');
     expect(focused(grid)).to.deep.equal([1, 2]);
-    expect(focusEvents.map((detail) => detail.rowIndex)).to.deep.equal([-1, -2, -3]);
+    expect(focusEvents.map((detail) => detail.rowIndex)).to.deep.equal([-1]);
     // Exactly one tab stop, and it is the focused cell.
     expect(tabStops().length).to.equal(1);
     expect(tabStops()[0] === root(grid).activeElement).to.equal(true);
-    // Enter and Space do nothing there; the sort is untouched.
+    // Enter and Space do nothing there (a pivot's header groups do not collapse); no sort.
     press(grid, 'Enter');
     press(grid, ' ');
     expect(grid.sort).to.deep.equal([]);
+    expect(root(grid).activeElement?.hasAttribute('aria-expanded')).to.equal(false);
 
     // Sideways: one press per cell, whatever it spans.
     press(grid, 'ArrowRight');
@@ -3328,12 +3330,13 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
     press(grid, 'ArrowLeft');
     expect(activeText()).to.equal('H2');
     expect(focused(grid)).to.deep.equal([2, 4]);
-    // Down to the column header and into the body, and back up the same column.
+    // Down to the column header and into the body, and back up the same column. The cell was
+    // entered from the right, so the column under it that the walk is on is its last one.
     press(grid, 'ArrowDown');
-    expect(focused(grid)).to.deep.equal([3, 4]);
-    expect(grid.activeCell?.rowIndex).to.equal(-1);
+    expect(focused(grid)).to.deep.equal([3, 5]);
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -1, rowId: null, columnId: generated[4].id });
     press(grid, 'ArrowDown');
-    expect(focused(grid)).to.deep.equal([4, 4]);
+    expect(focused(grid)).to.deep.equal([4, 5]);
     press(grid, 'ArrowUp');
     press(grid, 'ArrowUp');
     press(grid, 'ArrowUp');
@@ -3341,33 +3344,36 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
 
     // The row-label column names the pivot columns in the rows above its header.
     press(grid, 'ArrowLeft');
-    expect(grid.activeCell).to.deep.equal({ rowIndex: -3, rowId: null, columnId: 'pivot:rows' });
     expect(activeText()).to.equal('Year');
     expect(focused(grid)).to.deep.equal([1, 1]);
     press(grid, 'ArrowLeft');
     expect(focused(grid)).to.deep.equal([1, 1]);
     press(grid, 'ArrowDown');
     expect(activeText()).to.equal('Half');
-    grid.focusCell(-2, generated[3].id);
-    expect(grid.activeCell).to.deep.equal({ rowIndex: -2, rowId: null, columnId: generated[3].id });
-    expect(activeText()).to.equal('H2');
-    // A row that does not exist addresses the column header.
-    grid.focusCell(-9, 'pivot:rows');
-    expect(grid.activeCell?.rowIndex).to.equal(-1);
-    expect(grid.getCellElement(-3, first)?.textContent).to.equal('2023');
-    expect(grid.getCellElement(-4, first) === null).to.equal(true);
+    press(grid, 'ArrowDown');
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -1, rowId: null, columnId: 'pivot:rows' });
+    // The API addresses the column headers and the rows; anything above is the column header.
+    grid.focusCell(-9, generated[3].id);
+    expect(grid.activeCell).to.deep.equal({ rowIndex: -1, rowId: null, columnId: generated[3].id });
+    expect(grid.getCellElement(-3, first) === null).to.equal(true);
 
-    // End: the last column is a row total; its header rows have one cell, "Total".
-    grid.focusCell(-3, first);
+    // End: the last columns are the row totals, under one "Total" cell that covers both rows.
+    grid.focusCell(-1, first);
+    press(grid, 'ArrowUp');
     press(grid, 'End');
-    // Both row totals are under one "Total" cell, addressed by its first column.
-    expect(grid.activeCell?.columnId).to.equal(generated[generated.length - 2].id);
     expect(activeText()).to.equal('Total');
-    expect(root(grid).activeElement?.classList.contains('cell')).to.equal(true);
+    expect(root(grid).activeElement?.getAttribute('aria-rowspan')).to.equal('2');
+    expect(root(grid).activeElement?.getAttribute('aria-colspan')).to.equal('2');
     expect(tabStops().length).to.equal(1);
+    // Down from it: the header of its last column (where End went), not of some other column.
+    press(grid, 'ArrowDown');
+    expect(grid.activeCell?.columnId).to.equal(generated[generated.length - 1].id);
 
     // The focused header cell survives horizontal scrolling, like the active row does.
-    grid.focusCell(-3, first);
+    grid.focusCell(-1, first);
+    press(grid, 'ArrowUp');
+    press(grid, 'ArrowUp');
+    expect(activeText()).to.equal('2023');
     const cell = root(grid).activeElement;
     viewport(grid).scrollLeft = 4000;
     await grid.whenIdle();
@@ -3380,23 +3386,13 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
     const box = (root(grid).activeElement as HTMLElement).getBoundingClientRect();
     const view = viewport(grid).getBoundingClientRect();
     expect(box.right > view.left && box.left < view.right, 'the cell is in view').to.equal(true);
-
-    // A press on a header cell above the column headers makes it the active cell.
-    const year = [...root(grid).querySelectorAll<HTMLElement>('[part="header-group-cell"]')].find(
-      (el) => el.textContent === '2025',
-    ) as HTMLElement;
-    year.dispatchEvent(
-      new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }),
-    );
-    expect(root(grid).activeElement === year).to.equal(true);
-    expect(grid.activeCell?.rowIndex).to.equal(-3);
     await expect(grid).to.be.accessible();
 
-    // A new pivot with one level less: the active cell falls back to a row that exists.
+    // A new pivot with one level less: the focused group cell is gone, focus is not lost.
     grid.pivot = { ...twoLevels, columns: [{ column: 'year' }] };
     await grid.whenIdle();
     expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 2));
-    expect(grid.activeCell?.rowIndex).to.be.at.least(-2);
+    expect(root(grid).activeElement !== null, 'focus stays in the grid').to.equal(true);
     expect(tabStops().length).to.equal(1);
     // Leaving pivot mode: no header rows are left, and the active cell is a column header.
     grid.pivot = null;
@@ -3405,6 +3401,58 @@ describe('ae-grid integration: pivot, aggregates and the status bar with the oth
     expect(grid.activeCell?.rowIndex).to.equal(-1);
     press(grid, 'ArrowUp');
     expect(grid.activeCell?.rowIndex).to.equal(-1);
+  });
+
+  it('shows the column groups again when the pivot ends, and exports either header', async () => {
+    const grid = await mount(
+      {
+        columns: saleColumns,
+        data: saleData,
+        columnGroups: [
+          { id: 'where', header: 'Where', children: ['region', 'product'] },
+          { id: 'numbers', header: 'Numbers', children: ['amount', 'qty'] },
+        ],
+      },
+      { width: 900, height: 360 },
+    );
+    await grid.whenIdle();
+    const groupTexts = () =>
+      [...root(grid).querySelectorAll<HTMLElement>('[part="header-group-cell"]')].map(
+        (el) => el.textContent,
+      );
+    const groupRows = () => root(grid).querySelectorAll('[part="header-group-row"]').length;
+    expect(groupTexts()).to.deep.equal(['Where', 'Numbers']);
+    expect(groupRows()).to.equal(1);
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 2));
+
+    // The pivot's header replaces the groups: they name columns that are not on display.
+    grid.pivot = twoLevels;
+    await grid.whenIdle();
+    expect(groupRows()).to.equal(2);
+    expect(groupTexts()).to.not.include('Where');
+    expect(groupTexts()).to.include.members(['Year', 'Half', '2023', 'H1']);
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 3));
+    expect(grid.columnGroups.map((group) => group.id)).to.deep.equal(['where', 'numbers']);
+    // One export path for either header: the lines above the column headers.
+    const pivoted = await (await grid.exportCsv({ groupHeaders: true })).text();
+    const lines = pivoted.replace(/^\uFEFF/, '').split('\r\n');
+    expect(lines[0].split(',').slice(0, 3)).to.deep.equal(['Year', '2023', '']);
+    expect(lines[1].split(',').slice(0, 4)).to.deep.equal(['Half', 'H1', '', 'H2']);
+    expect(lines[2].split(',')[0]).to.equal('Region / Product');
+    await expect(grid).to.be.accessible();
+
+    grid.pivot = null;
+    await grid.whenIdle();
+    expect(groupTexts()).to.deep.equal(['Where', 'Numbers']);
+    expect(groupRows()).to.equal(1);
+    expect(grid.getAttribute('aria-rowcount')).to.equal(String(grid.rowCount + 2));
+    const plain = await (await grid.exportCsv({ groupHeaders: true })).text();
+    expect(
+      plain
+        .replace(/^\uFEFF/, '')
+        .split('\r\n')[0]
+        .split(','),
+    ).to.deep.equal(['', 'Where', '', '', '', 'Numbers', '']);
   });
 
   it('sorts row groups by a pivot column whose key is an integer beyond 2^53', async function () {
@@ -4396,7 +4444,8 @@ describe('ae-grid integration: master/detail, row heights and the bands', () => 
       seen.push(at());
     }
     expect(seen).to.deep.equal([4, 3, 2, 1, 1]);
-    expect(grid.activeCell).to.deep.include({ rowIndex: -3 });
+    // Header group cells take the focus; the active cell is the column header below them.
+    expect(grid.activeCell).to.deep.include({ rowIndex: -1 });
     const back: number[] = [];
     for (let i = 0; i < 5; i++) {
       press(grid, 'ArrowDown');

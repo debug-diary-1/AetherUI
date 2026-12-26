@@ -19,6 +19,7 @@ import type {
   Col,
   ColumnGroupRef,
   ColumnLayout,
+  GeneratedHeaderGroups,
   GridHost,
   GridLayer,
   LaidCol,
@@ -82,6 +83,13 @@ export interface ColumnGroupsLayer extends GridLayer {
   /** Called with the detail of every effective collapse or expand. */
   onToggle: ((detail: AeGridColumnGroupToggleEventDetail) => void) | null;
   setGroups(input: unknown): void;
+  /**
+   * The header groups of generated columns (pivot mode). While the source answers, its groups
+   * are what the header rows show and what `pathOf` reports, and `columnGroups` (which names the
+   * application's columns, none of which is on display then) waits; it is back as soon as the
+   * source answers null. Generated groups cannot be collapsed and are not part of the view.
+   */
+  setGenerated(source: (() => GeneratedHeaderGroups | null) | null): void;
   /** The validated groups as JSON. */
   groups(): AeGridColumnGroup[];
   pathOf(columnId: string): readonly ColumnGroupRef[];
@@ -111,6 +119,52 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
   let collapsed = new Set<string>();
   /** Bumps when the groups or the collapsed set change. */
   let version = 0;
+  /** Header groups of generated columns: see `ColumnGroupsLayer.setGenerated`. */
+  let generated: (() => GeneratedHeaderGroups | null) | null = null;
+  let generatedToken: unknown = null;
+  let generatedPaths = new Map<string, readonly GroupNode[]>();
+  let generatedNodes = new WeakMap<ColumnGroupRef, GroupNode>();
+
+  /** The generated groups in force, with the caches of an earlier answer dropped. */
+  function generatedNow(): GeneratedHeaderGroups | null {
+    const now = generated ? generated() : null;
+    const token = now ? now.token : null;
+    if (token !== generatedToken) {
+      generatedToken = token;
+      generatedPaths = new Map();
+      generatedNodes = new WeakMap();
+      version++;
+    }
+    return now;
+  }
+
+  /** The groups above a column, outermost first: generated ones while there are such. */
+  function pathFor(columnId: string): readonly GroupNode[] {
+    const now = generatedNow();
+    if (!now) return paths.get(columnId) ?? NO_PATH;
+    let path = generatedPaths.get(columnId);
+    if (!path) {
+      path = now.pathOf(columnId).map((ref, level) => {
+        let node = generatedNodes.get(ref);
+        if (!node) {
+          node = {
+            id: ref.id,
+            header: ref.header,
+            level,
+            parent: null,
+            collapsible: false,
+            shows: NONE,
+            columns: [],
+            json: { id: ref.id, children: [] },
+          };
+          generatedNodes.set(ref, node);
+        }
+        return node;
+      });
+      generatedPaths.set(columnId, path);
+    }
+    return path;
+  }
 
   // ---------------------------------------------------------------- model
 
@@ -340,18 +394,20 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
 
   /** Group cells of the current layout. */
   function computeRuns(layout: ColumnLayout): void {
+    // Before the key: a change of the generated groups bumps `version`.
+    generatedNow();
     const key = `${layout.version}|${version}`;
     if (key === runsKey) return;
     runsKey = key;
     runs = [];
-    if (nodes.size === 0) return;
+    if (nodes.size === 0 && !generatedNow()) return;
     const counts = new Map<string, number>();
     const regions = [layout.left, layout.center, layout.right];
     for (let region = 0; region < 3; region++) {
       const cols = regions[region];
       const open: Array<Run | null> = [];
       for (const laid of cols) {
-        const path = paths.get(laid.col.id) ?? NO_PATH;
+        const path = pathFor(laid.col.id);
         for (let level = 0; level < Math.max(path.length, open.length); level++) {
           const node = path[level];
           const current = open[level] ?? null;
@@ -493,7 +549,7 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
     const depth = runs.length;
     const height = grid().headerHeight;
     // The column header row is the last of the header rows.
-    h.setHeaderRows(depth + 1, 'column-groups');
+    h.setHeaderRows(depth + 1);
     if (depth === 0) {
       if (rowParts.length) removeRows();
       return;
@@ -639,7 +695,7 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
   /** Focus the header cell that covers a column at `level`, or the nearest one below it. */
   function focusAt(level: number, laid: LaidCol): void {
     const h = host as GridHost;
-    const path = paths.get(laid.col.id) ?? NO_PATH;
+    const path = pathFor(laid.col.id);
     // A group that ends above `level` still covers it (its cell spans the rows below it).
     const at = Math.min(level, path.length - 1);
     const run = at >= 0 ? runAt(at, laid.index) : null;
@@ -693,7 +749,7 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
     switch (event.key) {
       case 'ArrowDown': {
         // To what lies under the cell above this column: a deeper group, or the column header.
-        const below = (paths.get(laid.col.id) ?? NO_PATH).length > run.level + 1;
+        const below = pathFor(laid.col.id).length > run.level + 1;
         const next = below ? runAt(run.level + 1, laid.index) : null;
         if (next) focusRun(next, laid.col.id);
         else h.setActive(-1, laid.col.id, true);
@@ -731,7 +787,10 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
     onToggle: null,
     setGroups,
     groups: () => JSON.parse(JSON.stringify(roots)) as AeGridColumnGroup[],
-    pathOf: (columnId) => paths.get(columnId) ?? NO_PATH,
+    pathOf: pathFor,
+    setGenerated(source) {
+      generated = source;
+    },
     suppressed,
     setCollapsed,
     collapsedIds,
@@ -751,8 +810,8 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
       const target = event.target as HTMLElement;
       if (target.getAttribute('role') !== 'columnheader') return false;
-      const path = paths.get(active.col.col.id);
-      if (!path || path.length === 0) return false;
+      const path = pathFor(active.col.col.id);
+      if (path.length === 0) return false;
       computeRuns(host.layout);
       const run = runAt(path.length - 1, active.col.index);
       if (!run) return false;
@@ -762,7 +821,7 @@ export function columnGroupsLayer(): ColumnGroupsLayer {
 
     afterPaint() {
       if (!host) return;
-      if (nodes.size === 0 && rowParts.length === 0) return;
+      if (nodes.size === 0 && rowParts.length === 0 && !generatedNow()) return;
       render();
       if (focusKey !== null) {
         // The renderer gave the active cell its tab stop back; a group cell still has focus.

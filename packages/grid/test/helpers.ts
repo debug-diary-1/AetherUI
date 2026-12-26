@@ -111,7 +111,8 @@ export function focused(grid: AeGrid): [number, number] | null {
   const el = root(grid).activeElement;
   if (!el) return null;
   return [
-    Number(el.parentElement?.getAttribute('aria-rowindex')),
+    // A header group cell of a pinned column sits in a container inside its row.
+    Number(el.closest('[role="row"]')?.getAttribute('aria-rowindex')),
     Number(el.getAttribute('aria-colindex')),
   ];
 }

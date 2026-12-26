@@ -519,8 +519,9 @@ describe('ae-grid pivot: rows, header and accessibility', () => {
       ['H2', 8, 2],
       ['H1', 10, 2],
       ['H2', 12, 2],
-      ['Total', 14, 2],
     ]);
+    // The total columns have one header cell over both rows.
+    expect(cells(rowsOfHeader[0])[4].getAttribute('aria-rowspan')).to.equal('2');
     for (const el of rowsOfHeader.slice(0, 2)) {
       for (const cell of cells(el)) expect(cell.getAttribute('role')).to.equal('columnheader');
     }

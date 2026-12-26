@@ -600,12 +600,6 @@ export class Renderer {
     return this.window;
   }
 
-  /**
-   * Cells of the header rows above the column headers are drawn by a layer; this finds one. The
-   * row index is -2 for the row above the column headers, -3 for the one above that.
-   */
-  headerCellAt: ((row: number, colId: string) => HTMLElement | null) | null = null;
-
   /** Exactly one cell is in the tab order: the active one. */
   syncActive(state: RenderState): void {
     const next =
@@ -664,7 +658,6 @@ export class Renderer {
   }
 
   cellElement(row: number, colId: string): HTMLElement | null {
-    if (row < -1) return this.headerCellAt?.(row, colId) ?? null;
     const rec = row === -1 ? this.header : this.rows.get(row);
     if (!rec) return null;
     // A non-data row has one cell, whatever the column.

@@ -32,7 +32,9 @@ import { ColumnModel, MAX_COLUMNS } from './columns.js';
 import type {
   AggregateValues,
   Col,
+  ColumnGroupRef,
   ColumnLookup,
+  GeneratedHeaderGroups,
   GridHost,
   GridLayer,
   GroupData,
@@ -46,8 +48,6 @@ import type {
 import { ROW_DATA } from './contracts.js';
 import { defaultEditor } from './edit-spec.js';
 import { groupKey, keyToken } from './grouping.js';
-import { HeaderRows } from './header-rows.js';
-import type { HeaderLevels } from './header-rows.js';
 import { describe, warn } from './warn.js';
 
 /** Id of the generated column that shows the row groups. */
@@ -121,6 +121,8 @@ export interface PivotLayer extends GridLayer {
    * still reported and comes back with local rows) but not applied.
    */
   setSuspended(suspended: boolean): void;
+  /** Header cells above the generated columns; null while the grid shows its own columns. */
+  headerGroups(): GeneratedHeaderGroups | null;
   /** The generated columns and the rows of the pivot on display; null while the grid shows its own. */
   readonly shown: { columns: ColumnModel; source: RowSource } | null;
   /** A generated column by id, also before the pivot that creates it has been computed. */
@@ -355,8 +357,14 @@ class PivotTable implements RowSource {
   readonly derived = true;
   readonly cols: Col[] = [];
   readonly refs = new Map<string, Ref>();
-  /** Per generated column and header level: the text shown and what makes two columns one run. */
-  readonly headers = new Map<string, { text: string[]; run: string[] }>();
+  /**
+   * The header groups of each generated column, outermost first: one group per pivot column key
+   * for a value column (columns that share a key prefix share the group objects, hence the header
+   * cell), one group for the total columns, and for the column of row groups one group per pivot
+   * column that carries that column's header.
+   */
+  readonly headers = new Map<string, readonly ColumnGroupRef[]>();
+  private headerGroups = new Map<string, ColumnGroupRef>();
   readonly groups: GroupData;
   /** Children of a node (or of the root, -1) by key token, built when first asked for. */
   private childMaps = new Map<number, Map<string, number>>();
@@ -373,10 +381,9 @@ class PivotTable implements RowSource {
     this.add(
       generated(PIVOT_ROWS_ID, rowsHeader, rowsHeader, null, null),
       { kind: 'rows' },
-      {
-        text: query.columns.map((col) => col.header),
-        run: query.columns.map(() => 'rows'),
-      },
+      query.columns.map((col, p) =>
+        this.headerGroup(`rows\u0000${p}`, `pivot:rows:${p}`, col.header),
+      ),
     );
     const taken = new Set<string>();
     for (let c = 0; c < data.comboCount; c++) {
@@ -395,9 +402,18 @@ class PivotTable implements RowSource {
         prefix = `pivot:${JSON.stringify([...keys.map(idKey), n])}`;
       }
       taken.add(prefix);
-      const run: string[] = [];
-      for (let p = 0; p < P; p++)
-        run.push(`${p === 0 ? '' : run[p - 1]}\u0000${keyToken(keys[p])}`);
+      const path: ColumnGroupRef[] = [];
+      let run = '';
+      for (let p = 0; p < P; p++) {
+        run += `\u0000${keyToken(keys[p])}`;
+        path.push(
+          this.headerGroup(
+            run,
+            `pivot:${JSON.stringify(keys.slice(0, p + 1).map(idKey))}`,
+            texts[p],
+          ),
+        );
+      }
       query.values.forEach((value, v) => {
         const label = valueLabel(value);
         this.add(
@@ -409,7 +425,7 @@ class PivotTable implements RowSource {
             value.fn,
           ),
           { kind: 'value', keys, combo: c, value: v },
-          { text: texts, run },
+          path,
         );
       });
     }
@@ -425,7 +441,8 @@ class PivotTable implements RowSource {
             value.fn,
           ),
           { kind: 'total', value: v },
-          { text: query.columns.map(() => 'Total'), run: query.columns.map(() => 'total') },
+          // One cell over every header level.
+          [this.headerGroup('total', 'pivot:total', 'Total')],
         );
       });
     }
@@ -452,7 +469,22 @@ class PivotTable implements RowSource {
     };
   }
 
-  private add(col: Col, ref: Ref, header: { text: string[]; run: string[] }): void {
+  /** The group of a run of columns: one object per run, which is what joins their header cells. */
+  private headerGroup(run: string, id: string, header: string): ColumnGroupRef {
+    let group = this.headerGroups.get(run);
+    if (!group) {
+      // Keys that only differ beyond the part an id holds: tell them apart by their order.
+      group = {
+        id: this.headerGroups.has(`id\u0000${id}`) ? `${id}#${this.headerGroups.size}` : id,
+        header,
+      };
+      this.headerGroups.set(run, group);
+      this.headerGroups.set(`id\u0000${id}`, group);
+    }
+    return group;
+  }
+
+  private add(col: Col, ref: Ref, header: readonly ColumnGroupRef[]): void {
     if (this.refs.has(col.id)) return;
     this.cols.push(col);
     this.refs.set(col.id, ref);
@@ -579,6 +611,8 @@ class PivotTable implements RowSource {
   }
 }
 
+const NO_HEADER: readonly ColumnGroupRef[] = [];
+
 export function pivotLayer(): PivotLayer {
   let host: GridHost | null = null;
   let format: PivotFormatter = (value) =>
@@ -600,9 +634,6 @@ export function pivotLayer(): PivotLayer {
   const model = new ColumnModel();
   let table: PivotTable | null = null;
   let presentation: { columns: ColumnModel; source: RowSource } | null = null;
-
-  // Header rows above the column headers
-  let header: HeaderRows | null = null;
 
   // Reporting
   let reportedTable: PivotTable | null | undefined;
@@ -634,28 +665,6 @@ export function pivotLayer(): PivotLayer {
   /** The pivot to apply: none while it is suspended. */
   function applied(columns: ColumnLookup): Resolved | null {
     return suspended ? null : resolve(columns);
-  }
-
-  // ---------------------------------------------------------------- header rows
-
-  /** The rows above the column headers, one per pivot column: see `header-rows.ts`. */
-  function headerLevels(): HeaderLevels | null {
-    const shown = table;
-    if (!shown) return null;
-    return {
-      levels: shown.data.query.columns.length,
-      token: shown,
-      describe(col, level) {
-        const header = shown.headers.get(col.id);
-        return header ? { text: header.text[level] ?? '', run: header.run[level] } : null;
-      },
-    };
-  }
-
-  function syncHeader(): void {
-    if (!host) return;
-    header ??= new HeaderRows(host, headerLevels);
-    header.sync();
   }
 
   // ---------------------------------------------------------------- reporting
@@ -731,12 +740,16 @@ export function pivotLayer(): PivotLayer {
 
     connect(h) {
       host = h;
-      syncHeader();
     },
 
-    disconnect() {
-      header?.clear();
-      header = null;
+    /**
+     * The header cells above the generated columns, as data for the layer that draws header
+     * rows (see `GeneratedHeaderGroups`); null while the grid shows its own columns.
+     */
+    headerGroups() {
+      const shown = table;
+      if (!shown || !presentation) return null;
+      return { token: shown, pathOf: (columnId) => shown.headers.get(columnId) ?? NO_HEADER };
     },
 
     extendQuery(query: PipelineQuery, columns: ColumnLookup) {
@@ -777,7 +790,6 @@ export function pivotLayer(): PivotLayer {
       if (!data) {
         table = null;
         presentation = null;
-        if (host) syncHeader();
         return view;
       }
       if (!table || table.data !== data) {
@@ -786,8 +798,6 @@ export function pivotLayer(): PivotLayer {
         applyHeld();
         presentation = { columns: model, source: table };
         placeholders.clear();
-        // Before the paint that shows the new columns, so the row indices agree with the header.
-        if (host) host.setHeaderRows(data.query.columns.length + 1);
       }
       const groups = table.groups;
       const count = data.nodeCount;
@@ -814,12 +824,7 @@ export function pivotLayer(): PivotLayer {
     },
 
     afterPaint() {
-      syncHeader();
       report();
-    },
-
-    headerCellAt(row, colId) {
-      return header ? header.cellAt(row, colId) : null;
     },
 
     pivot(columns) {
