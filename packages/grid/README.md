@@ -1038,7 +1038,7 @@ Options, for one call (`grid.copy(options)`) or as defaults for Ctrl/⌘+C (`gri
 | `values` | `'formatted'` | `'formatted'`: the text shown in the cells. `'raw'`: unformatted values: numbers as digits (`-1234.5`), booleans as `true`/`false`, dates as ISO 8601, text as stored. |
 | `headers` | `false` | Put the column headers in the first line. |
 | `html` | `true` | Also write the `text/html` table. |
-| `guardFormulas` | `false` | Prefix text cells and copied headers with `'` when they start with a tab or a carriage return, or when their first character after any white space (spaces, line breaks) is `=`, `+`, `-` or `@`, in the plain-text and the HTML flavour alike. A boolean shown through `format.trueText` / `falseText` counts as text. |
+| `guardFormulas` | `false` | Prefix text cells and copied headers with `'` when they start with a tab or a carriage return, or when their first character after any white space (spaces, line breaks, no-break and other Unicode spaces, zero-width characters) is `=`, `+`, `-` or `@`, in the plain-text and the HTML flavour alike. A boolean shown through `format.trueText` / `falseText` counts as text. |
 | `groupRows` | `false` | Also copy the group rows and the total row inside the selection (see [Group rows in ranges, copies and exports](#group-rows-in-ranges-copies-and-exports)). |
 
 How the clipboard is reached:
@@ -1138,7 +1138,7 @@ CSV (`exportCsv`), following RFC 4180: records end with CRLF, a field is quoted 
 | --- | --- | --- |
 | `delimiter` | `','` | `','`, `';'` or `'\t'` |
 | `bom` | `false` | Start with a UTF-8 byte order mark. Excel needs it to read non-ASCII text from a CSV file. |
-| `guardFormulas` | `true` | Prefix text cells (and headers) with `'` when they start with a tab or a carriage return, or when their first character after any white space (spaces, line breaks) is `=`, `+`, `-` or `@`, following the OWASP guidance on CSV injection; a spreadsheet trims a cell before it decides whether it is a formula. Cells that hold a number, date or boolean are never prefixed, so `-5` stays a number; a boolean written with the labels of `format.trueText` / `falseText` is text and is prefixed. |
+| `guardFormulas` | `true` | Prefix text cells (and headers) with `'` when they start with a tab or a carriage return, or when their first character after any white space (spaces, line breaks, no-break and other Unicode spaces, zero-width characters) is `=`, `+`, `-` or `@`, following the OWASP guidance on CSV injection; a spreadsheet trims a cell before it decides whether it is a formula. Cells that hold a number, date or boolean are never prefixed, so `-5` stays a number; a boolean written with the labels of `format.trueText` / `falseText` is text and is prefixed. |
 
 XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP container with one worksheet, inline strings, and styles.
 

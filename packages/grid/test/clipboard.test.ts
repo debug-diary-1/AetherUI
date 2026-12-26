@@ -266,6 +266,215 @@ describe('ae-grid clipboard: copy', () => {
     }
   });
 
+  it('guards a formula behind any white space or zero-width character, in every flavour', async () => {
+    // Everything a spreadsheet, or the reader of an HTML table, may skip before it looks at the
+    // first character: the white space of Unicode and the characters that have no width.
+    const leading = [
+      ' ',
+      '\t',
+      '\r',
+      '\n',
+      '\v',
+      '\f',
+      '\u0085',
+      '\u00a0',
+      '\u1680',
+      '\u180e',
+      ...Array.from({ length: 11 }, (_, index) => String.fromCharCode(0x2000 + index)),
+      '\u200b',
+      '\u200c',
+      '\u200d',
+      '\u2028',
+      '\u2029',
+      '\u202f',
+      '\u205f',
+      '\u2060',
+      '\u3000',
+      '\ufeff',
+      // Several in a row, of different kinds.
+      ' \n\u00a0\u200b',
+      '\u3000\u2060 ',
+    ];
+    const starts = ['=', '+', '-', '@'];
+    const risky = leading.flatMap((space) => starts.map((start) => `${space}${start}1`));
+    risky.push(' =HYPERLINK("http://example.test";"x")', '\n=HYPERLINK("http://example.test";"x")');
+    // The same characters in front of ordinary text are left alone.
+    const plain = leading.filter((space) => space !== '\t' && space !== '\r').map((s) => `${s}a=1`);
+    const texts = [...risky, ...plain];
+    const guarded = [...risky.map((text) => `'${text}`), ...plain];
+
+    /** Fields of delimited text, with quoted fields read back. */
+    const fields = (text: string, delimiter: string): string[][] => {
+      const rows: string[][] = [[]];
+      let field = '';
+      let quoted = false;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (quoted) {
+          if (ch === '"' && text[i + 1] === '"') {
+            field += '"';
+            i += 1;
+          } else if (ch === '"') quoted = false;
+          else field += ch;
+        } else if (ch === '"' && field === '') quoted = true;
+        else if (ch === delimiter) {
+          rows[rows.length - 1].push(field);
+          field = '';
+        } else if (ch === '\n' || (ch === '\r' && text[i + 1] === '\n')) {
+          if (ch === '\r') i += 1;
+          rows[rows.length - 1].push(field);
+          field = '';
+          rows.push([]);
+        } else field += ch;
+      }
+      rows[rows.length - 1].push(field);
+      return rows;
+    };
+    // The HTML flavour writes a line break inside a cell as an element: compare without them.
+    const flat = (text: string | null) => (text ?? '').replace(/[\r\n\u2028\u2029]/g, '');
+    const cellsOf = (html: string, selector: string) =>
+      [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll(selector)].map((el) =>
+        flat(el.textContent),
+      );
+
+    // Cells: text is prefixed; numbers, dates and plain booleans are not.
+    const grid = await mount({
+      columns: [
+        { id: 'text', header: 'Text' },
+        { id: 'n', header: 'N', type: 'number' },
+        { id: 'd', header: 'D', type: 'date', format: { kind: 'date', dateStyle: 'short' } },
+        { id: 'b', header: 'B', type: 'boolean' },
+      ],
+      data: texts.map((text) => ({ text, n: -5, d: Date.UTC(2024, 0, 2), b: true })),
+      locale: 'en-US',
+      timeZone: 'UTC',
+      editable: true,
+    });
+    const all = { startRow: 0, endRow: texts.length - 1, startColumn: 'text', endColumn: 'b' };
+    const typed = ['-5', '1/2/24', 'true'];
+    const clipboard = fakeClipboard('ok');
+    try {
+      grid.ranges = [all];
+      const copied = await grid.copy({ guardFormulas: true });
+      const copiedRows = fields(copied.text, '\t');
+      expect(copiedRows.map((row) => row[0])).to.deep.equal(guarded);
+      for (const row of copiedRows) expect(row.slice(1)).to.deep.equal(typed);
+      expect(cellsOf(clipboard.written.html as string, 'td:first-child')).to.deep.equal(
+        guarded.map(flat),
+      );
+      expect(new Set(cellsOf(clipboard.written.html as string, 'td:nth-child(2)'))).to.deep.equal(
+        new Set(['-5']),
+      );
+
+      for (const values of ['formatted', 'raw'] as const) {
+        const csv = (await (await grid.exportCsv({ values })).text()).replace(/^\ufeff/, '');
+        const csvRows = fields(csv, ',').slice(1, texts.length + 1);
+        expect(
+          csvRows.map((row) => row[0]),
+          values,
+        ).to.deep.equal(guarded);
+        expect(new Set(csvRows.map((row) => row[1])), values).to.deep.equal(new Set(['-5']));
+        expect(new Set(csvRows.map((row) => row[3])), values).to.deep.equal(new Set(['true']));
+      }
+
+      // Cutting writes the same text as copying before it clears the cells.
+      grid.ranges = [all];
+      const cut = await grid.cut({ guardFormulas: true });
+      expect(cut.written).to.equal(true);
+      expect(fields(cut.text, '\t').map((row) => row[0])).to.deep.equal(guarded);
+      expect(fields(clipboard.written.text as string, '\t').map((row) => row[0])).to.deep.equal(
+        guarded,
+      );
+      expect(cellsOf(clipboard.written.html as string, 'td:first-child')).to.deep.equal(
+        guarded.map(flat),
+      );
+    } finally {
+      clipboard.restore();
+    }
+
+    // Column headers and the lines of header groups above them.
+    const heads = leading.map(
+      (space, index) => `${space}${starts[index % starts.length]}H${index}`,
+    );
+    const groups = leading.map(
+      (space, index) => `${space}${starts[index % starts.length]}G${index}`,
+    );
+    const headed = await mount({
+      columns: heads.map((header, index) => ({ id: `c${index}`, header })),
+      columnGroups: groups.map((header, index) => ({
+        id: `g${index}`,
+        header,
+        children: [`c${index}`],
+      })),
+      data: [Object.fromEntries(heads.map((_, index) => [`c${index}`, 'x']))],
+    });
+    const headerCopy = fakeClipboard('ok');
+    try {
+      headed.ranges = [
+        { startRow: 0, endRow: 0, startColumn: 'c0', endColumn: `c${heads.length - 1}` },
+      ];
+      const copied = await headed.copy({ headers: true, groupHeaders: true, guardFormulas: true });
+      const lines = fields(copied.text, '\t');
+      expect(lines[0]).to.deep.equal(groups.map((text) => `'${text}`));
+      expect(lines[1]).to.deep.equal(heads.map((text) => `'${text}`));
+      expect(cellsOf(headerCopy.written.html as string, 'th')).to.deep.equal(
+        [...groups, ...heads].map((text) => flat(`'${text}`)),
+      );
+      const csv = (await (await headed.exportCsv({ groupHeaders: true })).text()).replace(
+        /^\ufeff/,
+        '',
+      );
+      const csvLines = fields(csv, ',');
+      expect(csvLines[0]).to.deep.equal(groups.map((text) => `'${text}`));
+      expect(csvLines[1]).to.deep.equal(heads.map((text) => `'${text}`));
+    } finally {
+      headerCopy.restore();
+    }
+
+    // The headers of a pivot come from the data.
+    const keys = leading.map((space, index) => `${space}=K${index}`);
+    const pivoted = await mount({
+      columns: [
+        { id: 'region', header: 'Region' },
+        { id: 'key', header: 'Key' },
+        { id: 'amount', header: 'Amount', type: 'number' },
+      ],
+      data: keys.map((key) => ({ region: 'North', key, amount: 1 })),
+      pivot: {
+        rows: [{ column: 'region' }],
+        columns: [{ column: 'key' }],
+        values: [{ column: 'amount', aggregate: 'sum' }],
+      },
+    });
+    const pivotCopy = fakeClipboard('ok');
+    try {
+      const csv = (await (await pivoted.exportCsv({ groupHeaders: true })).text()).replace(
+        /^\ufeff/,
+        '',
+      );
+      const written = new Set(fields(csv, ',').slice(0, 2).flat());
+      for (const key of keys) {
+        expect(written.has(`'${key}`), JSON.stringify(key)).to.equal(true);
+        expect(written.has(key), JSON.stringify(key)).to.equal(false);
+      }
+      const shown = pivoted.getPivotColumns().map((column) => column.id);
+      pivoted.ranges = [
+        { startRow: 0, endRow: 0, startColumn: shown[0], endColumn: shown[shown.length - 1] },
+      ];
+      await pivoted.whenIdle();
+      const copied = await pivoted.copy({ headers: true, groupHeaders: true, guardFormulas: true });
+      const copiedHeads = new Set(fields(copied.text, '\t').slice(0, 2).flat());
+      const htmlHeads = new Set(cellsOf(pivotCopy.written.html as string, 'th'));
+      for (const key of keys) {
+        expect(copiedHeads.has(`'${key}`), JSON.stringify(key)).to.equal(true);
+        expect(htmlHeads.has(flat(`'${key}`)), JSON.stringify(key)).to.equal(true);
+        expect(htmlHeads.has(flat(key)), JSON.stringify(key)).to.equal(false);
+      }
+    } finally {
+      pivotCopy.restore();
+    }
+  });
+
   it('guards boolean labels and headers in both clipboard flavours and in CSV', async () => {
     const grid = await mount({
       columns: [

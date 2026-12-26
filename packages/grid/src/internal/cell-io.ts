@@ -200,8 +200,13 @@ export async function walkChunked(
  * that starts with a tab or a carriage return, or whose first character after any white space
  * is `=`, `+`, `-` or `@`. A spreadsheet trims a cell before it decides, so `"  =1+1"` and a
  * formula on the second line of a cell count as well.
+ *
+ * White space here is every character a reader may skip or not show: what `\s` matches (space,
+ * tab, line breaks, no-break space U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F,
+ * U+205F, U+3000, U+FEFF) and also the next-line control U+0085, U+180E and the zero-width
+ * characters U+200B to U+200D and U+2060.
  */
-const FORMULA_START = /^(?:[\t\r]|\s*[=+\-@])/;
+const FORMULA_START = /^(?:[\t\r]|[\s\u0085\u180e\u200b-\u200d\u2060]*[=+\-@])/;
 
 /** Neutralize a text cell that a spreadsheet would run as a formula. */
 export function guardFormula(text: string): string {
