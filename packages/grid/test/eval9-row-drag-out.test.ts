@@ -134,6 +134,8 @@ const original = items('a', 300).map((row) => row.id);
 
 /** Nothing happened to the rows: order, events, scroll position, the line, the announcement. */
 async function untouched(a: AeGrid, log: Log, said: string): Promise<void> {
+  // The browser may report the end of a touch after the command that lifted the finger returns.
+  await ended(log, 1);
   await a.whenIdle();
   expect(ids(a), 'the rows are where they were').to.deep.equal(original);
   expect(log.moves.length, 'no move').to.equal(0);
@@ -154,6 +156,15 @@ async function untouched(a: AeGrid, log: Log, said: string): Promise<void> {
   expect(root(a).querySelector('[part="row-drag-ghost"]'), 'no label is left').to.equal(null);
   expect(announced(), 'nothing was announced').to.equal(said);
   undoIntact(a);
+}
+
+/** Wait until `count` drags have ended, or fail. */
+async function ended(log: Log, count: number): Promise<void> {
+  const start = Date.now();
+  while (log.ends.length < count) {
+    if (Date.now() - start > 4000) throw new Error('the drag did not end');
+    await pause(16);
+  }
 }
 
 /** Move the pressed mouse from one point to another in steps, a frame or so apart. */
@@ -427,6 +438,7 @@ describe('ae-grid rows dragged out of a grid by touch', () => {
       await pause(16);
     }
     await touchEnd();
+    await ended(log, 1);
     await a.whenIdle();
     expect(log.moves.length).to.equal(1);
     expect(log.moves[0]).to.deep.include({ rowId: 'a0', fromIndex: 0, toIndex: 1 });
@@ -442,6 +454,7 @@ describe('ae-grid rows dragged out of a grid by touch', () => {
     await pause(300);
     expect(viewport(a).scrollTop).to.equal(0);
     await touchEnd();
+    await ended(log, 2);
     await a.whenIdle();
     await b.whenIdle();
     expect(log.drops.length).to.equal(1);
