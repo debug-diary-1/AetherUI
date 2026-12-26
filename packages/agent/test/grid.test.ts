@@ -1224,11 +1224,7 @@ describe('@aetherui-kit/agent with <ae-grid>', () => {
         grid({ tree: { parentField: '__proto__' } }),
         'unsafe-key $.root.props.tree.parentField',
       ],
-      [
-        'a tree without a parent field',
-        grid({ tree: {} }),
-        'invalid-property $.root.props.tree.parentField',
-      ],
+      ['a tree without a parent field', grid({ tree: {} }), 'invalid-property $.root.props.tree'],
       [
         'a read-only field through the prototype',
         grid({ readOnlyField: 'constructor.prototype' }),
