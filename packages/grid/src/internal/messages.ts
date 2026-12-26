@@ -381,6 +381,8 @@ export const DEFAULT_MESSAGES = {
   fillSkipped: '{count} cells cannot be filled',
   'fillSkipped#one': '{count} cell cannot be filled',
   fillLimited: 'Only the first {count} cells were filled',
+  // Quick slice: a double click on the fill handle
+  fillNothingBelow: 'Nothing to fill: the next row has no value beside the selection',
   // ---- richer editors
   editTime: 'Enter a time',
   calendarOpen: 'Choose a date',

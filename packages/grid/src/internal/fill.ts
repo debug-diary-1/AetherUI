@@ -30,6 +30,8 @@ const MAX_ROW_SCAN = 1_000;
 const EDGE = 12;
 const MARGIN = 256;
 const HANDLE = 9;
+/** Quick slice: how far the pointer travels before a press on the handle is a drag. */
+const DRAG_START = 3;
 
 interface Bounds {
   top: number;
@@ -53,6 +55,8 @@ interface GridProps {
 
 export interface FillPart {
   enabled: boolean;
+  /** Quick slice: a double click on the handle fills down to the end of the adjacent data. */
+  doubleClick: boolean;
   connect(host: GridHost): void;
   disconnect(): void;
   keydown(event: KeyboardEvent, active: CellRef | null): boolean;
@@ -63,6 +67,7 @@ export interface FillPart {
 export function createFill(): FillPart {
   let host: GridHost | null = null;
   let enabled = false;
+  let doubleClick = true;
   let handle: HTMLElement | null = null;
   let handleStyle = '';
   let preview: HTMLElement | null = null;
@@ -79,6 +84,10 @@ export function createFill(): FillPart {
     y: number;
     frame: number;
     target: Target | null;
+    /** Quick slice: where the press was, and whether the pointer has left that spot. */
+    startX: number;
+    startY: number;
+    moved: boolean;
   } | null = null;
 
   const props = (h: GridHost) => h.element as unknown as GridProps;
@@ -294,7 +303,12 @@ export function createFill(): FillPart {
       handle.setAttribute('aria-hidden', 'true');
       handle.addEventListener('pointerdown', onHandleDown);
       handle.addEventListener('click', (event) => event.stopPropagation());
-      handle.addEventListener('dblclick', (event) => event.stopPropagation());
+      handle.addEventListener('dblclick', (event) => {
+        // Not a double click on the cell under the handle (that would open its editor).
+        event.stopPropagation();
+        event.preventDefault();
+        void fillToEnd();
+      });
       h.body.appendChild(handle);
       handleStyle = '';
     }
@@ -367,7 +381,16 @@ export function createFill(): FillPart {
     event.stopPropagation();
     endDrag();
     coarse = event.pointerType === 'touch';
-    drag = { source, x: event.clientX, y: event.clientY, frame: 0, target: null };
+    drag = {
+      source,
+      x: event.clientX,
+      y: event.clientY,
+      frame: 0,
+      target: null,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
     h.overlay.setAttribute('data-filling', '');
     window.addEventListener('pointermove', onDragMove);
     window.addEventListener('pointerup', onDragEnd);
@@ -390,7 +413,14 @@ export function createFill(): FillPart {
   function track(): void {
     const h = host;
     if (!drag || !h) return;
-    const cell = cellAt(h, drag.x, drag.y);
+    // Quick slice: a press that stays where it is fills nothing (it may be half of a double
+    // click, and the handle straddles the edge of the row below).
+    if (!drag.moved) {
+      drag.moved =
+        Math.abs(drag.x - drag.startX) >= DRAG_START ||
+        Math.abs(drag.y - drag.startY) >= DRAG_START;
+    }
+    const cell = drag.moved ? cellAt(h, drag.x, drag.y) : null;
     drag.target = cell ? targetFor(h, drag.source, cell) : null;
     layoutPreview();
     autoScroll();
@@ -653,7 +683,7 @@ export function createFill(): FillPart {
       if (wrote) detail.applied = applied;
       // Like a spreadsheet, the source and what was filled are selected afterwards.
       if (
-        trigger === 'drag' &&
+        trigger !== 'keyboard' &&
         props(h).cellSelection === 'range' &&
         h.layout.version === layoutVersion &&
         h.view === view
@@ -686,6 +716,60 @@ export function createFill(): FillPart {
       running = false;
       if (host === h) layoutHandle();
     }
+  }
+
+  // ---------------------------------------------------------------- quick slice: double click
+
+  /** Whether a cell holds something, as a spreadsheet user sees it. */
+  function filledCell(value: unknown): boolean {
+    return value !== null && value !== undefined && value !== '' && value === value;
+  }
+
+  /**
+   * A double click on the handle: fill down from the selected cells to the end of the adjacent
+   * data. "Adjacent" is the column before the selection (else the one after it): the fill ends
+   * with the last row of the unbroken run of data rows below the selection in which that column
+   * holds a value. With no data column beside the selection, it ends with the unbroken run of
+   * data rows. At most `MAX_FILL_CELLS` cells: one row more is asked for than fit, so that the
+   * fill says that it was cut.
+   */
+  async function fillToEnd(): Promise<void> {
+    const h = host;
+    if (!h || !enabled || !doubleClick || running || !anyEditable(h)) return;
+    endDrag();
+    const b = sourceBounds(h);
+    if (!b) return;
+    const view = h.view;
+    const data = h.source;
+    const cols = h.layout.cols;
+    const [first, last] = dataColumns(h);
+    const beside =
+      b.left - 1 >= first ? cols[b.left - 1].col : b.right + 1 <= last ? cols[b.right + 1].col : null;
+    const width = b.right - b.left + 1;
+    const limit = Math.min(view.rowCount - 1, b.bottom + Math.floor(MAX_FILL_CELLS / width) + 1);
+    const slicer = limit - b.bottom > SYNC_FILL_CELLS ? new Slicer(undefined, 8) : null;
+    let end = b.bottom;
+    for (let row = b.bottom + 1; row <= limit; row++) {
+      if (view.kindAt(row) !== ROW_DATA) break;
+      const index = view.sourceAt(row);
+      if (index < 0 || !data.isLoaded(index)) break;
+      if (beside && !filledCell(h.value(index, beside))) break;
+      end = row;
+      if (slicer && (row & 1023) === 0 && slicer.due) {
+        await slicer.pause();
+        if (host !== h || h.source !== data || h.view !== view || running) return;
+      }
+    }
+    if (end === b.bottom) {
+      announce(h.msg('fillNothingBelow'));
+      return;
+    }
+    await run(
+      b,
+      { direction: 'down', bounds: { ...b, top: b.bottom + 1, bottom: end } },
+      false,
+      'double-click',
+    );
   }
 
   /** Ctrl+D and Ctrl+R: copy the first row (column) of the selection into the rest of it. */
@@ -730,6 +814,14 @@ export function createFill(): FillPart {
       if (!host) return;
       if (!enabled) endDrag();
       layoutHandle();
+    },
+
+    get doubleClick(): boolean {
+      return doubleClick;
+    },
+
+    set doubleClick(value: boolean) {
+      doubleClick = value;
     },
 
     connect(h: GridHost): void {

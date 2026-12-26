@@ -228,6 +228,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
  * @property {AeGridNote[]} notes - Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
  * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
+ * @property {boolean} fillDoubleClick - With `fillHandle`: a double click on the handle fills down to the end of the adjacent data (default `true`)
  * @property {boolean} allowCustomCells - Let columns with `cell: { kind: 'custom', name }` run renderers registered with `AeGrid.registerCellRenderer` (default `false`; a property only, there is no attribute)
  * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
  * @property {AeGridAdvancedFilter} advancedFilter - A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
@@ -575,6 +576,12 @@ export class AeGrid extends LitElement {
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
     // Fill, batch editing, richer editors and cell renderers slice
     fillHandle: { type: Boolean, attribute: 'fill-handle', noAccessor: true },
+    // Quick slice: on unless the attribute says otherwise.
+    fillDoubleClick: {
+      attribute: 'fill-double-click',
+      noAccessor: true,
+      converter: (value: string | null) => value === null || !/^(false|off|0|no)$/i.test(value),
+    },
     editBatch: { type: Boolean, attribute: 'edit-batch', noAccessor: true },
     allowCustomCells: { attribute: false, noAccessor: true },
     // Localisation slice
@@ -1627,6 +1634,23 @@ export class AeGrid extends LitElement {
     const old = this._sheet.fill.enabled;
     this._sheet.fill.enabled = !!value;
     this.requestUpdate('fillHandle', old);
+  }
+
+  /**
+   * Quick slice. With `fillHandle`, a double click (or double tap) on the handle fills down from
+   * the selected cells to the end of the adjacent data: the last row of the unbroken run of rows
+   * below the selection in which the column before the selection (else the one after it) holds a
+   * value. It is one `ae-grid-fill` (`trigger: 'double-click'`), one undo step, and skips
+   * read-only cells like a drag does. Default `true`; `fill-double-click="false"` turns it off.
+   */
+  get fillDoubleClick(): boolean {
+    return this._sheet.fill.doubleClick;
+  }
+
+  set fillDoubleClick(value: boolean) {
+    const old = this._sheet.fill.doubleClick;
+    this._sheet.fill.doubleClick = value !== false;
+    this.requestUpdate('fillDoubleClick', old);
   }
 
   /**

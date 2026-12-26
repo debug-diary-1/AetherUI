@@ -7,7 +7,8 @@
 type Input =
   | { type: 'wheel'; x: number; y: number; deltaX?: number; deltaY?: number }
   | { type: 'touch'; phase: 'touchStart' | 'touchMove' | 'touchEnd'; x?: number; y?: number }
-  | { type: 'mouse'; x: number; y: number; button?: 'left' | 'right' | 'none' }
+  | { type: 'mouse'; x: number; y: number; button?: 'left' | 'right' | 'none'; count?: 2 }
+  | { type: 'drag'; x: number; y: number; toX: number; toY: number; steps?: number }
   | { type: 'key'; key: string }
   | {
       type: 'media';
@@ -77,3 +78,18 @@ export const mouseMove = (x: number, y: number) =>
 
 /** A real key press (for example `Control+f`, `F3`, `Shift+F10`), sent to whatever has focus. */
 export const keyPress = (key: string) => send({ type: 'key', key });
+
+/** Quick slice: a real double click with the left button at a point of the page. */
+export const mouseDouble = (x: number, y: number) =>
+  send({ type: 'mouse', x: Math.round(x), y: Math.round(y), button: 'left', count: 2 });
+
+/** Quick slice: press the left button at one point, move to another in steps, and release. */
+export const mouseDrag = (from: [number, number], to: [number, number], steps = 8) =>
+  send({
+    type: 'drag',
+    x: Math.round(from[0]),
+    y: Math.round(from[1]),
+    toX: Math.round(to[0]),
+    toY: Math.round(to[1]),
+    steps,
+  });

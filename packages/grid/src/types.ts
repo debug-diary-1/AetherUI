@@ -1663,8 +1663,11 @@ export interface AeGridFillEventDetail {
   skippedCount: number;
   /** The target was cut at the limit of 100,000 cells. */
   truncated: boolean;
-  /** `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. */
-  trigger: 'drag' | 'keyboard';
+  /**
+   * `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. `double-click`: a double click
+   * on the fill handle, which fills down to the end of the adjacent data (`fillDoubleClick`).
+   */
+  trigger: 'drag' | 'keyboard' | 'double-click';
   /** Cells whose value changed; present when the grid applied or staged the fill. */
   applied?: number;
 }
