@@ -1229,7 +1229,10 @@ describe('ae-grid fourth-round fixes', () => {
 
     /** Choose an item of the Export submenu, as a person does from a cell. */
     async function fromMenu(grid: AeGrid, format: Format): Promise<void> {
-      const target = grid.getCellElement(1, grid.columns[grid.columns.length - 1].id) as HTMLElement;
+      const target = grid.getCellElement(
+        1,
+        grid.columns[grid.columns.length - 1].id,
+      ) as HTMLElement;
       const box = target.getBoundingClientRect();
       target.dispatchEvent(
         new MouseEvent('contextmenu', {
@@ -1382,15 +1385,22 @@ describe('ae-grid fourth-round fixes', () => {
         try {
           slow.on = true;
           await fromMenu(grid, format);
-          await until(() => /\d of 8,000 rows$/.test(noticeText(grid)), 'the progress of the export');
+          await until(
+            () => /\d of 8,000 rows$/.test(noticeText(grid)),
+            'the progress of the export',
+          );
           const label = format.toUpperCase();
-          expect(noticeText(grid)).to.match(new RegExp(`^Exporting to ${label}: [\\d,]+ of 8,000 rows$`));
+          expect(noticeText(grid)).to.match(
+            new RegExp(`^Exporting to ${label}: [\\d,]+ of 8,000 rows$`),
+          );
           const box = (notice(grid) as HTMLElement).getBoundingClientRect();
           const within = grid.getBoundingClientRect();
           expect(box.left).to.be.at.least(within.left);
           expect(box.right).to.be.at.most(within.right);
           expect(box.bottom).to.be.at.most(within.bottom);
-          const bar = root(grid).querySelector('[part~="export-progress-bar"]') as HTMLProgressElement;
+          const bar = root(grid).querySelector(
+            '[part~="export-progress-bar"]',
+          ) as HTMLProgressElement;
           expect(bar.max).to.equal(8000);
           expect(bar.value).to.be.greaterThan(0);
           const button = cancelButton(grid) as HTMLButtonElement;
@@ -1458,7 +1468,10 @@ describe('ae-grid fourth-round fixes', () => {
       const count = 100_000;
       const grid = await mount({
         columns: [columns[0]],
-        data: { rowCount: count, columns: { id: Float64Array.from({ length: count }, (_, i) => i) } },
+        data: {
+          rowCount: count,
+          columns: { id: Float64Array.from({ length: count }, (_, i) => i) },
+        },
         locale: 'en-US',
       });
       const seen = exportsOf(grid);

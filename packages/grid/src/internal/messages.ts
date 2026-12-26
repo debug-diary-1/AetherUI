@@ -302,6 +302,8 @@ export const DEFAULT_MESSAGES = {
   exportProgressLabel: 'Export',
   exportStarting: 'Exporting to {format}…',
   exportProgress: 'Exporting to {format}: {done} of {total} rows',
+  /** When a limit will cut the file short: the rows of the view are not what it will hold. */
+  exportProgressRows: 'Exporting to {format}: {done} rows',
   exportProgressAnnounce: 'Exporting to {format}. Press Escape to cancel.',
   exportCancel: 'Cancel',
   exportCancelled: 'Export cancelled',

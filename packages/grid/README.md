@@ -1803,6 +1803,25 @@ await grid.exportCsv({ scope: 'range', bom: true, downloadFileName: 'selection.c
 
 The three methods wait for pending sorting and filtering, then write **the current view**: every data row that passes the filters, in the order the grid shows them (with grouping: group by group, including the rows of collapsed groups), the visible columns in display order, with a header row. They return a `Promise<Blob>` and fire `ae-grid-export` (`{ format, rowCount, columnCount, size, truncated }`, for a PDF also `pageCount` and `replacedCharacters`) when done. The work runs in slices of about 10 ms, so the page keeps responding; `ae-grid-export-progress` (`{ operation, rowsDone, rowCount }`) fires about ten times a second. A million rows take seconds rather than minutes; how many depends on the data, the format and the machine.
 
+**Before a file is built** the grid fires the cancelable `ae-grid-export-start`: `{ format, rowCount, columnCount, truncated }`, and for a PDF `pageCount`. Nothing has been read for the file at that point: `rowCount` is the rows the export is about to read, `pageCount` about how many pages they take (exact for rows of one line, a lower bound with `wrap` or `groupPageBreaks`), and `truncated` says whether a limit will cut the file short. `preventDefault()` stops the export, and its promise rejects with an `AbortError` as it does when `signal` aborts. This is where a page asks "this will be 22,000 pages, go on?" or refuses a file it does not want built:
+
+```js
+grid.addEventListener('ae-grid-export-start', (event) => {
+  const { format, rowCount, truncated } = event.detail;
+  if (format === 'pdf' && truncated) event.preventDefault(); // offer CSV instead, or ask for a filter
+});
+```
+
+**How large a file gets.** Each format has a limit that is enforced before the work is done, and a file that a limit cut short says so (`truncated`, an announcement, a `console.warn`):
+
+| Format | Limit | Why |
+| --- | --- | --- |
+| CSV | 50,000,000 cells | A million rows of 17 columns are 150 MB of text in a few seconds; data of that size is what the format is for. |
+| XLSX | 1,048,575 data rows (what a sheet holds) and 50,000,000 cells | |
+| PDF | 2,000 pages unless `maxPages` asks for more (up to 50,000), and 50,000,000 cells | A PDF is read and printed. 2,000 A4 pages are about 89,000 rows and 6 MB in two seconds; every row of a million would be 22,000 pages and 70 MB in half a minute, which nobody means by choosing "PDF" in a menu. Code that does mean it passes `maxPages`. |
+
+**An export started from the grid's own menu** (the Export item of the [cell context menu](#cell-context-menu)) has no page code around it, so the grid shows what it does itself, in every format alike: when the export still runs after 0.4 s, a small notice over the last rows of the grid shows the format, the rows written so far (of how many, unless a limit will cut the file short: then the bar only shows that work goes on), a progress bar and a **Cancel** button (parts `export-progress`, `export-progress-text`, `export-progress-bar`, `export-cancel`). It takes no focus; Escape in a cell cancels as well, and that is announced with the notice. A cancelled export saves no file, fires no `ae-grid-export` and is announced as "Export cancelled". When a limit cut the file short, the notice stays with "Exported the first 89,000 rows to PDF; the rest did not fit" until it is closed, so that is seen and not only announced. Exports that your code starts show nothing: use `ae-grid-export-progress` and `signal`.
+
 Options common to all three (plain data except `signal`):
 
 | Option | Default | Meaning |
@@ -1853,6 +1872,7 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 | `pageNumbers` | `true` | "Page 1 of 9" under every page (the `pdfPage` message). |
 | `repeatHeaders` | `true` | The header row (and the column group rows with `groupHeaders`) at the top of every page. |
 | `fit` | `'width'` | How the columns meet the page. `'width'`: a table wider than the page is made smaller, text included, down to half its size; if it is still too wide, the columns that do not fit continue on the following pages. `'split'`: the table keeps its size and the columns that do not fit continue on the following pages (rows first: all pages of the first rows, then the next rows). Column widths are those of the grid, 1 CSS pixel = 0.75 points. |
+| `maxPages` | `2000` | Pages the file holds at most, 1 to 50,000. Rows that would need more pages are left out and the export says so (`truncated`). `ae-grid-export-start` tells beforehand how many pages the rows take. |
 | `wrap` | `false` | Break long text into lines. Without it text is cut with an ellipsis and line breaks are spaces. |
 | `maxLines` | `4` | With `wrap`: lines per cell, 1 to 20; the last one is cut with an ellipsis. |
 | `direction` | `'auto'` | `'rtl'`: the first column stands on the right and `start` is the right side. `'auto'`: the direction of the grid. |
@@ -1864,8 +1884,8 @@ XLSX (`exportXlsx`) is written by the grid itself, with no dependency: a ZIP con
 - **Text is text.** Cell text is written as it is; markup in the data is shown as characters, and nothing in a cell can become part of the file's structure. A formula guard is not needed: a PDF evaluates nothing.
 - **Which characters.** The file uses the two fonts every PDF reader has, Helvetica and Helvetica-Bold, and no font is embedded. They hold the characters of **Windows-1252**: ASCII, the Latin-1 letters (`é ü ñ ø ß å ç …`), and `€ ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – — ˜ ™ š › œ ž Ÿ`. That covers English and the Western European languages. What number and date formats emit is mapped: every Unicode space (no-break, narrow no-break, thin, figure space, …) is written as a space, the minus sign U+2212 and the hyphens U+2010 to U+2012 as `-`, the fraction slash as `/`; a letter followed by a combining accent becomes the one character when Windows-1252 has it. Characters that are not shown anyway are left out (direction marks, zero-width characters, the soft hyphen, control characters). **Every other character is written as `?`**: Greek, Cyrillic, Central European letters such as `ł` or `ő`, Arabic, Hebrew, Chinese, Japanese, Korean, Indic scripts, symbols such as `✓` and emoji. This is never silent: `ae-grid-export` reports the count as `replacedCharacters`, the grid announces it ("Exported to PDF; 12 characters are not in its fonts and were written as ?") and logs one console warning. For such data use XLSX or CSV, which are Unicode.
 - **Right to left** mirrors the table (column order and alignment). Since the fonts have no Arabic or Hebrew letters, text in those scripts is replaced as described above; there is no bidirectional reordering.
-- **Limits**: 50,000 pages and 50,000,000 cells; text of a cell is read up to 4,000 characters. When rows are left out, `truncated` is `true`, as for the other formats. The file is not a tagged PDF (it has no structure tree for assistive technology beyond its text and reading order) and has no bookmarks or links.
-- Like the other exports it runs in slices with `ae-grid-export-progress` (`operation: 'pdf'`) and stops on `signal`; a page is finished and compressed before the next one is started, so memory holds the compressed file, not its text. As a measure: 1,000,000 rows of 7 columns became 21,740 A4 pages (39 MB) in 11 to 16 seconds on a busy four-core machine, with the page drawing frames throughout.
+- **Limits**: 2,000 pages, or `maxPages` up to 50,000, and 50,000,000 cells (see [how large a file gets](#export)); text of a cell is read up to 4,000 characters. When rows are left out, `truncated` is `true`, as for the other formats, and the export is announced as "Exported the first … rows to PDF; the rest did not fit". The file is not a tagged PDF (it has no structure tree for assistive technology beyond its text and reading order) and has no bookmarks or links.
+- Like the other exports it runs in slices with `ae-grid-export-progress` (`operation: 'pdf'`) and stops on `signal`; a page is finished and compressed before the next one is started, so memory holds the compressed file, not its text. As a measure: with `maxPages: 50000`, 1,000,000 rows of 7 columns became 21,740 A4 pages (39 MB) in 11 to 16 seconds on a busy four-core machine, with the page drawing frames throughout; the default 2,000 pages of the same table (about 89,000 rows) take one to two seconds.
 
 ### Group rows in ranges, copies and exports
 
@@ -2151,7 +2171,7 @@ The default menu has these items. An item that can never apply to the cell is le
 | `pin` | Pin column ▸ `pinLeft`, `pinRight`, `unpin` | |
 | `hideColumn`, `autoSizeColumn` | Hide column / Auto-size this column | Hiding needs another visible column. |
 | `chart` | Chart ▸ `chartColumn`, `chartBar`, `chartLine`, `chartArea`, `chartPie`, `chartDonut`, `chartScatter` | Only while [`charting`](#charts) is on (otherwise left out), on a cell that shows a value. Adds a chart of that type from the selected range, or from the pivot on display; the same as `createChart({ type })`, with `source: 'user'` in the event. |
-| `export` | Export ▸ `exportCsv`, `exportXlsx`, `exportPdf` | The selected range when there is one of more than one cell, otherwise the current view; the file is downloaded as `export.csv` / `export.xlsx` / `export.pdf` (message `contextExportFileName`). |
+| `export` | Export ▸ `exportCsv`, `exportXlsx`, `exportPdf` | The selected range when there is one of more than one cell, otherwise the current view; the file is downloaded as `export.csv` / `export.xlsx` / `export.pdf` (message `contextExportFileName`). An export that takes longer than a moment shows its progress with a Cancel button; a PDF holds at most 2,000 pages (see [Export](#export)). |
 
 **On other kinds of rows.** The menu only offers what the cell under it can do:
 
@@ -2831,6 +2851,14 @@ grid.messages = {
 | `exported` | `Exported {count} rows to {format}` |
 | `exported#one` | `Exported {count} row to {format}` |
 | `exportTruncated` | `Exported the first {count} rows to {format}; the rest did not fit` |
+| `exportProgressLabel` | `Export` |
+| `exportStarting` | `Exporting to {format}…` |
+| `exportProgress` | `Exporting to {format}: {done} of {total} rows` |
+| `exportProgressRows` | `Exporting to {format}: {done} rows` |
+| `exportProgressAnnounce` | `Exporting to {format}. Press Escape to cancel.` |
+| `exportCancel` | `Cancel` |
+| `exportCancelled` | `Export cancelled` |
+| `exportClose` | `Close` |
 | `pdfPage` | `Page {page} of {pages}` |
 | `pdfReplaced` | `Exported to PDF; {count} characters are not in its fonts and were written as ?` |
 | `pdfReplaced#one` | `Exported to PDF; {count} character is not in its fonts and was written as ?` |
@@ -3406,7 +3434,8 @@ All events bubble and are composed. They report every effective change; `detail.
 | `ae-grid-cut` | `{ rowCount, columnCount, cellCount, written, truncated, cleared, requested, readOnly, required, source }` | A cut finished: what was copied (as in `ae-grid-copy`, which fires too) and what became of the cells. See [Cut](#cut). |
 | `ae-grid-paste` | `{ changes, rejected, range, truncated, source }` | Text was pasted. **Cancelable.** With `editMode="request"` the grid does not apply the changes; with `"apply"` it writes them after the event unless a listener called `preventDefault()`, and adds `applied` (see [Paste](#paste)). |
 | `ae-grid-export` | `{ format, rowCount, columnCount, size, truncated }`; for `format: 'pdf'` also `pageCount` and `replacedCharacters` | `exportCsv()`, `exportXlsx()` or `exportPdf()` finished. |
-| `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'` or `'copy'`), about ten times a second. |
+| `ae-grid-export-start` | `{ format, rowCount, columnCount, truncated }`; for `format: 'pdf'` also `pageCount` | Cancelable. A file is about to be built and nothing has been read for it yet; `preventDefault()` stops the export, which rejects with an `AbortError`. See [Export](#export). |
+| `ae-grid-export-progress` | `{ operation, rowsDone, rowCount }` | Progress of an export or a large copy (`operation` is `'csv'`, `'xlsx'`, `'pdf'` or `'copy'`), about ten times a second. `rowCount` is the rows the operation was asked to read, also when a limit will cut the file short. |
 | `ae-grid-cell-edit` | `{ rowId, rowIndex, columnId, oldValue, newValue, source }` | A cell value is about to change: an editor was committed or a cell is cleared with Delete (`source: 'user'`), or a write is being undone or redone (`'undo'`, `'redo'`). Cancelable; see [Who writes the data](#who-writes-the-data). `rowIndex` is the row's position in the view, `-1` when it is filtered out. `applyEdits()` and a paste do not fire it. |
 | `ae-grid-rows-request` | `{ requestId, startRow, endRow, sort, filters, quickFilter, advancedFilter?, rowFilter?, group?, groupKeys?, aggregates?, grandTotal?, parentId?, parentIds?, pivot?, pivotSort?, page?, pageSize?, detailOf? }` | Server-side rows: the grid needs rows `startRow` (inclusive) to `endRow` (exclusive) of one level, or (`detailOf`) the detail of a row. Answer with `provideRows()` or `failRows()`. See [What else the server can do](#what-else-the-server-can-do). |
 | `ae-grid-rows-cancel` | `{ requestIds, reason }` | Server-side rows: the grid no longer waits for these requests (`reason`: `'view'`, `'refresh'`, `'evicted'`, `'timeout'`, `'removed'`). Only requests whose event was fired are named. |
@@ -3518,7 +3547,7 @@ Touch: `range-handle`. Busy indicator: `busy`, `busy-label`.
 
 Charts: `chart-dock` (the row or column of docked charts), `chart-dialog` (a detached chart), `chart`, `chart-header`, `chart-title`, `chart-tools`, `chart-settings`, `chart-plot`, `chart-svg`, `chart-mark` (every bar, point and slice), `chart-legend`, `chart-legend-item`, `chart-tooltip`, `chart-note`, `chart-table-wrap`, `chart-table`. Sparklines: `sparkline-tooltip`.
 
-Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
+Menus: `submenu` (in addition to `popup menu`; a submenu of the cell context menu or the column menu's Aggregate chooser). Cell context menu: `context-menu` (in addition to `popup menu`), `menu-icon` and `menu-icon-<name>`. Export from the menu: `export-progress` (in addition to `popup`), `export-progress-text`, `export-progress-bar`, `export-cancel` (in addition to `popup-button`). Find: `find-bar` (in addition to `popup`), `find-input`, `find-count`, `find-option`, `find-button`, and in cells `find-match`, `find-current`. Notes: `note-marker`, `note`, `note-meta`, `note-text`, `note-editor` (in addition to `popup`), `note-input`.
 Pagination: `pager`, `pager-size`, `pager-status`, `pager-button` (each has `data-go="first | previous | next | last"`), `pager-page`. Rows to another grid: `row-drag-ghost`, `row-send-menu` (in addition to `popup menu`).
 Cell spanning: `merged-cell` (in addition to `cell`, on a cell that covers several rows or columns).
 

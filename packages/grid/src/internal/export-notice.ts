@@ -10,7 +10,11 @@
  * with what was written, until it is closed: a file that is not whole is said where it is seen,
  * not only to assistive technology. See INTERNALS.md, "Exports from the menu".
  */
-import type { AeGridExportEventDetail, AeGridExportProgressEventDetail } from '../types.js';
+import type {
+  AeGridExportEventDetail,
+  AeGridExportProgressEventDetail,
+  AeGridExportStartEventDetail,
+} from '../types.js';
 import { announce } from './announce.js';
 import type { GridHost } from './contracts.js';
 import { h as make, openPopup } from './popup.js';
@@ -29,6 +33,8 @@ interface Running {
   since: number;
   rowsDone: number;
   rowCount: number;
+  /** A limit will cut the file short (`ae-grid-export-start`): how many rows it holds is open. */
+  open: boolean;
   /** What `ae-grid-export` said when the file was written. */
   done: AeGridExportEventDetail | null;
 }
@@ -70,13 +76,12 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
   }
 
   function progressText(h: GridHost, run: Running): string {
-    return run.rowCount > 0
-      ? h.msg('exportProgress', {
-          format: label(run.format),
-          done: number(h, run.rowsDone),
-          total: number(h, run.rowCount),
-        })
-      : h.msg('exportStarting', { format: label(run.format) });
+    const format = label(run.format);
+    if (run.rowCount <= 0) return h.msg('exportStarting', { format });
+    const done = number(h, run.rowsDone);
+    return run.open
+      ? h.msg('exportProgressRows', { format, done })
+      : h.msg('exportProgress', { format, done, total: number(h, run.rowCount) });
   }
 
   function paint(): void {
@@ -84,8 +89,13 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     const run = running;
     if (!h || !run || !text || !bar) return;
     text.textContent = progressText(h, run);
-    bar.max = Math.max(1, run.rowCount);
-    bar.value = Math.min(run.rowsDone, bar.max);
+    if (run.open) {
+      // No value: the bar shows that work goes on, not how far it is.
+      bar.removeAttribute('value');
+    } else {
+      bar.max = Math.max(1, run.rowCount);
+      bar.value = Math.min(run.rowsDone, bar.max);
+    }
   }
 
   /** A header cell owns the popup: the grid may only own rows and cells. */
@@ -186,6 +196,11 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
     paint();
   };
 
+  const onStart = (event: Event): void => {
+    const detail = (event as CustomEvent<AeGridExportStartEventDetail>).detail;
+    if (running && detail && detail.format === running.format) running.open = detail.truncated;
+  };
+
   const onExport = (event: Event): void => {
     const detail = (event as CustomEvent<AeGridExportEventDetail>).detail;
     if (running && detail && detail.format === running.format) running.done = detail;
@@ -193,9 +208,11 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
 
   function listen(h: GridHost): void {
     if (listening === h.element) return;
+    listening?.removeEventListener('ae-grid-export-start', onStart);
     listening?.removeEventListener('ae-grid-export-progress', onProgress);
     listening?.removeEventListener('ae-grid-export', onExport);
     listening = h.element;
+    listening.addEventListener('ae-grid-export-start', onStart);
     listening.addEventListener('ae-grid-export-progress', onProgress);
     listening.addEventListener('ae-grid-export', onExport);
   }
@@ -252,6 +269,7 @@ export function exportNotice(hostOf: () => GridHost | null): ExportNotice {
         since: performance.now(),
         rowsDone: 0,
         rowCount: 0,
+        open: false,
         done: null,
       };
       running = run;
