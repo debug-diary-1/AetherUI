@@ -34,6 +34,7 @@ const ISSUE_MESSAGES: Record<FormulaIssueCode, MessageKey> = {
   'too-many': 'formulaTooMany',
   'depends-on-error': 'formulaDependsOnError',
   'big-integer': 'formulaBigInteger',
+  'too-expensive': 'formulaTooExpensive',
 };
 
 const ROW_MESSAGES: Record<string, MessageKey> = {
@@ -42,8 +43,12 @@ const ROW_MESSAGES: Record<string, MessageKey> = {
   [ROW_MARKERS[3]]: 'formulaNotANumber',
 };
 
-/** A row source whose calculated columns read the pipeline's results. */
-function calculatedSource(inner: RowSource, results: ReadonlyMap<string, CalcResult>): RowSource {
+/**
+ * A row source whose calculated columns read the pipeline's results. A cell whose column is
+ * not complete yet is computed for its row alone (`Pipeline.calcCell`).
+ */
+function calculatedSource(inner: RowSource, pipeline: Pipeline): RowSource {
+  const results: ReadonlyMap<string, CalcResult> = pipeline.calcResults;
   const source: RowSource = {
     get rowCount() {
       return inner.rowCount;
@@ -52,7 +57,7 @@ function calculatedSource(inner: RowSource, results: ReadonlyMap<string, CalcRes
     value(sourceIndex, col) {
       if (col.formula === undefined) return inner.value(sourceIndex, col);
       const result = results.get(col.id);
-      return result ? calcValue(result, sourceIndex) : undefined;
+      return result ? calcValue(result, sourceIndex) : pipeline.calcCell(col, sourceIndex);
     },
     rowId: (sourceIndex) => inner.rowId(sourceIndex),
     indexOfId: (id) => inner.indexOfId(id),
@@ -178,7 +183,7 @@ export function formulasLayer(): FormulasLayer {
     },
 
     wrap(source) {
-      return pipeline ? calculatedSource(source, pipeline.calcResults) : source;
+      return pipeline ? calculatedSource(source, pipeline) : source;
     },
 
     issues,
@@ -201,7 +206,8 @@ export function formulasLayer(): FormulasLayer {
       };
       const list = issues(columns);
       const json = JSON.stringify(list);
-      if (json !== reported) {
+      // What is found while computing is known when the columns are complete: one report then.
+      if (json !== reported && !pipeline.calcPending) {
         reported = json;
         host.emit('ae-grid-formula-issues', {
           issues: list,

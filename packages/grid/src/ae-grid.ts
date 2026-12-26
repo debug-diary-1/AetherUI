@@ -139,6 +139,10 @@ const REANCHOR_DELAY = 160;
 const GESTURE_WINDOW = 400;
 const KEYBOARD_RESIZE_STEP = 16;
 const HEADER_ROW = -1;
+/** Calculated columns slice: how long one paint may compute cells ahead of their columns (ms). */
+const CALC_PAINT_MS = 4;
+/** How long after a paint that left cells blank the next one follows (ms): a frame. */
+const CALC_REPAINT_MS = 16;
 /** Keys that move the active cell when pressed without a modifier. */
 const PLAIN_NAVIGATION = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
 
@@ -732,6 +736,8 @@ export class AeGrid extends LitElement {
   private _seenLeft = 0;
   private _lastRenderKey = '';
   private _pending: Promise<void> | null = null;
+  /** Calculated columns slice: the timer of a paint that fills cells the last one left blank. */
+  private _calcRepaint: ReturnType<typeof setTimeout> | 0 = 0;
   private _headerCheck: 'true' | 'false' | 'mixed' = 'false';
   private _headerCheckKey = '';
   private _selectionVersion = 0;
@@ -794,7 +800,9 @@ export class AeGrid extends LitElement {
     // that were painted without them are painted again.
     this._formulas.attach(this._pipeline, this._messages.text);
     this._pipeline.onCalcChange = () => {
+      // Columns that were computed in the background are complete: the cells show them.
       this._contentVersion++;
+      this.requestUpdate();
     };
     // Advanced filter slice: a change of the advanced filter or the row filter is a filter change.
     this._advanced.onChange = (source) => {
@@ -2035,7 +2043,10 @@ export class AeGrid extends LitElement {
     do {
       await this.updateComplete;
       if (this._pending) await this._pending;
-    } while (this._pending || this.isUpdatePending);
+      // Calculated columns that are computed in the background are part of being idle.
+      const calculating = this._pipeline.calcSettled;
+      if (calculating) await calculating;
+    } while (this._pending || this.isUpdatePending || this._pipeline.calcPending);
     // A scroll position set from outside is rendered now rather than at the next scroll event.
     if (this._renderer) this._onScroll();
   }
@@ -3424,7 +3435,7 @@ export class AeGrid extends LitElement {
     this._resizeObserver = null;
     clearTimeout(this._reanchorTimer);
     cancelAnimationFrame(this._scrollFrame);
-    if (this._pending) {
+    if (this._pending || this._pipeline.calcPending) {
       // The worker is released with its result; compute again when reconnected.
       this._pending = null;
       this._pipelineDirty = true;
@@ -3472,7 +3483,8 @@ export class AeGrid extends LitElement {
 
   protected updated(): void {
     // (`_working`: context menu, find and notes slice, a find that runs in slices.)
-    const busy = this.loading || this._pending !== null || this._working;
+    const busy =
+      this.loading || this._pending !== null || this._working || this._pipeline.calcPending;
     if (busy) this.setAttribute('aria-busy', 'true');
     else this.removeAttribute('aria-busy');
     this._syncMultiselectable();
@@ -3743,6 +3755,9 @@ export class AeGrid extends LitElement {
       get pending() {
         return grid._pipelineDirty || grid._modelsDirty || grid._pending !== null;
       },
+      get calcPending() {
+        return grid._pipeline.calcPending;
+      },
       get headerRows() {
         return grid._headerRows;
       },
@@ -3993,6 +4008,9 @@ export class AeGrid extends LitElement {
       if (cellHadFocus && this._activeRow >= 0) this._revealRow(this._activeRow);
     }
     const state = this._state();
+    // Calculated columns slice: cells whose column is still being computed are computed for
+    // the paint, up to a few milliseconds; the rest stay blank and are painted next.
+    this._pipeline.calcBudget(CALC_PAINT_MS);
     const window = renderer.paint(state);
     // Focus stays on the active cell even when its element was replaced by this paint.
     const target = renderer.activeElement;
@@ -4009,6 +4027,14 @@ export class AeGrid extends LitElement {
       });
     }
     for (const layer of this._layers) layer.afterPaint?.(window);
+    if (this._pipeline.calcBudget(null) > 0 && !this._calcRepaint) {
+      this._calcRepaint = setTimeout(() => {
+        this._calcRepaint = 0;
+        if (!this.isConnected) return;
+        this._contentVersion++;
+        this.requestUpdate();
+      }, CALC_REPAINT_MS);
+    }
   }
 
   protected render() {

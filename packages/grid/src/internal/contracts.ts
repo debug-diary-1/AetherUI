@@ -830,6 +830,12 @@ export interface GridHost {
    * What `applyUserEdits` would do with one value, without writing: the value as it would be
    * stored, or why the cell refuses it (read-only, the editor's rules).
    */
+  /**
+   * Calculated columns are still being computed in the background. Their cells can be read
+   * (each is then computed for its row alone), but whoever reads many rows waits: the grid
+   * paints again, with a new content version, when the columns are complete.
+   */
+  readonly calcPending: boolean;
   checkUserEdit(edit: UserEdit): UserEditCheck;
   /** Batch editing is on: user edits are staged instead of written (`grid.editBatch`). */
   readonly staging: boolean;

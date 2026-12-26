@@ -1735,6 +1735,9 @@ export interface AeGridFormulaIssue {
    * computed.
    * `depends-on-error`: it refers to a calculated column that has an issue. `big-integer`: it
    * refers to a column holding integers beyond 2^53, which formulas do not compute with.
+   * `too-expensive`: over the rows of the data the calculated columns would take more work, or
+   * hold more text, than the grid computes; this column is the one that goes over (see
+   * "Calculated columns" in the README).
    */
   code:
     | 'syntax'
@@ -1747,7 +1750,8 @@ export interface AeGridFormulaIssue {
     | 'too-deep'
     | 'too-many'
     | 'depends-on-error'
-    | 'big-integer';
+    | 'big-integer'
+    | 'too-expensive';
   message: string;
   /** The character of the formula the issue is at, counted from 1, when it has one. */
   position?: number;

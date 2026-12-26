@@ -9,6 +9,7 @@ import type { AeGridFormulaIssue } from '../types.js';
 import type { Col } from './contracts.js';
 import { lex } from './expr-lex.js';
 import type { Token } from './expr-lex.js';
+import type { FormulaShape } from './formula-cost.js';
 import type { CoreCalcNode } from './pipeline-core.js';
 
 export const MAX_FORMULA_LENGTH = 1000;
@@ -38,6 +39,7 @@ export const ISSUE_MARKERS: Record<FormulaIssueCode, string> = {
   'depends-on-error': '#REF!',
   cycle: '#CYCLE!',
   'big-integer': '#NUM!',
+  'too-expensive': '#ERROR',
 };
 
 /** What a cell shows when its row could not be computed, by the code the core gives. */
@@ -264,6 +266,8 @@ export interface CalcResult {
   marker: string | null;
   /** An issue found while computing (integers beyond 2^53 in a column the formula reads). */
   runtime: FormulaIssueCode | null;
+  /** Characters of text the result holds (counted against the grid's bound for calculated text). */
+  chars: number;
 }
 
 /** The value of a row of a calculated column, as the grid's cells, copies and exports read it. */
@@ -299,6 +303,58 @@ export interface CalcColumn {
   issue: { code: FormulaIssueCode; position?: number; name?: string } | null;
   /** Changes whenever the result could: the formula, the type, what it reads. */
   signature: string;
+  /** What the formula can cost (internal/formula-cost.ts); null without a tree. */
+  shape: FormulaShape | null;
+}
+
+const SAME_LENGTH = new Set(['UPPER', 'LOWER', 'TRIM', 'LEFT', 'RIGHT', 'MID']);
+const PICKS = new Set(['IF', 'COALESCE', 'MIN', 'MAX']);
+const DATES = new Set(['YEAR', 'MONTH', 'DAY', 'DATEDIFF']);
+
+/** The shape of a parsed formula, for the estimate of what it costs. `refs` are its column ids. */
+export function formulaShape(ast: CoreCalcNode, refs: readonly string[]): FormulaShape {
+  const shape = (node: CoreCalcNode): FormulaShape => {
+    switch (node[0]) {
+      case 'n':
+      case 'b':
+        return { kind: 'fixed', args: [] };
+      case 's':
+        return { kind: 'fixed', length: String(node[1]).length, args: [] };
+      case 'r':
+        return { kind: 'ref', ref: refs[node[1] as number], args: [] };
+      case 'f': {
+        const name = node[1] as string;
+        return {
+          kind:
+            name === 'CONCAT'
+              ? 'concat'
+              : SAME_LENGTH.has(name)
+                ? 'same'
+                : PICKS.has(name)
+                  ? 'pick'
+                  : DATES.has(name)
+                    ? 'date'
+                    : 'scalar',
+          args: (node[2] as CoreCalcNode[]).map(shape),
+        };
+      }
+      case 'o':
+        return {
+          kind: 'scalar',
+          args: [shape(node[2] as CoreCalcNode), shape(node[3] as CoreCalcNode)],
+        };
+      case '&':
+      case '|':
+        return {
+          kind: 'scalar',
+          args: [shape(node[1] as CoreCalcNode), shape(node[2] as CoreCalcNode)],
+        };
+      default:
+        // Unary minus and plus, NOT.
+        return { kind: 'scalar', args: [shape(node[1] as CoreCalcNode)] };
+    }
+  };
+  return shape(ast);
 }
 
 /**
@@ -311,15 +367,22 @@ export function planFormulas(columns: readonly Col[]): CalcColumn[] {
   for (const col of columns) if (!col.special) byId.set(col.id, col);
   const plans = new Map<string, CalcColumn>();
   const refsOf = new Map<string, string[]>();
+  const parsedByText = new Map<string, ParsedFormula>();
+  const shapeByText = new Map<string, FormulaShape>();
   for (const col of columns) {
     if (typeof col.formula !== 'string') continue;
-    const plan: CalcColumn = { col, ast: null, deps: [], issue: null, signature: '' };
+    const plan: CalcColumn = { col, ast: null, deps: [], issue: null, signature: '', shape: null };
     plans.set(col.id, plan);
     if (plans.size > MAX_FORMULA_COLUMNS) {
       plan.issue = { code: 'too-many' };
       continue;
     }
-    const parsed = parseFormula(col.formula);
+    // Columns with the same formula text are parsed once (the tree is only read).
+    let parsed = parsedByText.get(col.formula);
+    if (!parsed) {
+      parsed = parseFormula(col.formula);
+      parsedByText.set(col.formula, parsed);
+    }
     if (!parsed.ok) {
       plan.issue = { code: parsed.code, position: parsed.pos, name: parsed.name };
       continue;
@@ -333,7 +396,15 @@ export function planFormulas(columns: readonly Col[]): CalcColumn[] {
       }
       plan.deps.push(dep);
     }
-    if (!plan.issue) plan.ast = parsed.ast;
+    if (!plan.issue) {
+      plan.ast = parsed.ast;
+      let shape = shapeByText.get(col.formula);
+      if (!shape) {
+        shape = formulaShape(parsed.ast, parsed.refs);
+        shapeByText.set(col.formula, shape);
+      }
+      plan.shape = shape;
+    }
   }
   // Depth-first over what each column reads: finds cycles and gives the order.
   const order: CalcColumn[] = [];
@@ -341,6 +412,7 @@ export function planFormulas(columns: readonly Col[]): CalcColumn[] {
   const depth = new Map<string, number>();
   const fail = (plan: CalcColumn, code: FormulaIssueCode, name?: string) => {
     plan.ast = null;
+    plan.shape = null;
     plan.issue = { code, name };
   };
   const visit = (plan: CalcColumn, trail: CalcColumn[]): void => {

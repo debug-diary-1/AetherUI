@@ -308,7 +308,21 @@ export interface CoreCalc {
   /** The type of the calculated column: what a row's value is converted to. */
   type: 'text' | 'number' | 'date' | 'boolean';
   rowCount: number;
+  /**
+   * Compute only the rows `from` (inclusive) to `to` (exclusive); the result then holds those
+   * rows, the first at index 0. Without them: all rows.
+   */
+  from?: number;
+  to?: number;
+  /**
+   * For a text column: stop with the error `CALC_TEXT_CAP` when the results add up to more
+   * characters than this.
+   */
+  cap?: number;
 }
+
+/** The error a computation ends with when its text results pass `CoreCalc.cap`. */
+export const CALC_TEXT_CAP = 'calc-text-cap';
 
 export interface CoreCalcResult {
   /** Keys of the column: text, or numbers with NaN for a blank or failed row. */
@@ -3174,9 +3188,14 @@ export function pipelineCore(): PipelineCore {
     }
   }
 
-  /** Compute a calculated column for rows 0..rowCount from the stored key columns it reads. */
+  /**
+   * Compute a calculated column from the stored key columns it reads: for rows 0..rowCount, or
+   * for the rows `from`..`to` of them (the result then starts at `from`).
+   */
   function calc(spec: CoreCalc): CoreCalcResult {
-    const n = spec.rowCount;
+    const from = spec.from === undefined ? 0 : spec.from;
+    const to = spec.to === undefined ? spec.rowCount : spec.to;
+    const n = to - from;
     const cols: Array<StoredColumn | undefined> = [];
     for (let k = 0; k < spec.deps.length; k++) cols.push(store[spec.deps[k]]);
     const run = calcCompile(spec.ast, cols);
@@ -3184,11 +3203,13 @@ export function pipelineCore(): PipelineCore {
     const result: CoreCalcResult = { data: [], codes: null };
     const fail = function (i: number) {
       if (!result.codes) result.codes = new Uint8Array(n);
-      result.codes[i] = calcError;
+      result.codes[i - from] = calcError;
     };
     if (type === 'text') {
       const out: Array<string | null> = [];
-      for (let i = 0; i < n; i++) {
+      const cap = spec.cap === undefined ? Infinity : spec.cap;
+      let size = 0;
+      for (let i = from; i < to; i++) {
         calcError = 0;
         const v = run(i);
         let text: string | null = null;
@@ -3197,13 +3218,18 @@ export function pipelineCore(): PipelineCore {
           if (text === '') text = null;
         }
         if (calcError) fail(i);
+        else if (text !== null) {
+          size += text.length;
+          // More text than a page should hold: the caller refuses the column.
+          if (size > cap) throw new Error('calc-text-cap');
+        }
         out.push(calcError ? null : text);
       }
       result.data = out;
       return result;
     }
     const out = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
+    for (let i = from; i < to; i++) {
       calcError = 0;
       const v = run(i);
       let r = NaN;
@@ -3222,7 +3248,7 @@ export function pipelineCore(): PipelineCore {
         r = NaN;
         fail(i);
       }
-      out[i] = r;
+      out[i - from] = r;
     }
     result.data = out;
     return result;
@@ -3290,10 +3316,17 @@ export function workerSource(): string {
   return (
     'var core=(' +
     pipelineCore.toString() +
-    ')();onmessage=function(e){var m=e.data;' +
+    ')();' +
+    // Calculated columns slice: text results on their way to the page, by request id. A part
+    // ends after 16384 rows or about a million characters, whichever comes first.
+    'var out={};function next(id){var o=out[id];if(!o)return;var u=o.u,a=o.a;' +
+    'if(a>=u.length){delete out[id];postMessage({c:id,codes:o.k,done:1},o.k?[o.k.buffer]:[]);' +
+    'return}var b=a,z=0;while(b<u.length&&b-a<16384&&z<1048576){var w=u[b++];if(w)z+=w.length}' +
+    'o.a=b;postMessage({c:id,at:a,rows:u.slice(a,b)})}' +
+    'onmessage=function(e){var m=e.data;' +
     'if(m.t==="col")core.setColumn(m.id,m.col);' +
     'else if(m.t==="part")core.appendColumn(m.id,m.n,m.at,m.rows,m.k);' +
-    'else if(m.t==="reset")core.reset();' +
+    'else if(m.t==="reset"){core.reset();out={}}' +
     'else if(m.t==="patch")core.patch(m.id,m.i,m.v);' +
     'else if(m.t==="drop")core.drop(m.id);' +
     'else if(m.t==="run"){try{var r=core.run(m.req),g=r.groups,t=r.index?[r.index.buffer]:[];' +
@@ -3309,13 +3342,16 @@ export function workerSource(): string {
     'if(u.buffer)t.push(u.buffer)}}' +
     'postMessage({id:m.id,index:r.index,groups:g,pivot:p},t)}' +
     'catch(err){postMessage({id:m.id,error:String(err)})}}' +
-    // Calculated columns slice: a column's result goes back under its own id; numbers are
-    // transferred, text is posted in parts so that no single message is large.
+    // Calculated columns slice: a column's result goes back under its own id. Numbers are
+    // transferred. Text goes in parts, each sent when the page asks for it ("calc-next"): parts
+    // posted in one go would arrive as one run of tasks, with no frame and no timer of the page
+    // between them.
     'else if(m.t==="calc"){try{var q=core.calc(m.spec),u=q.data,k=q.codes;' +
     'if(u.buffer)postMessage({c:m.id,data:u,codes:k},k?[u.buffer,k.buffer]:[u.buffer]);' +
-    'else{for(var a=0;a<u.length;a+=16384)postMessage({c:m.id,at:a,rows:u.slice(a,a+16384)});' +
-    'postMessage({c:m.id,codes:k,done:1},k?[k.buffer]:[])}}' +
+    'else{out[m.id]={u:u,k:k,a:0};next(m.id)}}' +
     'catch(err){postMessage({c:m.id,error:String(err)})}}' +
+    'else if(m.t==="calc-next")next(m.id);' +
+    'else if(m.t==="calc-drop")delete out[m.id];' +
     // Column menus slice: distinct values for the set filter, answered under their own ids.
     'else if(m.t==="distinct"){try{postMessage({d:m.id,res:core.distinct(m.col,m.n,m.limit,m.o)})}' +
     'catch(err){postMessage({d:m.id,error:String(err)})}}};'
