@@ -39,7 +39,8 @@ export interface Col {
   readonly format: AeGridFormat | null;
   readonly collation: 'natural' | 'locale' | 'binary';
   /** Set for columns the grid adds itself (for example the selection checkbox column). */
-  readonly special: 'select' | null;
+  /** Master/detail slice: `detail` is the column of the detail toggles. */
+  readonly special: 'select' | 'detail' | null;
   /** Grouping slice: aggregate shown on group and total rows, or null. */
   readonly aggregate: AeGridAggregate | null;
   // --- cell editing
@@ -114,6 +115,12 @@ export interface RowSource {
   set?(sourceIndex: number, col: Col, value: unknown): boolean;
   /** Pivot slice: the rows are computed from other rows; nothing can be written or pasted. */
   readonly derived?: boolean;
+  // ---- server-side rows slice
+  /**
+   * Distinct values of a column when the rows are not all here: the source asks whoever has them.
+   * When present, `GridHost.distinct` goes here instead of to the pipeline.
+   */
+  distinct?(col: Col, limit: number): Promise<DistinctValues | null>;
 }
 
 /** Row kinds in a view. Data rows are kind 0; later stages add their own kinds (group rows, detail rows). */
@@ -121,6 +128,8 @@ export const ROW_DATA = 0;
 /** Grouping slice: a group row and the grand-total row. */
 export const ROW_GROUP = 1;
 export const ROW_TOTAL = 2;
+/** Server-side rows slice: a row of a block the server failed to deliver (message and retry). */
+export const ROW_REMOTE_ERROR = 10;
 
 /**
  * The flattened list of rows the grid shows, after filter, sort and (later) grouping.
@@ -140,6 +149,18 @@ export interface RowView {
   readonly groups?: GroupData;
   /** Pivot slice: the pivot the pipeline computed for this view, if it pivoted. */
   readonly pivot?: PivotData;
+  /**
+   * Server-side rows slice: the stretches of view rows `top..bottom` (inclusive pairs, ascending)
+   * whose rows are loaded. Absent: every row is. Code that reads many rows (select all, copy,
+   * export, `getRowIds`) walks these instead of every index, so its work is bounded by what is
+   * loaded and not by the declared row count.
+   */
+  loadedSpans?(top: number, bottom: number): Array<[number, number]>;
+  /**
+   * Server-side rows slice: the number of rows is not known yet (infinite scrolling), so
+   * `aria-rowcount` is -1 as ARIA prescribes.
+   */
+  readonly openEnded?: boolean;
 }
 
 /** One applied column filter, resolved against the column model. */
@@ -352,6 +373,8 @@ export interface RenderState {
   readonly activeColId: string | null;
   /** Bumps when cell text may have changed (data, formats, view). */
   readonly contentVersion: number;
+  /** Pinned rows slice: `aria-rowindex` of view row 0; 2 when absent. */
+  readonly rowIndexBase?: number;
   text(sourceIndex: number, col: Col): string;
   isSelected(sourceIndex: number): boolean;
   readonly selectable: boolean;
@@ -454,7 +477,7 @@ export interface GridHost {
   setFilters(filters: AeGridFilters, source: AeGridChangeSource): void;
   /** Change the group levels (`group` of the element); events and view state follow. */
   setGroup(group: AeGridGroupItem[], source: AeGridChangeSource): void;
-  /** Status bar slice: bumps when cell values or texts may have changed (data, edits, formats). */
+  /** Changes whenever what cells show may have changed (data, edits, formats, loaded rows, locale). */
   readonly contentVersion: number;
   /** Aggregates slice: choose the aggregate of a column (`null`: none), as `grid.aggregates` does. */
   setAggregate(columnId: string, fn: AeGridAggregate | null, source: AeGridChangeSource): void;
@@ -562,6 +585,33 @@ export interface GridHost {
   applyUserEdits(
     edits: readonly UserEdit[],
   ): { applied: number; rejected: UserEditRejection[] } | null;
+
+  // ---- server-side rows, master/detail and pinned rows slices
+  /**
+   * `aria-rowindex` of the view row 0: one more than the number of header rows (`headerRows`)
+   * plus the rows of the bands above the scrolling rows. The view index of a rendered row is its
+   * `aria-rowindex` minus this; nothing else may compute it.
+   */
+  readonly rowIndexBase: number;
+  /** Height of an ordinary row in CSS pixels (`rowHeight`). */
+  readonly rowHeight: number;
+  /**
+   * A band: a row group that stays in view above (`top`) or below (`bottom`) the scrolling rows,
+   * as wide as the columns and scrolling sideways with them. The bands of an edge stack in
+   * ascending `order` (top: downwards from the header; bottom: downwards to the grid's edge, so
+   * the highest order is the last thing in the grid). Asking again for a name returns the same
+   * element. The caller owns its content: rows with `role="row"`, whose cells must not have the
+   * class `cell` (that is how the grid knows its own).
+   */
+  band(edge: 'top' | 'bottom', name: string, order: number): HTMLElement;
+  /**
+   * Say how tall a band is and how many rows it holds. The grid takes the height off the
+   * scrolling area, counts the rows in `aria-rowcount`, and moves `rowIndexBase` by the rows of
+   * top bands. May be called from `afterPaint`; the grid paints again when something changed.
+   */
+  setBand(name: string, height: number, rows: number): void;
+  /** `aria-rowindex` of the first row of a band. */
+  bandRowIndex(name: string): number;
 }
 
 // ---- column menus slice
@@ -635,6 +685,13 @@ export interface GridLayer {
   viewState?(columns: ColumnLookup): Record<string, unknown>;
   /** A view was assigned: take the layer's keys (absent keys mean the default). Return true when the pipeline must run again. */
   applyView?(view: Record<string, unknown>): boolean;
+  // Master/detail slice
+  /**
+   * Row geometry when rows are not all `rowHeight` tall, or null for uniform rows. Asked before
+   * every paint (possibly before `connect`), so it must be cheap and return the same object
+   * while nothing changed: a new object is a geometry change.
+   */
+  rowMetrics?(view: RowView, source: RowSource, rowHeight: number): RowMetrics | null;
 }
 
 // ---- cell editing

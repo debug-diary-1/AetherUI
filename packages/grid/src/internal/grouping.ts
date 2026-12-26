@@ -809,7 +809,7 @@ export function groupingLayer(): GroupingLayer {
       for (const child of h.body.children) {
         if (child.getAttribute('role') !== 'row') continue;
         const row = child as HTMLElement;
-        const i = Number(row.getAttribute('aria-rowindex')) - 1 - h.headerRows;
+        const i = Number(row.getAttribute('aria-rowindex')) - h.rowIndexBase; // pinned rows slice
         let signature = 'data';
         let kind = ROW_DATA;
         if (showTotal && i === dataEnd) {
@@ -905,7 +905,7 @@ export function groupingLayer(): GroupingLayer {
       if (rollSeen.has(cell)) continue;
       cell.removeAttribute('data-rollup');
       const rowEl = cell.parentElement as HTMLElement;
-      const at = Number(rowEl.getAttribute('aria-rowindex')) - 1 - h.headerRows;
+      const at = Number(rowEl.getAttribute('aria-rowindex')) - h.rowIndexBase;
       const laid = h.layout.byId.get(cell.getAttribute('data-column-id') ?? '');
       const source = h.view.sourceAt(at);
       if (laid && source >= 0 && !cell.firstElementChild) {
@@ -954,7 +954,8 @@ export function groupingLayer(): GroupingLayer {
     for (const target of event.composedPath()) {
       if (target === body) break;
       if (target instanceof HTMLElement && target.getAttribute('role') === 'row') {
-        return Number(target.getAttribute('aria-rowindex')) - 1 - (host?.headerRows ?? 1);
+        // Pinned rows slice: rows pinned above the body come first in the row numbering.
+        return Number(target.getAttribute('aria-rowindex')) - (host?.rowIndexBase ?? 2);
       }
     }
     return -1;

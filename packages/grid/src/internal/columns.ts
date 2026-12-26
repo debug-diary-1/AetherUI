@@ -14,6 +14,9 @@ const DEFAULT_MAX_WIDTH = 2000;
 const MAX_TEXT = 200;
 export const SELECT_COLUMN_ID = 'ae-grid:select';
 const SELECT_COLUMN_WIDTH = 44;
+/** Master/detail slice: the column the grid adds for the detail toggles. */
+export const DETAIL_COLUMN_ID = 'ae-grid:detail';
+const DETAIL_COLUMN_WIDTH = 40;
 
 const TYPES: readonly AeGridColumnType[] = ['text', 'number', 'date', 'boolean'];
 const ALIGNS = ['left', 'center', 'right', 'start', 'end'];
@@ -57,7 +60,7 @@ function normalizeColumn(input: unknown, position: number): Col | null {
         ? String(value)
         : '';
   const id = pick(raw.id) || pick(raw.field);
-  if (!id || id === SELECT_COLUMN_ID) {
+  if (!id || id === SELECT_COLUMN_ID || id === DETAIL_COLUMN_ID) {
     warn(`columns[${position}] has no usable id or field and was ignored`);
     return null;
   }
@@ -185,6 +188,18 @@ const SELECT_COLUMN: Col = {
   readOnlyField: null,
 };
 
+/** Master/detail slice: its cells hold the toggle of a row and, while open, the row's detail. */
+const DETAIL_COLUMN: Col = {
+  ...SELECT_COLUMN,
+  id: DETAIL_COLUMN_ID,
+  type: 'text',
+  width: DETAIL_COLUMN_WIDTH,
+  minWidth: DETAIL_COLUMN_WIDTH,
+  maxWidth: DETAIL_COLUMN_WIDTH,
+  special: 'detail',
+  editor: defaultEditor('text'),
+};
+
 function stringList(value: unknown, what: string): string[] | null {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value)) {
@@ -217,6 +232,7 @@ export class ColumnModel {
   private pins = new Map<string, 'left' | 'right' | null>();
   private hiddenState = new Map<string, boolean>();
   private selectColumn = false;
+  private detailColumn = false;
   private cached: ColumnLayout | null = null;
   /**
    * Version of the layout. Unique across all models: the grid shows the layout of one model or
@@ -357,6 +373,13 @@ export class ColumnModel {
     this.invalidate();
   }
 
+  /** Master/detail slice: show the column of detail toggles (after the selection column). */
+  setDetailColumn(on: boolean): void {
+    if (this.detailColumn === on) return;
+    this.detailColumn = on;
+    this.invalidate();
+  }
+
   get(id: string): Col | undefined {
     return this.defsById.get(id);
   }
@@ -413,6 +436,7 @@ export class ColumnModel {
   get layout(): ColumnLayout {
     if (this.cached) return this.cached;
     const left: Col[] = this.selectColumn ? [SELECT_COLUMN] : [];
+    if (this.detailColumn) left.push(DETAIL_COLUMN);
     const center: Col[] = [];
     const right: Col[] = [];
     for (const col of this.ordered()) {

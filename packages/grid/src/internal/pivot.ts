@@ -116,6 +116,11 @@ export interface PivotLayer extends GridLayer {
   setPivot(input: unknown, source: AeGridChangeSource): void;
   /** Whether a pivot is requested (on display or on its way). */
   active(columns: ColumnLookup): boolean;
+  /**
+   * Server-side rows: a pivot needs every row, so while rows are remote the pivot is kept (it is
+   * still reported and comes back with local rows) but not applied.
+   */
+  setSuspended(suspended: boolean): void;
   /** The generated columns and the rows of the pivot on display; null while the grid shows its own. */
   readonly shown: { columns: ColumnModel; source: RowSource } | null;
   /** A generated column by id, also before the pivot that creates it has been computed. */
@@ -579,6 +584,7 @@ export function pivotLayer(): PivotLayer {
 
   // Requested state
   let input: unknown = undefined;
+  let suspended = false;
   let inputSource: AeGridChangeSource = 'api';
   let resolvedFor: unknown;
   let resolvedDefs: readonly Col[] | null = null;
@@ -621,6 +627,11 @@ export function pivotLayer(): PivotLayer {
       placeholders.clear();
     }
     return resolved;
+  }
+
+  /** The pivot to apply: none while it is suspended. */
+  function applied(columns: ColumnLookup): Resolved | null {
+    return suspended ? null : resolve(columns);
   }
 
   // ---------------------------------------------------------------- header rows
@@ -727,7 +738,7 @@ export function pivotLayer(): PivotLayer {
     },
 
     extendQuery(query: PipelineQuery, columns: ColumnLookup) {
-      const pivot = resolve(columns);
+      const pivot = applied(columns);
       if (!pivot) return;
       // Sort entries name generated columns: they order the row groups, not the data rows.
       const sort: PivotSortSpec[] = [];
@@ -756,7 +767,7 @@ export function pivotLayer(): PivotLayer {
     },
 
     shapesRows(columns) {
-      return resolve(columns) !== null;
+      return applied(columns) !== null;
     },
 
     transformView(view: RowView): RowView {
@@ -820,7 +831,11 @@ export function pivotLayer(): PivotLayer {
     },
 
     active(columns) {
-      return resolve(columns) !== null;
+      return applied(columns) !== null;
+    },
+
+    setSuspended(next) {
+      suspended = next;
     },
 
     get shown() {
@@ -828,7 +843,7 @@ export function pivotLayer(): PivotLayer {
     },
 
     sortColumn(id, columns) {
-      const pivot = resolve(columns);
+      const pivot = applied(columns);
       if (!pivot) return undefined;
       const shown = presentation ? model.get(id) : undefined;
       if (shown) return shown;
@@ -844,7 +859,7 @@ export function pivotLayer(): PivotLayer {
     },
 
     holdColumnState(view, columns) {
-      if (normalizePivot(view.pivot, columns) === null) return false;
+      if (suspended || normalizePivot(view.pivot, columns) === null) return false;
       held = {
         columnOrder: view.columnOrder,
         columnWidths: view.columnWidths,

@@ -4,7 +4,7 @@ import { warn } from './warn.js';
 
 const MAX_PATH_DEPTH = 8;
 
-function readPath(row: unknown, path: readonly string[]): unknown {
+export function readPath(row: unknown, path: readonly string[]): unknown {
   let value = row;
   for (let i = 0; i < path.length && i < MAX_PATH_DEPTH; i++) {
     if (value === null || typeof value !== 'object') return undefined;
@@ -20,6 +20,35 @@ function unsafeKey(key: string): boolean {
 
 function isIdValue(value: unknown): value is AeGridRowId {
   return typeof value === 'string' || (typeof value === 'number' && value === value);
+}
+
+/**
+ * Cell editing: `row[field] = value` on the caller's row object. For a dotted field the value is
+ * written at the end of the path; objects missing on the way are created as plain objects. False
+ * when the place cannot be written (not an object, the row id field, an unsafe path, a frozen row).
+ */
+export function writeRowField(row: unknown, col: Col, idField: string, value: unknown): boolean {
+  if (row === null || typeof row !== 'object' || col.field === idField) return false;
+  const path = col.path ?? [col.field];
+  if (path.length > MAX_PATH_DEPTH || path.some(unsafeKey)) return false;
+  try {
+    let target = row as Record<string, unknown>;
+    for (let i = 0; i < path.length - 1; i++) {
+      let next = target[path[i]];
+      if (next === null || next === undefined) {
+        next = {};
+        target[path[i]] = next;
+      } else if (typeof next !== 'object') {
+        return false;
+      }
+      target = next as Record<string, unknown>;
+    }
+    target[path[path.length - 1]] = value;
+    return true;
+  } catch {
+    // A frozen or sealed row, or a setter that throws.
+    return false;
+  }
 }
 
 abstract class MemorySource implements RowSource {
@@ -96,33 +125,9 @@ class ArraySource extends MemorySource {
     return row !== null && typeof row === 'object' ? (row as Record<string, unknown>) : null;
   }
 
-  /**
-   * Cell editing: `row[field] = value` on the caller's row object. For a dotted field the value is
-   * written at the end of the path; objects missing on the way are created as plain objects.
-   */
+  /** Cell editing: see `writeRowField`. */
   set(sourceIndex: number, col: Col, value: unknown): boolean {
-    const row = this.rows[sourceIndex];
-    if (row === null || typeof row !== 'object' || col.field === this.idField) return false;
-    const path = col.path ?? [col.field];
-    if (path.length > MAX_PATH_DEPTH || path.some(unsafeKey)) return false;
-    try {
-      let target = row as Record<string, unknown>;
-      for (let i = 0; i < path.length - 1; i++) {
-        let next = target[path[i]];
-        if (next === null || next === undefined) {
-          next = {};
-          target[path[i]] = next;
-        } else if (typeof next !== 'object') {
-          return false;
-        }
-        target = next as Record<string, unknown>;
-      }
-      target[path[path.length - 1]] = value;
-      return true;
-    } catch {
-      // A frozen or sealed row, or a setter that throws.
-      return false;
-    }
+    return writeRowField(this.rows[sourceIndex], col, this.idField, value);
   }
 }
 

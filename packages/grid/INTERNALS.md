@@ -45,6 +45,9 @@ src/
     export-csv.ts       CSV writer
     xlsx.ts             ZIP writer and SpreadsheetML worksheet writer
     warn.ts             de-duplicated console warnings
+    remote.ts           server-side rows layer: block store (a RowSource), requests, LRU, error rows, id-keyed selection
+    detail.ts           master/detail layer: toggle column, SparseRowMetrics for open rows, nested grid or field list
+    pinned-rows.ts      pinned rows layer: rows in the bands above and below the scrolling rows
 ```
 
 The element owns state and wiring; every algorithm lives in an internal module with a narrow interface. Feature work should add a module and connect it through one of the seams below, not grow `ae-grid.ts`.
@@ -255,7 +258,7 @@ export function notesLayer(): GridLayer {
 
 ### The layers together
 
-`layerFactories` is `[pivotLayer, groupingLayer, editingLayer, columnMenuLayer, rangesLayer, statusBarLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
+`layerFactories` is `[pivotLayer, groupingLayer, remoteLayer, detailLayer, editingLayer, columnMenuLayer, pinnedRowsLayer, rangesLayer, statusBarLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint` runs in the same order. The rule is that the narrower a layer's claim, the earlier it goes, and the layer that claims keys everywhere goes last. The comment in `layers.ts` has the reasons per layer; in short:
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
@@ -263,6 +266,9 @@ export function notesLayer(): GridLayer {
 | grouping | Enter, Space, ArrowLeft, ArrowRight without modifiers, on a group row or on the tree cell of a tree row; the backward arrow on the first cell of a row inside a group (to its group row); presses on non-data rows | Before editing, so Enter on a group row toggles it and never starts an edit; before ranges, so the plain arrows there are not navigation. |
 | editing | Enter, F2, Backspace, Delete and printable keys on a data cell (`begin()` refuses rows that are not `ROW_DATA`); Ctrl/⌘+Z/Y anywhere; everything while an editor is open (through `suspendKeys`, so no layer is even asked) | Before ranges, which would take Escape and Ctrl+A and clear the range on navigation. |
 | column menu | Chords on the header row only (Alt+ArrowDown, Shift+F10, ContextMenu, F2, Ctrl/⌘+Shift+ArrowLeft/Right) | Before ranges, so a keyboard column move is not read as a range extension, and so its `afterPaint` has reserved the filter row's height before ranges positions its rectangles. Popups and filter inputs stop their own key events. |
+| remote | Enter and Space on a row that failed to load (`ROW_REMOTE_ERROR`), and presses on it | After grouping (which is off in remote mode anyway) and before editing: a row kind of its own, like group rows. |
+| detail | Enter, Space and F2 without modifiers on a data row's cell in the detail column | Before editing, which would take Enter and F2 on a data cell (the detail column is not editable, but the claim is the narrower one). Its `afterPaint` fills the toggle cells before ranges measures. |
+| pinned rows | Plain ArrowDown on the header row or the last view row, plain ArrowUp on the first view row, and only when there is a band to go to | After the column menu (header chords have modifiers) and before ranges, whose plain navigation would otherwise move the active cell. Keys pressed while focus is in a band never reach `_onKeyDown`: the band stops them. |
 | ranges | Escape while a range exists, Ctrl/⌘+A, Shift+navigation; clears the range on plain navigation; drag | Last of the claiming layers: the only claims not tied to a kind of row. |
 | status bar | Nothing | Last: its `afterPaint` reads the ranges and the view after every other layer has settled them. |
 
@@ -304,11 +310,45 @@ Agent contract: `agent-contract.mjs` (next to `package.json`) lists what an AI-g
 
 **Column menus, filter UI, reordering.** Done: see [Column menus](#column-menus) below.
 
-**Server-side and infinite rows.** A `RowSource` whose `isLoaded()` is false for missing blocks. Two contract additions are needed: a public way to assign such a source (a `data` shape or a new property), and a placeholder path in the renderer's row fill when `isLoaded()` is false. Sorting and filtering are then the server's job: the source receives the `PipelineQuery` instead of the local `Pipeline` and reports an identity view over the server's row count. When a block arrives, repaint with changed content.
+**Server-side and infinite rows.** Built; see [Server-side rows](#server-side-rows). The original note, for the record: A `RowSource` whose `isLoaded()` is false for missing blocks. Two contract additions are needed: a public way to assign such a source (a `data` shape or a new property), and a placeholder path in the renderer's row fill when `isLoaded()` is false. Sorting and filtering are then the server's job: the source receives the `PipelineQuery` instead of the local `Pipeline` and reports an identity view over the server's row count. When a block arrives, repaint with changed content.
 
-**Master/detail.** A layer with `transformView` inserting detail rows of its own kind after expanded rows and a `RowPainter` for them, plus a `RowMetrics` implementation with per-row heights (the element currently always creates `FixedRowMetrics`; make that choice replaceable through `GridHost` when this slice starts).
+**Master/detail.** Built, differently from this note; see [Master/detail](#masterdetail) for why. The original note: A layer with `transformView` inserting detail rows of its own kind after expanded rows and a `RowPainter` for them, plus a `RowMetrics` implementation with per-row heights (the element currently always creates `FixedRowMetrics`; make that choice replaceable through `GridHost` when this slice starts).
 
 **Custom cell rendering.** Keep it out of the column JSON. If it is added, make it a host-registered function keyed by a name the JSON refers to, off by default.
+
+## Server-side rows
+
+`remote.ts`. Follows the seam described under "How to add": a `RowSource` whose `isLoaded()` is false for missing rows, and a placeholder path in the renderer.
+
+- **`RemoteStore implements RowSource`.** A source index is the row's position in the server's result. Rows live in blocks (`Map<blockIndex, Block>`, insertion order = least recently used first); `row()`/`value()` of a missing row are null/undefined, and `indexOfId()` knows the loaded rows. The store's `view` is a live `RowView`: `rowCount` is a getter (the count changes when the server states one, or grows in unknown-length mode), `openEnded` says the count is not final, `kindAt()` reports `ROW_REMOTE_ERROR` for rows of a failed block, and `loadedSpans(top, bottom)` lists the loaded stretches so nothing ever loops over ten million indices (`getRowIds`, `cell-io.ts`'s walkers and the selection use it).
+- **One store per server view.** `_runPipeline` builds the `PipelineQuery` as usual (so `extendQuery` and the header UI keep working), then hands it to `remoteLayer.run()`, which returns the store for that sort/filters/quick filter, creating a new one when they changed or `purge()` was called. The local `Pipeline` gets an empty source. A new store object means every "is this still my source" check in other layers (editing's history and open editor) does the right thing without knowing about remote rows.
+- **Requests** are decided in `afterPaint(window)`: the blocks under the rendered window and the block of the active row are needed; needed blocks that are neither loaded nor loading are requested, in a microtask (never inside the paint). When the new window does not overlap the previous one the viewport "jumps": requests wait until `debounce` ms have passed without another jump. Request ids are unique per grid; `provide()`/`fail()` look the id up in the current store only, which is what makes late answers harmless.
+- **Eviction.** When blocks are requested, blocks beyond `maxBlocks` are dropped oldest first (`Map` order; a block that is shown moves to the end), skipping the needed ones. A dropped block that was still loading forgets its request, so its answer is ignored.
+- **Renderer.** `fillRow` checks `state.source.isLoaded(source)`: a row that is not loaded keeps its cells, gets `aria-busy` and the `loading-row` class. Error rows are a non-data kind with a `RowPainter` (`paintError`).
+- **Selection.** `IdSelection extends SelectionModel` (keyed by row id, resolved through the current store) replaces the bitset in remote mode; `_setSource` swaps them. `headerCheck()` reports mixed while anything is selected.
+- **Filter values.** `RowSource.distinct?()` lets a source answer `GridHost.distinct()` itself; the store fires `ae-grid-filter-values-request` and serves the returned labels through `value()` for indices from `LABEL_BASE` up.
+- **Growth.** `_syncGeometry` anchors the top row when a view with `loadedSpans` grows (see the next section), because `ScrollScale.resize()` keeps a position that was assigned from outside proportional.
+- Grouping and tree data are off in remote mode (`plain` in `_setSource`). Server-side grouping would be a `group` path in the request and a store per expanded group; not built.
+
+## Master/detail
+
+`detail.ts`. **Not** built as the note above proposed (a `transformView` that inserts detail rows). The grouping layer keeps display indices of its own (`locate(host.active.row)`, the `viewTop` table, row elements read back through `aria-rowindex`), and ranges, editing and the active cell hold display indices too; a second transform on top would shift all of them and each layer would need to learn about rows it does not own. Instead:
+
+- **The view does not change.** A row with an open detail is *taller*. `GridLayer.rowMetrics(view, source, rowHeight)` (new hook, asked in `_syncGeometry` before every paint) returns a `SparseRowMetrics` (`viewport.ts`: sorted tall rows with prefix sums, `top`/`indexAt` by binary search, `variable = true`) or null. It must return the same object while nothing changed; a new object is a geometry change. The renderer writes an inline height on rows when `metrics.variable`.
+- **The detail is a disclosure inside a cell.** `ColumnModel.setDetailColumn()` adds a pinned-left column with `special: 'detail'` (id `ae-grid:detail`). Its cells are created empty by the renderer and never pooled; the layer's `afterPaint` puts a toggle button (`aria-expanded`, `aria-controls`) in each and, for open rows, the region (`role="group"`), positioned under the row's cells at viewport width (`--_dx`, `--_dw`). So APG's "button in a cell" holds, and selection, ranges, copy and export never see a detail.
+- **Heights are computed, never measured** (`detailHeight`): fixed, or from the number of nested rows or fields up to `maxHeight`. Positions of open rows: up to 32 by `viewIndexOf`, more by one pass over the view (only when the view or the open set changed; with server-side rows always by id, which is O(1) there).
+- **Scroll anchoring.** When rows change height above the viewport, `_syncGeometry` records the row at the top before the swap and `moveTo`s its new position after `ScrollScale.resize()`; without it a position assigned from outside (a scrollbar drag, `scrollTop = …`) would be re-placed proportionally and the content would jump. `_revealRow` reveals the head (the cells) of a tall row.
+- **Recycling.** Row elements are rebound to other rows, so the layer syncs the detail column of every rendered row after each paint. A nested grid that leaves the document has disconnected its layers, so it is never re-attached: the layer saves its `view`, removes it, and builds a new one when the row is rendered again. While focus is inside a detail the row is the active row (`focusin` → `setActive` on the toggle cell), which keeps it rendered.
+- **Containment.** The region stops `keydown`, pointer and clipboard events and every `ae-grid-*` event of the nested grid (composed events would otherwise reach the page retargeted to the outer grid, and the outer layers).
+
+## Pinned rows and bands
+
+`pinned-rows.ts`, plus a small seam in the element that other slices can use.
+
+- **Bands** (`GridHost.band(edge, name, order)`, `setBand(name, height, rows)`, `bandRowIndex(name)`). The canvas is `header`, `.bands-top`, `body`, `.bands-bottom`; both holders are sticky (`top: var(--_hh)` / `bottom: 0`) and as wide as the canvas, so their content scrolls sideways with the columns and not vertically. A band is a `rowgroup` element inside a holder; the bands of an edge are kept in ascending `order`. `setBand` tells the element the band's height and number of rows: `_bodyHeight` subtracts the band heights (so the scroll scale, paging, reveal and the range overlay need no change), `aria-rowcount` adds the rows, and `rowIndexBase` (2 plus the rows of top bands) is what the renderer adds to a view index for `aria-rowindex`. Layers that read a view index back from a row element subtract `host.rowIndexBase` (editing's double click, grouping's decoration and pointer handling, detail, remote).
+- **Stacking.** Pinned rows use order 0 on both edges. A grand-total band calls `host.band('bottom', 'totals', 10)` and gets a rowgroup *below* the pinned rows (a lower order would put it between the scrolling rows and the pinned rows); it reports its size with `setBand` and numbers its rows from `bandRowIndex('totals')`. Band content must not use the class `cell`: `_paint` and `_onFocusIn` take a focused `.cell` for one of the renderer's.
+- **The layer** renders one row per pinned entry with the renderer's cell geometry (pinned cells sticky, the unpinned ones for the column window of the last paint, plus the focused column), re-synced when the setting, `contentVersion`, the layout, the column window or the row count changed. Ids resolve through `source.indexOfId()` and show when the row is loaded.
+- **Keyboard.** From the grid's side the layer claims the plain arrows that cross into a band. Inside a band its own `keydown` listener moves focus and stops propagation, so no other layer sees keys while the grid's active cell is elsewhere. Band cells have `tabindex="-1"`; on Tab the listener takes the active cell out of the tab order for that one key so that focus leaves the grid.
 
 ## Column menus
 
@@ -491,6 +531,11 @@ A layer with no claims. `afterPaint` (and `ae-grid-range-change`, which can happ
 - Scaled scrolling: scrollbar buttons and track clicks are positions like any other and move proportionally, not by a page; only wheel and touch move 1:1.
 - The pinned total row is a row of the body made sticky; the rows behind it are still rendered there, and a range overlay over the total row is drawn at the row's natural place, not at the pinned one.
 - A submenu of a column menu opens in place under its item, not as a flyout.
+- Server-side rows: no server-side grouping or tree; `whenIdle()` does not wait for answers; a request that is never answered leaves its rows as placeholders (there is no timeout for rows, only for filter values).
+- Master/detail: automatic heights assume the default paddings, header height and row height of the nested grid; a theme that changes them gets a detail that scrolls a little or leaves room (set `detail.height`). Cells of pinned rows and details are not part of `activeCell`.
+- Master/detail: every open detail is a tab stop of its own (the nested grid's active cell, or the field list), in DOM order. With more than 32 details open (and local data), each open or close looks the open rows up in one pass over the view, inside that paint; scrolling does not repeat it. A cell range across a row with an open detail tints the detail too (the overlay covers the row's full height). `CONTAINED` in `detail.ts` lists the events that stop at a detail by name: a slice that adds an `ae-grid-*` event must add it there, or the nested grid's event reaches the page as if the outer grid had fired it.
+- A grid that is taken out of the document and put back paints again and rebuilds its details, but `disconnect()` of the layers is not followed by a new `connect()` (as before these slices), so listeners that layers removed stay removed; the detail layer re-attaches its own.
+- Pinned rows: the bands do not scroll, so bands taller than the grid leave no room for rows. The cells of pinned rows are not reported by `ae-grid-cell-focus`/`ae-grid-cell-click` and cannot be edited, selected or copied.
 - Resolving remembered key paths after a pipeline run reads one value per sibling group on the main thread (only for parents that have remembered children): about one pass over the outermost groups when any outermost group is toggled.
 - Expansion state of groups beyond the `MAX_TOGGLED` cap, or with keys longer than 500 characters, is not remembered across pipeline runs.
 - Tree data: `group` and `grandTotal` are not applied while `tree` is set (no total row for a tree), and levels deeper than 255 are reported as 255. A path tree does not invent rows for missing prefixes. Roll-ups are display text written after the paint: `getRow().data`, copies and exports give the row's own value, and very deep trees (more than about 64 subtree visits per row) get none.

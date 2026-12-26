@@ -1,10 +1,13 @@
 import { columnMenuLayer } from './column-menu.js';
+import { detailLayer } from './detail.js';
 import type { GridLayer } from './contracts.js';
 import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { pivotLayer } from './pivot.js';
 import { statusBarLayer } from './status-bar.js';
+import { pinnedRowsLayer } from './pinned-rows.js';
 import { rangesLayer } from './ranges.js';
+import { remoteLayer } from './remote.js';
 
 /**
  * The feature layers of `<ae-grid>`. Each feature slice (cell editing, range selection, grouping,
@@ -33,6 +36,17 @@ import { rangesLayer } from './ranges.js';
  *    (Escape while a range exists, Ctrl+A, Shift+navigation, and it clears the range on plain
  *    navigation), so everything more specific has had its turn before it.
  *
+ * The three layers of the server-side rows, master/detail and pinned rows slices have claims as
+ * narrow as rows 1 to 3 and sit between them:
+ * - `remoteLayer` (after grouping): Enter and Space on a row that failed to load, a row kind of
+ *   its own. Grouping is off while rows are remote, so the two never meet.
+ * - `detailLayer` (before editing): Enter, Space and F2 on a data row's cell in the detail column.
+ *   Editing would otherwise be asked first about Enter and F2 on a data cell.
+ * - `pinnedRowsLayer` (after the column menu, before ranges): plain ArrowDown on the header or the
+ *   last row and plain ArrowUp on the first row, when a band of pinned rows is there to go to.
+ *   Before ranges, whose turn it would be on plain navigation. Keys pressed inside a band are
+ *   stopped by the band and reach no layer.
+ *
  * Rows 1 to 3 are almost disjoint by where the active cell is (group row, data cell, header). The
  * overlap is the tree cell of a tree row, a data cell on which grouping takes Enter and Space (on
  * a row with children) and the plain arrows that open, close or lead to the parent, before editing
@@ -55,8 +69,11 @@ import { rangesLayer } from './ranges.js';
 export const layerFactories: ReadonlyArray<() => GridLayer> = [
   pivotLayer, // pivot mode: generated columns and rows, the header rows above the column headers
   groupingLayer, // row groups, aggregates, grand total, tree data
+  remoteLayer, // server-side rows: block requests, placeholders, error rows with retry
+  detailLayer, // master/detail: toggle column, taller rows, nested grid or field list
   editingLayer, // cell editors, edits, undo and redo
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
+  pinnedRowsLayer, // pinned rows: bands above and below the scrolling rows
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
   statusBarLayer, // the status bar: last, it claims nothing and reads what the others left
 ];

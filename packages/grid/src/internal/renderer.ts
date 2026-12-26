@@ -26,6 +26,8 @@ interface CellRec {
   sel: boolean | null;
   /** Cell editing: whether the element carries `aria-readonly="true"`. */
   readOnly: boolean;
+  /** Server-side rows slice: whether the element carries `aria-busy="true"` (its row is not loaded). */
+  busy: boolean;
 }
 
 interface RowRec {
@@ -45,6 +47,10 @@ interface RowRec {
   cells: Map<string, CellRec>;
   /** The single cell of a non-data row. */
   full: HTMLElement | null;
+  /** Server-side rows slice: the row is a placeholder for a row that is not loaded. */
+  busy: boolean;
+  /** Master/detail slice: height written on the element, 0 while it has the height of the style sheet. */
+  tall: number;
 }
 
 export type HitPart = 'cell' | 'resize' | 'check';
@@ -86,7 +92,7 @@ export class Renderer {
   }
 
   // ---- pivot slice
-  /** Number of ARIA header rows; body rows are numbered after them. */
+  /** Number of ARIA header rows. Body rows are numbered from `RenderState.rowIndexBase`. */
   private headerRows = 1;
 
   /** The row of column headers is the last of `count` header rows. */
@@ -94,9 +100,6 @@ export class Renderer {
     if (count === this.headerRows) return;
     this.headerRows = count;
     this.header.el.setAttribute('aria-rowindex', String(count));
-    for (const [viewIndex, row] of this.rows) {
-      row.el.setAttribute('aria-rowindex', String(viewIndex + 1 + count));
-    }
   }
 
   /** Register the painter for a non-data row kind (group rows, detail rows, ...). */
@@ -129,6 +132,8 @@ export class Renderer {
       selected: null,
       cells: new Map(),
       full: null,
+      busy: false,
+      tall: 0,
     };
   }
 
@@ -155,6 +160,7 @@ export class Renderer {
         indicator: null,
         sel: null,
         readOnly: false,
+        busy: false,
       };
       if (special === 'select') {
         const check = document.createElement('span');
@@ -165,6 +171,15 @@ export class Renderer {
         check.setAttribute('aria-label', header ? 'Select all rows' : 'Select row');
         el.appendChild(check);
         rec.check = check;
+      } else if (special === 'detail') {
+        // Master/detail slice: the detail layer fills these cells; the header has only a name,
+        // which is not shown.
+        if (header) {
+          const name = document.createElement('span');
+          name.className = 'visually-hidden';
+          name.textContent = 'Details';
+          el.appendChild(name);
+        }
       } else if (header) {
         const label = document.createElement('span');
         label.className = 'header-label';
@@ -225,6 +240,8 @@ export class Renderer {
 
   private leftWidth = 0;
   private rightWidth = 0;
+  /** Pinned rows slice: `aria-rowindex` of view row 0. */
+  private rowBase = 2;
 
   private releaseCell(row: RowRec, id: string, rec: CellRec): void {
     row.cells.delete(id);
@@ -233,7 +250,13 @@ export class Renderer {
       rec.el.tabIndex = -1;
       this.activeEl = null;
     }
-    if (row !== this.header && !rec.check && this.freeCells.length < MAX_FREE_CELLS) {
+    // Cells of the grid's own columns (checkbox, detail toggle) have their own content: not pooled.
+    if (
+      row !== this.header &&
+      !rec.laid.col.special &&
+      !rec.check &&
+      this.freeCells.length < MAX_FREE_CELLS
+    ) {
       this.freeCells.push(rec);
     }
   }
@@ -290,9 +313,27 @@ export class Renderer {
     return added;
   }
 
+  /** Server-side rows slice: mark a row as a placeholder for a row that is not loaded, or not. */
+  private setBusy(row: RowRec, busy: boolean): void {
+    if (busy === row.busy) return;
+    row.busy = busy;
+    row.el.classList.toggle('loading-row', busy);
+    if (busy) row.el.setAttribute('aria-busy', 'true');
+    else row.el.removeAttribute('aria-busy');
+  }
+
   private fillRow(row: RowRec, state: RenderState): void {
     const source = row.source;
+    // Server-side rows slice: a row that is not here yet keeps its cells (no layout shift); they
+    // are empty, say so with `aria-busy`, and show a skeleton.
+    const busy = source >= 0 && !state.source.isLoaded(source);
+    this.setBusy(row, busy);
     for (const rec of row.cells.values()) {
+      if (busy !== rec.busy) {
+        rec.busy = busy;
+        if (busy) rec.el.setAttribute('aria-busy', 'true');
+        else rec.el.removeAttribute('aria-busy');
+      }
       if (rec.check) {
         rec.check.setAttribute('aria-checked', row.selected ? 'true' : 'false');
         continue;
@@ -325,10 +366,16 @@ export class Renderer {
       row.el.style.transform = `translateY(${y}px)`;
       row.y = y;
     }
+    // Master/detail slice: with rows of different heights each row gets its own.
+    const tall = state.metrics.variable ? state.metrics.height(viewIndex) : 0;
+    if (row.tall !== tall) {
+      row.el.style.height = tall ? `${tall}px` : '';
+      row.tall = tall;
+    }
     const kind = state.view.kindAt(viewIndex);
     const moved = row.viewIndex !== viewIndex;
     if (moved) {
-      row.el.setAttribute('aria-rowindex', String(viewIndex + 1 + this.headerRows));
+      row.el.setAttribute('aria-rowindex', String(viewIndex + this.rowBase));
       row.el.classList.toggle('alt', (viewIndex & 1) === 1);
     }
     if (kind !== ROW_DATA) {
@@ -354,6 +401,7 @@ export class Renderer {
       row.el.removeAttribute('aria-selected');
       row.el.classList.remove('selected');
       row.selected = null;
+      this.setBusy(row, false);
       row.kind = kind;
       row.viewIndex = viewIndex;
       row.source = -1;
@@ -440,6 +488,14 @@ export class Renderer {
     const layout = state.layout;
     this.leftWidth = layout.leftWidth;
     this.rightWidth = layout.rightWidth;
+    // Pinned rows slice: rows pinned above the body come first in the row numbering.
+    const rowBase = state.rowIndexBase ?? 2;
+    if (rowBase !== this.rowBase) {
+      this.rowBase = rowBase;
+      for (const [viewIndex, row] of this.rows) {
+        row.el.setAttribute('aria-rowindex', String(viewIndex + rowBase));
+      }
+    }
     const [c0, c1] = centerRange(
       layout,
       state.scrollX,

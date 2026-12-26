@@ -25,7 +25,9 @@ import type {
   RowView,
   SortSpec,
 } from './internal/contracts.js';
-import { REGION_CENTER, ROW_GROUP, ROW_TOTAL } from './internal/contracts.js';
+import { REGION_CENTER, ROW_GROUP, ROW_REMOTE_ERROR, ROW_TOTAL } from './internal/contracts.js';
+import type { DetailLayer } from './internal/detail.js';
+import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
@@ -33,6 +35,8 @@ import type { PivotLayer } from './internal/pivot.js';
 import { layerFactories } from './internal/layers.js';
 import { Pipeline } from './internal/pipeline.js';
 import type { RangesApi } from './internal/ranges.js';
+import { IdSelection } from './internal/remote.js';
+import type { RemoteLayer } from './internal/remote.js';
 import { Renderer } from './internal/renderer.js';
 import type { Hit } from './internal/renderer.js';
 import { createRowSource } from './internal/row-source.js';
@@ -69,6 +73,11 @@ import type {
   AeGridPivot,
   AeGridPivotColumn,
   AeGridRange,
+  AeGridDetail,
+  AeGridPinnedRows,
+  AeGridRemote,
+  AeGridRowsResponse,
+  AeGridFilterValuesResponse,
   AeGridGroupItem,
   AeGridGroupKey,
   AeGridRenderEventDetail,
@@ -164,6 +173,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} statusBar - Show a bar under the rows with the row counts and the count, sum, average, minimum and maximum of the selected cells
  * @property {'request'|'apply'} editMode - `request` (default): a committed edit only fires `ae-grid-cell-edit`; `apply`: the grid also writes it into `data`
  * @property {string} readOnlyField - Field holding a boolean per row; rows where it is `true` cannot be edited
+ * @property {AeGridPinnedRows} pinnedRows - Rows that stay in view above and below the scrolling rows: `{ top, bottom }`, each a list of row ids or row objects (at most 50 each)
+ * @property {AeGridDetail} detail - Master/detail: what a row shows when its detail is opened, a nested grid over an array field (`{ field, columns }`) or a list of fields (`{ template: 'keyValue', fields }`)
+ * @property {AeGridRemote} remote - Server-side rows: `{ rowCount, blockSize, maxBlocks, debounce }`; the grid asks for blocks of rows with `ae-grid-rows-request` and `data` is not used
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -186,6 +198,9 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridPivotEventDetail>} ae-grid-pivot - A pivot was computed and is on display, or pivot mode ended
  * @fires {CustomEvent<AeGridStatusEventDetail>} ae-grid-status-change - With `statusBar`: the row counts or the numbers of the selected cells changed
  * @fires {CustomEvent<AeGridCellEditEventDetail>} ae-grid-cell-edit - A cell value is about to change (editor commit, Delete, undo, redo); cancelable
+ * @fires {CustomEvent<AeGridDetailToggleEventDetail>} ae-grid-detail-toggle - The detail of a row was opened or closed
+ * @fires {CustomEvent<AeGridRowsRequestEventDetail>} ae-grid-rows-request - Server-side rows: the grid needs rows `startRow` to `endRow` under the given sort and filters; answer with `provideRows()` or `failRows()`
+ * @fires {CustomEvent<AeGridFilterValuesRequestEventDetail>} ae-grid-filter-values-request - Server-side rows: a filter panel needs the distinct values of a column; answer with `provideFilterValues()`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -244,6 +259,18 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart editor - The cell editor, inside the cell being edited
  * @csspart editor-input - The control of the editor (`input` or `select`)
  * @csspart editor-message - Validation message of the editor
+ * @csspart pinned-top - The band of rows pinned above the scrolling rows
+ * @csspart pinned-bottom - The band of rows pinned below the scrolling rows
+ * @csspart pinned-row - A pinned row
+ * @csspart pinned-cell - A cell of a pinned row
+ * @csspart detail-toggle - Button in the detail column that opens and closes a row's detail
+ * @csspart detail - The detail of a row, under its cells
+ * @csspart detail-grid - The nested grid of a detail
+ * @csspart detail-fields - The list of fields of a `keyValue` detail
+ * @csspart detail-label - Label of a field in a `keyValue` detail
+ * @csspart detail-value - Value of a field in a `keyValue` detail
+ * @csspart row-error - Message on a row whose block the server failed to deliver
+ * @csspart retry-button - Button on such a row that asks for the rows again
  *
  * @cssproperty --ae-grid-height - Height of the grid when the host has none (default 24rem)
  * @cssproperty --ae-grid-bg - Background
@@ -299,6 +326,15 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-editor-invalid-color - Editor outline and message color for an invalid value
  * @cssproperty --ae-grid-editor-message-bg - Background of the validation message
  * @cssproperty --ae-grid-editor-message-fg - Text color of the validation message
+ * @cssproperty --ae-grid-pinned-row-bg - Background of pinned rows
+ * @cssproperty --ae-grid-pinned-row-fg - Text color of pinned rows
+ * @cssproperty --ae-grid-pinned-row-font-weight - Font weight of pinned rows (default 600)
+ * @cssproperty --ae-grid-pinned-row-border-color - Line between pinned rows and the scrolling rows
+ * @cssproperty --ae-grid-detail-bg - Background of a row's detail
+ * @cssproperty --ae-grid-detail-padding - Padding around the content of a detail (default 0.5rem)
+ * @cssproperty --ae-grid-detail-label-fg - Color of the labels in a `keyValue` detail
+ * @cssproperty --ae-grid-skeleton-color - Color of the placeholder bars in rows that are not loaded yet
+ * @cssproperty --ae-grid-row-error-fg - Text color of a row that could not be loaded
  *
  * @example
  * ```html
@@ -356,6 +392,12 @@ export class AeGrid extends LitElement {
     // --- cell editing
     editMode: { type: String, attribute: 'edit-mode', noAccessor: true },
     readOnlyField: { type: String, attribute: 'read-only-field', noAccessor: true },
+    // server-side rows slice
+    remote: { attribute: false, noAccessor: true },
+    // master/detail slice
+    detail: { attribute: false, noAccessor: true },
+    // pinned rows slice
+    pinnedRows: { attribute: false, noAccessor: true },
   };
 
   declare loading: boolean;
@@ -828,9 +870,11 @@ export class AeGrid extends LitElement {
   }
 
   /** What is displayed at an index: a data row, a group row or the grand-total row. */
-  getRowKind(rowIndex: number): 'data' | 'group' | 'total' | null {
+  getRowKind(rowIndex: number): 'data' | 'group' | 'total' | 'error' | null {
     if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= this._view.rowCount) return null;
     const kind = this._view.kindAt(rowIndex);
+    // Server-side rows slice: a row of a block the server failed to deliver.
+    if (kind === ROW_REMOTE_ERROR) return 'error';
     return kind === ROW_GROUP ? 'group' : kind === ROW_TOTAL ? 'total' : 'data';
   }
 
@@ -899,6 +943,221 @@ export class AeGrid extends LitElement {
   }
 
   // ---------------------------------------------------------------- end aggregates slice
+
+  // ---------------------------------------------------------------- server-side rows slice
+
+  /** The remote layer (internal/remote.ts) implements everything in this section. */
+  private _remote = this._layers.find((layer) => layer.name === 'remote') as RemoteLayer;
+
+  /**
+   * Server-side rows. `{ rowCount: 10_000_000 }` (or `{ rowCount: null }` when the number of rows
+   * is unknown) makes the grid ask for rows in blocks with `ae-grid-rows-request` instead of
+   * reading `data`; sorting and filtering become the server's work. `null` (default): rows are
+   * local.
+   */
+  get remote(): AeGridRemote | null {
+    return this._remote.config;
+  }
+
+  set remote(value: AeGridRemote | null) {
+    const old = this._remote.config;
+    this._remote.configure(value);
+    // A pivot is computed from all rows: it waits until rows are local again.
+    const was = this._pivoting.active(this._userColumns);
+    this._pivoting.setSuspended(this._remote.config !== null);
+    const now = this._pivoting.active(this._userColumns);
+    if (was !== now) {
+      this._grouping.setPivoting(now, true);
+      // Sort entries name generated columns in pivot mode and the grid's own columns outside it.
+      this._modelsDirty = true;
+    }
+    this._setSource();
+    this.requestUpdate('remote', old);
+  }
+
+  /**
+   * Server-side rows: answer an `ae-grid-rows-request`. `rows` are the rows from the request's
+   * `startRow` on; `rowCount`, when given, is the number of rows in the whole result. Returns
+   * false, and changes nothing, when the request is outdated (the sort or a filter changed, the
+   * rows were refreshed, the block was dropped) or was answered already.
+   */
+  provideRows(requestId: number, response: AeGridRowsResponse): boolean {
+    return this._remote.provide(requestId, response);
+  }
+
+  /**
+   * Server-side rows: say that an `ae-grid-rows-request` failed. Its rows show the message and a
+   * Retry button. Returns false when the request is outdated.
+   */
+  failRows(requestId: number, message?: string): boolean {
+    return this._remote.fail(requestId, message);
+  }
+
+  /** Server-side rows: forget every loaded row and ask again for the rows on screen. */
+  refreshRows(): void {
+    if (!this._remote.config) return;
+    this._remote.purge();
+    this._pipelineDirty = true;
+    this.requestUpdate();
+  }
+
+  /**
+   * Server-side rows: answer an `ae-grid-filter-values-request` with the distinct values of the
+   * column. Returns false when the request is outdated.
+   */
+  provideFilterValues(requestId: number, response: AeGridFilterValuesResponse): boolean {
+    return this._remote.provideValues(requestId, response);
+  }
+
+  // ---------------------------------------------------------------- end server-side rows slice
+
+  // ---------------------------------------------------------------- master/detail slice
+
+  /** The detail layer (internal/detail.ts) implements everything in this section. */
+  private _detail = this._layers.find((layer) => layer.name === 'detail') as DetailLayer;
+
+  /**
+   * Master/detail. `{ field: 'orders', columns: [...] }` gives every row a toggle that opens a
+   * nested grid over the array in that field; `{ template: 'keyValue', fields: [...] }` opens a
+   * read-only list of fields. `height` fixes the height of a detail; without it the height
+   * follows the content up to `maxHeight`. `null` (default): rows have no detail.
+   */
+  get detail(): AeGridDetail | null {
+    return this._detail.config;
+  }
+
+  set detail(value: AeGridDetail | null) {
+    const old = this._detail.config;
+    this._detail.configure(value);
+    this._userColumns.setDetailColumn(this._detail.config !== null);
+    this._viewBaseline = null;
+    this.requestUpdate('detail', old);
+  }
+
+  /**
+   * Open or close the detail of the row with this id. Returns false when nothing changed (no
+   * `detail`, or the row is already in that state). A row that is not in the data yet is
+   * remembered and opens when it appears.
+   */
+  setDetailExpanded(rowId: AeGridRowId, expanded: boolean): boolean {
+    const changed = this._detail.setExpanded(rowId, expanded !== false, 'api');
+    if (changed) this.requestUpdate();
+    return changed;
+  }
+
+  /** Whether the detail of the row with this id is open. */
+  isDetailExpanded(rowId: AeGridRowId): boolean {
+    return this._detail.isExpanded(rowId);
+  }
+
+  /**
+   * The content of an open detail: the nested `<ae-grid>`, or the element holding the list of
+   * fields. Null when the detail is closed or its row is not rendered.
+   */
+  getDetailElement(rowId: AeGridRowId): HTMLElement | null {
+    return this._detail.element(rowId);
+  }
+
+  // ---------------------------------------------------------------- end master/detail slice
+
+  // ---------------------------------------------------------------- pinned rows slice
+
+  /** The pinned rows layer (internal/pinned-rows.ts) renders the rows; the bands are below. */
+  private _pinned = this._layers.find((layer) => layer.name === 'pinnedRows') as PinnedRowsLayer;
+
+  /**
+   * Rows that stay in view: `top` under the header, `bottom` at the lower edge. An entry is the
+   * id of a row of `data` (the row is shown in the band as well as in its place among the rows)
+   * or a row object of its own. Pinned rows take no part in sorting, filtering, selection, cell
+   * ranges, copying or exports. At most 50 rows each.
+   */
+  get pinnedRows(): AeGridPinnedRows {
+    return this._pinned.config;
+  }
+
+  set pinnedRows(value: AeGridPinnedRows | null) {
+    const old = this._pinned.config;
+    this._pinned.configure(value);
+    this.requestUpdate('pinnedRows', old);
+  }
+
+  /** The element of a cell of a pinned row: `index` counts the rows shown in that band. */
+  getPinnedCellElement(
+    edge: 'top' | 'bottom',
+    index: number,
+    columnId: string,
+  ): HTMLElement | null {
+    return this._pinned.cell(edge, index, columnId);
+  }
+
+  // Bands: row groups that stay in view above and below the scrolling rows (GridHost.band).
+  private _bands: Array<{
+    name: string;
+    edge: 'top' | 'bottom';
+    order: number;
+    el: HTMLElement;
+    height: number;
+    rows: number;
+  }> = [];
+  private _bandTop = 0;
+  private _bandBottom = 0;
+  private _bandTopRows = 0;
+  private _bandRows = 0;
+
+  private _band(edge: 'top' | 'bottom', name: string, order: number): HTMLElement {
+    const known = this._bands.find((band) => band.name === name);
+    if (known) return known.el;
+    const el = document.createElement('div');
+    el.className = 'band';
+    el.setAttribute('role', 'rowgroup');
+    el.setAttribute('data-band', name);
+    this._bands.push({ name, edge, order, el, height: 0, rows: 0 });
+    this._bands.sort((a, b) => a.order - b.order);
+    const holder = (this.renderRoot as ShadowRoot).querySelector(`.bands-${edge}`) as HTMLElement;
+    const after = this._bands.find((band) => band.edge === edge && band.order > order);
+    holder.insertBefore(el, after ? after.el : null);
+    return el;
+  }
+
+  private _setBand(name: string, height: number, rows: number): void {
+    const band = this._bands.find((entry) => entry.name === name);
+    if (!band) return;
+    const nextHeight = Number.isFinite(height) ? Math.max(0, height) : 0;
+    const nextRows = Number.isFinite(rows) ? Math.max(0, Math.floor(rows)) : 0;
+    if (band.height === nextHeight && band.rows === nextRows) return;
+    band.height = nextHeight;
+    band.rows = nextRows;
+    this._bandTop = this._bandBottom = this._bandTopRows = this._bandRows = 0;
+    for (const entry of this._bands) {
+      if (entry.edge === 'top') {
+        this._bandTop += entry.height;
+        this._bandTopRows += entry.rows;
+      } else {
+        this._bandBottom += entry.height;
+      }
+      this._bandRows += entry.rows;
+    }
+    // Layers call this from afterPaint, inside an update; the next one starts right after it.
+    queueMicrotask(() => this.requestUpdate());
+  }
+
+  private _bandRowIndex(name: string): number {
+    let index = 1 + this._headerRows;
+    for (const band of this._bands) {
+      if (band.edge !== 'top') continue;
+      if (band.name === name) return index;
+      index += band.rows;
+    }
+    index += this._view.rowCount;
+    for (const band of this._bands) {
+      if (band.edge !== 'bottom') continue;
+      if (band.name === name) return index;
+      index += band.rows;
+    }
+    return index;
+  }
+
+  // ---------------------------------------------------------------- end pinned rows slice
 
   /** Number of rows in `data`. */
   get totalRowCount(): number {
@@ -1037,10 +1296,15 @@ export class AeGrid extends LitElement {
   getRowIds(start = 0, end = this._view.rowCount): AeGridRowId[] {
     const out: AeGridRowId[] = [];
     const last = Math.min(this._view.rowCount, Math.floor(end));
-    for (let i = Math.max(0, Math.floor(start)); i < last; i++) {
-      // Grouping slice: group and total rows have no id and are left out.
-      const id = this._rowIdAt(i);
-      if (id !== null) out.push(id);
+    const first = Math.max(0, Math.floor(start));
+    // Server-side rows slice: only loaded rows have ids, and only they are walked.
+    const spans = this._view.loadedSpans?.(first, last - 1) ?? [[first, last - 1]];
+    for (const [from, to] of spans) {
+      for (let i = from; i <= to; i++) {
+        // Grouping slice: group and total rows have no id and are left out.
+        const id = this._rowIdAt(i);
+        if (id !== null) out.push(id);
+      }
     }
     return out;
   }
@@ -1308,8 +1572,14 @@ export class AeGrid extends LitElement {
     const heldId = held && held.source >= 0 ? previous.rowId(held.source) : null;
     const selectedIds =
       this._rowId && this._selection.count > 0 ? this._selection.ids(previous) : null;
-    this._source = createRowSource(this._dataInput, this._rowId);
-    this._pipeline.setSource(this._source);
+    // Server-side rows slice: the remote layer is the source, the pipeline gets nothing to work
+    // on, and rows are selected by id because most of them are not here.
+    const remote = this._remote.source(this._rowId);
+    this._source = remote ?? createRowSource(this._dataInput, this._rowId);
+    this._pipeline.setSource(remote ? createRowSource([], '') : this._source);
+    if (!!remote !== this._selection instanceof IdSelection) {
+      this._selection = remote ? new IdSelection(() => this._source) : new SelectionModel();
+    }
     this._selection.resize(this._source.rowCount);
     if (selectedIds) this._selection.setIds(this._source, selectedIds);
     if (this._pendingSelection && this._source.rowCount > 0) {
@@ -1320,12 +1590,14 @@ export class AeGrid extends LitElement {
     if (activeId !== null) this._activeSource = this._source.indexOfId(activeId);
     if (held) held.source = heldId !== null ? this._source.indexOfId(heldId) : -1;
     const plain =
-      !this._modelsDirty &&
-      this._sort.length === 0 &&
-      !this._quickFilter &&
-      Object.keys(this._filters).length === 0 &&
-      // Grouping slice: a layer that shapes the rows has nothing to show before the pipeline ran.
-      !this._layers.some((layer) => layer.shapesRows?.(this._userColumns));
+      // Server-side rows slice: the server sorts and filters; its rows are shown as they come.
+      remote !== null ||
+      (!this._modelsDirty &&
+        this._sort.length === 0 &&
+        !this._quickFilter &&
+        Object.keys(this._filters).length === 0 &&
+        // Grouping slice: a layer that shapes the rows has nothing to show before the pipeline ran.
+        !this._layers.some((layer) => layer.shapesRows?.(this._userColumns)));
     this._pipelineView = null;
     // With sorting or filtering active there is nothing valid to show until the pipeline has run.
     this._view = plain
@@ -1439,6 +1711,27 @@ export class AeGrid extends LitElement {
       locale: this._formatter.resolvedLocale,
     };
     // Grouping slice: layers add their part of the query.
+    // Server-side rows slice: the server answers the query, so it must get the sort and the
+    // filters as they were asked for. Layers that reshape the query for a local computation (a
+    // pivot moves the sort into its own request) are not asked while rows are remote.
+    const remote = this._remote.run(query, this._rowId);
+    if (remote) {
+      if (
+        this._pivoting.pivot(this._userColumns) !== null ||
+        this._grouping.group(this._userColumns).length > 0 ||
+        this._grouping.tree !== null ||
+        this._grouping.grandTotal ||
+        Object.keys(this._userColumns.getAggregates()).length > 0
+      ) {
+        warn(
+          'pivot, group, tree, grandTotal and aggregates are computed from all rows; they are not applied while rows are remote',
+        );
+      }
+      this._source = remote.source;
+      this._pending = null;
+      this._adoptView(remote.view);
+      return;
+    }
     for (const layer of this._layers) layer.extendQuery?.(query, this._userColumns);
     const result = this._pipeline.run(query);
     if (!(result instanceof Promise)) {
@@ -1568,15 +1861,22 @@ export class AeGrid extends LitElement {
   // ---------------------------------------------------------------- selection
 
   private _setSelectedIds(ids: readonly unknown[]): void {
-    const before = this._selection.count ? JSON.stringify(this._selection.indices()) : '[]';
+    const before = this._selectionSignature();
     const list = this._selectionMode === 'single' ? ids.slice(0, 1) : ids;
     if (this._selectionMode === 'none' && ids.length) {
       warn('selectedRowIds needs selectionMode "single" or "multiple"');
       return;
     }
     this._selection.setIds(this._source, list);
-    const after = this._selection.count ? JSON.stringify(this._selection.indices()) : '[]';
+    const after = this._selectionSignature();
     if (before !== after) this._selectionChanged(null, this._selection.count > 0, 'api');
+  }
+
+  /** What is selected, as text: source indices, or row ids for server-side rows. */
+  private _selectionSignature(): string {
+    const selection = this._selection;
+    if (selection instanceof IdSelection) return selection.signature();
+    return selection.count ? JSON.stringify(selection.indices()) : '[]';
   }
 
   private _selectionChanged(
@@ -1631,8 +1931,17 @@ export class AeGrid extends LitElement {
 
   private _toggleAll(source: AeGridChangeSource): void {
     if (this._selectionMode !== 'multiple' || this._pivoting.shown) return;
-    const all = this._computeHeaderCheck() === 'true';
+    // Server-side rows slice: "all" can only be all loaded rows, so the checkbox is rarely
+    // checked; activating it while anything is selected clears the selection.
+    const all =
+      this._selection instanceof IdSelection
+        ? this._selection.count > 0
+        : this._computeHeaderCheck() === 'true';
     const rows = this._dataView;
+    if (all && this._selection instanceof IdSelection) {
+      if (this._selection.clear()) this._selectionChanged(null, false, source);
+      return;
+    }
     if (this._selection.setRange(rows, 0, rows.rowCount - 1, !all)) {
       this._selectionChanged(null, !all, source);
     }
@@ -1646,7 +1955,10 @@ export class AeGrid extends LitElement {
     const rows = this._dataView;
     const total = rows.rowCount;
     let state: 'true' | 'false' | 'mixed' = 'false';
-    if (this._selection.count > 0 && total > 0) {
+    if (this._selection instanceof IdSelection) {
+      // Server-side rows slice: checked only when every row is loaded and selected.
+      state = this._selection.headerCheck(rows);
+    } else if (this._selection.count > 0 && total > 0) {
       const selected =
         total === this._source.rowCount ? this._selection.count : this._selection.countIn(rows);
       state = selected === 0 ? 'false' : selected >= total ? 'true' : 'mixed';
@@ -1697,9 +2009,15 @@ export class AeGrid extends LitElement {
   }
 
   private get _bodyHeight(): number {
+    // Pinned rows slice: the bands above and below the scrolling rows take their share.
     return Math.max(
       0,
-      this._viewportHeight - this._headerHeight - this._headerExtra - this._headerLead,
+      this._viewportHeight -
+        this._headerHeight -
+        this._headerExtra -
+        this._headerLead -
+        this._bandTop -
+        this._bandBottom,
     );
   }
 
@@ -1720,7 +2038,8 @@ export class AeGrid extends LitElement {
 
   private _revealRow(viewIndex: number): void {
     const top = this._metrics.top(viewIndex);
-    const bottom = top + this._metrics.height(viewIndex);
+    // Master/detail slice: of a row with an open detail, it is the cells that must be in view.
+    const bottom = top + Math.min(this._metrics.height(viewIndex), this._rowHeight);
     const viewTop = this._scale.virtualTop;
     // Aggregates slice: a row pinned to the bottom covers the last rows of the viewport.
     const inset = viewIndex === this._pinnedRow ? 0 : this._bottomInset;
@@ -2120,7 +2439,9 @@ export class AeGrid extends LitElement {
     super.connectedCallback();
     if (!this.hasAttribute('role')) this.setAttribute('role', 'grid');
     if (this._viewport && !this._resizeObserver) this._observe();
-    if (this._pipelineDirty) this.requestUpdate();
+    // Master/detail slice: back in the document, paint again; the details were let go on the way
+    // out and are built again by the paint.
+    if (this._pipelineDirty || this._viewport) this.requestUpdate();
   }
 
   disconnectedCallback(): void {
@@ -2209,13 +2530,48 @@ export class AeGrid extends LitElement {
   private _syncGeometry(): void {
     const layout = this._columns.layout;
     const count = this._view.rowCount;
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}`;
+    // Server-side rows slice: while the number of rows is unknown, `aria-rowcount` is -1.
+    const openEnded = this._view.openEnded === true;
+    // Master/detail slice: a layer may say that some rows are taller. It returns the same object
+    // until that changes.
+    let shaped: RowMetrics | null = null;
+    // Not in pivot mode: its rows are not rows of the data and have no detail.
+    if (!this._pivoting.shown) {
+      for (const layer of this._layers) {
+        shaped = layer.rowMetrics?.(this._view, this._source, this._rowHeight) ?? shaped;
+      }
+    }
+    if (shaped !== this._shapedMetrics) {
+      this._shapedMetrics = shaped;
+      this._metricsTick++;
+    }
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
-    if (this._metrics.count !== count || this._metrics.height(0) !== this._rowHeight) {
+    const before = this._metrics;
+    const topBefore = this._scale.virtualTop;
+    if (shaped) {
+      this._metrics = shaped;
+    } else if (before.variable || before.count !== count || before.height(0) !== this._rowHeight) {
       this._metrics = new FixedRowMetrics(count, this._rowHeight);
     }
-    const physical = this._scale.resize(this._metrics.total, this._bodyHeight);
+    let physical = this._scale.resize(this._metrics.total, this._bodyHeight);
+    // Rows above the viewport changed height (a detail opened or closed), or rows were added at
+    // the end of a server-side result: the row at the top of the viewport stays where it is. The
+    // scale alone would keep a position that was assigned from outside proportional instead.
+    const anchored =
+      this._metrics !== before &&
+      before.count > 0 &&
+      ((before.count === count && (before.variable || this._metrics.variable)) ||
+        (this._view.loadedSpans !== undefined && count > before.count));
+    if (anchored) {
+      const anchor = before.indexAt(topBefore);
+      const into = Math.min(topBefore - before.top(anchor), this._metrics.height(anchor));
+      const wanted = this._metrics.top(anchor) + Math.max(0, into);
+      if (wanted !== this._scale.virtualTop || this._scale.scaled) {
+        physical = this._scale.moveTo(wanted);
+      }
+    }
     this._base.style.setProperty('--_rh', `${this._rowHeight}px`);
     this._base.style.setProperty(
       '--_hh',
@@ -2224,7 +2580,15 @@ export class AeGrid extends LitElement {
     this._base.style.setProperty('--_hl', `${this._headerLead}px`);
     this._canvas.style.width = `${layout.totalWidth}px`;
     this._body.style.height = `${this._scale.bodyHeight}px`;
-    this.setAttribute('aria-rowcount', String(count + this._headerRows));
+    // Pinned rows slice: a band below the rows stays at the lower edge when the rows are few, and
+    // the overlays (no rows, loading) cover the scrolling area only.
+    this._body.style.minHeight = this._bandBottom > 0 ? `${this._bodyHeight}px` : '';
+    this._base.style.setProperty('--_bt', `${this._bandTop}px`);
+    this._base.style.setProperty('--_bb', `${this._bandBottom}px`);
+    this.setAttribute(
+      'aria-rowcount',
+      openEnded ? '-1' : String(count + this._headerRows + this._bandRows),
+    );
     this.setAttribute('aria-colcount', String(layout.cols.length));
     this._applyScrollTop(physical);
     // Sizes changed, so scrollbars may have appeared or gone.
@@ -2304,7 +2668,11 @@ export class AeGrid extends LitElement {
         // Layers call this from afterPaint, inside an update; the next one starts right after it.
         queueMicrotask(() => grid.requestUpdate());
       },
-      distinct: (col, limit) => grid._pipeline.distinct(col, limit),
+      // Server-side rows slice: a source that does not hold all rows asks for the values itself.
+      distinct: (col, limit) =>
+        grid._source.distinct
+          ? grid._source.distinct(col, limit)
+          : grid._pipeline.distinct(col, limit),
       // range selection, clipboard and export slice
       get virtualTop() {
         return grid._scale.virtualTop;
@@ -2343,7 +2711,7 @@ export class AeGrid extends LitElement {
         grid._syncMultiselectable();
       },
       // Pivot slice
-      header: grid._body.previousElementSibling as HTMLElement,
+      header: grid._canvas.querySelector('.header') as HTMLElement,
       get pending() {
         return grid._pipelineDirty || grid._modelsDirty || grid._pending !== null;
       },
@@ -2389,7 +2757,31 @@ export class AeGrid extends LitElement {
         grid._contentVersion++;
         grid._paint();
       },
+      // server-side rows, master/detail and pinned rows slices
+      get rowIndexBase() {
+        return grid._rowIndexBase;
+      },
+      get rowHeight() {
+        return grid._rowHeight;
+      },
+      band: (edge, name, order) => grid._band(edge, name, order),
+      setBand: (name, height, rows) => grid._setBand(name, height, rows),
+      bandRowIndex: (name) => grid._bandRowIndex(name),
     };
+  }
+
+  // Master/detail slice: the row geometry a layer supplied, and a counter that makes it part of
+  // the geometry key.
+  private _shapedMetrics: RowMetrics | null = null;
+  private _metricsTick = 0;
+
+  /**
+   * `aria-rowindex` of view row 0: after the header rows (the column headers and the rows a layer
+   * shows above them) and the rows of the bands above the scrolling rows. THE one place that
+   * says where the body rows start; `GridHost.rowIndexBase` and the renderer read it.
+   */
+  private get _rowIndexBase(): number {
+    return 1 + this._headerRows + this._bandTopRows;
   }
 
   private _text = (sourceIndex: number, col: Col): string =>
@@ -2423,6 +2815,7 @@ export class AeGrid extends LitElement {
       activeRow: this._activeRow,
       activeColId: this._activeColId,
       contentVersion: this._contentVersion,
+      rowIndexBase: this._rowIndexBase,
       text: this._text,
       isSelected: this._isSelected,
       selectable: this._selectionMode !== 'none' && !this._pivoting.shown,
@@ -2484,7 +2877,9 @@ export class AeGrid extends LitElement {
         <div class="viewport" part="viewport">
           <div class="canvas">
             <div class="header" part="header" role="rowgroup"></div>
+            <div class="bands bands-top"></div>
             <div class="body" part="body" role="rowgroup"></div>
+            <div class="bands bands-bottom"></div>
           </div>
         </div>
         ${

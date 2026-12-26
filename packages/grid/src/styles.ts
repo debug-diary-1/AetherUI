@@ -1071,6 +1071,253 @@ export const gridStyles = css`
     cursor: grabbing;
   }
 
+  /* ---- server-side rows slice: placeholders for rows that are not loaded, and error rows ---- */
+
+  /* The cell keeps its box; a bar stands where its text will be. */
+  .row.loading-row .cell:not(.check-cell)::after {
+    content: '';
+    position: absolute;
+    inset-block: calc(50% - 0.3125rem);
+    inset-inline: var(--ae-grid-cell-padding-x, 0.75rem);
+    max-width: 9rem;
+    border-radius: 0.25rem;
+    background: var(--ae-grid-skeleton-color, color-mix(in srgb, CanvasText 12%, Canvas));
+    animation: ae-grid-skeleton 1.4s ease-in-out infinite;
+  }
+
+  @keyframes ae-grid-skeleton {
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .row.loading-row .cell::after {
+      animation: none;
+    }
+  }
+
+  .cell.remote-error-cell {
+    display: flex;
+    overflow: visible;
+    padding: 0;
+    background: inherit;
+  }
+
+  /* The message stays in view while the row scrolls sideways. */
+  .remote-error {
+    position: sticky;
+    inset-inline-start: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    box-sizing: border-box;
+    max-width: 100%;
+    height: 100%;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    color: var(--ae-grid-row-error-fg, var(--ae-text-danger, var(--_fg)));
+  }
+
+  .remote-error-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .retry-button {
+    flex: none;
+    padding: 0 0.5rem;
+    line-height: 1.5;
+    color: var(--_fg);
+    border: 1px solid var(--_border);
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .retry-button:hover {
+    border-color: var(--_accent);
+  }
+
+  /* ---- pinned rows slice: bands that stay in view above and below the scrolling rows ---- */
+
+  .bands {
+    position: sticky;
+    z-index: 2;
+    min-width: 100%;
+  }
+
+  .bands-top {
+    top: var(--_hh);
+  }
+
+  .bands-bottom {
+    bottom: 0;
+  }
+
+  .band {
+    min-width: 100%;
+  }
+
+  .pinned-band-top {
+    box-shadow: 0 1px 0 var(--ae-grid-pinned-row-border-color, var(--_border));
+  }
+
+  .pinned-band-bottom {
+    box-shadow: 0 -1px 0 var(--ae-grid-pinned-row-border-color, var(--_border));
+  }
+
+  .band-row {
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    min-width: 100%;
+    height: var(--_rh);
+    font-weight: var(--ae-grid-pinned-row-font-weight, 600);
+    color: var(--ae-grid-pinned-row-fg, var(--_fg));
+    background: var(
+      --ae-grid-pinned-row-bg,
+      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas))
+    );
+    border-bottom: 1px solid var(--ae-grid-row-border-color, var(--_border));
+  }
+
+  /* Not .cell: the grid tells its own cells by that class. The geometry is the same. */
+  .band-cell {
+    position: absolute;
+    top: 0;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 var(--ae-grid-cell-padding-x, 0.75rem);
+    overflow: hidden;
+    line-height: calc(var(--_rh) - 1px);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-inline-end: 1px solid var(--ae-grid-cell-border-color, transparent);
+    outline: none;
+  }
+
+  .band-cell.pinned {
+    position: sticky;
+    flex: none;
+    z-index: 1;
+    background: inherit;
+  }
+
+  .band-cell:focus {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  /* "No rows" and "Loading" cover the scrolling rows, not the bands. */
+  .overlay {
+    inset: calc(var(--_hh) + var(--_bt, 0px)) 0 var(--_bb, 0px) 0;
+  }
+
+  /* ---- master/detail slice: the toggle column and the detail under a row's cells ---- */
+
+  /* The detail hangs out of the toggle cell, so that cell must not clip. */
+  .cell[data-column-id='ae-grid:detail'] {
+    overflow: visible;
+  }
+
+  /* A row with an open detail is taller than its cells. */
+  .row.detail-open > .cell {
+    height: var(--_rh);
+  }
+
+  .detail-toggle {
+    position: relative;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .detail-toggle[hidden] {
+    display: none;
+  }
+
+  .detail-toggle:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+
+  .detail-toggle::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-block-end: 2px solid currentColor;
+    border-inline-end: 2px solid currentColor;
+    transform: translate(-65%, -50%) rotate(-45deg);
+  }
+
+  .detail-toggle:dir(rtl)::before {
+    transform: translate(-35%, -50%) rotate(135deg);
+  }
+
+  .detail-toggle[aria-expanded='true']::before,
+  .detail-toggle[aria-expanded='true']:dir(rtl)::before {
+    transform: translate(-50%, -70%) rotate(45deg);
+  }
+
+  /* As wide as the viewport and stuck to its start: the toggle cell is pinned, the detail rides on it. */
+  .detail {
+    position: absolute;
+    top: var(--_rh);
+    inset-inline-start: calc(-1 * var(--_dx, 0px));
+    box-sizing: border-box;
+    width: var(--_dw, 100%);
+    padding: var(--ae-grid-detail-padding, 0.5rem);
+    overflow: auto;
+    font-weight: 400;
+    line-height: normal;
+    text-align: start;
+    white-space: normal;
+    color: var(--_fg);
+    cursor: auto;
+    background: var(
+      --ae-grid-detail-bg,
+      var(--ae-bg-secondary, color-mix(in srgb, CanvasText 3%, Canvas))
+    );
+    border-top: 1px solid var(--ae-grid-row-border-color, var(--_border));
+    outline: none;
+  }
+
+  .detail:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -2px;
+  }
+
+  .detail-grid {
+    display: block;
+    height: 100%;
+  }
+
+  .detail-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 1rem;
+    margin: 0;
+    line-height: 1.625rem;
+  }
+
+  .detail-fields dt {
+    color: var(
+      --ae-grid-detail-label-fg,
+      var(--ae-text-secondary, color-mix(in srgb, CanvasText 70%, Canvas))
+    );
+  }
+
+  .detail-fields dd {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   @media (forced-colors: active) {
     .filter-indicator,
     .header-menu-button::before,
@@ -1100,6 +1347,11 @@ export const gridStyles = css`
 
     .editor-message {
       border: 1px solid CanvasText;
+    }
+
+    .row.loading-row .cell:not(.check-cell)::after {
+      forced-color-adjust: none;
+      background: GrayText;
     }
   }
 `;
