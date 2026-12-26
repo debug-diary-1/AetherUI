@@ -192,7 +192,8 @@ describe('ae-grid fixes: AND / OR conditions on one column', () => {
         join: 'and',
         conditions: [single, { kind: 'text', op: 'contains', value: 'a' }],
       },
-      { kind: 'compound', join: 'and', conditions: [single, { kind: 'set', values: [1] }] },
+      // Quick slice: with `and` this is a condition and a value list (a combined filter).
+      { kind: 'compound', join: 'or', conditions: [single, { kind: 'set', values: [1] }] },
       { kind: 'compound', join: 'and', conditions: [single, between] },
       {
         kind: 'compound',

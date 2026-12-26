@@ -193,7 +193,17 @@ function normalizeColumn(input: unknown, position: number): Col | null {
     tooltip: bool(raw.tooltip, false, `"${id}".tooltip`),
     // --- cell renderers slice
     cell: normalizeCell(raw.cell, id),
+    // --- quick slice
+    filterMode: filterMode(raw.filterMode, id),
   };
+}
+
+/** Quick slice: `column.filterMode`, or undefined for the default (a condition). */
+function filterMode(raw: unknown, id: string): 'condition' | 'values' | 'both' | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (raw === 'condition' || raw === 'values' || raw === 'both') return raw;
+  warn(`column "${id}": filterMode must be "condition", "values" or "both"`);
+  return undefined;
 }
 
 // ---------------------------------------------------------------- calculated columns slice

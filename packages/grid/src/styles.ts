@@ -1275,6 +1275,19 @@ export const gridStyles = css`
     display: none;
   }
 
+  /* Quick slice: the heading of a part of the filter panel when it shows both parts. */
+  .filter-part-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-weight: 600;
+  }
+
+  .filter-part-clear {
+    font-weight: 400;
+  }
+
   .popup-title {
     font-weight: 600;
   }
@@ -3176,6 +3189,89 @@ export const gridStyles = css`
     flex: none;
   }
 
+  /* Quick slice: the top area of the Columns tool panel. */
+  .side-tools {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .side-tools-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem;
+  }
+
+  .side-switch {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.125rem;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+  }
+
+  .side-switch:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  .side-switch-track {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 2rem;
+    height: 1.125rem;
+    border: 1px solid var(--ae-grid-input-border-color, var(--ae-border-secondary, GrayText));
+    border-radius: 999px;
+  }
+
+  .side-switch-track::after {
+    position: absolute;
+    top: 2px;
+    inset-inline-start: 2px;
+    width: calc(1.125rem - 6px);
+    height: calc(1.125rem - 6px);
+    content: '';
+    background: currentColor;
+    border-radius: 50%;
+    transition: inset-inline-start 120ms;
+  }
+
+  .side-switch[aria-checked='true'] .side-switch-track {
+    background: var(--_accent);
+    border-color: var(--_accent);
+  }
+
+  .side-switch[aria-checked='true'] .side-switch-track::after {
+    inset-inline-start: calc(100% - 1.125rem + 4px);
+    background: var(--ae-grid-switch-thumb-color, Canvas);
+  }
+
+  .side-switch:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: 1px;
+  }
+
+  @media (forced-colors: active) {
+    .side-switch[aria-checked='true'] .side-switch-track {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .side-switch[aria-checked='true'] .side-switch-track::after {
+      background: HighlightText;
+    }
+  }
+
   .side-tree {
     position: relative;
     flex: 1 1 8rem;
@@ -3454,4 +3550,176 @@ export const gridStyles = css`
       border-color: CanvasText;
     }
   }
+
+  /* ---------------------------------------------------------------- quick slice: pagination */
+
+  /*
+   * The pager is in the chrome row's foot, under the rows and beside the side bar. The wrapper
+   * gives up its height like it gives up the bar's.
+   */
+  .base {
+    height: calc(100% - var(--_bar, 0px) - var(--_foot, 0px));
+  }
+
+  .chrome-foot {
+    position: absolute;
+    box-sizing: border-box;
+    inset-block-end: 0;
+    inset-inline: var(--_side-start, 0px) var(--_side-end, 0px);
+    height: var(--_foot, 0px);
+    pointer-events: auto;
+    overflow: hidden;
+    container-type: inline-size;
+    color: var(--ae-grid-pager-fg, var(--ae-grid-chrome-fg, var(--ae-grid-header-fg, var(--_fg))));
+    background: var(
+      --ae-grid-pager-bg,
+      var(
+        --ae-grid-chrome-bg,
+        var(--ae-grid-header-bg, var(--ae-bg-secondary, color-mix(in srgb, CanvasText 5%, Canvas)))
+      )
+    );
+    border-top: 1px solid var(--ae-grid-header-border-color, var(--_border));
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem 1rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0 0.5rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pager-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .pager-group[hidden] {
+    display: none;
+  }
+
+  .pager-size {
+    width: auto;
+  }
+
+  .pager-page {
+    width: 4.5rem;
+  }
+
+  .pager-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 1.875rem;
+    height: 1.875rem;
+    padding: 0;
+    font: inherit;
+    font-size: 1.125em;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .pager-button:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  .pager-button[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .pager-button[aria-disabled='true']:hover {
+    background: transparent;
+  }
+
+  .pager-button:focus-visible {
+    outline: 2px solid var(--ae-grid-focus-ring-color, var(--ae-border-focus, var(--_accent)));
+    outline-offset: -1px;
+  }
+
+  /* First and last, previous and next point the other way where text runs the other way. */
+  .pager:dir(rtl) .pager-glyph {
+    display: inline-block;
+    transform: scaleX(-1);
+  }
+
+  /* A narrow grid keeps the buttons and the page; the words go first. */
+  @container (max-width: 34rem) {
+    .pager-size-label,
+    .pager-status {
+      display: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chrome-foot {
+      border-color: CanvasText;
+    }
+
+    .pager-button[aria-disabled='true'] {
+      opacity: 1;
+      color: GrayText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end quick slice: pagination */
+
+  /* ---------------------------------------------------------------- quick slice: rows between grids */
+
+  /* While the rows are bound for another place, the grid's own drop line is not shown. */
+  .base[data-row-transfer] > .viewport .row-drop-indicator {
+    display: none;
+  }
+
+  .base[data-row-drop-target] {
+    outline: 2px solid var(--ae-grid-drop-indicator-color, var(--_accent));
+    outline-offset: -2px;
+  }
+
+  .base[data-row-drop-target] > .viewport .row-drop-indicator {
+    display: block;
+  }
+
+  .row-drag-ghost {
+    position: fixed;
+    inset: auto;
+    z-index: 10;
+    margin: 0;
+    padding: 0.125rem 0.5rem;
+    font: inherit;
+    font-size: 0.875em;
+    white-space: nowrap;
+    color: var(--ae-grid-popup-fg, var(--_fg));
+    background: var(--ae-grid-popup-bg, var(--_bg));
+    border: 1px solid var(--ae-grid-popup-border-color, var(--_border));
+    border-radius: 4px;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .row-drag-ghost[data-accepted] {
+    opacity: 1;
+    border-color: var(--ae-grid-drop-indicator-color, var(--_accent));
+  }
+
+  @media (forced-colors: active) {
+    .base[data-row-drop-target] {
+      outline-color: Highlight;
+    }
+
+    .row-drag-ghost {
+      border-color: CanvasText;
+    }
+  }
+
+  /* ---------------------------------------------------------------- end quick slice: rows between grids */
 `;

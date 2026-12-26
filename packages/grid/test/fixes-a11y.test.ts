@@ -731,7 +731,9 @@ describe('ae-grid evaluation fixes: the cells of the advanced filter bar and the
     const controls = [
       ...barCell.querySelectorAll<HTMLElement>('button'),
       ...sideCell.querySelectorAll<HTMLElement>('[role="tab"], button'),
-    ].filter((control) => control.innerText.trim() !== '');
+      // A control that is not rendered shows nothing (the button that folds column groups, while
+      // there are none); `innerText` still reads its text.
+    ].filter((control) => control.getClientRects().length > 0 && control.innerText.trim() !== '');
     expect(controls.length).to.be.greaterThan(3);
     for (const control of controls) {
       expect((await accessibleNode(control)).name).to.contain(control.innerText.trim());

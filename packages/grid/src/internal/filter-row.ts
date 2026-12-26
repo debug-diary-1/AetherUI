@@ -73,6 +73,8 @@ function modeFor(col: Col, filter: AeGridFilter | undefined): Mode {
   if (filter && filter.kind === 'invalid') return 'summary';
   // Two conditions do not fit one small control: they are shown in words and edited in the panel.
   if (filter && filter.kind === 'compound') return 'summary';
+  // Quick slice: so do a condition and a value list at once.
+  if (filter && filter.kind === 'combined') return 'summary';
   const unary =
     !!filter && filter.kind !== 'set' && (filter.op === 'blank' || filter.op === 'notBlank');
   switch (col.type) {

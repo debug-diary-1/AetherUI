@@ -46,6 +46,8 @@ import { toBooleanKey, toStringKey } from './pipeline.js';
 import { describe, warn } from './warn.js';
 
 export const MAX_GROUP_LEVELS = 8;
+/** Quick slice: the largest `limit` of a group level. */
+export const MAX_GROUP_LIMIT = 1_000_000;
 /** Tree data: most row ids listed per kind of repaired parent link. */
 export const TREE_ISSUE_ROWS = 100;
 /** Most groups whose state differs from the default that are remembered (and stored in a view). */
@@ -214,6 +216,20 @@ function normalizeGroup(input: unknown, columns: ColumnLookup): ResolvedGroup {
     if (entry.direction === 'asc' || entry.direction === 'desc') item.direction = entry.direction;
     else if (entry.direction !== undefined) {
       warn(`group "${col.id}": direction must be "asc" or "desc"`);
+    }
+    // Quick slice: the first N groups of the level.
+    if (entry.limit !== undefined && entry.limit !== null) {
+      const limit = entry.limit;
+      if (typeof limit === 'number' && Number.isInteger(limit) && limit >= 1) {
+        if (limit > MAX_GROUP_LIMIT) {
+          warn(`group "${col.id}": limit is at most ${MAX_GROUP_LIMIT}`);
+        }
+        item.limit = Math.min(limit, MAX_GROUP_LIMIT);
+        if (entry.limitScope === 'level') item.limitScope = 'level';
+        else if (entry.limitScope !== undefined && entry.limitScope !== 'parent') {
+          warn(`group "${col.id}": limitScope must be "parent" or "level"`);
+        }
+      } else warn(`group "${col.id}": limit must be a whole number of 1 or more and was ignored`);
     }
     out.items.push(item);
     out.cols.push(col);
@@ -566,10 +582,33 @@ export function groupingLayer(): GroupingLayer {
     return p === NONE ? -1 : p;
   }
 
+  /** Quick slice: the nodes without a parent, for pagination that keeps groups whole. */
+  let topNodes: Uint32Array | null = null;
+  let topNodesOf: GroupData | null = null;
+  function topRows(d: GroupData): RowView['topRows'] {
+    if (d.depth === 0 && !d.tree) return undefined;
+    return {
+      get count() {
+        return d.topCount;
+      },
+      at(ordinal) {
+        if (topNodesOf !== d || !topNodes) {
+          topNodes = new Uint32Array(d.topCount);
+          let k = 0;
+          for (let g = 0; g < d.nodeCount && k < topNodes.length; g += d.size[g]) topNodes[k++] = g;
+          topNodesOf = d;
+        }
+        return ordinal >= 0 && ordinal < topNodes.length ? viewTop[topNodes[ordinal]] : dataEnd;
+      },
+    };
+  }
+
   function createView(d: GroupData): RowView {
     return {
       rowCount: dataEnd + (showTotal ? 1 : 0),
       groups: d,
+      // Quick slice
+      topRows: topRows(d),
       kindAt(i) {
         if (showTotal && i === dataEnd) return ROW_TOTAL;
         if (d.depth === 0 || d.tree) return ROW_DATA;
@@ -1136,6 +1175,9 @@ export function groupingLayer(): GroupingLayer {
             item.orderBy === 'aggregate'
               ? aggregates.findIndex((spec) => spec.col.id === item.orderColumn)
               : -1,
+          // Quick slice
+          limit: item.limit,
+          limitLevel: item.limitScope === 'level',
         };
       });
       query.group = { levels, aggregates, items: items.map((item) => ({ ...item })) };

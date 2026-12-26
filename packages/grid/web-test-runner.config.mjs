@@ -63,7 +63,23 @@ function realInputPlugin() {
         // Context menu, find and notes slice: a real press of a mouse button (focus moves, and a
         // right button asks for the context menu), or a move without a press.
         if (input.button === 'none') await page.mouse.move(input.x, input.y, { steps: 3 });
+        // Quick slice: `count: 2` is a double click (two presses that the browser reports as one).
+        else if (input.count === 2) await page.mouse.dblclick(input.x, input.y);
         else await page.mouse.click(input.x, input.y, { button: input.button ?? 'left' });
+      } else if (input.type === 'drag') {
+        // Quick slice: a real drag with the left button, in steps, so that a draggable element
+        // starts the browser's own drag and drop.
+        await page.mouse.move(input.x, input.y);
+        await page.mouse.down();
+        const steps = input.steps ?? 8;
+        for (let i = 1; i <= steps; i++) {
+          await page.mouse.move(
+            input.x + ((input.toX - input.x) * i) / steps,
+            input.y + ((input.toY - input.y) * i) / steps,
+          );
+          await page.waitForTimeout(20);
+        }
+        await page.mouse.up();
       } else if (input.type === 'key') {
         await page.keyboard.press(input.key);
       } else if (input.type === 'media') {

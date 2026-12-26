@@ -79,6 +79,9 @@ export interface Col {
   // --- calculated columns slice
   /** The text of the column's formula; its values are computed, not read from the data. */
   readonly formula?: string;
+  // --- quick slice
+  /** What the column's filter panel shows before the column has a filter; absent: a condition. */
+  readonly filterMode?: 'condition' | 'values' | 'both';
 }
 
 /** Every id of a generated pivot column starts with this; no column of the data should. */
@@ -203,6 +206,12 @@ export interface RowView {
   /** Pivot slice: the pivot the pipeline computed for this view, if it pivoted. */
   readonly pivot?: PivotData;
   /**
+   * Quick slice: the rows without a parent of a grouped view or a tree, in display order:
+   * how many there are and the view index of the `ordinal`-th (from 0). Absent on a flat view,
+   * where every row is one. Pagination counts these to keep a group on one page.
+   */
+  readonly topRows?: { readonly count: number; at(ordinal: number): number };
+  /**
    * Server-side rows slice: the stretches of view rows `top..bottom` (inclusive pairs, ascending)
    * whose rows are loaded. Absent: every row is. Code that reads many rows (select all, copy,
    * export, `getRowIds`) walks these instead of every index, so its work is bounded by what is
@@ -296,6 +305,11 @@ export interface GroupLevelSpec {
   order: 'key' | 'count' | 'aggregate';
   /** Index into `GroupQuery.aggregates` when `order` is `aggregate`. */
   orderAggregate: number;
+  // --- quick slice
+  /** Keep the first `limit` groups of the level; absent or 0: all. */
+  limit?: number;
+  /** `limit` counts over the whole level instead of under each parent. */
+  limitLevel?: boolean;
 }
 
 export interface AggregateSpec {
@@ -875,6 +889,9 @@ export interface GridHost {
   readonly shownSource: RowSource;
   /** Cell renderers: register the function that shows a cell's value as a widget; null removes it. */
   setCellWidget(widget: CellWidget | null): void;
+  // --- quick slice
+  /** Whether a data row is selected, by source index. */
+  isRowSelected(sourceIndex: number): boolean;
 }
 
 // ---- fill, batch editing, richer editors and cell renderers slice
@@ -981,6 +998,11 @@ export interface DistinctOptions {
   search?: string;
   /** Filter keys that are listed whatever their rank, when the column holds them. */
   keep?: Array<string | number>;
+  /**
+   * Quick slice: a condition on the column itself that narrows the list (the condition part of
+   * a panel that shows a condition and the values at once). Local data only.
+   */
+  own?: AeGridFilter;
 }
 
 /**

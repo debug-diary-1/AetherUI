@@ -3,6 +3,10 @@ import type { AdvancedFilterLayer } from './internal/advanced-filter.js';
 import { announce } from './internal/announce.js';
 import type { FormulasLayer } from './internal/formulas.js';
 import type { SideBarLayer } from './internal/side-bar.js';
+// Quick slice
+import type { RowTransferLayer } from './internal/row-transfer.js';
+import { PageRowMetrics } from './internal/pagination.js';
+import type { PaginationLayer } from './internal/pagination.js';
 import { columnUi } from './internal/column-menu.js';
 import {
   moveColumnTo,
@@ -120,6 +124,9 @@ import type {
   AeGridRowId,
   AeGridRowInfo,
   AeGridSideBar,
+  // Quick slice
+  AeGridPageInfo,
+  AeGridPagination,
   AeGridSelectEventDetail,
   AeGridTree,
   AeGridTreeIssues,
@@ -232,12 +239,15 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {AeGridFind|null} find - What to find in the displayed text of the cells: `{ query, matchCase, wholeCell, columns, expandGroups }`, or `null`
  * @property {AeGridNote[]} notes - Notes on cells as JSON: `{ rowId, columnId, text, author, time }`
  * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
+ * @property {boolean} fillDoubleClick - With `fillHandle`: a double click on the handle fills down to the end of the adjacent data (default `true`)
  * @property {boolean} allowCustomCells - Let columns with `cell: { kind: 'custom', name }` run renderers registered with `AeGrid.registerCellRenderer` (default `false`; a property only, there is no attribute)
  * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
  * @property {AeGridAdvancedFilter} advancedFilter - A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
  * @property {boolean} advancedFilterBar - Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
  * @property {AeGridRowFilter} rowFilter - Rows kept or left out by id: `{ ids, mode }`, the data form of a callback filter
  * @property {boolean | AeGridSideBar} sideBar - A collapsible side bar with the Columns and Filters tool panels: `true` or `{ panels, open, position }`
+ * @property {boolean} rowDrop - Take rows that are dragged here from another grid (`rowDrag` there) or dropped with rows as JSON; fires `ae-grid-row-drop`. Default `false`
+ * @property {boolean | AeGridPagination} pagination - Show the rows one page at a time with a pager under them: `true` or `{ pageSize, page, pageSizes, pager, keepGroups }`. Default `false`
  *
  * @fires {CustomEvent<AeGridSortEventDetail>} ae-grid-sort - The sort changed and was applied
  * @fires {CustomEvent<AeGridFilterEventDetail>} ae-grid-filter - Filters or the quick filter changed and were applied
@@ -278,6 +288,10 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @fires {CustomEvent<AeGridFillEventDetail>} ae-grid-fill - Cells are about to be filled from the selected cells (fill handle, Ctrl/⌘+D, Ctrl/⌘+R); `detail.changes` lists them. Cancelable. With `editMode="apply"` the grid then writes them as one undo step
  * @fires {CustomEvent<AeGridAggregateChangeEventDetail>} ae-grid-aggregate-change - The user set or removed the aggregate of a column (the column menu's Aggregate submenu, the Values zone of the Columns tool panel)
  * @fires {CustomEvent<AeGridFormulaIssuesEventDetail>} ae-grid-formula-issues - The list of calculated columns that cannot be computed changed (see `formulaIssues`)
+ * @fires {CustomEvent<AeGridRowDragStartEventDetail>} ae-grid-row-drag-start - Rows are about to be dragged by a row drag handle, or sent with the keyboard; `detail.rows` are the pressed row or the selected rows. Cancelable: the rows then stay in this grid
+ * @fires {CustomEvent<AeGridRowDropEventDetail>} ae-grid-row-drop - Rows were dropped on this grid (`rowDrop`); cancelable. With `editMode="apply"` the grid then puts copies of them into `data`
+ * @fires {CustomEvent<AeGridRowDragEndEventDetail>} ae-grid-row-drag-end - A drag of rows ended; `detail.dropped` and `detail.effect` say what became of them. Cancelable: with `editMode="apply"` the grid otherwise takes moved rows out of `data`
+ * @fires {CustomEvent<AeGridPageChangeEventDetail>} ae-grid-page-change - While `pagination` is on: another page is on display, or the number of pages, the page size or the paged rows changed. `detail` is `getPage()` plus `source`
  *
  * @slot empty - Content shown when there are no rows (default: "No rows to show")
  * @slot loading - Content shown while `loading` is set (default: "Loading…")
@@ -402,6 +416,15 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart side-tab - A tab of the side bar
  * @csspart side-panel - The open tool panel of the side bar
  * @csspart side-panel-content - Content of a tool panel
+ * @csspart side-tools - The top area of the Columns tool panel: pivot mode, all columns, all groups
+ * @csspart side-switch - The pivot-mode switch of the Columns tool panel
+ * @csspart row-drag-ghost - The label that follows the pointer while rows are dragged out of the grid
+ * @csspart row-send-menu - The menu that lists where rows can be sent (Alt+ArrowRight)
+ * @csspart pager - The bar under the rows that turns the pages (`pagination`)
+ * @csspart pager-size - The page-size list of the pager
+ * @csspart pager-status - The "1–100 of 1,000" text of the pager
+ * @csspart pager-button - The first, previous, next and last buttons of the pager
+ * @csspart pager-page - The page number field of the pager
  * @csspart side-tree - The tree of columns in the Columns tool panel
  * @csspart side-zone - A zone of the Columns tool panel (row groups, values, pivot columns)
  * @csspart side-chip - A column listed in a zone
@@ -579,6 +602,12 @@ export class AeGrid extends LitElement {
     rowDrag: { type: Boolean, attribute: 'row-drag', noAccessor: true },
     // Fill, batch editing, richer editors and cell renderers slice
     fillHandle: { type: Boolean, attribute: 'fill-handle', noAccessor: true },
+    // Quick slice: on unless the attribute says otherwise.
+    fillDoubleClick: {
+      attribute: 'fill-double-click',
+      noAccessor: true,
+      converter: (value: string | null) => value === null || !/^(false|off|0|no)$/i.test(value),
+    },
     editBatch: { type: Boolean, attribute: 'edit-batch', noAccessor: true },
     allowCustomCells: { attribute: false, noAccessor: true },
     // Localisation slice
@@ -602,6 +631,9 @@ export class AeGrid extends LitElement {
     rowFilter: { attribute: false, noAccessor: true },
     // Side bar slice
     sideBar: { type: Boolean, attribute: 'side-bar', noAccessor: true },
+    // Quick slice
+    pagination: { type: Boolean, attribute: 'pagination', noAccessor: true },
+    rowDrop: { type: Boolean, attribute: 'row-drop', noAccessor: true },
   };
 
   declare loading: boolean;
@@ -1642,6 +1674,23 @@ export class AeGrid extends LitElement {
   }
 
   /**
+   * Quick slice. With `fillHandle`, a double click (or double tap) on the handle fills down from
+   * the selected cells to the end of the adjacent data: the last row of the unbroken run of rows
+   * below the selection in which the column before the selection (else the one after it) holds a
+   * value. It is one `ae-grid-fill` (`trigger: 'double-click'`), one undo step, and skips
+   * read-only cells like a drag does. Default `true`; `fill-double-click="false"` turns it off.
+   */
+  get fillDoubleClick(): boolean {
+    return this._sheet.fill.doubleClick;
+  }
+
+  set fillDoubleClick(value: boolean) {
+    const old = this._sheet.fill.doubleClick;
+    this._sheet.fill.doubleClick = value !== false;
+    this.requestUpdate('fillDoubleClick', old);
+  }
+
+  /**
    * Batch editing. While `true`, what the user changes (editor commits, pastes, fills, Delete,
    * and undo and redo of those) is staged instead of written or left to the application: staged
    * cells show the pending value and a mark, sorting, filtering and grouping keep using the
@@ -1982,6 +2031,87 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end side bar slice
 
+  // ---------------------------------------------------------------- quick slice: pagination
+
+  private _pagingLayer: PaginationLayer | null = null;
+  /** The page the scroll position was last set for; 0 without pagination. */
+  private _pageShown = 0;
+
+  /** The pagination layer (internal/pagination.ts). */
+  private get _paging(): PaginationLayer {
+    this._pagingLayer ??= this._layers.find(
+      (layer) => layer.name === 'pagination',
+    ) as PaginationLayer;
+    return this._pagingLayer;
+  }
+
+  /**
+   * Show the rows one page at a time, with a pager under them: `true` (100 rows a page), or
+   * `{ pageSize: 50 | 'auto', page: 1, pageSizes: [25, 50, 100] | false, pager: true,
+   * keepGroups: true }`. `false` (default) shows all rows. Sorting, filtering, grouping,
+   * selection and cell ranges work on all rows; the page is a part of their result. Reading
+   * gives `false` or the settings with the page on display. The page, and a size chosen in the
+   * pager, are part of `view`.
+   */
+  get pagination(): AeGridPagination | boolean {
+    return this._paging.get();
+  }
+
+  set pagination(value: AeGridPagination | boolean) {
+    const old = this._paging.get();
+    this._paging.set(value);
+    this.requestUpdate('pagination', old);
+  }
+
+  /**
+   * What is on display while `pagination` is on: `{ page, pageCount, pageSize, rowCount, from,
+   * to, firstRow, lastRow }`; `null` while it is off.
+   */
+  getPage(): AeGridPageInfo | null {
+    this._resolveModels();
+    return this._paging.info();
+  }
+
+  /**
+   * Turn to a page: its number (counted from 1; clamped to the pages there are), or `"first"`,
+   * `"previous"`, `"next"`, `"last"`. Returns whether another page is on display now.
+   */
+  goToPage(page: number | 'first' | 'previous' | 'next' | 'last'): boolean {
+    this._resolveModels();
+    return this._paging.goTo(page, 'api');
+  }
+
+  /** With pages, the active row is on the page shown; see `PaginationLayer.place`. */
+  private _pageActive(follow: boolean): void {
+    const at = this._paging.place(this._view, this._activeRow, follow);
+    if (at === this._activeRow) return;
+    this._activeRow = at;
+    this._activeSource = at >= 0 ? this._view.sourceAt(at) : -1;
+  }
+
+  // ---------------------------------------------------------------- end quick slice: pagination
+
+  // ---------------------------------------------------------------- quick slice: rows between grids
+
+  /**
+   * Take rows that are dragged here: from the row drag handles of another grid of the page
+   * (pointer, touch, or Alt+ArrowRight there), or from any drop that carries rows as JSON. A
+   * drop fires a cancelable `ae-grid-row-drop`; with `editMode="apply"` and `data` as an array of
+   * row objects the grid then puts copies of the rows into `data`. Default `false`.
+   */
+  get rowDrop(): boolean {
+    return (this._layers.find((layer) => layer.name === 'row-transfer') as RowTransferLayer).get();
+  }
+
+  set rowDrop(value: boolean) {
+    const layer = this._layers.find((entry) => entry.name === 'row-transfer') as RowTransferLayer;
+    const old = layer.get();
+    layer.set(!!value);
+    this.requestUpdate('rowDrop', old);
+  }
+
+  // ---------------------------------------------------------------- end quick slice: rows between grids
+
   // ---------------------------------------------------------------- calculated columns slice
 
   /** The calculated columns layer (internal/formulas.ts). */
@@ -2084,6 +2214,8 @@ export class AeGrid extends LitElement {
   /** Scroll so that the row at `rowIndex` (index in the current view) is visible. */
   scrollToRow(rowIndex: number): void {
     if (!this._renderer || !Number.isFinite(rowIndex) || this._view.rowCount === 0) return;
+    // Quick slice: a row on another page brings its page.
+    this._paging.follow(this._view, Math.floor(rowIndex));
     this._syncGeometry();
     this._revealRow(Math.min(this._view.rowCount - 1, Math.max(0, Math.floor(rowIndex))));
     this._paint();
@@ -2677,6 +2809,8 @@ export class AeGrid extends LitElement {
       const other = id === col.id ? undefined : this._userColumns.get(id);
       if (other) filters.push({ col: other, filter: this._filters[id] });
     }
+    // Quick slice: beside a condition on the same column, the list holds what the condition keeps.
+    if (options?.own) filters.push({ col, filter: options.own });
     const query: PipelineQuery = {
       sort: [],
       filters,
@@ -3081,6 +3215,8 @@ export class AeGrid extends LitElement {
     this._activeColId = colId;
     this._activeSource = row >= 0 ? this._view.sourceAt(row) : -1;
     if (!this._renderer) return;
+    // Quick slice: the active cell takes its page with it.
+    this._paging.follow(this._view, row);
     this._syncGeometry();
     if (reveal) {
       if (row >= 0) this._revealRow(row);
@@ -3264,6 +3400,8 @@ export class AeGrid extends LitElement {
         return;
     }
     event.preventDefault();
+    // Quick slice: with pages the navigation keys stay on the page.
+    row = this._paging.clampKey(active.row, row, event.key);
     this._setActive(row, layout.cols[col].col.id, true);
   };
 
@@ -3571,7 +3709,9 @@ export class AeGrid extends LitElement {
       this._shapedMetrics = shaped;
       this._metricsTick++;
     }
-    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}`;
+    // Quick slice: with pagination only the rows of one page have a place.
+    const page = this._paging.window(this._view, this._bodyHeight, this._rowHeight);
+    const key = `${count}|${this._rowHeight}|${this._headerHeight}|${this._headerExtra}|${this._headerRows}|${this._bodyHeight}|${layout.totalWidth}|${layout.cols.length}|${openEnded}|${this._metricsTick}|${this._bandTop}|${this._bandBottom}|${this._bandRows}|${this._hostedRow}|${page ? `${page.first}:${page.last}` : ''}`;
     if (key === this._geometryKey) return;
     this._geometryKey = key;
     const before = this._metrics;
@@ -3581,6 +3721,11 @@ export class AeGrid extends LitElement {
     } else if (before.variable || before.count !== count || before.height(0) !== this._rowHeight) {
       this._metrics = new FixedRowMetrics(count, this._rowHeight);
     }
+    // Quick slice: a page is a window over the metrics of all rows.
+    const allRows = this._metrics instanceof PageRowMetrics ? this._metrics.whole : this._metrics;
+    this._metrics = page ? new PageRowMetrics(allRows, page.first, page.last) : allRows;
+    const pageTurned = page !== null && this._pageShown !== 0 && this._pageShown !== page.page;
+    this._pageShown = page ? page.page : 0;
     // A row shown in a band has no place among the scrolling rows: it is the last one, so the
     // scrolling area simply ends before it.
     const hosted = this._hostedRow;
@@ -3602,6 +3747,8 @@ export class AeGrid extends LitElement {
         physical = this._scale.moveTo(wanted);
       }
     }
+    // Quick slice: another page starts at its top.
+    if (pageTurned) physical = this._scale.moveTo(0);
     this._base.style.setProperty('--_rh', `${this._rowHeight}px`);
     this._base.style.setProperty(
       '--_hh',
@@ -3880,6 +4027,8 @@ export class AeGrid extends LitElement {
       setCellWidget: (widget) => {
         grid._cellWidget = widget;
       },
+      // Quick slice
+      isRowSelected: (sourceIndex) => grid._isSelected(sourceIndex),
     };
   }
 
@@ -4029,6 +4178,8 @@ export class AeGrid extends LitElement {
     const focused = root.activeElement;
     const cellHadFocus = !!focused && focused.classList.contains('cell');
     this._validateActive();
+    // Quick slice: a focused cell that a sort or filter moved takes its page with it.
+    this._pageActive(this._followActive && cellHadFocus);
     this._syncGeometry();
     if (this._followActive) {
       // The active row moved (sort, filter, new data); keep a focused cell in sight.

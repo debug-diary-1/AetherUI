@@ -171,6 +171,12 @@ export interface AeGridColumn {
   sortable?: boolean;
   /** Default `true`. A column with `false` ignores column filters and the quick filter. */
   filterable?: boolean;
+  /**
+   * Quick slice. What the column's filter panel offers while the column has no filter: a
+   * `"condition"` (default), a list of `"values"`, or `"both"` at the same time (the filter is
+   * then an `AeGridCombinedFilter` once both parts are used). The user can switch in the panel.
+   */
+  filterMode?: 'condition' | 'values' | 'both';
   /** Default `true`. */
   resizable?: boolean;
   /** Default `false`. */
@@ -303,6 +309,21 @@ export interface AeGridCompoundFilter {
   conditions: AeGridCondition[];
 }
 
+/**
+ * Quick slice. A condition and a value list on one column at the same time: a row passes when it
+ * passes both.
+ * `{ kind: 'combined', condition: { kind: 'text', op: 'startsWith', value: 'a' }, set: { kind: 'set', values: ['ada', 'bob'] } }`.
+ * `condition` is a text, number or date filter (`top` and `bottom` included) or two of them as a
+ * compound. A combined filter of one part is the same as that part and is read back as it, so
+ * removing one part keeps the other. A compound whose `join` is `'and'` and whose conditions
+ * hold a set filter is read as this filter.
+ */
+export interface AeGridCombinedFilter {
+  kind: 'combined';
+  condition: AeGridCondition | AeGridCompoundFilter;
+  set: AeGridSetFilter;
+}
+
 /** A column filter. */
 /**
  * What the grid keeps in place of a filter it was given for a column but could not understand
@@ -319,6 +340,7 @@ export type AeGridFilter =
   | AeGridDateFilter
   | AeGridSetFilter
   | AeGridCompoundFilter
+  | AeGridCombinedFilter
   | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */
@@ -363,6 +385,20 @@ export interface AeGridGroupItem {
   orderColumn?: string;
   /** Default: the direction `sort` gives the grouped column, else `"asc"`. */
   direction?: 'asc' | 'desc';
+  /**
+   * Quick slice. Keep only the first `limit` groups of this level, in the order `orderBy` and
+   * `direction` give: `{ orderBy: 'aggregate', orderColumn: 'revenue', direction: 'desc', limit: 10 }`
+   * is the ten groups with the largest revenue, and `direction: 'asc'` the ten with the smallest.
+   * The rows of the other groups leave the view like filtered rows: counts, aggregates of outer
+   * groups and totals describe the rows that stay. Groups with equal values are taken in the
+   * order of their keys; groups without a value come last. An integer from 1 to 1,000,000.
+   */
+  limit?: number;
+  /**
+   * Quick slice. What `limit` counts: the groups under each parent group (`"parent"`, default) or
+   * all groups of the level whatever their parent (`"level"`): one ranking over the whole level.
+   */
+  limitScope?: 'parent' | 'level';
 }
 
 /**
@@ -637,7 +673,65 @@ export interface AeGridView {
   advancedFilter?: AeGridAdvancedFilter;
   /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
   sideBar?: { open: AeGridSideBarPanel };
+  /**
+   * Quick slice: the page on display (when it is not the first) and a page size chosen in the
+   * pager. Present only while `pagination` is on and one of the two differs from its start.
+   */
+  pagination?: { page?: number; pageSize?: number | 'auto' };
 }
+
+// ---------------------------------------------------------------- quick slice: pagination
+
+/**
+ * Rows shown one page at a time, with a pager under the rows. Sorting, filtering and grouping
+ * work on all rows; a page is a part of their result.
+ */
+export interface AeGridPagination {
+  /**
+   * Rows of a page: a whole number from 1 to 1,000,000 (default 100), or `"auto"` for as many
+   * rows as fit the grid's height, so that a page never scrolls.
+   */
+  pageSize?: number | 'auto';
+  /** The page to show, counted from 1. Default 1. A page past the last one shows the last one. */
+  page?: number;
+  /**
+   * Page sizes offered in the pager (at most 20; default `[25, 50, 100, 250]`); `false` for no
+   * size list. The size in effect is always listed.
+   */
+  pageSizes?: number[] | false;
+  /** Show the pager under the rows. Default `true`. With `false` the pages are turned from code. */
+  pager?: boolean;
+  /**
+   * While rows are grouped or a tree: `true` (default) counts top-level rows, and a page holds
+   * `pageSize` of them together with every row open under them, so a group is never cut by a
+   * page. `false` counts every displayed row; an open group may go on to the next page.
+   */
+  keepGroups?: boolean;
+}
+
+/** What `getPage()` and `ae-grid-page-change` report. */
+export interface AeGridPageInfo {
+  /** The page on display, counted from 1. */
+  page: number;
+  /** Number of pages; at least 1. */
+  pageCount: number;
+  /** Rows of a page (the resolved number when `pageSize` is `"auto"`). */
+  pageSize: number;
+  /** Rows that are divided into pages: displayed rows, or top-level rows with `keepGroups`. */
+  rowCount: number;
+  /** Numbers of the first and last of them on this page, counted from 1; 0 when there are none. */
+  from: number;
+  to: number;
+  /** View indices of the first and last row of the page; -1 when the page is empty. */
+  firstRow: number;
+  lastRow: number;
+}
+
+export interface AeGridPageChangeEventDetail extends AeGridPageInfo {
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end quick slice: pagination
 
 // ---------------------------------------------------------------- column groups slice
 
@@ -722,6 +816,62 @@ export interface AeGridRowMoveEventDetail {
 
 // ---------------------------------------------------------------- end row features slice
 
+// ---------------------------------------------------------------- quick slice: rows between grids
+
+/**
+ * A drag of rows by a row drag handle began (pointer or keyboard). Cancelable: the rows then
+ * cannot leave the grid (they can still be moved inside it).
+ */
+export interface AeGridRowDragStartEventDetail {
+  /** Ids of the rows that travel: the pressed row, or all selected rows when it is one of them. */
+  rowIds: AeGridRowId[];
+  /** The rows' data objects, in the order shown. */
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  /** More than 5,000 rows were selected; the rest was left out. */
+  truncated: boolean;
+  source: AeGridChangeSource;
+}
+
+/**
+ * Rows were dropped on a grid with `rowDrop`. Cancelable: the grid then takes nothing and the
+ * grid they came from keeps them. With `editMode="apply"` and `data` as an array of row objects
+ * the grid puts copies of the rows into `data`; otherwise add them yourself.
+ */
+export interface AeGridRowDropEventDetail {
+  rows: Record<string, unknown>[];
+  /** The rows' ids where they come from (their positions when the drop did not say). */
+  rowIds: AeGridRowId[];
+  rowCount: number;
+  /** View index the rows are dropped in front of; the number of rows for the end. */
+  index: number;
+  /** Id of the row they are dropped in front of; `null` at the end or in front of a group row. */
+  beforeRowId: AeGridRowId | null;
+  /** `"move"`, or `"copy"` while Ctrl/⌘ is held. */
+  effect: 'move' | 'copy';
+  /** The grid the rows come from; `null` when the drop did not start in a grid of this page. */
+  from: HTMLElement | null;
+  source: AeGridChangeSource;
+}
+
+/**
+ * A drag of rows ended. After a drop that moved them (`dropped` and `effect: "move"`) a grid with
+ * `editMode="apply"` and `data` as an array takes the rows out of `data`; cancel to keep them.
+ */
+export interface AeGridRowDragEndEventDetail {
+  rowIds: AeGridRowId[];
+  rowCount: number;
+  /** Whether something took the rows. */
+  dropped: boolean;
+  /** What the taker did with them; `"none"` when nothing took them. */
+  effect: 'move' | 'copy' | 'none';
+  /** Another grid, an element of the page, or nothing. */
+  target: 'grid' | 'element' | null;
+  source: AeGridChangeSource;
+}
+
+// ---------------------------------------------------------------- end quick slice: rows between grids
+
 /** Columnar data: one array or typed array per field, all rows at the same index. */
 export interface AeGridColumnarData {
   columns: Record<string, ArrayLike<unknown>>;
@@ -805,7 +955,9 @@ export interface AeGridViewChangeEventDetail {
     // column groups slice
     | 'column-groups'
     // Side bar slice
-    | 'side-bar';
+    | 'side-bar'
+    // Quick slice
+    | 'pagination';
   source: AeGridChangeSource;
 }
 
@@ -990,9 +1142,10 @@ export interface AeGridPasteOptions {
 export interface AeGridExportOptions {
   /**
    * `"view"` (default): every data row that passes the filters, in the grid's order, including the
-   * rows of collapsed groups. `"range"`: the selected cell ranges.
+   * rows of collapsed groups. `"range"`: the selected cell ranges. Quick slice, `"page"`: the data
+   * rows of the page on display (all rows as displayed while `pagination` is off).
    */
-  scope?: 'view' | 'range';
+  scope?: 'view' | 'range' | 'page';
   /**
    * Also write the group rows and the total row: the group's key and row count in the first column
    * without an aggregate, the aggregates in their columns. The file then holds the rows as
@@ -1663,8 +1816,11 @@ export interface AeGridFillEventDetail {
   skippedCount: number;
   /** The target was cut at the limit of 100,000 cells. */
   truncated: boolean;
-  /** `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. */
-  trigger: 'drag' | 'keyboard';
+  /**
+   * `drag`: the fill handle. `keyboard`: Ctrl/⌘+D or Ctrl/⌘+R. `double-click`: a double click
+   * on the fill handle, which fills down to the end of the adjacent data (`fillDoubleClick`).
+   */
+  trigger: 'drag' | 'keyboard' | 'double-click';
   /** Cells whose value changed; present when the grid applied or staged the fill. */
   applied?: number;
 }

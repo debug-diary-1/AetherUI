@@ -210,7 +210,8 @@ export function rowFeaturesLayer(): GridLayer {
       handle.className = 'row-drag-handle';
       handle.setAttribute('part', 'row-drag-handle');
       handle.setAttribute('role', 'button');
-      handle.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+      // Quick slice: Alt+ArrowRight sends the row to another grid or drop place (row-transfer.ts).
+      handle.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowRight');
       cell.appendChild(handle);
     }
     const label = h.msg('rowDragHandle', { row: viewIndex + 1 });
