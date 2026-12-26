@@ -86,6 +86,10 @@ src/
     chart-view.ts       (lazy) the panels: docks and dialog, tools, legend, tooltip, keyboard, table, files
     chart-styles.ts     (lazy) the CSS of the panels, adopted by the shadow root when the first chart shows
     spark.ts            sparkline points: geometry shared with the path, points of interest, the tooltip of a point
+    components.ts       page-registered components: the registries, references as bounded JSON, the per-grid switches and the guarded runner (mount/update/destroy)
+    components-layer.ts components layer: header content, status items and overlays; keeps an open custom editor current; destroys everything on disconnect
+    component-parts.ts  the places of a component that belong to another layer: editor widget, filter panel, tool panel, menu item content
+    custom-filter.ts    `{ kind: 'custom', name, model, filter }`: validation, and the unwrapping to the built-in filter the pipeline runs
 ```
 
 The element owns state and wiring; every algorithm lives in an internal module with a narrow interface. Feature work should add a module and connect it through one of the seams below, not grow `ae-grid.ts`.
@@ -319,7 +323,7 @@ export function notesLayer(): GridLayer {
 
 ### The layers together
 
-`layerFactories` is `[pivotLayer, groupingLayer, remoteLayer, spansLayer, contextFindNotesLayer, detailLayer, editingLayer, columnGroupsLayer, columnMenuLayer, pinnedRowsLayer, rowTransferLayer, rowFeaturesLayer, paginationLayer, rangesLayer, touchLayer, sheetLayer, advancedFilterLayer, sideBarLayer, chartsLayer, formulasLayer, statusBarLayer, busyLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint`, `extendQuery`, `transformView` and the cell decorators (`GridHost.addCellDecor`) run in the same order. After every `keydown` declined, the layers are asked once more through `fallbackKey`, before the grid's own handling: that is how the find bar closes on Escape only when no note popover, tooltip or range took the key. Three rules give the order: views are transformed from the data outwards; the narrower a layer's claim on keys, the earlier it goes, and the layer that claims keys everywhere (ranges) goes after every layer that claims keys somewhere; a layer whose `afterPaint` reserves height, or decides what another layer measures or draws from, goes before that layer. The comment in `layers.ts` has the reasons per layer; in short:
+`layerFactories` is `[pivotLayer, groupingLayer, remoteLayer, spansLayer, contextFindNotesLayer, detailLayer, editingLayer, columnGroupsLayer, columnMenuLayer, pinnedRowsLayer, rowTransferLayer, rowFeaturesLayer, paginationLayer, rangesLayer, touchLayer, sheetLayer, advancedFilterLayer, sideBarLayer, chartsLayer, formulasLayer, statusBarLayer, componentsLayer, busyLayer]`, and **the order is behaviour**: `keydown` and `pointerdown` go to the layers in that order and the first that returns `true` owns the event; `afterPaint`, `extendQuery`, `transformView` and the cell decorators (`GridHost.addCellDecor`) run in the same order. After every `keydown` declined, the layers are asked once more through `fallbackKey`, before the grid's own handling: that is how the find bar closes on Escape only when no note popover, tooltip or range took the key. Three rules give the order: views are transformed from the data outwards; the narrower a layer's claim on keys, the earlier it goes, and the layer that claims keys everywhere (ranges) goes after every layer that claims keys somewhere; a layer whose `afterPaint` reserves height, or decides what another layer measures or draws from, goes before that layer. The comment in `layers.ts` has the reasons per layer; in short:
 
 | Layer | Claims | Why there |
 | --- | --- | --- |
@@ -344,6 +348,7 @@ export function notesLayer(): GridLayer {
 | charts | Nothing on cells: no keys and no presses (its panels are cells of the chrome row and handle their own keys) | After the side bar: both take room from the rows through the chrome row, and the charts take what the side bar left. Before the status bar, so the bar's `afterPaint` runs when the room is settled. Its `afterPaint` only compares six references to learn that the rows changed. |
 | formulas | Nothing; it wraps the row source with the calculated columns and decorates error cells | Last of the decorators, so a formula error's description is added beside a note's and a pending mark's (see `cell-attrs.ts`). |
 | status bar | Nothing | After ranges, the sheet layer and the chrome layers: its `afterPaint` reads the ranges and the view after every other layer has settled them. |
+| components | Nothing on cells (status items handle the arrows among their own controls and stop them) | After the status bar, whose bar it adds its rows to in the same paint, and after the column menu and column groups layers, which build the header cells it puts content into. Its `afterPaint` only adds elements inside places other layers made. |
 | busy | Nothing (no key, pointer or paint hook; it watches `aria-busy`) | Anywhere; last. |
 
 A layer that answers a plain navigation key (an arrow, Home, End or a page key without modifiers) by moving the active cell keeps that key from the layers after it. `_onKeyDown` then calls `navigated()` on those layers; ranges clears its range there, as it does for navigation it sees itself. Keys that toggle (Enter, Space, an arrow that opens or closes) do not move the active cell and leave ranges alone.
@@ -393,6 +398,8 @@ Agent contract: `agent-contract.mjs` (next to `package.json`) lists what an AI-g
 **Server-side and infinite rows.** Built; see [Server-side rows](#server-side-rows). The original note, for the record: A `RowSource` whose `isLoaded()` is false for missing blocks. Two contract additions are needed: a public way to assign such a source (a `data` shape or a new property), and a placeholder path in the renderer's row fill when `isLoaded()` is false. Sorting and filtering are then the server's job: the source receives the `PipelineQuery` instead of the local `Pipeline` and reports an identity view over the server's row count. When a block arrives, repaint with changed content.
 
 **Master/detail.** Built, differently from this note; see [Master/detail](#masterdetail) for why. The original note: A layer with `transformView` inserting detail rows of its own kind after expanded rows and a `RowPainter` for them, plus a `RowMetrics` implementation with per-row heights (the element currently always creates `FixedRowMetrics`; make that choice replaceable through `GridHost` when this slice starts).
+
+**Another kind of component.** Add the kind to `COMPONENT_KINDS` and `NAMES` in `components.ts`, a static and a switch on the element, and one `mount()` call where the place is built, with an `onFail` that restores the built-in content. See [Components](#components).
 
 **Custom cell rendering.** Keep it out of the column JSON. If it is added, make it a host-registered function keyed by a name the JSON refers to, off by default.
 
@@ -794,6 +801,40 @@ Contract additions of the fill: `GridHost.checkUserEdit`, the `options` of `Grid
 - **Activation.** A delegated `click` listener on the body turns a press on `.cell-button` into `ae-grid-cell-action`. The sheet layer's `keydown` presses a button cell directly (Enter and Space, also where rows can be selected) and clicks a link cell's `<a>` (Enter); the editing layer, which is asked before it, declines Enter on such a cell also in an editable column, where F2 and printable keys still edit; that synthetic click is stopped at the body so the grid does not take it for a click on the row.
 - **Custom renderers** live in a module-level registry (`registerRenderer`); a grid runs them only while its `allowCustomCells` property is true, which has no attribute and is not part of any JSON.
 - **Formula guard.** Renderers add no text to copies: `cell-io.ts` reads values. The one change there is that a boolean shown through the column's `trueText`/`falseText` counts as text and is guarded.
+## Components
+
+*(Components slice: `internal/components.ts`, `components-layer.ts`, `component-parts.ts`, `custom-filter.ts`. Hunks in other modules are marked "Components slice".)*
+
+**One mechanism, seven kinds.** `components.ts` is the only place that touches the page's code. It holds one registry per kind (`registerComponent(kind, name, definition)`, behind the seven statics of the element; the rules of `registerRenderer`: 1 to 100 characters, 200 names, replace, `null` removes) and one `GridComponents` object per grid element (`gridComponents(element)`, a `WeakMap`), which holds the seven switches and runs everything:
+
+- `available(kind, name, where)` is the gate: the kind's switch is on, the name is registered, and the name has not thrown on this grid. When not, it says why once per grid, kind and name (plain `console.warn`, not `warn()`, which de-duplicates over all grids).
+- `mount(kind, name, where, element, build, onFail)` creates a component and returns a `Mounted` (`update()`, `call(hook)`, `destroy()`, `alive`, `current`) or null. Every call into the page's code is in a `try`; a throw goes to `fail()`, which remembers `kind|name` as failed, reports once, destroys the component and calls the place's `onFail`, where the place puts its built-in content back. `destroy()` is idempotent, so there is one `destroy` per `create`.
+- `build(action)` makes the context; functions handed to the page are wrapped with `action()`, which makes them no-ops after `destroy` and while a step of that component runs (an editor that commits inside its own `create` would re-enter `begin()`).
+- `versionOf(...kinds)` moves when a switch, a registry or the failed set of one of the kinds changes, and for all kinds on `bump()` (the grid came back to the document). Places that keep components over paints compare it; kinds do not disturb each other.
+- `destroyAll(kind?)` destroys what is live and runs each `onFail`: a switch going off (`allow(kind, false)`) and `disconnect` use it. The layer's `disconnect` then `bump()`s, so the first paint after a reconnect creates what is shown again.
+
+**References are data.** `normalizeRef()` accepts `{ kind: 'custom', name, params? }` only and copies `params` with `boundedJson()` (own enumerable members, plain objects and arrays, finite numbers; 10,000 characters, 8 levels, 2,000 values; `__proto__` is copied as a data key with `defineProperty`). A reference is normalized where its setting is (`columns.ts` for `headerCell` and `filterPanel`, `editors-spec.ts` for the editor, `side-bar.ts`, `context-menu.ts`, the layer for `statusItems` and `overlays`) and read back as the same JSON. Nothing is looked up in a registry at that time: a document can name anything, and the name matters only at `mount`.
+
+**The switches** are accessors on the element without attributes (`attribute: false, noAccessor: true`), set through `allow(kind, value === true)`. `detail.ts` copies them to a nested grid with `inheritComponents()`, like `allowCustomCells`.
+
+**Where each kind lives.**
+
+| Kind | Place | Owner of the place | How |
+| --- | --- | --- | --- |
+| editor | `customEditorWidget()` | `editing.ts` / `editor-widgets.ts` | `openWidget()` asks it first. `richEditor()` keeps the base editor of the column's type and puts the reference in `extra.custom`, so the fallback is the ordinary editor with the same rules. The widget is an `EditorWidget`: `raw()` is a key of the component's `value()`, `parse()` sends that value through `host.checkUserEdit()`. The layer's own `<input>` stays in the box as a hidden focus proxy: the layer focuses it, and its `focus` listener passes the focus on (or back to the control that had it). |
+| filter | `customFilterPanel()` | `filter-panel.ts` (`FilterPanelOptions.custom`), used by `column-menu.ts` and `side-filters.ts` | A `FilterPanel` with `release()` (destroy) and `live()` (the Filters tool panel does not rebuild a panel that updates itself). `onFail` nests the built-in panel in the same wrapper. |
+| header | `syncHeaders()` in the layer | the renderer's header cells | A `Map<cell element, record>`; each paint drops records whose cell is disconnected or no longer the cell of that column (headers are windowed) and mounts for cells without one. The built-in label stays in the cell and is hidden by `[data-header-custom]`, an attribute, because the renderer rewrites the cell's classes. `untab()` takes focusable descendants out of the Tab order. Sort and filter events mark the records dirty and sync in a microtask, since those events come after the paint. |
+| tool panel | `customToolPanel()` | `side-bar.ts` | Custom entries are in `Config.custom`; a tab exists only while `toolPanelAvailable()`. The side bar's `marker()` includes `componentsVersion()` (tool panels and filters), so a switch or a registration rebuilds it. |
+| status item | `syncStatus()` in the layer | `status-bar.ts`'s bar element | The layer adds `role="row" > role="gridcell"` holders to the bar and moves `aria-hidden` from the bar to the bar's own children while items are mounted (and back). `status-bar.ts` is not changed. Roving `tabindex` over the focusable descendants of a holder. |
+| menu item | `menuItemContent()` | `menu.ts` (`MenuEntry.fill`, `Menu.release()`) | `fill(item)` returns a release function; `buildMenu` calls it when the item is built, and the menu's `release()` (popup `onClose`, submenu close) destroys. |
+| overlay | `syncOverlay()` in the layer | `.base` | A `role="row"` appended to `.base`; `data-custom-overlay` on `.base` hides the element's own overlay through CSS. The state is read from `grid.loading` and the presence of `.overlay.empty`; while `host.pending` an empty component is neither created nor dropped, because the element takes its empty state away while the pipeline runs. |
+
+**Custom filters produce data.** A custom filter is stored as `{ kind: 'custom', name, model, filter }` (`normalizeCustomFilter()`, called from `normalizeFilter()`; inside a compound it is not valid). `builtInFilter()` unwraps it in the three places a `FilterSpec` or a description is made (`_runPipeline`, `_distinct`, `describeFilter`), so `pipeline.ts`, the worker and `remote.ts`'s requests only ever see built-in filters. There is no predicate hook on purpose: a per-row callback into the page would have to run on the main thread over every row (the worker cannot call it), and the rows a view shows would depend on code the view does not carry.
+
+**Keeping an open editor current.** `GridComponents.editor` is set by the widget; the layer's `afterPaint` calls its `refresh()`, which compares the cell's value with `context.value` and calls `update` when it changed.
+
+**Tests.** `test/components.test.ts`: per kind the lifecycle, keyboard and ARIA; "naming a component never runs code" (every kind named with the switch off, unregistered names, `Object` member names, malformed references); "a component that throws" (each step, each kind); recycling (creates equal destroys after sweeps, edits, remove and re-append); and the combinations with sorting, filtering, grouping, pivot, pins, server-side rows, batch editing, details, right to left and the message table.
+
 ## Advanced filter, row filter and the chrome row
 
 *(Advanced filter slice: `internal/advanced-filter.ts`, `adv-model.ts`, `adv-builder.ts`, `expr-lex.ts`, `chrome.ts`.)*

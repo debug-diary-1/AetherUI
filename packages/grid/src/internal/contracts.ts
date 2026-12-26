@@ -4,6 +4,7 @@
  */
 import type { ColumnState } from './columns.js';
 import type { CellSpec } from './cell-spec.js';
+import type { ComponentRef } from './components.js';
 import type { ConditionalRule } from './conditional.js';
 import type { EditorSpec } from './edit-spec.js';
 import type { Msg } from './messages.js';
@@ -88,6 +89,11 @@ export interface Col {
   readonly rowSpan?: RowSpanSpec | null;
   /** `column.colSpan`, validated: a cell of the column can cover the next columns of its row. */
   readonly colSpan?: ColSpanSpec | null;
+  // --- components slice
+  /** `column.headerCell`: the registered component that draws the header's content, or null. */
+  readonly headerCell?: ComponentRef | null;
+  /** `column.filterPanel`: the registered component that draws the column's filter panel. */
+  readonly filterPanel?: ComponentRef | null;
 }
 
 /** Every id of a generated pivot column starts with this; no column of the data should. */

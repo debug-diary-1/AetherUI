@@ -75,6 +75,8 @@ function modeFor(col: Col, filter: AeGridFilter | undefined): Mode {
   if (filter && filter.kind === 'compound') return 'summary';
   // Quick slice: so do a condition and a value list at once.
   if (filter && filter.kind === 'combined') return 'summary';
+  // Components slice: a custom filter is edited in its panel and shown here in words.
+  if (filter && filter.kind === 'custom') return 'summary';
   const unary =
     !!filter && filter.kind !== 'set' && (filter.op === 'blank' || filter.op === 'notBlank');
   switch (col.type) {

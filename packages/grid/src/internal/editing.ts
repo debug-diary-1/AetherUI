@@ -483,7 +483,8 @@ export function editingLayer(): EditingLayer {
     // Richer editors slice: the editor of this row (`optionsFrom`); a richer control works on
     // the input, whatever the base kind is.
     const spec = specOf(h, source, col);
-    const rich = !!spec.extra && spec.extra.widget !== null;
+    // (Components slice: a registered editor is such a control too.)
+    const rich = !!spec.extra && (spec.extra.widget !== null || spec.extra.custom !== null);
     const control: Control =
       spec.kind === 'select' && !rich ? select : spec.kind === 'textarea' && !rich ? area : input;
     if (control === select) setUpSelect(spec, value);
@@ -521,6 +522,7 @@ export function editingLayer(): EditingLayer {
         input,
         locale: locale(h),
         commit: () => void finish('cell'),
+        typed: mode === 'replace' ? seed : null,
       });
     }
     e.initial = readRaw(e);

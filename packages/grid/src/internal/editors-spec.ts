@@ -9,6 +9,8 @@
  * this slice therefore still treats the column sensibly.
  */
 import type { AeGridColumnType } from '../types.js';
+import { normalizeRef } from './components.js';
+import type { ComponentRef } from './components.js';
 import { normalizeEditor, parseEdit, formatEditNumber } from './edit-spec.js';
 import { sameValue, toStorable } from './edit-spec.js';
 import type { EditorOption, EditorSpec, OptionValue, ParseContext, Parsed } from './edit-spec.js';
@@ -71,6 +73,12 @@ export interface EditorExtra {
   /** Bounds of a `time` editor as `HH:mm[:ss]`. */
   readonly minTime: string;
   readonly maxTime: string;
+  /**
+   * Components slice: `kind: 'custom'`, the registered editor to show instead of the control of
+   * the column's type, which stays the editor's description (and what is used when the component
+   * may not run).
+   */
+  readonly custom: ComponentRef | null;
 }
 
 const NO_EXTRA: EditorExtra = {
@@ -87,6 +95,7 @@ const NO_EXTRA: EditorExtra = {
   optionsFrom: null,
   minTime: '',
   maxTime: '',
+  custom: null,
 };
 
 const fail = (message: string): Parsed => ({ ok: false, message });
@@ -181,6 +190,8 @@ export function richEditor(
   let baseInput: unknown = input;
   if (raw) {
     const base: Record<string, unknown> = { ...raw };
+    // Components slice: a registered editor sits on the editor of the column's type.
+    if (asked === 'custom') delete base.kind;
     if (choice || asked === 'time') base.kind = 'text';
     else if (asked === 'datetime') base.kind = 'date';
     else if (asked === 'checkbox') base.kind = 'boolean';
@@ -272,6 +283,14 @@ export function richEditor(
   } else if (asked === 'checkbox') {
     extra.toggle = true;
     used = true;
+  }
+  // Components slice.
+  if (asked === 'custom' && raw) {
+    const ref = normalizeRef({ kind: 'custom', name: raw.name, params: raw.params }, what);
+    if (ref) {
+      extra.custom = ref;
+      used = true;
+    }
   }
   return used ? { ...spec, extra } : spec;
 }

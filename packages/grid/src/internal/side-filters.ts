@@ -6,6 +6,7 @@
 import type { AeGridFilter, AeGridFilters } from '../types.js';
 import { announce } from './announce.js';
 import type { Col, GridHost } from './contracts.js';
+import { customFilterPanel } from './component-parts.js';
 import { buildFilterPanel, describeFilter, MAX_SET_FILTER_VALUES } from './filter-panel.js';
 import type { FilterPanel } from './filter-panel.js';
 import { h } from './popup.js';
@@ -77,6 +78,7 @@ export function buildFiltersPanel(host: GridHost, prefix: string): ToolPanel {
   const openPanel = (section: Section, filters: AeGridFilters) => {
     const col = section.col;
     section.panel?.flush();
+    section.panel?.release?.();
     section.built = JSON.stringify(filters[col.id] ?? null);
     section.panel = buildFilterPanel({
       col,
@@ -95,6 +97,7 @@ export function buildFiltersPanel(host: GridHost, prefix: string): ToolPanel {
         section.head.focus();
       },
       resized: () => {},
+      custom: (options) => customFilterPanel(host, options),
     });
     section.body.replaceChildren(section.panel.el);
   };
@@ -108,6 +111,7 @@ export function buildFiltersPanel(host: GridHost, prefix: string): ToolPanel {
     if (expand) openPanel(section, grid.filters);
     else {
       section.panel?.flush();
+      section.panel?.release?.();
       section.panel = null;
       section.body.replaceChildren();
     }
@@ -128,7 +132,10 @@ export function buildFiltersPanel(host: GridHost, prefix: string): ToolPanel {
     listed = signature(columns);
     const focused = root().activeElement;
     const hadFocus = sections.find((section) => section.head === focused)?.col.id;
-    for (const section of sections) section.panel?.flush();
+    for (const section of sections) {
+      section.panel?.flush();
+      section.panel?.release?.();
+    }
     sections = [];
     for (const col of columns) {
       const bodyId = `${prefix}-f-${sections.length}`;
@@ -196,6 +203,8 @@ export function buildFiltersPanel(host: GridHost, prefix: string): ToolPanel {
       // panel is being used right now.
       if (
         section.panel &&
+        // Components slice: a component's panel follows the filters by its update().
+        !section.panel.live?.() &&
         section.built !== JSON.stringify(filter ?? null) &&
         !(focused && section.body.contains(focused))
       ) {

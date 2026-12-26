@@ -56,6 +56,10 @@ import type { PinnedRowsLayer } from './internal/pinned-rows.js';
 import type { EditingLayer } from './internal/editing.js';
 import { provideOptions } from './internal/editor-widgets.js';
 import { registerRenderer } from './internal/cell-render.js';
+import { gridComponents, registerComponent } from './internal/components.js';
+import type { ComponentKind } from './internal/components.js';
+import type { ComponentsLayer } from './internal/components-layer.js';
+import { builtInFilter } from './internal/custom-filter.js';
 import { CellFormatter } from './internal/format.js';
 import type { GroupingLayer } from './internal/grouping.js';
 import type { PivotLayer } from './internal/pivot.js';
@@ -89,6 +93,16 @@ import type {
   AeGridApplyEditsResult,
   AeGridCommitResult,
   AeGridCustomCellContext,
+  AeGridComponent,
+  AeGridEditorComponent,
+  AeGridFilterContext,
+  AeGridHeaderContext,
+  AeGridMenuItemContext,
+  AeGridOverlayContext,
+  AeGridOverlays,
+  AeGridStatusItem,
+  AeGridStatusItemContext,
+  AeGridToolPanelContext,
   AeGridEditorOption,
   AeGridPendingEdit,
   AeGridCellClickEventDetail,
@@ -254,6 +268,15 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @property {boolean} fillHandle - Show a fill handle at the corner of the selected cells and enable Ctrl/⌘+D and Ctrl/⌘+R (default `false`)
  * @property {boolean} fillDoubleClick - With `fillHandle`: a double click on the handle fills down to the end of the adjacent data (default `true`)
  * @property {boolean} allowCustomCells - Let columns with `cell: { kind: 'custom', name }` run renderers registered with `AeGrid.registerCellRenderer` (default `false`; a property only, there is no attribute)
+ * @property {boolean} allowCustomEditors - Let columns with `editor: { kind: 'custom', name }` open editors registered with `AeGrid.registerCellEditor` (default `false`; a property only)
+ * @property {boolean} allowCustomFilters - Let columns with `filterPanel: { kind: 'custom', name }` show filter panels registered with `AeGrid.registerFilter` (default `false`; a property only)
+ * @property {boolean} allowCustomHeaders - Let columns with `headerCell: { kind: 'custom', name }` show header content registered with `AeGrid.registerHeader` (default `false`; a property only)
+ * @property {boolean} allowCustomToolPanels - Let the side bar show tool panels registered with `AeGrid.registerToolPanel` (default `false`; a property only)
+ * @property {boolean} allowCustomStatusItems - Let the status bar show items registered with `AeGrid.registerStatusItem` (default `false`; a property only)
+ * @property {boolean} allowCustomMenuItems - Let context menu items show content registered with `AeGrid.registerMenuItem` (default `false`; a property only)
+ * @property {boolean} allowCustomOverlays - Let overlays registered with `AeGrid.registerOverlay` replace the loading and empty states (default `false`; a property only)
+ * @property {AeGridStatusItem[]} statusItems - Custom items of the status bar as data: `{ kind: 'custom', name, params?, align? }` (at most 20)
+ * @property {AeGridOverlays} overlays - Custom loading and empty overlays as data: `{ loading?, empty? }`, each `{ kind: 'custom', name, params? }`
  * @property {boolean} editBatch - Stage what the user edits, pastes, fills and deletes instead of writing it, until `commitEdits()` or `discardEdits()` (default `false`)
  * @property {AeGridAdvancedFilter} advancedFilter - A grid-level filter expression as JSON: nested AND/OR/NOT groups of column conditions
  * @property {boolean} advancedFilterBar - Show a bar above the header with the advanced filter in words, a typed expression and an Edit button
@@ -441,6 +464,14 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart cell-sparkline - Chart of a `sparkline` cell
  * @csspart cell-button - Button of a `button` cell
  * @csspart cell-custom - Element a registered renderer fills
+ * @csspart editor-custom - Element a registered cell editor fills, inside the editor
+ * @csspart filter-custom - Element a registered filter fills, inside the filter panel
+ * @csspart header-custom - Element a registered header fills, in place of the header text
+ * @csspart side-custom - Element a registered tool panel fills, inside the side panel
+ * @csspart status-items - Row holding the custom items of one side of the status bar
+ * @csspart status-custom - Element a registered status item fills (also `status-item`)
+ * @csspart menu-custom - Element a registered menu item fills, inside the item
+ * @csspart overlay-custom - Element a registered overlay fills
  * @csspart cell-pending - A body cell with a staged change (batch editing), in addition to `cell`
  * @csspart fill-handle - Handle at the end corner of the selected cells; dragging it fills cells (`fillHandle`)
  * @csspart fill-preview - Outline of the cells a drag of the fill handle would fill
@@ -665,6 +696,16 @@ export class AeGrid extends LitElement {
     },
     editBatch: { type: Boolean, attribute: 'edit-batch', noAccessor: true },
     allowCustomCells: { attribute: false, noAccessor: true },
+    // Components slice: switches without an attribute, and two data properties.
+    allowCustomEditors: { attribute: false, noAccessor: true },
+    allowCustomFilters: { attribute: false, noAccessor: true },
+    allowCustomHeaders: { attribute: false, noAccessor: true },
+    allowCustomToolPanels: { attribute: false, noAccessor: true },
+    allowCustomStatusItems: { attribute: false, noAccessor: true },
+    allowCustomMenuItems: { attribute: false, noAccessor: true },
+    allowCustomOverlays: { attribute: false, noAccessor: true },
+    statusItems: { attribute: false, noAccessor: true },
+    overlays: { attribute: false, noAccessor: true },
     // Localisation slice
     messages: { attribute: false, noAccessor: true },
     // --- fixes: empty values
@@ -2319,6 +2360,183 @@ export class AeGrid extends LitElement {
 
   // ---------------------------------------------------------------- end charts slice
 
+  // ---------------------------------------------------------------- components slice
+
+  /** The components layer (internal/components-layer.ts). */
+  private get _componentsLayer(): ComponentsLayer {
+    return this._layers.find((layer) => layer.name === 'components') as ComponentsLayer;
+  }
+
+  private _allowed(kind: ComponentKind): boolean {
+    return gridComponents(this).allowed(kind);
+  }
+
+  private _allow(kind: ComponentKind, property: string, value: unknown): void {
+    const components = gridComponents(this);
+    const old = components.allowed(kind);
+    // Strictly `true`, as `allowCustomCells`: a string or a number from a description is not it.
+    components.allow(kind, value === true);
+    this.requestUpdate(property, old);
+  }
+
+  /**
+   * Register a cell editor under a name, for columns with `editor: { kind: 'custom', name }`.
+   * This is code, not data: `{ create(context), value(context, state), update?, destroy?,
+   * focus? }`. It only runs in grids whose `allowCustomEditors` is `true`. `null` removes the
+   * name. The rules of `registerCellRenderer`: 1 to 100 characters, at most 200 names.
+   */
+  static registerCellEditor(name: string, editor: AeGridEditorComponent | null): boolean {
+    return registerComponent('editor', name, editor);
+  }
+
+  /** Register the filter panel of columns with `filterPanel: { kind: 'custom', name }`. */
+  static registerFilter(
+    name: string,
+    filter: AeGridComponent<AeGridFilterContext> | null,
+  ): boolean {
+    return registerComponent('filter', name, filter);
+  }
+
+  /** Register the header content of columns with `headerCell: { kind: 'custom', name }`. */
+  static registerHeader(
+    name: string,
+    header: AeGridComponent<AeGridHeaderContext> | null,
+  ): boolean {
+    return registerComponent('header', name, header);
+  }
+
+  /** Register a tool panel for `sideBar.panels` entries `{ kind: 'custom', name }`. */
+  static registerToolPanel(
+    name: string,
+    panel: AeGridComponent<AeGridToolPanelContext> | null,
+  ): boolean {
+    return registerComponent('toolPanel', name, panel);
+  }
+
+  /** Register an item of the status bar for `statusItems` entries `{ kind: 'custom', name }`. */
+  static registerStatusItem(
+    name: string,
+    item: AeGridComponent<AeGridStatusItemContext> | null,
+  ): boolean {
+    return registerComponent('statusItem', name, item);
+  }
+
+  /** Register the content of context menu items with `content: { kind: 'custom', name }`. */
+  static registerMenuItem(
+    name: string,
+    item: AeGridComponent<AeGridMenuItemContext> | null,
+  ): boolean {
+    return registerComponent('menuItem', name, item);
+  }
+
+  /** Register an overlay for `overlays: { loading, empty }` entries `{ kind: 'custom', name }`. */
+  static registerOverlay(
+    name: string,
+    overlay: AeGridComponent<AeGridOverlayContext> | null,
+  ): boolean {
+    return registerComponent('overlay', name, overlay);
+  }
+
+  /**
+   * Whether columns with `editor: { kind: 'custom', name }` open their registered editor. Off by
+   * default, and a property only (like the six that follow): a description alone (columns, a
+   * saved view, a generated document) names a component and can never run its code.
+   */
+  get allowCustomEditors(): boolean {
+    return this._allowed('editor');
+  }
+
+  set allowCustomEditors(value: boolean) {
+    this._allow('editor', 'allowCustomEditors', value);
+  }
+
+  /** Whether columns with `filterPanel: { kind: 'custom', name }` show their registered filter panel. */
+  get allowCustomFilters(): boolean {
+    return this._allowed('filter');
+  }
+
+  set allowCustomFilters(value: boolean) {
+    this._allow('filter', 'allowCustomFilters', value);
+  }
+
+  /** Whether columns with `headerCell: { kind: 'custom', name }` show their registered header content. */
+  get allowCustomHeaders(): boolean {
+    return this._allowed('header');
+  }
+
+  set allowCustomHeaders(value: boolean) {
+    this._allow('header', 'allowCustomHeaders', value);
+  }
+
+  /** Whether the side bar shows the registered tool panels its `panels` name. */
+  get allowCustomToolPanels(): boolean {
+    return this._allowed('toolPanel');
+  }
+
+  set allowCustomToolPanels(value: boolean) {
+    this._allow('toolPanel', 'allowCustomToolPanels', value);
+  }
+
+  /** Whether the status bar shows the registered items `statusItems` names. */
+  get allowCustomStatusItems(): boolean {
+    return this._allowed('statusItem');
+  }
+
+  set allowCustomStatusItems(value: boolean) {
+    this._allow('statusItem', 'allowCustomStatusItems', value);
+  }
+
+  /** Whether context menu items with `content: { kind: 'custom', name }` show their registered content. */
+  get allowCustomMenuItems(): boolean {
+    return this._allowed('menuItem');
+  }
+
+  set allowCustomMenuItems(value: boolean) {
+    this._allow('menuItem', 'allowCustomMenuItems', value);
+  }
+
+  /** Whether the registered overlays `overlays` names replace the loading and the empty state. */
+  get allowCustomOverlays(): boolean {
+    return this._allowed('overlay');
+  }
+
+  set allowCustomOverlays(value: boolean) {
+    this._allow('overlay', 'allowCustomOverlays', value);
+  }
+
+  /**
+   * Custom items of the status bar (shown while `statusBar` is on), as data: up to 20 entries
+   * `{ kind: 'custom', name, params?, align? }` naming items registered with
+   * `AeGrid.registerStatusItem`. `align` is `'start'` (before the row counts) or `'end'`.
+   */
+  get statusItems(): AeGridStatusItem[] {
+    return this._componentsLayer.statusItems as AeGridStatusItem[];
+  }
+
+  set statusItems(value: AeGridStatusItem[]) {
+    const old = this._componentsLayer.statusItems;
+    this._componentsLayer.statusItems = value;
+    this.requestUpdate('statusItems', old);
+  }
+
+  /**
+   * Components for the loading and the empty state, as data: `{ loading?, empty? }`, each
+   * `{ kind: 'custom', name, params? }` naming an overlay registered with
+   * `AeGrid.registerOverlay`. Without one (or while it may not run) the `loading` and `empty`
+   * slots and their default texts show.
+   */
+  get overlays(): AeGridOverlays {
+    return this._componentsLayer.overlays as AeGridOverlays;
+  }
+
+  set overlays(value: AeGridOverlays) {
+    const old = this._componentsLayer.overlays;
+    this._componentsLayer.overlays = value;
+    this.requestUpdate('overlays', old);
+  }
+
+  // ---------------------------------------------------------------- end components slice
+
   // ---------------------------------------------------------------- calculated columns slice
 
   /** The calculated columns layer (internal/formulas.ts). */
@@ -3090,7 +3308,8 @@ export class AeGrid extends LitElement {
     const filters: FilterSpec[] = [];
     for (const id of Object.keys(this._filters)) {
       const other = id === col.id ? undefined : this._userColumns.get(id);
-      if (other) filters.push({ col: other, filter: this._filters[id] });
+      // (Components slice: a custom filter filters by the built-in filter it stands for.)
+      if (other) filters.push({ col: other, filter: builtInFilter(this._filters[id]) });
     }
     // Quick slice: beside a condition on the same column, the list holds what the condition keeps.
     if (options?.own) filters.push({ col, filter: options.own });
@@ -3113,7 +3332,8 @@ export class AeGrid extends LitElement {
     const filters: FilterSpec[] = [];
     for (const id of Object.keys(this._filters)) {
       const col = this._userColumns.get(id);
-      if (col) filters.push({ col, filter: this._filters[id] });
+      // (Components slice: a custom filter filters by the built-in filter it stands for.)
+      if (col) filters.push({ col, filter: builtInFilter(this._filters[id]) });
     }
     const query: PipelineQuery = {
       sort,

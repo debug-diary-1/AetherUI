@@ -8,6 +8,7 @@
  * a button with `aria-expanded` and the region it controls, which contains a nested `<ae-grid>` or
  * a list of fields.
  */
+import { inheritComponents } from './components.js';
 import { announce } from './announce.js';
 import { DETAIL_COLUMN_ID } from './columns.js';
 import { DEFAULT_DETAIL_CACHE, DetailLoader, MAX_DETAIL_CACHE } from './detail-remote.js';
@@ -598,6 +599,8 @@ export function detailLayer(): DetailLayer {
       if (outer.emptyValues === 'sql') nested.emptyValues = 'sql';
       if (outer.editMode === 'apply') nested.editMode = 'apply';
       if (outer.allowCustomCells === true) nested.allowCustomCells = true;
+      // Components slice: the page's other switches for registered components, likewise.
+      inheritComponents(h.element, nested);
       nested.columns = c.columns;
       if (c.rowId) nested.rowId = c.rowId;
       nested.data = Array.isArray(rows) ? rows : [];

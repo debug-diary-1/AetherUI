@@ -3,6 +3,7 @@ import { busyLayer } from './busy.js';
 import { chartsLayer } from './charts.js';
 import { columnGroupsLayer } from './column-groups.js';
 import { columnMenuLayer } from './column-menu.js';
+import { componentsLayer } from './components-layer.js';
 import { contextFindNotesLayer } from './context-find-notes.js';
 import { detailLayer } from './detail.js';
 import type { GridLayer } from './contracts.js';
@@ -105,7 +106,13 @@ import { touchLayer } from './touch.js';
  *     a pending mark and a note are on the cell before a formula error is described.
  * 17. `statusBarLayer`: no keys, no presses. After ranges, sheet and the chrome layers by rule C:
  *     its `afterPaint` reads the ranges and the view once every other layer has settled them.
- * 18. `busyLayer`: no keys, no presses, and it draws from nothing another layer makes (it watches
+ * 18. `componentsLayer` (page-registered components): no keys, no presses on cells. After the
+ *     status bar by rule C: its `afterPaint` puts the custom status items into the bar that layer
+ *     made in the same paint, fills the header cells the column menu already labelled, and
+ *     decides the custom overlay from what the element rendered. Its `disconnect` runs after
+ *     every other layer's, so editors, menus and popups are closed before the components that
+ *     are left are destroyed.
+ * 19. `busyLayer`: no keys, no presses, and it draws from nothing another layer makes (it watches
  *     `aria-busy`); its place does not matter, so it is last.
  *
  * Quick slice, two layers that are in the array but not numbered above:
@@ -165,5 +172,6 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   chartsLayer, // charts of the rows or the pivot, beside or under the rows; drawn by a module loaded on demand
   formulasLayer, // calculated columns: the source wrapper, the plan, error descriptions
   statusBarLayer, // the status bar: it claims nothing and reads what the others left
+  componentsLayer, // page-registered components: header content, status items, overlays
   busyLayer, // the visible busy indicator while the pipeline works
 ];

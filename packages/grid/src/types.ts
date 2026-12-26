@@ -123,6 +123,11 @@ export interface AeGridEditor {
   allowCustom?: boolean;
   /** `richSelect`: several choices; the cell holds an array of their values (at most 200). */
   multiple?: boolean;
+  // Components slice:
+  /** `custom`: the name of an editor registered with `AeGrid.registerCellEditor`. */
+  name?: string;
+  /** `custom`: JSON handed to the editor as `context.params` (at most 10,000 characters). */
+  params?: unknown;
   /**
    * `richSelect`: the choices come from the page: the editor fires
    * `ae-grid-editor-options-request` and shows what `grid.provideEditorOptions()` is given.
@@ -232,6 +237,18 @@ export interface AeGridColumn {
    * region; the cells it covers are not shown.
    */
   colSpan?: number | AeGridColSpan;
+  // Components slice:
+  /**
+   * The content of the column's header cell, drawn by a component registered with
+   * `AeGrid.registerHeader`. It replaces the header text only (the sort mark, the menu button
+   * and the resize handle stay) and runs only while `grid.allowCustomHeaders` is `true`.
+   */
+  headerCell?: AeGridComponentRef;
+  /**
+   * The column's filter panel, drawn by a component registered with `AeGrid.registerFilter`. It
+   * runs only while `grid.allowCustomFilters` is `true`; otherwise the built-in panel is shown.
+   */
+  filterPanel?: AeGridComponentRef;
 }
 
 /** One sort key. Earlier entries take precedence. */
@@ -347,6 +364,30 @@ export interface AeGridInvalidFilter {
   kind: 'invalid';
 }
 
+/** A filter the grid evaluates itself: every kind but `custom` (and `invalid`). */
+export type AeGridBuiltInFilter =
+  | AeGridTextFilter
+  | AeGridNumberFilter
+  | AeGridDateFilter
+  | AeGridSetFilter
+  | AeGridCompoundFilter
+  | AeGridCombinedFilter;
+
+/**
+ * Components slice: the filter of a column whose panel is drawn by a registered component
+ * (`column.filterPanel`). It is data: `model` is the state of the component's controls (JSON, at
+ * most 10,000 characters as text, 8 levels deep), and `filter` is the built-in filter that state
+ * stands for. The grid filters by `filter` alone, in the pipeline, so a saved view gives the same
+ * rows whether or not the component is registered or allowed.
+ */
+export interface AeGridCustomFilter {
+  kind: 'custom';
+  /** The name the component was registered under. */
+  name: string;
+  model: unknown;
+  filter: AeGridBuiltInFilter;
+}
+
 export type AeGridFilter =
   | AeGridTextFilter
   | AeGridNumberFilter
@@ -354,6 +395,7 @@ export type AeGridFilter =
   | AeGridSetFilter
   | AeGridCompoundFilter
   | AeGridCombinedFilter
+  | AeGridCustomFilter
   | AeGridInvalidFilter;
 
 /** Column filters keyed by column id. */
@@ -685,7 +727,7 @@ export interface AeGridView {
   /** Advanced filter slice: the grid-level filter expression. Present only when there is one. */
   advancedFilter?: AeGridAdvancedFilter;
   /** Side bar slice: the open tool panel. Present only while the side bar is shown and a panel is open. */
-  sideBar?: { open: AeGridSideBarPanel };
+  sideBar?: { open: AeGridSideBarPanel | (string & {}) | null };
   /**
    * Quick slice: the page on display (when it is not the first) and a page size chosen in the
    * pager. Present only while `pagination` is on and one of the two differs from its start.
@@ -1787,6 +1829,12 @@ export interface AeGridContextMenuCustomItem {
   icon?: string;
   /** Show the item but do not let it be chosen. */
   disabled?: boolean;
+  /**
+   * Components slice: the item's content, drawn by a component registered with
+   * `AeGrid.registerMenuItem` instead of the label (which stays the item's accessible name). It
+   * runs only while `grid.allowCustomMenuItems` is `true`; otherwise the label is shown.
+   */
+  content?: AeGridComponentRef;
 }
 
 /** A submenu. Menus nest at most 3 levels deep. */
@@ -1908,9 +1956,11 @@ export interface AeGridNoteChangeEventDetail {
 /**
  * Editor kinds beyond the base ones. `richSelect`: a combobox with a filtered, virtualized list.
  * `datetime` / `time`: date with time of day, and time of day alone. `checkbox`: a `boolean`
- * editor whose cell also toggles with Space without opening an editor.
+ * editor whose cell also toggles with Space without opening an editor. `custom` (components
+ * slice): an editor the page registered under `name`; it runs only while
+ * `grid.allowCustomEditors` is `true`, and otherwise the editor of the column's type is used.
  */
-export type AeGridRichEditorKind = 'richSelect' | 'datetime' | 'time' | 'checkbox';
+export type AeGridRichEditorKind = 'richSelect' | 'datetime' | 'time' | 'checkbox' | 'custom';
 
 /** Detail of `ae-grid-editor-options-request`. */
 export interface AeGridEditorOptionsRequestEventDetail {
@@ -2184,10 +2234,16 @@ export type AeGridSideBarPanel = 'columns' | 'filters';
 
 /** The side bar: a collapsible region beside the rows with tool panels. */
 export interface AeGridSideBar {
-  /** The panels, in tab order. Default `['columns', 'filters']`. */
-  panels?: AeGridSideBarPanel[];
-  /** The panel that is open when the side bar appears. Default `null`: collapsed to its tabs. */
-  open?: AeGridSideBarPanel | null;
+  /**
+   * The panels, in tab order. Default `['columns', 'filters']`. Components slice: an entry may
+   * also be a panel the page registered (`AeGridSideBarCustomPanel`).
+   */
+  panels?: Array<AeGridSideBarPanel | AeGridSideBarCustomPanel>;
+  /**
+   * The panel that is open when the side bar appears: `'columns'`, `'filters'` or the `id` of a
+   * custom panel. Default `null`: collapsed to its tabs.
+   */
+  open?: AeGridSideBarPanel | (string & {}) | null;
   /** Inline edge the side bar is on. Default `'end'`. */
   position?: 'start' | 'end';
 }
@@ -2427,4 +2483,157 @@ export interface AeGridChartExportOptions {
   downloadFileName?: string;
   /** `png`: pixels per CSS pixel, 1 to 4. Default 2. */
   scale?: number;
+}
+
+// ---------------------------------------------------------------- components slice
+
+/**
+ * A reference to a component the page registered, as data. Naming a component never runs code:
+ * it runs only when the page registered the name with the matching `AeGrid.register…` static and
+ * set the matching `grid.allowCustom…` property to `true`. Otherwise the built-in behaviour
+ * applies and one console warning says so.
+ */
+export interface AeGridComponentRef {
+  kind: 'custom';
+  /** The registered name: 1 to 100 characters. */
+  name: string;
+  /** JSON handed to the component as `context.params`: at most 10,000 characters, 8 levels. */
+  params?: unknown;
+}
+
+/** A tool panel of the side bar that a component registered with `AeGrid.registerToolPanel` draws. */
+export interface AeGridSideBarCustomPanel extends AeGridComponentRef {
+  /** What `sideBar.open` and `view.sideBar.open` call the panel. Default: `name`. */
+  id?: string;
+  /** Text of the tab. Default: `name`. At most 100 characters. */
+  label?: string;
+}
+
+/** An item of the status bar that a component registered with `AeGrid.registerStatusItem` draws. */
+export interface AeGridStatusItem extends AeGridComponentRef {
+  /** Side of the bar: before the row counts (`'start'`) or after the numbers (`'end'`, default). */
+  align?: 'start' | 'end';
+}
+
+/** `grid.overlays`: components for the loading and the empty state (`AeGrid.registerOverlay`). */
+export interface AeGridOverlays {
+  loading?: AeGridComponentRef | null;
+  empty?: AeGridComponentRef | null;
+}
+
+/**
+ * What the page registers for a kind of component. `create` fills `context.element` and may
+ * return any value: it is handed back as `state`. `update` is called when the context changed;
+ * `destroy` when the element is taken away. A step that throws is caught and reported once in
+ * the console, and the built-in content takes the component's place.
+ */
+export interface AeGridComponent<Context extends AeGridComponentContext, State = unknown> {
+  create(context: Context): State;
+  update?(context: Context, state: State): void;
+  destroy?(context: Context, state: State): void;
+}
+
+/** What every component is given. The same object for the lifetime of one component. */
+export interface AeGridComponentContext {
+  /** The element to fill. Reused for nothing else; removed after `destroy`. */
+  element: HTMLElement;
+  /** The `<ae-grid>` element. */
+  grid: HTMLElement;
+  /** The `params` of the reference that named the component (a copy), or `null`. */
+  params: unknown;
+}
+
+export interface AeGridEditorContext extends AeGridComponentContext {
+  /** The cell's value when the editor opened (the pending one while a batch stages edits). */
+  value: unknown;
+  /** The value as the cell shows it. */
+  text: string;
+  rowId: AeGridRowId;
+  columnId: string;
+  /** The column's header text: a name for the editor's control. */
+  header: string;
+  /** The character typed on the cell that opened the editor, `''` for Backspace, else `null`. */
+  typed: string | null;
+  /** Commit as Enter does (the grid then reads `value()`); focus returns to the cell. */
+  commit(): void;
+  /** Close without a change, as Escape does. */
+  cancel(): void;
+}
+
+/** A cell editor: besides the lifecycle, `value` returns what the cell should hold. */
+export interface AeGridEditorComponent<State = unknown> extends AeGridComponent<
+  AeGridEditorContext,
+  State
+> {
+  /**
+   * The value to store: a string, number, boolean, BigInt, `Date` or `null`. It is checked by
+   * the rules of the column's editor description like a pasted value.
+   */
+  value(context: AeGridEditorContext, state: State): unknown;
+  /** Move focus into the editor. Default: its first focusable element. */
+  focus?(context: AeGridEditorContext, state: State): void;
+}
+
+export interface AeGridFilterContext extends AeGridComponentContext {
+  columnId: string;
+  column: { id: string; header: string; type: AeGridColumnType };
+  /** The `model` of the column's custom filter of this name, or `null`. */
+  model: unknown;
+  /** The built-in filter the column is filtered by now, or `null`. */
+  filter: AeGridBuiltInFilter | null;
+  /** Set the column's filter: the state of the controls, and the built-in filter it stands for. */
+  apply(model: unknown, filter: AeGridBuiltInFilter): void;
+  /** Remove the column's filter. */
+  clear(): void;
+  /** Close the panel; focus returns to where it was opened from. */
+  close(): void;
+}
+
+export interface AeGridHeaderContext extends AeGridComponentContext {
+  columnId: string;
+  /** The column's header text. */
+  header: string;
+  /** How the column is sorted: `order` counts from 1 among `count` sort keys. */
+  sort: { direction: 'asc' | 'desc'; order: number; count: number } | null;
+  /** Whether the column has a filter. */
+  filtered: boolean;
+  /** Width of the column in CSS pixels. */
+  width: number;
+  /** Sort by the column (`null`: not at all); `additive` keeps the other sort keys. */
+  setSort(direction: 'asc' | 'desc' | null, additive?: boolean): void;
+  openMenu(): void;
+  openFilter(): void;
+}
+
+export interface AeGridToolPanelContext extends AeGridComponentContext {
+  /** The panel's id in `sideBar.open`. */
+  id: string;
+  /** Close the panel; focus goes to its tab. */
+  close(): void;
+}
+
+export interface AeGridStatusItemContext extends AeGridComponentContext {
+  /** What the status bar shows, as `ae-grid-status-change` reports it. */
+  status: AeGridStatusEventDetail;
+}
+
+export interface AeGridMenuItemContext extends AeGridComponentContext {
+  /** The item's `id`, `label` and `disabled` as the description has them. */
+  id: string;
+  label: string;
+  disabled: boolean;
+  /** The cell the menu was opened on. */
+  target: AeGridContextMenuTarget;
+  /** Choose the item as Enter does: the menu closes and `ae-grid-context-menu-action` fires. */
+  choose(): void;
+  /** Close the menu without choosing; focus returns to the cell. */
+  close(): void;
+}
+
+export interface AeGridOverlayContext extends AeGridComponentContext {
+  /** Which state the overlay is shown for. */
+  state: 'loading' | 'empty';
+  /** Rows of the data, and whether a filter is what leaves none to show. */
+  totalRowCount: number;
+  filtered: boolean;
 }

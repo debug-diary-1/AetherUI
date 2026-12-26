@@ -3,6 +3,7 @@
  * filter JSON (`AeGridFilter`); there is no second model. A column can be filtered by a condition
  * that fits its type (text, number or date) or by a set of its distinct values.
  */
+import { builtInFilter } from './custom-filter.js';
 import type {
   AeGridCompoundFilter,
   AeGridCondition,
@@ -120,10 +121,12 @@ export function filterParts(filter: AeGridFilter | undefined): {
   condition: ConditionPart | undefined;
   set: AeGridSetFilter | undefined;
 } {
-  if (!filter || filter.kind === 'invalid') return { condition: undefined, set: undefined };
-  if (filter.kind === 'combined') return { condition: filter.condition, set: filter.set };
-  if (filter.kind === 'set') return { condition: undefined, set: filter };
-  return { condition: filter, set: undefined };
+  // The parts of a custom filter are those of the built-in filter it stands for.
+  const own = builtInFilter(filter);
+  if (!own || own.kind === 'invalid') return { condition: undefined, set: undefined };
+  if (own.kind === 'combined') return { condition: own.condition, set: own.set };
+  if (own.kind === 'set') return { condition: undefined, set: own };
+  return { condition: own, set: undefined };
 }
 
 /** Quick slice: one filter from the two parts; null when there is neither. */
@@ -139,6 +142,8 @@ export function joinParts(
 export function describeFilter(filter: AeGridFilter, msg: Msg = defaultMsg): string {
   // What the grid keeps for a filter it could not understand; it matches no rows.
   if (filter.kind === 'invalid') return msg('filterIsInvalid');
+  // Components slice: a custom filter is described by the built-in filter it stands for.
+  if (filter.kind === 'custom') return describeFilter(filter.filter, msg);
   if (filter.kind === 'set') return msg('filterIsValues', { count: filter.values.length });
   // Quick slice: both parts, in the order the panel shows them.
   if (filter.kind === 'combined') {
@@ -203,6 +208,11 @@ export interface FilterPanelOptions {
   close(): void;
   /** The panel changed size. */
   resized(): void;
+  /**
+   * Components slice: asked first. A panel drawn by the component the column names
+   * (`column.filterPanel`), or null for the built-in one.
+   */
+  custom?(options: FilterPanelOptions): FilterPanel | null;
 }
 
 export interface FilterPanel {
@@ -210,6 +220,10 @@ export interface FilterPanel {
   focus(): void;
   /** Apply a change that is still waiting for typing to pause. */
   flush(): void;
+  /** Components slice: the panel is taken away for good (a component is destroyed). */
+  release?(): void;
+  /** Components slice: true while the panel keeps itself up to date with the grid's filters. */
+  live?(): boolean;
 }
 
 function field(label: string, control: HTMLElement): HTMLElement {
@@ -220,8 +234,12 @@ function field(label: string, control: HTMLElement): HTMLElement {
 
 export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
   const { col, msg } = options;
+  // Components slice: the column's registered panel; and of a custom filter the built-in panel
+  // shows the filter it stands for.
+  const custom = options.custom?.(options);
+  if (custom) return custom;
   const kind = conditionKind(col);
-  let current = options.current;
+  let current = builtInFilter(options.current);
   const el = h('div', 'filter-panel', { part: 'filter-panel' });
   el.appendChild(
     h(
@@ -246,7 +264,7 @@ export function buildFilterPanel(options: FilterPanelOptions): FilterPanel {
     timer = window.setTimeout(flush, INPUT_DELAY);
   };
   const apply = (filter: AeGridFilter | null) => {
-    current = filter ?? undefined;
+    current = builtInFilter(filter ?? undefined);
     options.apply(filter);
     syncParts();
     freshenValues();

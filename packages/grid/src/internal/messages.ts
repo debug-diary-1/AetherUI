@@ -646,6 +646,9 @@ export const DEFAULT_MESSAGES = {
   sparkLowest: 'lowest',
   sparkHighest: 'highest',
   sparkNegative: 'negative',
+  // ---- components slice
+  statusItemsLabel: 'Status bar items',
+  editCustomInvalid: 'The editor returned a value this cell cannot hold',
 } as const;
 
 export type MessageKey = keyof typeof DEFAULT_MESSAGES;
