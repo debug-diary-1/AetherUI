@@ -15,7 +15,11 @@ interface Props {
     | 'pivot'
     | 'features'
     | 'detail'
-    | 'remote';
+    | 'remote'
+    | 'tools'
+    | 'editors'
+    | 'calculated'
+    | 'panels';
   label: string;
   height?: number;
 }
@@ -130,6 +134,32 @@ const { demo, label, height = 360 } = Astro.props;
         </button>
       </>
     )}
+    {demo === 'tools' && (
+      <>
+        <button type="button" data-action="find">
+          Find…
+        </button>
+        <button type="button" data-action="save">
+          Save changes
+        </button>
+        <button type="button" data-action="discard">
+          Discard changes
+        </button>
+      </>
+    )}
+    {demo === 'panels' && (
+      <>
+        <button type="button" data-action="filter-example">
+          Norway, and large or open
+        </button>
+        <button type="button" data-action="builder">
+          Open the builder
+        </button>
+        <button type="button" data-action="clear-filter">
+          Clear the filter
+        </button>
+      </>
+    )}
     {demo === 'editing' && (
       <>
         <button type="button" data-action="undo">
@@ -154,19 +184,27 @@ const { demo, label, height = 360 } = Astro.props;
     columnarColumns,
     createAccounts,
     createColumnarOrders,
+    createLines,
     createOrders,
+    createTasks,
+    createToolNotes,
     detailAsFields,
     detailAsGrid,
     editingColumns,
+    exampleAdvancedFilter,
     featureColumnGroups,
     featureColumns,
     groupingColumns,
+    lineColumns,
     orderColumns,
     pivotSetting,
     projectColumns,
     projectTasks,
     remoteColumns,
     summaryRow,
+    taskColumns,
+    toolColumns,
+    toolMenu,
   } from '../scripts/grid-example-data';
 
   const integer = new Intl.NumberFormat('en-US');
@@ -395,6 +433,89 @@ const { demo, label, height = 360 } = Astro.props;
         on('reload', () => grid.refreshRows());
         break;
       }
+      case 'tools': {
+        const orders = createOrders(60, 17);
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.editBatch = true;
+        grid.fillHandle = true;
+        grid.cellSelection = 'range';
+        grid.columns = toolColumns;
+        grid.data = orders;
+        grid.notes = createToolNotes(orders);
+        grid.contextMenu = toolMenu;
+        say('Right-click a cell, press Ctrl+F, or edit a customer or a quantity.');
+        grid.addEventListener('ae-grid-context-menu-action', (event) => {
+          const { id, builtIn, rowId } = (event as CustomEvent).detail;
+          if (!builtIn) say(`Menu item “${id}” chosen on order ${rowId}`);
+        });
+        grid.addEventListener('ae-grid-note-change', (event) => {
+          const { rowId, columnId, text } = (event as CustomEvent).detail;
+          say(`Note ${text === null ? 'deleted' : 'saved'} on order ${rowId}, column ${columnId}`);
+        });
+        grid.addEventListener('ae-grid-pending-change', (event) => {
+          const { count, reason } = (event as CustomEvent).detail;
+          say(
+            count > 0
+              ? `${count} pending ${count === 1 ? 'change' : 'changes'}: save or discard`
+              : reason === 'commit'
+                ? 'Changes saved'
+                : 'No pending changes',
+          );
+        });
+        on('find', () => grid.openFind());
+        on('save', () => grid.commitEdits());
+        on('discard', () => grid.discardEdits());
+        break;
+      }
+      case 'editors': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.columns = taskColumns;
+        grid.data = createTasks();
+        say('Press Enter on a cell to edit it; type in a dropdown to search it.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { rowId, columnId, newValue } = (event as CustomEvent).detail;
+          say(`Task ${rowId}, ${columnId}: ${JSON.stringify(newValue)}`);
+        });
+        grid.addEventListener('ae-grid-cell-action', (event) => {
+          const { rowId, action } = (event as CustomEvent).detail;
+          say(`Action “${action}” on task ${rowId}`);
+        });
+        break;
+      }
+      case 'calculated': {
+        grid.rowId = 'id';
+        grid.editMode = 'apply';
+        grid.columns = lineColumns;
+        grid.data = createLines();
+        grid.grandTotal = true;
+        say('Edit a price, a quantity or a discount: Net, Size and Per piece follow.');
+        grid.addEventListener('ae-grid-cell-edit', (event) => {
+          const { columnId, newValue } = (event as CustomEvent).detail;
+          say(
+            `${columnId} set to ${newValue}: the calculated cells of the row were computed again`,
+          );
+        });
+        break;
+      }
+      case 'panels': {
+        grid.rowId = 'id';
+        grid.columns = orderColumns;
+        grid.data = createOrders(300, 18);
+        grid.advancedFilterBar = true;
+        // On a narrow page the open panel would leave no room for the rows.
+        grid.sideBar = { open: window.matchMedia('(min-width: 50em)').matches ? 'columns' : null };
+        grid.addEventListener('ae-grid-render', () => say(rows()));
+        on('filter-example', () => {
+          grid.advancedFilter = exampleAdvancedFilter;
+        });
+        on('builder', () => grid.openAdvancedFilter());
+        on('clear-filter', () => {
+          grid.advancedFilter = null;
+        });
+        break;
+      }
     }
   }
 
@@ -495,5 +616,7 @@ const { demo, label, height = 360 } = Astro.props;
     --ae-grid-tooltip-bg: var(--sl-color-text);
     --ae-grid-tooltip-fg: var(--sl-color-bg);
     --ae-grid-skeleton-color: color-mix(in srgb, var(--sl-color-text) 14%, var(--sl-color-bg));
+    --ae-grid-side-bar-width: 15rem;
+    --ae-grid-formula-error-color: var(--sl-color-red-high);
   }
 </style>
