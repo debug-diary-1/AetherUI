@@ -68,6 +68,7 @@ function pointer(
       bubbles: true,
       composed: true,
       button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
       clientX: x,
       clientY: y,
       pointerType: 'mouse',
@@ -339,6 +340,11 @@ describe('ae-grid cell ranges', () => {
     // Moving after the release changes nothing.
     pointer('pointermove', window, ...center(cell(grid, 8, 6)));
     expect(grid.ranges[0].endRow).to.equal(4);
+    // Nor does a move with no button down after a release the grid never saw.
+    pointer('pointerdown', cell(grid, 1, 2) as Element, ...center(cell(grid, 1, 2)));
+    pointer('pointermove', window, ...center(cell(grid, 8, 6)), { buttons: 0 });
+    expect(grid.ranges).to.deep.equal([]);
+    dragBetween(grid, cell(grid, 1, 2), cell(grid, 4, 4));
 
     // Shift+press extends from the active cell and leaves it active and focused.
     const target = cell(grid, 6, 1) as HTMLElement;

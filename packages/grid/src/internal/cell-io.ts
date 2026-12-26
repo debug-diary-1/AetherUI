@@ -74,14 +74,19 @@ export async function walkChunked(
 ): Promise<WalkResult> {
   let rows = 0;
   let passed = 0;
+  let sinceCheck = 0;
   for (const block of snapshot.blocks) {
+    // Look at the clock about every 320 cells: every 64 rows of 5 columns, every row of a wide grid.
+    const every = Math.max(1, Math.floor(320 / Math.max(1, block.cols.length)));
     for (let v = block.top; v <= block.bottom; v++) {
       passed++;
       const sourceIndex = snapshot.view.sourceAt(v);
       if (sourceIndex < 0) continue;
       if (rows >= maxRows || sink.row(sourceIndex, block) === false) return { rows, stopped: true };
       rows++;
-      if ((rows & 63) === 0 && slicer.due) {
+      if (++sinceCheck < every) continue;
+      sinceCheck = 0;
+      if (slicer.due) {
         if (sink.drain) await sink.drain();
         if (progress) progress(passed);
         await slicer.pause();

@@ -625,6 +625,11 @@ export function rangesLayer(): GridLayer & RangesApi {
 
   function onDragMove(event: PointerEvent): void {
     if (!drag) return;
+    // The release was missed (it happened outside the window): this is not a drag any more.
+    if (event.buttons === 0) {
+      endDrag();
+      return;
+    }
     drag.x = event.clientX;
     drag.y = event.clientY;
     track();

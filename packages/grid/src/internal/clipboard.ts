@@ -79,6 +79,8 @@ export class ClipboardWriter implements RowSink {
 
   row(sourceIndex: number, block: Block): boolean {
     const { snapshot, options } = this;
+    // Refuse the row that would pass the limit, so the rows counted are the rows written.
+    if (this.chars >= MAX_COPY_CHARS) return false;
     if (options.headers && this.headed === null) {
       // Headers come from the first block; later blocks are stacked under it.
       this.headed = block;
@@ -102,7 +104,7 @@ export class ClipboardWriter implements RowSink {
     this.cellTexts = texts;
     this.line(fields, 'td');
     this.cells += fields.length;
-    return this.chars < MAX_COPY_CHARS;
+    return true;
   }
 
   finishText(): string {
