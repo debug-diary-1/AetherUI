@@ -304,6 +304,18 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @cssproperty --ae-grid-header-group-bg - Background of column group header rows
  * @cssproperty --ae-grid-header-group-fg - Text color of column group header rows
  * @cssproperty --ae-grid-header-group-border-color - Border between column group header cells
+ * @cssproperty --ae-grid-row-number-fg - Text color of the row number column
+ * @cssproperty --ae-grid-row-drag-handle-color - Color of the row drag handles
+ * @cssproperty --ae-grid-tone-positive-color - Tint of cells with the conditional tone `positive`
+ * @cssproperty --ae-grid-tone-negative-color - Tint of cells with the conditional tone `negative`
+ * @cssproperty --ae-grid-tone-warning-color - Tint of cells with the conditional tone `warning`
+ * @cssproperty --ae-grid-tone-info-color - Tint of cells with the conditional tone `info`
+ * @cssproperty --ae-grid-tone-muted-fg - Text color of cells with the conditional tone `muted`
+ * @cssproperty --ae-grid-tone-strength - Share of the tone color mixed over the row background (default 14%)
+ * @cssproperty --ae-grid-tooltip-bg - Background of the cell tooltip
+ * @cssproperty --ae-grid-tooltip-fg - Text color of the cell tooltip
+ * @cssproperty --ae-grid-range-handle-color - Knob color of the range handles shown after touch input
+ * @cssproperty --ae-grid-busy-color - Color of the busy indicator
  *
  * @example
  * ```html
@@ -438,6 +450,9 @@ export class AeGrid extends LitElement {
   private _gestureUntil = 0;
   /** The gesture is a touch, whose momentum keeps scrolling without further input events. */
   private _momentum = false;
+  /** Touch and pointer slice: pixels the events of the gesture under way asked for, not yet scrolled. */
+  private _gestureReach = 0;
+  private _touchY: number | null = null;
   private _scrollFrame = 0;
   private _seenTop = 0;
   private _seenLeft = 0;
@@ -1985,7 +2000,23 @@ export class AeGrid extends LitElement {
 
   /** A wheel or touch event: the scroll movements that follow are a gesture, not an assignment. */
   private _onScrollGesture = (event: Event): void => {
-    this._gestureUntil = performance.now() + GESTURE_WINDOW;
+    const now = performance.now();
+    // Touch and pointer slice: how far this gesture's own events can move the container. A
+    // movement within it is the gesture's, however many viewports long (see ScrollScale).
+    if (now >= this._gestureUntil) this._gestureReach = 0;
+    if (event.type === 'wheel') {
+      const wheel = event as WheelEvent;
+      // Ctrl+wheel zooms; lines and pages are converted generously, the reach is an upper bound.
+      const unit = wheel.deltaMode === 1 ? 120 : wheel.deltaMode === 2 ? this._bodyHeight + 120 : 1;
+      if (!wheel.ctrlKey) this._gestureReach += Math.abs(wheel.deltaY) * unit;
+    } else {
+      const touch = (event as TouchEvent).touches?.[0];
+      if (event.type === 'touchmove' && touch && this._touchY !== null) {
+        this._gestureReach += Math.abs(touch.clientY - this._touchY);
+      }
+      this._touchY = touch ? touch.clientY : null;
+    }
+    this._gestureUntil = now + GESTURE_WINDOW;
     this._momentum = event.type !== 'wheel';
   };
 
@@ -2005,7 +2036,13 @@ export class AeGrid extends LitElement {
     const precise = now < this._gestureUntil;
     if (precise && this._momentum) this._gestureUntil = now + GESTURE_WINDOW;
     const atEnd = top >= viewport.scrollHeight - viewport.clientHeight - 1;
-    const again = this._scale.scrolled(top, precise, atEnd);
+    // The reach has a little slack: browsers round scroll positions to device pixels.
+    // A fling has no events of its own: it is given three viewports per step.
+    const fling = this._momentum ? this._bodyHeight * 3 : 0;
+    const reach = precise ? Math.max(fling, this._gestureReach * 1.05 + 4) : 0;
+    const moved = Math.abs(top - this._scale.physicalTop);
+    const again = this._scale.scrolled(top, precise, atEnd, reach);
+    if (precise) this._gestureReach = Math.max(0, this._gestureReach - moved);
     if (again !== null) {
       this._applyScrollTop(again);
     }
@@ -2083,6 +2120,11 @@ export class AeGrid extends LitElement {
       for (const layer of this._layers) layer.headerCell?.(cell, col);
     };
     this._viewport.addEventListener('scroll', this._onScrollEvent, { passive: true });
+    // Touch and pointer slice: a press on the scroll container itself is a press on its scrollbar;
+    // what it scrolls is a position, not the wheel or touch gesture that may just have ended.
+    this._viewport.addEventListener('pointerdown', (event) => {
+      if (event.target === this._viewport) this._gestureUntil = 0;
+    });
     for (const type of ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
       this._viewport.addEventListener(type, this._onScrollGesture, { passive: true });
     }
@@ -2307,6 +2349,7 @@ export class AeGrid extends LitElement {
         grid._cellDecor = decor;
       },
       moveSourceRow: (from, to) => grid._moveSourceRow(from, to),
+      setCellRanges: (ranges, source) => grid._ranges.setRanges(ranges, source),
     };
   }
 

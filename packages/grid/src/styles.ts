@@ -1299,4 +1299,156 @@ export const gridStyles = css`
       border: 1px solid CanvasText;
     }
   }
+
+  /* ---------------------------------------------------------------- touch and pointer slice */
+
+  /* Handles at two corners of the last cell range, shown after touch input. */
+  .range-handle {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    touch-action: none;
+    cursor: nwse-resize;
+  }
+
+  .range-handle[hidden] {
+    display: none;
+  }
+
+  .range-handle::before {
+    content: '';
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(
+      --ae-grid-range-handle-color,
+      var(--ae-grid-range-border-color, var(--_accent))
+    );
+    border: 2px solid var(--_bg);
+  }
+
+  /* While a finger drags a range, a column or a row, nothing under it is selected or called out. */
+  .base[data-touch-select],
+  .base[data-reordering],
+  .base[data-row-dragging] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /*
+   * Coarse pointers: every control in the header is at least 24 x 24 CSS pixels (WCAG 2.5.8) and
+   * the resize handle has room of its own, so it does not lie over the menu button.
+   */
+  @media (pointer: coarse) {
+    .resize-handle {
+      width: 24px;
+    }
+
+    .header-cell:has(> .resize-handle) {
+      padding-inline-end: 24px;
+    }
+
+    .header-menu-button {
+      width: 1.75rem;
+      height: 1.75rem;
+    }
+
+    .filter-indicator {
+      width: 1rem;
+      height: 1rem;
+    }
+
+    /* The chevron keeps its size; the area that takes the press grows around it. */
+    .header-group-toggle::after {
+      content: '';
+      position: absolute;
+      inset: -0.375rem;
+    }
+  }
+
+  /* The grid has no animation that carries meaning; what there is stops for those who ask. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /*
+   * Forced colors (Windows high contrast): backgrounds and shadows are replaced by the system's,
+   * so every state that was a tint is drawn as an outline or border in a system color.
+   */
+  @media (forced-colors: active) {
+    .cell:focus,
+    .header-group-cell:focus {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .row.selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .range {
+      border: 2px solid Highlight;
+    }
+
+    .range.cut-start {
+      border-inline-start-color: transparent;
+    }
+
+    .range.cut-end {
+      border-inline-end-color: transparent;
+    }
+
+    .editor {
+      outline: 2px solid Highlight;
+    }
+
+    .editor.invalid {
+      outline: 3px double CanvasText;
+    }
+
+    .check[aria-checked='true'],
+    .check[aria-checked='mixed'] {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .row-drop-indicator,
+    .range-handle::before {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .range-handle::before {
+      border-color: Canvas;
+    }
+
+    .row-drag-handle::before {
+      forced-color-adjust: none;
+      color: CanvasText;
+    }
+
+    .cell[data-tone]::before {
+      color: CanvasText;
+    }
+
+    .tooltip {
+      border-color: CanvasText;
+    }
+  }
 `;

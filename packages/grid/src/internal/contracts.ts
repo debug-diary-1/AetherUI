@@ -12,6 +12,7 @@ import type {
   AeGridChangeSource,
   AeGridFilters,
   AeGridGroupItem,
+  AeGridRange,
   AeGridViewChangeEventDetail,
   AeGridSortItem,
   AeGridColumnType,
@@ -496,6 +497,11 @@ export interface GridHost {
    * and nothing changes, unless the grid applies edits (`editMode="apply"`) and the data allows it.
    */
   moveSourceRow(fromIndex: number, toIndex: number): boolean;
+  /**
+   * Touch and pointer slice: replace the cell ranges, validated like an assignment of
+   * `grid.ranges`, and report the change with `source`.
+   */
+  setCellRanges(ranges: AeGridRange[], source: AeGridChangeSource): void;
 }
 
 /** Column groups slice: one ancestor group of a column. */

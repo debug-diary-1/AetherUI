@@ -5,6 +5,7 @@ import { editingLayer } from './editing.js';
 import { groupingLayer } from './grouping.js';
 import { rangesLayer } from './ranges.js';
 import { rowFeaturesLayer } from './row-features.js';
+import { touchLayer } from './touch.js';
 
 /**
  * The feature layers of `<ae-grid>`. Each feature slice (cell editing, range selection, grouping,
@@ -51,6 +52,10 @@ import { rowFeaturesLayer } from './row-features.js';
  * handle column, and Escape only while its tooltip shows. That last claim is why it must come
  * before ranges: Escape first dismisses the tooltip, and only the next one clears a range.
  *
+ * `touchLayer` claims no key and no press (a touch on a cell is watched for a long press and
+ * left to the grid). It is last because its `afterPaint` places the range handles from the ranges
+ * that `rangesLayer` resolved in the same paint.
+ *
  * A layer that answers a plain navigation key by moving the active cell (grouping: from a row to
  * its group row or parent row) keeps the key from the layers after it. The grid then calls their
  * `navigated()`, which is how ranges still clears its range on that navigation.
@@ -62,4 +67,5 @@ export const layerFactories: ReadonlyArray<() => GridLayer> = [
   columnMenuLayer, // header menus, filter UI, column reorder/hide/pin, column chooser
   rowFeaturesLayer, // row drag handles and row moves, conditional formatting, cell tooltips
   rangesLayer, // cell ranges, clipboard, CSV/XLSX export
+  touchLayer, // long-press cell ranges and range handles for touch
 ];

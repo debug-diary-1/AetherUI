@@ -152,7 +152,7 @@ Read-only properties: `rowCount` (rows on display), `filteredRowCount` (data row
 
 Give the grid an accessible name with `aria-label` or `aria-labelledby` on the host. The host carries `role="grid"`, `aria-rowcount`, `aria-colcount`, `aria-multiselectable` and `aria-busy`.
 
-Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (default 36). Overscan is fixed at 4 rows above and below and 2 columns on each side. There are no animations.
+Options that affect rendering: `rowHeight` (default 32) and `headerHeight` (default 36). Overscan is fixed at 4 rows above and below and 2 columns on each side. The only animation is the [busy indicator](#busy-indicator); it and any transition you add through parts stop under `prefers-reduced-motion: reduce`.
 
 ## Methods
 
@@ -373,7 +373,7 @@ The controls are not tab stops (the grid stays one tab stop). F2 on a header cel
 
 ### Reordering columns
 
-Drag a header to move its column; a line shows where it will be placed and the unpinned columns scroll when the pointer nears their edge. From the keyboard, Ctrl+Shift+ArrowLeft/ArrowRight (⌘ on macOS) on a header cell moves the column one place and announces the new position. Both move a column only among the columns of its own region (left-pinned, unpinned or right-pinned); use the menu to change the region. `grid.moveColumn(columnId, toIndex)` moves to any position of `view.columnOrder`. Escape cancels a drag. Dragging needs a mouse or pen; on touch screens use the menu and the chooser.
+Drag a header to move its column; a line shows where it will be placed and the unpinned columns scroll when the pointer nears their edge. From the keyboard, Ctrl+Shift+ArrowLeft/ArrowRight (⌘ on macOS) on a header cell moves the column one place and announces the new position. Both move a column only among the columns of its own region (left-pinned, unpinned or right-pinned); use the menu to change the region. `grid.moveColumn(columnId, toIndex)` moves to any position of `view.columnOrder`. Escape cancels a drag. With a finger, a drag starts after a long press on the header (see [Touch](#touch)).
 
 ### Column chooser
 
@@ -691,7 +691,7 @@ With `cellSelection="range"` (the default) people select ranges like in a spread
 | Ctrl/⌘+drag | Start a further range (up to 64). Without row selection, Ctrl/⌘+press alone adds the pressed cell. |
 | Press | Clear the ranges and make the cell active |
 
-While a range is extended, the **active cell stays where it is and keeps DOM focus**: it is the corner the range grows from, and the next plain arrow key moves from it. The other corner is scrolled into view, and the size of the selection is announced ("3 rows by 2 columns selected"). Touch input scrolls and does not select ranges. `cell-selection="none"` turns the keyboard and pointer behaviour off; `ranges` can still be assigned, and copy, paste and export keep working.
+While a range is extended, the **active cell stays where it is and keeps DOM focus**: it is the corner the range grows from, and the next plain arrow key moves from it. The other corner is scrolled into view, and the size of the selection is announced ("3 rows by 2 columns selected"). With a finger, a long press starts a range (see [Touch](#touch)). `cell-selection="none"` turns the keyboard and pointer behaviour off; `ranges` can still be assigned, and copy, paste and export keep working.
 
 Rules:
 
@@ -982,6 +982,25 @@ grid.readOnlyField = 'locked';                       // rows with locked: true a
 
 In a grid with at least one visible editable column, every data cell that cannot be edited has `aria-readonly="true"`, as the ARIA grid pattern asks; editable cells have no `aria-readonly`. A grid without editable columns has none at all.
 
+## Touch
+
+A finger scrolls the grid, and a tap makes a cell active (and selects its row, as a click does). Beyond that:
+
+| Gesture | Effect |
+| --- | --- |
+| Long press on a data cell (about half a second), then drag | Starts a cell range at that cell, announces "Selection started; drag to extend", and extends the range to the cell under the finger. Held near an edge, the grid scrolls. Needs `cellSelection="range"`. |
+| Drag a range handle | After touch input the last range has a handle at its first and last corner (`part="range-handle"`, a 44 px target). Dragging one moves that corner; the opposite corner stays. A mouse press removes the handles. |
+| Drag a resize handle | Resizes the column, as with a mouse. |
+| Long press on a column header, then drag | Moves the column (a drag that starts at once pans the columns instead). |
+| Long press on a column header, then lift | Opens the column menu, like a right click. |
+| Drag a row handle (`rowDrag`) | Moves the row, see [Moving rows](#moving-rows). |
+
+Under a coarse pointer (`@media (pointer: coarse)`) the header controls grow to at least 24 × 24 CSS pixels: the resize handle is 24 px wide and has room of its own beside the menu button, which is 28 px.
+
+Handles are not exposed to assistive technology; with a screen reader or a keyboard, ranges are extended with Shift+arrow keys. While a finger drags a range, a column or a row, the grid cancels `touchmove` so the page does not pan; at all other times it does not interfere with scrolling.
+
+**Forced colors (Windows high contrast).** States that are tints elsewhere are drawn with system colors: the active cell, selected rows, cell ranges and the open editor have a 2 px `Highlight` outline or border (an invalid editor a double one), checked boxes are `Highlight`/`HighlightText`, and drop indicators, range handles and drag handles keep a visible system color. Conditional tones keep their mark in front of the value; the tint is gone.
+
 ## Keyboard
 
 The grid is a single tab stop: the active cell has `tabindex="0"`, every other cell `-1`, and DOM focus is on the cell itself. The active row is kept in the DOM while it is scrolled out of the window, so focus is never lost; the next key continues from that cell and scrolls it back into view.
@@ -1108,7 +1127,7 @@ With tree data the host's role is also `treegrid`. Rows keep their cells; each r
 - A row's position in the view is `aria-rowindex - 2` (the header row is 1). `data-row-id` is the row's id. With [column groups](#column-groups) there is one more header row per group level, and the position is `aria-rowindex - 2 - levels`.
 - A cell's column is `data-column-id`; `aria-colindex` is its one-based position among visible columns.
 - Elements are recycled and positioned with transforms, so DOM order is not visual order; use the indices.
-- With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels, while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
+- With more than 8,000,000 px of rows (250,000 rows at the default height) the scroll height is capped and scrolling is scaled: wheel, touch and keyboard still move by exact pixels (a wheel step moves the rows by its delta whatever its size, also several viewports at once; a touch pan or fling by its own distance as long as one scroll step stays under three viewport heights), while a position you give the scroll element yourself (`scrollElement.scrollTop = …`, `scrollTo`, dragging the scrollbar) maps proportionally: `0` shows the first row, the maximum (`scrollHeight - clientHeight`, or anything larger) shows the last row, and a position in between shows the row at the same share of the view. The grid never changes a scroll position you assigned, and it renders the rows for it in the same animation frame when it is assigned inside `requestAnimationFrame` during scrolling. Use `scrollToRow` to reach an exact row, not `scrollTop` arithmetic.
 - A header cell also contains its controls: `[part="filter-indicator"]`, `[part="header-menu-button"]` (`role="button"`) and, with `filterRow`, `[part="filter-cell"]` holding a `[part="filter-input"]` or `[part="filter-summary"]`. The header cell is named by its text through `aria-label` and has `aria-haspopup="menu"`.
 - A popup (`[part~="popup"]`: column menu, filter panel, column chooser) is a child of a header cell in the shadow root, because `role="grid"` may only own rows; it is drawn in the browser's top layer (`popover`), so it is not clipped by the grid and flips to stay inside the window. While one is open, `textContent` of that header cell includes the popup's text; with `filterRow` it also includes the option labels of a boolean column's select and the text of a summary button. Read `[part="header-label"]` for the header text alone.
 - Sort and filter results are announced through one visually hidden `aria-live="polite"` element appended to `document.body` (`[data-ae-grid-announcer]`), because a live region is not a valid child of `role="grid"`.
@@ -1129,6 +1148,8 @@ Grouping: `group-row`, `total-row` (both in addition to `row`), `group-lead`, `g
 Column groups: `header-group-row`, `header-group-cell`, `header-group-label`, `header-group-toggle`.
 
 Row features: `row-drag-handle`, `row-drop-indicator`, `tooltip`, and `tone-positive`, `tone-negative`, `tone-warning`, `tone-info`, `tone-muted` (in addition to `cell`).
+
+Touch: `range-handle`.
 
 Column menu and filter UI: `header-menu-button`, `filter-indicator`, `filter-cell`, `filter-input`, `filter-summary`, `popup` (every popup; menus also have `menu`, filter popups `filter-popup`, the chooser `chooser-popup`), `menu-item`, `menu-separator`, `filter-panel`, `column-chooser`, `popup-title`, `popup-input`, `popup-button`, `popup-note`, `list`, `list-option`, `drag-ghost`, `drop-indicator`.
 
@@ -1177,6 +1198,7 @@ Colors fall back to the shared `@aetherui-kit/tokens` variables (`--ae-bg-primar
 | `--ae-grid-tone-positive-fg`, `--ae-grid-tone-negative-fg`, `--ae-grid-tone-warning-fg`, `--ae-grid-tone-info-fg`, `--ae-grid-tone-muted-fg` | Color of the mark in front of the value (default: the text color); for `muted`, of the text |
 | `--ae-grid-tone-bold-weight` | Weight of `bold` cells (default `700`) |
 | `--ae-grid-tooltip-bg`, `--ae-grid-tooltip-fg` | Cell tooltip (default: text color as background, inverse text) |
+| `--ae-grid-range-handle-color` | Knob of the range handles on touch screens (default: the range border color) |
 
 Row backgrounds must be opaque, because pinned cells take their background from the row.
 

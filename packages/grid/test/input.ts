@@ -1,0 +1,66 @@
+/**
+ * Real input for tests: wheel steps, touch points and media features go through the browser, by
+ * way of the `ae-grid-input` command of web-test-runner.config.mjs. Synthetic DOM events cannot
+ * scroll, pan or change what a media query matches.
+ */
+
+type Input =
+  | { type: 'wheel'; x: number; y: number; deltaX?: number; deltaY?: number }
+  | { type: 'touch'; phase: 'touchStart' | 'touchMove' | 'touchEnd'; x?: number; y?: number }
+  | {
+      type: 'media';
+      forcedColors?: 'active' | 'none';
+      reducedMotion?: 'reduce' | 'no-preference';
+      colorScheme?: 'light' | 'dark';
+    };
+
+interface Socket {
+  sendMessageWaitForResponse(message: unknown): Promise<{ executed: boolean; result: unknown }>;
+}
+
+async function send(payload: Input): Promise<void> {
+  const sessionId = new URL(window.location.href).searchParams.get('wtr-session-id');
+  // The path is the test runner's own module; a variable keeps tools from resolving it.
+  const path = '/__web-dev-server__web-socket.js';
+  const socket = (await import(path)) as Socket;
+  const response = await socket.sendMessageWaitForResponse({
+    type: 'wtr-command',
+    sessionId,
+    command: 'ae-grid-input',
+    payload,
+  });
+  if (!response.executed) throw new Error('The ae-grid-input command is not installed');
+}
+
+export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One wheel step of `deltaY` CSS pixels with the pointer at a point of the page. */
+export const wheel = (x: number, y: number, deltaY: number, deltaX = 0) =>
+  send({ type: 'wheel', x: Math.round(x), y: Math.round(y), deltaX, deltaY });
+
+export const touchStart = (x: number, y: number) =>
+  send({ type: 'touch', phase: 'touchStart', x: Math.round(x), y: Math.round(y) });
+
+export const touchMove = (x: number, y: number) =>
+  send({ type: 'touch', phase: 'touchMove', x: Math.round(x), y: Math.round(y) });
+
+export const touchEnd = () => send({ type: 'touch', phase: 'touchEnd' });
+
+/** Move a finger that is down from one point to another in steps, a frame apart. */
+export async function touchDrag(
+  from: [number, number],
+  to: [number, number],
+  steps = 8,
+): Promise<void> {
+  for (let i = 1; i <= steps; i++) {
+    await touchMove(
+      from[0] + ((to[0] - from[0]) * i) / steps,
+      from[1] + ((to[1] - from[1]) * i) / steps,
+    );
+    await pause(16);
+  }
+}
+
+/** Emulate media features; call with `{}` to reset. */
+export const media = (features: Omit<Extract<Input, { type: 'media' }>, 'type'>) =>
+  send({ type: 'media', ...features });

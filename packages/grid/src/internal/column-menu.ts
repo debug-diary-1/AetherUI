@@ -92,6 +92,11 @@ interface Drag {
   target: { id: string; after: boolean } | null;
   scroll: number;
   frame: number;
+  /** Touch and pointer slice: a finger drags only after a long press; its timer, 0 for a mouse. */
+  hold: number;
+  touch: boolean;
+  /** The pointer moved after the drag started. */
+  moved: boolean;
 }
 
 interface ChooserItem extends CheckItem {
@@ -101,6 +106,10 @@ interface ChooserItem extends CheckItem {
 }
 
 const DRAG_THRESHOLD = 6;
+/** Touch and pointer slice: how long a finger rests on a header before it drags the column (ms). */
+const TOUCH_HOLD = 450;
+/** Movement that makes a touch a pan instead (px). */
+const TOUCH_SLOP = 10;
 const SCROLL_ZONE = 40;
 const SCROLL_STEP = 16;
 const MIN_FILTER_ROW_HEIGHT = 28;
@@ -623,6 +632,12 @@ export function columnMenuLayer(): GridLayer {
     }
     if (columnId === null || !headers.has(columnId)) return;
     event.preventDefault();
+    // Touch and pointer slice: a long press with a finger starts a column drag; the menu opens
+    // when the finger is lifted without having moved (see onDragEnd).
+    if (drag && drag.touch) {
+      if (!drag.started) beginDrag();
+      return;
+    }
     if (current && current.kind === 'menu' && current.columnId === columnId) return;
     // A keyboard-made event has no pointer position; the menu then opens at the button.
     const pointer = event.button >= 0 && (event.clientX !== 0 || event.clientY !== 0);
@@ -669,6 +684,7 @@ export function columnMenuLayer(): GridLayer {
     window.removeEventListener('pointercancel', onDragCancel);
     window.removeEventListener('keydown', onDragKey, true);
     cancelAnimationFrame(drag.frame);
+    clearTimeout(drag.hold);
     drag.ghost?.remove();
     drag.indicator?.remove();
     host.overlay.removeAttribute('data-reordering');
@@ -747,38 +763,64 @@ export function columnMenuLayer(): GridLayer {
     }
   }
 
+  /** The press became a drag: show what is dragged and where it would go. */
+  function beginDrag(): void {
+    if (!drag || drag.started) return;
+    const col = host.layout.byId.get(drag.id)?.col;
+    if (!col) {
+      endDrag();
+      return;
+    }
+    clearTimeout(drag.hold);
+    drag.hold = 0;
+    drag.started = true;
+    closeCurrent(false);
+    drag.ghost = h('div', 'drag-ghost', { part: 'drag-ghost' }, nameOf(col));
+    drag.indicator = h('div', 'drop-indicator', { part: 'drop-indicator' });
+    host.overlay.append(drag.indicator, drag.ghost);
+    // While this is set the touch layer keeps the browser from panning under a finger.
+    host.overlay.setAttribute('data-reordering', '');
+    updateDrag();
+  }
+
   function onDragMove(event: PointerEvent): void {
     if (!drag) return;
     drag.x = event.clientX;
     drag.y = event.clientY;
+    const moved = Math.abs(drag.x - drag.startX) + Math.abs(drag.y - drag.startY);
     if (!drag.started) {
-      const moved = Math.abs(drag.x - drag.startX) + Math.abs(drag.y - drag.startY);
-      if (moved < DRAG_THRESHOLD) return;
-      const col = host.layout.byId.get(drag.id)?.col;
-      if (!col) {
-        endDrag();
+      if (drag.touch) {
+        // A finger that moves before the long press is panning the grid.
+        if (moved > TOUCH_SLOP) endDrag();
         return;
       }
-      drag.started = true;
-      closeCurrent(false);
-      drag.ghost = h('div', 'drag-ghost', { part: 'drag-ghost' }, nameOf(col));
-      drag.indicator = h('div', 'drop-indicator', { part: 'drop-indicator' });
-      host.overlay.append(drag.indicator, drag.ghost);
-      host.overlay.setAttribute('data-reordering', '');
+      if (moved < DRAG_THRESHOLD) return;
+      beginDrag();
+      if (!drag) return;
     }
+    if (moved >= DRAG_THRESHOLD) drag.moved = true;
     event.preventDefault();
     updateDrag();
   }
 
   function onDragEnd(): void {
     if (!drag) return;
-    const { id, target, started } = drag;
+    const { id, target, started, touch, moved, x, y } = drag;
     endDrag();
     if (!started) return;
     // The click that ends a drag on the header must not sort.
     const swallow = (event: Event) => event.stopPropagation();
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+    if (touch && !moved) {
+      // A long press that went nowhere is what a right click is with a mouse. The menu opens
+      // once the browser is done with the touch: the mouse events it may still send for it
+      // would take the focus, and with it the menu, away again.
+      setTimeout(() => {
+        if (!drag && !current && headers.has(id)) openMenu(id, { x, y });
+      }, 0);
+      return;
+    }
     const col = host.layout.byId.get(id)?.col;
     if (!target || !col) return;
     if (moveColumnBeside(host, id, target.id, target.after, 'user')) {
@@ -912,7 +954,9 @@ export function columnMenuLayer(): GridLayer {
 
     pointerdown(event: PointerEvent, hit: CellRef | null) {
       if (!hit || hit.row !== -1 || hit.col.col.special) return false;
-      if (event.button !== 0 || event.pointerType === 'touch') return false;
+      if (event.button !== 0) return false;
+      const touch = event.pointerType === 'touch';
+      if (touch && !event.isPrimary) return false;
       for (const target of event.composedPath()) {
         if (target === host.overlay) break;
         if (!(target instanceof HTMLElement)) continue;
@@ -940,6 +984,9 @@ export function columnMenuLayer(): GridLayer {
         target: null,
         scroll: 0,
         frame: 0,
+        hold: touch ? window.setTimeout(beginDrag, TOUCH_HOLD) : 0,
+        touch,
+        moved: false,
       };
       window.addEventListener('pointermove', onDragMove);
       window.addEventListener('pointerup', onDragEnd);
