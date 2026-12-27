@@ -26,7 +26,29 @@ const latin = (i: number, k: number) =>
 const cyrillic = (i: number, k: number) =>
   `Заказ ${i} отправлен на склад ${i % 97}, ряд ${(i + k) % 13}, перевозчик ${(i + k) % 5}`;
 
-function found(grid: AeGrid, find: { query: string; columns: string[] }) {
+// Sentences of common words, from a seed: text in which the commonest letters are in every
+// cell many times, so that a query of them rules no cell out by a letter it lacks.
+const WORDS =
+  'the of and to in is that it was for on are as with his they at be this from have or one had by ' +
+  'not but what all were when we there can an your which their said if do will each about how up ' +
+  'out them then she many some so these would other into has more her two like him see time could ' +
+  'no make than first been its who now people my made over did down only way find use may water ' +
+  'long little very after words called just where most know'.replace(/\s+/g, ' ');
+const WORD_LIST = WORDS.split(' ');
+let seed = 7;
+const next = (below: number) => {
+  seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+  return (seed >>> 8) % below;
+};
+const SENTENCES: string[] = [];
+for (let i = 0; i < 4096; i++) {
+  const words: string[] = [];
+  for (let k = 8 + next(8); k > 0; k--) words.push(WORD_LIST[next(WORD_LIST.length)]);
+  SENTENCES.push(words.join(' '));
+}
+const sentence = (i: number, k: number) => `${SENTENCES[(i * 7 + k * 13) % 4096]} ${i}`;
+
+function found(grid: AeGrid, find: { query: string; columns: string[]; wholeCell?: boolean }) {
   return new Promise<AeGridFindEventDetail>((resolve) => {
     const on = (event: Event) => {
       const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
@@ -42,7 +64,11 @@ function found(grid: AeGrid, find: { query: string; columns: string[] }) {
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1];
 
-function shape(name: string, text: (i: number, k: number) => string, queries: string[]): void {
+function shape(
+  name: string,
+  text: (i: number, k: number) => string,
+  queries: Array<string | [string, { wholeCell: boolean }]>,
+): void {
   describe(`find over buffered text against the same text as data: ${name}`, () => {
     let grid: AeGrid;
     const PLAIN = ['p0', 'p1', 'p2', 'p3'];
@@ -70,8 +96,10 @@ function shape(name: string, text: (i: number, k: number) => string, queries: st
     });
     after(() => grid.remove());
 
-    for (const query of queries) {
-      it(`${JSON.stringify(query)}: the same count, in no more time, and no long task`, async function () {
+    for (const entry of queries) {
+      const query = typeof entry === 'string' ? entry : entry[0];
+      const options = typeof entry === 'string' ? {} : entry[1];
+      it(`${JSON.stringify(query)}${typeof entry === 'string' ? '' : ' as a whole cell'}: the same count, in no more time, and no long task`, async function () {
         this.timeout(300000);
         expect(grid.formulaIssues).to.deep.equal([]);
         const tasks: number[] = [];
@@ -80,7 +108,7 @@ function shape(name: string, text: (i: number, k: number) => string, queries: st
         });
         const timed = async (columns: string[]) => {
           const began = performance.now();
-          const detail = await found(grid, { query, columns });
+          const detail = await found(grid, { query, columns, ...options });
           return { ms: performance.now() - began, count: detail.matchCount };
         };
         // Once each before the clock counts: the first search of a column makes things ready.
@@ -123,6 +151,14 @@ shape('one byte a character', latin, [
   'ordered',
   'shipped o',
   'ed to warehouse to',
+  // A character of two units, alone and among letters, and halves of one.
+  '😀',
+  'order 😀 shipped',
+  '\ud83d',
+  'lane \ude00',
+  // The whole cell: one that is none, and one of the length of many.
+  ['order 12 shipped', { wholeCell: true }],
+  [`${latin(1234, 0).slice(0, -1)}x`, { wholeCell: true }],
 ]);
 shape('two bytes a character', cyrillic, [
   'ю',
@@ -134,4 +170,23 @@ shape('two bytes a character', cyrillic, [
   'ряд я',
   'на складя',
   'отправлен на ряд',
+  '😀',
+  'склад 😀',
+  '\ud83d',
+  'ряд \ude00',
+]);
+shape('sentences of common words', sentence, [
+  // Of the commonest characters of the column, in no cell or in few.
+  'e  t',
+  'tt t',
+  'ea e',
+  ' a e ',
+  'the the the',
+  'to  ',
+  'eee',
+  'at at',
+  'he of he',
+  'ththe',
+  'tion',
+  '😀',
 ]);

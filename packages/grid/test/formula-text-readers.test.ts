@@ -213,6 +213,10 @@ describe('readers of calculated text kept in buffers', () => {
     [`${MANY} tail`, {}],
     [MANY.slice(3, 80), { matchCase: true }],
     ['tailneedle', {}],
+    // The mark a long text is cut with: in what such a cell shows, and in no value.
+    ['xxx\u2026', {}],
+    ['\u2026', {}],
+    ['Ж\u2026', { matchCase: true }],
     ['xxxx', { matchCase: true }],
     ['writ', {}],
     ['😀 5999', {}],
@@ -381,7 +385,22 @@ describe('find over buffered text, texts and queries of few characters', () => {
     return (seed >>> 8) % below;
   };
   const NARROW = ['a', 'b', 'A', ' ', '.', 'ab', 'é'];
-  const WIDE = ['ж', 'я', 'Ж', ' ', 'a', 'жя', '€'];
+  // With a character of two units, one that folds to another (U+10400 and U+10428), and
+  // halves of pairs.
+  const WIDE = [
+    'ж',
+    'я',
+    'Ж',
+    ' ',
+    'a',
+    'жя',
+    '€',
+    '😀',
+    '\u{10400}',
+    '\u{10428}',
+    '\ud83d',
+    '\ude00',
+  ];
   const rows: string[] = [];
   for (let i = 0; i < COUNT; i++) {
     const letters = random(3) === 0 ? WIDE : NARROW;
@@ -397,6 +416,8 @@ describe('find over buffered text, texts and queries of few characters', () => {
     if (query === '') query = 'ab';
     if (random(4) === 0) query = query.toUpperCase();
     if (random(5) === 0) query += NARROW[random(NARROW.length)];
+    if (random(6) === 0) query = WIDE[7 + random(5)] + query.slice(0, random(3));
+    if (random(9) === 0) query = query.slice(0, random(3)) + WIDE[7 + random(5)];
     queries.push([query, { matchCase: random(3) === 0, wholeCell: random(6) === 0 }]);
   }
 
@@ -448,9 +469,194 @@ describe('find over buffered text, texts and queries of few characters', () => {
     expect(some).to.be.greaterThan(20);
   });
 
+  it('steps through the matches as over the same text as data', async function () {
+    this.timeout(120000);
+    // The rows of the first matches forwards, then backwards from the first.
+    const steps = async (query: string, column: string, options: object) => {
+      const done = new Promise<void>((resolve) => {
+        const on = (event: Event) => {
+          const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
+          if (detail.query !== query || detail.searching) return;
+          grid.removeEventListener('ae-grid-find', on);
+          resolve();
+        };
+        grid.addEventListener('ae-grid-find', on);
+      });
+      grid.focusCell(0, column);
+      grid.find = { query, columns: [column], ...options };
+      await done;
+      const rows: Array<number | undefined> = [];
+      for (let k = 0; k < 4; k++) {
+        grid.findNext();
+        rows.push(grid.activeCell?.rowIndex);
+      }
+      for (let k = 0; k < 6; k++) {
+        grid.findPrevious();
+        rows.push(grid.activeCell?.rowIndex);
+      }
+      grid.find = null;
+      return rows;
+    };
+    const wrong: string[] = [];
+    let moved = 0;
+    for (const [query, options] of queries.slice(0, 24)) {
+      const calculated = await steps(query, 'same', options);
+      const plain = await steps(query, 't', options);
+      if (new Set(plain).size > 2) moved++;
+      if (JSON.stringify(calculated) !== JSON.stringify(plain)) {
+        wrong.push(`${JSON.stringify(query)}: ${calculated.join(',')} and ${plain.join(',')}`);
+      }
+    }
+    expect(wrong).to.deep.equal([]);
+    expect(moved).to.be.greaterThan(8);
+  });
+
   it('finds a character in the last bytes of a column', async () => {
     const ends = ['end0', 'end1', 'end2', 'end3'];
     expect((await found(grid, 'Q', ends, { matchCase: true })).matchCount).to.equal(4);
     expect((await found(grid, 'q', ends)).matchCount).to.equal(4);
+  });
+});
+
+describe('find over buffered text, queries of the commonest characters', () => {
+  const COUNT = 50_000;
+  const WORDS =
+    'the of and to in is that it was for on are as with at be this from have or one'.split(' ');
+  const OTHER = 'на не что он как это по но из у за от то все так его к да ты бы'.split(' ');
+  let seed = 99;
+  const random = (below: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % below;
+  };
+  const sentence = (words: string[], between: string) => {
+    const parts: string[] = [];
+    for (let k = 8 + random(8); k > 0; k--) parts.push(words[random(words.length)]);
+    return parts.join(between);
+  };
+  const narrow: string[] = [];
+  const marked: string[] = [];
+  const wide: string[] = [];
+  for (let i = 0; i < COUNT; i++) {
+    narrow.push(sentence(WORDS, ' '));
+    // Words set apart by a control of the upper half, which some encodings give a character.
+    marked.push(sentence(WORDS, '\u0085'));
+    wide.push(sentence(OTHER, ' '));
+  }
+  // What only the end of one cell has, and what the end of a cell and the start of the next
+  // have between them, which is in no cell.
+  narrow[20000] += ' att';
+  narrow[30000] += ' tha';
+  narrow[30001] = `ath ${narrow[30001]}`;
+  // A character of two units and halves of one, where the units before them are even and odd
+  // in number.
+  wide[100] = `😀${wide[100]}`;
+  wide[200] = `а😀${wide[200]}`;
+  wide[300] += ' \ud83d';
+  wide[301] += '  \ud83d';
+  wide[400] = `\ude00 ${wide[400]}`;
+  wide[401] = `я\ude00 ${wide[401]}`;
+  wide[500] += '\u{10428}';
+
+  let grid: AeGrid;
+  before(async function () {
+    this.timeout(60000);
+    grid = document.createElement('ae-grid') as AeGrid;
+    grid.setAttribute('aria-label', 'Test grid');
+    grid.style.cssText = 'width:600px;height:300px';
+    document.body.append(grid);
+    grid.columns = [
+      { id: 'n', width: 100 },
+      { id: 'm', width: 100 },
+      { id: 'w', width: 100 },
+      { id: 'cn', type: 'text', formula: 'CONCAT([n], "")', width: 100 },
+      { id: 'cm', type: 'text', formula: 'CONCAT([m], "")', width: 100 },
+      { id: 'cw', type: 'text', formula: 'CONCAT([w], "")', width: 100 },
+    ];
+    grid.data = { columns: { n: narrow, m: marked, w: wide }, rowCount: COUNT } as never;
+    await grid.whenIdle();
+  });
+  after(() => grid.remove());
+
+  const same = async (
+    queries: Array<[string, number | null]>,
+    plain: string,
+    calculated: string,
+    options: { matchCase?: boolean } = {},
+  ) => {
+    const wrong: string[] = [];
+    for (const [query, count] of queries) {
+      const one = await found(grid, query, [calculated], options);
+      const other = await found(grid, query, [plain], options);
+      if (
+        one.matchCount !== other.matchCount ||
+        one.capped !== other.capped ||
+        (count !== null && other.matchCount !== count)
+      ) {
+        wrong.push(`${JSON.stringify(query)}: ${one.matchCount} and ${other.matchCount}`);
+      }
+    }
+    expect(wrong).to.deep.equal([]);
+  };
+
+  it('finds short queries of common letters as over the same text as data', async function () {
+    this.timeout(120000);
+    const queries: Array<[string, number | null]> = [
+      // At the end of one cell only; across two cells, so in none.
+      ['att', 1],
+      ['ATT', 1],
+      ['thaath', 0],
+      ['e  t', 0],
+      ['tt t', 0],
+      ['eee', 0],
+      ['the the the', null],
+      ['at at', null],
+      ['to is', null],
+      [' a', null],
+    ];
+    await same(queries, 'n', 'cn');
+    await same(
+      queries.filter(([query]) => query !== 'ATT'),
+      'n',
+      'cn',
+      { matchCase: true },
+    );
+  });
+
+  it('finds a control of the upper half between common letters', async function () {
+    this.timeout(120000);
+    const queries: Array<[string, number | null]> = [
+      ['e\u0085t', null],
+      ['\u0085at\u0085at\u0085', null],
+      ['t\u0085\u0085', 0],
+      // What the control is in an encoding of one byte a character.
+      ['e\u2026t', 0],
+    ];
+    await same(queries, 'm', 'cm');
+    await same(queries, 'm', 'cm', { matchCase: true });
+    expect((await found(grid, 'e\u0085t', ['cm'])).matchCount).to.be.greaterThan(100);
+  });
+
+  it('finds characters of two units and halves of them among letters of two bytes', async function () {
+    this.timeout(120000);
+    const queries: Array<[string, number | null]> = [
+      ['😀', 2],
+      ['а😀', 1],
+      ['\ud83d', 2],
+      [' \ud83d', 2],
+      ['\ude00', 2],
+      ['\ude00 ', 2],
+      ['я\ude00', 1],
+      ['\ud83d\ude01', 0],
+      // The capital of the letter a cell ends with, both of two units.
+      ['\u{10400}', 1],
+    ];
+    await same(queries, 'w', 'cw');
+    // Case counting, half a pair is found in a pair as well.
+    await same(
+      queries.slice(0, 8).map(([query]) => [query, null]),
+      'w',
+      'cw',
+      { matchCase: true },
+    );
   });
 });
