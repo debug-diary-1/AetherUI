@@ -138,6 +138,23 @@ export class FileParts {
     this.used += encoder.encodeInto(text, buffer.subarray(this.used)).written;
   }
 
+  /**
+   * Room for up to `bytes` more, to be written by the caller: the buffer, in which they go at
+   * `mark`, after which `wrote(count)` says how many there were. Null when no buffer holds that
+   * many (the caller then goes through `add` or `text`).
+   */
+  reserve(bytes: number): Uint8Array | null {
+    return this.room(bytes);
+  }
+
+  get mark(): number {
+    return this.used;
+  }
+
+  wrote(count: number): void {
+    this.used += count;
+  }
+
   private fold(): void {
     if (this.used === 0 || !this.buffer) return;
     // The constructor copies what it is given, so the buffer is free again.
