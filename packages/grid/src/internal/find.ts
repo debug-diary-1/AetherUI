@@ -116,6 +116,8 @@ function toJson(spec: Spec): AeGridFind {
 interface UnitPattern {
   classOf: Uint16Array;
   pattern: Uint16Array;
+  /** See `backOf`. */
+  back: Uint16Array;
   whole: boolean;
 }
 
@@ -142,7 +144,7 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
       if (classOf[code] === 0) classOf[code] = ++classes;
       pattern[j] = classOf[code];
     }
-    return { classOf, pattern, whole: spec.wholeCell };
+    return { classOf, pattern, back: backOf(pattern), whole: spec.wholeCell };
   }
   try {
     // The characters of the query, one of each class, with the expression for each.
@@ -177,7 +179,7 @@ function unitPattern(query: string, spec: Spec): UnitPattern | null {
   } catch {
     return null;
   }
-  return { classOf, pattern, whole: spec.wholeCell };
+  return { classOf, pattern, back: backOf(pattern), whole: spec.wholeCell };
 }
 
 /**
@@ -192,31 +194,46 @@ function unitsMatch(
   end: number,
   wide: boolean,
 ): boolean {
-  const { classOf, pattern } = query;
+  const { classOf, pattern, back } = query;
   const n = pattern.length;
-  const first = pattern[0];
+  // Each unit of the cell is looked at once: after units that matched and one that does not,
+  // the comparison goes on from the longest beginning of the query that the matched units end
+  // with (`back`), not from the next position of the cell.
+  let k = 0;
   if (!wide) {
     const count = end - from;
     if (query.whole ? count !== n : count < n) return false;
-    for (let p = from, last = end - n; p <= last; p++) {
-      if (classOf[bytes[p]] !== first) continue;
-      let j = 1;
-      while (j < n && classOf[bytes[p + j]] === pattern[j]) j++;
-      if (j === n) return true;
+    for (let p = from; p < end; p++) {
+      const unit = classOf[bytes[p]];
+      while (k > 0 && unit !== pattern[k]) k = back[k - 1];
+      if (unit === pattern[k] && ++k === n) return true;
     }
     return false;
   }
   const count = (end - from) >> 1;
   if (query.whole ? count !== n : count < n) return false;
-  for (let p = from, last = end - 2 * n; p <= last; p += 2) {
-    if (classOf[bytes[p] | (bytes[p + 1] << 8)] !== first) continue;
-    let j = 1;
-    for (let at = p + 2; j < n; j++, at += 2) {
-      if (classOf[bytes[at] | (bytes[at + 1] << 8)] !== pattern[j]) break;
-    }
-    if (j === n) return true;
+  for (let p = from; p < end; p += 2) {
+    const unit = classOf[bytes[p] | (bytes[p + 1] << 8)];
+    while (k > 0 && unit !== pattern[k]) k = back[k - 1];
+    if (unit === pattern[k] && ++k === n) return true;
   }
   return false;
+}
+
+/**
+ * For each beginning of a query, how long the longest shorter beginning is that it also ends
+ * with: where `unitsMatch` goes on after a unit that does not match. Without it a query of one
+ * character many times and then another, over cells of that character, is compared from every
+ * position of a cell to its end: a million steps for a cell of 2,000 characters.
+ */
+function backOf(pattern: Uint16Array): Uint16Array {
+  const back = new Uint16Array(pattern.length);
+  for (let j = 1, k = 0; j < pattern.length; j++) {
+    while (k > 0 && pattern[j] !== pattern[k]) k = back[k - 1];
+    if (pattern[j] === pattern[k]) k++;
+    back[j] = k;
+  }
+  return back;
 }
 
 function makeMatcher(spec: Spec): Matcher | null {
