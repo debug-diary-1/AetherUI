@@ -404,8 +404,8 @@ class RowsThatCan {
     this.place = place;
     // What a row costs each way, in nanoseconds, from what was measured (INTERNALS, "Text
     // results stay in buffers"): going through its bytes as words, and, where it has such a
-    // byte, looking at bytes and at the query around each; against moving through its units
-    // by the length of the query, less for what a comparison holds up, and reading the row.
+    // byte, looking at bytes and at the query around each; against reading the row and moving
+    // through its units by what the units of the sample let `unitsMatch` move on average.
     const rows = first ? first.ends.length * (sample.length / Math.max(1, first.bytes.length)) : 0;
     if (rows < 1) {
       this.cheaper = true;
@@ -414,9 +414,14 @@ class RowsThatCan {
     const bytes = sample.length / rows;
     const wide = (first as Stretch).ends[0] >= WIDE;
     const such = fewest / rows;
-    const n = query.pattern.length;
+    const { jump, after } = query;
+    let moved = 0;
+    let looks = 0;
+    for (let p = 0; p + 1 < sample.length; p += wide ? 2 : 1, looks++) {
+      moved += jump[wide ? sample[p] | (sample[p + 1] << 8) : sample[p]] || after;
+    }
     const byRows = 0.57 * bytes + Math.min(1, such) * 35 + 7 * such;
-    const byCells = (wide ? bytes / 2 : bytes) * (4.3 / n + 0.2) + 14;
+    const byCells = (((wide ? bytes / 2 : bytes) * looks) / Math.max(1, moved)) * 3.9 + 14;
     this.cheaper = byRows <= byCells;
   }
 
