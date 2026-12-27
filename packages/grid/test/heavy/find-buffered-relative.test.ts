@@ -13,7 +13,7 @@ import '../helpers';
 const ROWS = 300_000;
 const ROUNDS = 5;
 /**
- * What the buffered search may take of the plain one. Measured: 0.5 to 0.8, and 1.05 for the
+ * What the buffered search may take of the plain one. Measured: 0.5 to 0.9, and 1.05 for the
  * one kind of query that gains nothing (three characters that every cell has). The rest is for
  * a noisy run; the fault this is for doubled the time.
  */
@@ -106,18 +106,32 @@ function shape(name: string, text: (i: number, k: number) => string, queries: st
   });
 }
 
+// Queries that no cell or few cells match: one that most cells match stops at 10,000 matches
+// after a few thousand rows, in a few milliseconds either way.
 shape('one byte a character', latin, [
-  'zzzz-not-there',
-  'warehouse 96, lane 12, by Kestrel',
+  // A character no cell has, alone and in a query.
   'x',
-  // Of characters that are in every cell, and in none in this order.
-  'ed to warehouse to',
+  'zzzz-not-there',
+  'orderx',
+  // A word few cells have.
+  'warehouse 96, lane 12, by Kestrel',
+  // Of characters that are in every cell, and in none in this order: three, four and more.
   'e s',
+  'wars',
+  'wares',
+  'lane w',
+  'ordered',
+  'shipped o',
+  'ed to warehouse to',
 ]);
 shape('two bytes a character', cyrillic, [
-  'нет-такого-слова',
-  'склад 96, ряд 12, перевозчик 4',
   'ю',
-  'отправлен на ряд',
+  'нет-такого-слова',
+  'складя',
+  'склад 96, ряд 12, перевозчик 4',
   'а о',
+  'закя',
+  'ряд я',
+  'на складя',
+  'отправлен на ряд',
 ]);

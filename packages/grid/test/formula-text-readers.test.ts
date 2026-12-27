@@ -27,6 +27,9 @@ function textOf(i: number): string {
   if (i === 126) return `${'a'.repeat(200)}b${'a'.repeat(100)}`;
   if (i === 142) return `${'ж'.repeat(300)}я`;
   if (i === 158) return `${'ж'.repeat(200)}я${'ж'.repeat(100)}`;
+  // The query's rarest character many times, compared far each time, and the query at the end.
+  if (i === 174) return `${'ab'.repeat(300)}aa`;
+  if (i === 190) return `${'жя'.repeat(300)}жж`;
   if (i === 62) return `${MANY} tail`;
   if (i === 46) return `${'Ж'.repeat(2100)} tailneedle`;
   switch (i % 16) {
@@ -196,6 +199,8 @@ describe('readers of calculated text kept in buffers', () => {
     ['\u0085\u009f', {}],
     ['"hi", 59', {}],
     ['is nowhere', {}],
+    ['ababaa', { matchCase: true }],
+    ['жяжяжж', {}],
     [`${'a'.repeat(40)}b${'a'.repeat(39)}`, {}],
     [`${'ж'.repeat(40)}я${'ж'.repeat(39)}`, {}],
     ['AAAB', {}],
