@@ -39,7 +39,7 @@ const scratch = new Date(0);
  * A format that writes the local fields of a moment in a zone as plain numbers: what `Intl`
  * itself takes the local time of a moment to be. Null when it cannot be made.
  */
-function probeOf(zone: string): Intl.DateTimeFormat | null {
+function probeOf(zone: string | undefined): Intl.DateTimeFormat | null {
   try {
     return new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn', {
       timeZone: zone,
@@ -319,9 +319,11 @@ export function dateWriter(
   if (memory.retired) return null;
   const clock = clockOf(formatter, own);
   if (!clock) return null;
+  // The system's zone is asked for as the column's format asks for it: by no name. (A system
+  // without a zone reports one that cannot be asked for by name, "Etc/Unknown".)
   let probe: Intl.DateTimeFormat | null = null;
   try {
-    probe = probeOf(formatter.resolvedOptions().timeZone);
+    probe = probeOf(clock === systemClock ? undefined : formatter.resolvedOptions().timeZone);
   } catch {
     probe = null;
   }

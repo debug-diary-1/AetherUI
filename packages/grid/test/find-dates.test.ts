@@ -185,12 +185,12 @@ function matches(text: string, ask: Ask): boolean {
   return new RegExp(ask.wholeCell ? `^(?:${escaped})$` : escaped, 'iu').test(text);
 }
 
-/** The outcome of the search the grid finishes next. */
-function finished(grid: AeGrid): Promise<AeGridFindEventDetail> {
+/** The outcome of the search the grid finishes next (for `query`, when one is given). */
+function finished(grid: AeGrid, query?: string): Promise<AeGridFindEventDetail> {
   return new Promise((resolve) => {
     const on = (event: Event) => {
       const detail = (event as CustomEvent<AeGridFindEventDetail>).detail;
-      if (detail.searching) return;
+      if (detail.searching || (query !== undefined && detail.query !== query)) return;
       grid.removeEventListener('ae-grid-find', on);
       resolve(detail);
     };
@@ -201,7 +201,7 @@ function finished(grid: AeGrid): Promise<AeGridFindEventDetail> {
 async function count(grid: AeGrid, ask: Ask): Promise<AeGridFindEventDetail> {
   grid.find = null;
   await grid.whenIdle();
-  const done = finished(grid);
+  const done = finished(grid, ask.query);
   grid.find = { ...ask };
   return done;
 }
@@ -238,8 +238,12 @@ interface Scenario {
   formatters: Intl.DateTimeFormat[];
 }
 
+/**
+ * A case, from one number: `scenario(seed, rows)` makes its data and formats from
+ * `random(seed * 7919)`, and its queries are `askFrom(texts, random(seed))`, in order.
+ */
 function scenario(seed: number, rows: number): Scenario {
-  const next = random(seed);
+  const next = random(seed * 7919);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)];
   const locale = pick(LOCALES);
   const formats: DateFormat[] = [0, 1, 2].map(() => {
@@ -280,6 +284,15 @@ const plainCount = (texts: readonly string[], ask: Ask): number => {
   return found;
 };
 
+/** A case in words: what is printed when a count differs. */
+function shape(seed: number, s: Scenario, path: string): string {
+  return (
+    `seed ${seed}, ${s.data.length} rows, counted in ${path}, locale ${String(s.locale)}, ` +
+    `system zone ${new Intl.DateTimeFormat().resolvedOptions().timeZone}, ` +
+    `Temporal ${typeof (globalThis as { Temporal?: unknown }).Temporal}\nformats ${JSON.stringify(s.formats)}`
+  );
+}
+
 async function check(
   grid: AeGrid,
   texts: readonly string[],
@@ -288,9 +301,20 @@ async function check(
 ): Promise<void> {
   const expected = plainCount(texts, ask);
   const detail = await count(grid, ask);
-  const said = `${what} ${JSON.stringify(ask)}`;
-  expect(detail.matchCount, said).to.equal(Math.min(expected, 10_000));
-  expect(detail.capped, said).to.equal(expected > 10_000);
+  if (detail.matchCount === Math.min(expected, 10_000) && detail.capped === expected > 10_000) {
+    return;
+  }
+  // Everything that is needed to run this one case again, and where the counts part.
+  const perColumn = [0, 1, 2].map((k) =>
+    plainCount(
+      texts.filter((_, at) => at % 3 === k),
+      ask,
+    ),
+  );
+  expect.fail(
+    `${what}\nask ${JSON.stringify(ask)}\nplain count ${expected} (per column ${perColumn.join(', ')}), ` +
+      `grid said ${JSON.stringify(detail)}`,
+  );
 }
 
 describe('ae-grid find over date columns', () => {
@@ -332,7 +356,7 @@ describe('ae-grid find over date columns', () => {
     for (let seed = 1; seed <= 36; seed++) {
       it(`random dates, formats, zones and queries, counted in one go (${seed})`, async function () {
         this.timeout(60_000);
-        const s = scenario(seed * 7919, 1500);
+        const s = scenario(seed, 1500);
         const grid = await mount(
           { columns: s.columns, data: s.data, locale: s.locale, rowId: 'id' },
           { width: 1000, height: 300 },
@@ -349,14 +373,16 @@ describe('ae-grid find over date columns', () => {
           }
         }
         const dates = texts.filter((_, k) => k % 4 !== 0);
-        const what = `${seed} ${String(s.locale)} ${JSON.stringify(s.formats)}`;
+        const what = shape(seed, s, 'one go');
         const next = random(seed);
         for (let q = 0; q < 14; q++) {
           const ask = askFrom(dates, next);
-          const columns = ['a', 'b', 'c'];
-          const expected = plainCount(dates, ask);
-          const detail = await count(grid, { ...ask, columns } as Ask);
-          expect(detail.matchCount, `${what} ${JSON.stringify(ask)}`).to.equal(expected);
+          await check(
+            grid,
+            dates,
+            { ...ask, columns: ['a', 'b', 'c'] } as Ask,
+            `${what} query ${q}`,
+          );
         }
       });
     }
@@ -365,18 +391,23 @@ describe('ae-grid find over date columns', () => {
     for (let seed = 101; seed <= 104; seed++) {
       it(`random dates, formats, zones and queries, counted in slices (${seed})`, async function () {
         this.timeout(90_000);
-        const s = scenario(seed * 104_729, 18_000);
+        const s = scenario(seed, 18_000);
         const grid = await mount(
           { columns: s.columns, data: s.data, locale: s.locale, rowId: 'id' },
           { width: 1000, height: 300 },
         );
         await grid.whenIdle();
         const dates = cellTexts(s, () => '').filter((_, k) => k % 4 !== 0);
-        const what = `${seed} ${String(s.locale)} ${JSON.stringify(s.formats)}`;
+        const what = shape(seed, s, 'slices');
         const next = random(seed);
         for (let q = 0; q < 10; q++) {
           const ask = askFrom(dates, next);
-          await check(grid, dates, { ...ask, columns: ['a', 'b', 'c'] } as Ask, what);
+          await check(
+            grid,
+            dates,
+            { ...ask, columns: ['a', 'b', 'c'] } as Ask,
+            `${what} query ${q}`,
+          );
         }
       });
     }
@@ -413,6 +444,7 @@ describe('ae-grid find over date columns', () => {
       const holder = globalThis as { Temporal?: unknown };
       const kept = holder.Temporal;
       const s = scenario(4242, 1500);
+      const what = shape(4242, s, 'one go, no Temporal');
       // A zone no other test names, so that nothing is remembered about it.
       s.formats[0].timeZone = 'America/Sao_Paulo';
       s.formats[1].timeZone = 'Asia/Tehran';
@@ -431,7 +463,7 @@ describe('ae-grid find over date columns', () => {
             grid,
             dates,
             { ...askFrom(dates, next), columns: ['a', 'b', 'c'] } as Ask,
-            'no Temporal',
+            `${what} (queries from random(99)) query ${q}`,
           );
         }
       } finally {
