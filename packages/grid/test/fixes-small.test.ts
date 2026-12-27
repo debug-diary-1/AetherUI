@@ -10,7 +10,7 @@ import type {
   AeGridPdfExportOptions,
 } from '../src/index';
 import { readPdf } from './files';
-import { mount, press, root } from './helpers';
+import { mount, people, peopleColumns, press, root, viewport } from './helpers';
 import { sales, serverGrid, settle } from './server-fake';
 
 describe('ae-grid small fixes', function () {
@@ -438,5 +438,143 @@ describe('ae-grid small fixes', function () {
       await grid.whenIdle();
       expect(live()).to.equal('1 one');
     });
+  });
+
+  describe('the page size that fits, after the height of the grid changed', () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    const summed = peopleColumns.map((col) =>
+      col.id === 'amount' ? { ...col, aggregate: 'sum' as const } : col,
+    );
+    const groups = [{ id: 'g', header: 'G', children: ['name', 'amount'] }];
+    const pinned = { top: ['p1'], bottom: ['p2', 'p3'] };
+    const LAYOUTS: Array<[string, Record<string, unknown>]> = [
+      ['plain', {}],
+      ['header groups', { columnGroups: groups }],
+      ['a filter row', { filterRow: true }],
+      ['a status bar', { statusBar: true }],
+      ['pinned rows', { pinnedRows: pinned }],
+      ['a total row', { columns: summed, grandTotal: true }],
+      [
+        'all of them',
+        {
+          columns: summed,
+          grandTotal: true,
+          columnGroups: groups,
+          filterRow: true,
+          statusBar: true,
+          pinnedRows: pinned,
+        },
+      ],
+    ];
+    // Growing by less than a row, shrinking by other steps, heights that are no whole number,
+    // and jumps of many rows both ways.
+    const HEIGHTS: number[] = [];
+    for (let height = 380; height <= 720; height += 7) HEIGHTS.push(height);
+    for (let height = 716; height >= 380; height -= 5) HEIGHTS.push(height);
+    for (let height = 390.5; height <= 560; height += 13.3) HEIGHTS.push(height);
+    HEIGHTS.push(700, 380, 431, 432, 431, 720, 400);
+
+    /** The page rows on display: rows of the body that are not in a band. */
+    const pageRows = (grid: AeGrid) =>
+      [...root(grid).querySelectorAll<HTMLElement>('[part~="body"] > [role="row"]')].filter(
+        (row) => !row.matches('[part~="total-row"]'),
+      );
+
+    /** What is wrong at this height: nothing when the page holds exactly the rows that fit. */
+    function wrongAt(grid: AeGrid, height: number): string | null {
+      const view = viewport(grid);
+      const rows = pageRows(grid);
+      const size = (grid.getPage() as { pageSize: number }).pageSize;
+      if (rows.length === 0) return `${height}: no rows`;
+      const first = Math.min(...rows.map((row) => row.getBoundingClientRect().top));
+      const rowHeight = rows[0].getBoundingClientRect().height;
+      // Where the rows end, from the page's geometry: above the bands under them, and those
+      // above a horizontal scrollbar, the status bar and the pager.
+      const box = view.getBoundingClientRect();
+      const under = root(grid).querySelector('.bands-bottom') as HTMLElement;
+      const limit = box.top + view.clientTop + view.clientHeight - under.offsetHeight;
+      const fit = Math.floor((limit - first + 0.5) / rowHeight);
+      const scroll = view.scrollHeight - view.clientHeight;
+      return size === fit && rows.length === size && scroll === 0
+        ? null
+        : `${height}: page of ${size}, ${rows.length} drawn, ${fit} fit, ${scroll} to scroll`;
+    }
+
+    it('holds the rows that fit once a height that changed with every frame has come to rest', async () => {
+      const grid = await mount(
+        {
+          columns: peopleColumns,
+          data: people(600),
+          rowId: 'id',
+          pagination: { pageSize: 'auto' },
+          statusBar: true,
+          filterRow: true,
+        },
+        { width: 800, height: 400 },
+      );
+      await grid.whenIdle();
+      const wrong: string[] = [];
+      for (const [from, to, step] of [
+        [400, 700, 11],
+        [700, 380, -9],
+        [380, 615, 3.5],
+      ]) {
+        // As when a splitter is dragged: a new height with every frame, and no pause.
+        for (let height = from; step > 0 ? height <= to : height >= to; height += step) {
+          grid.style.height = `${height}px`;
+          await frame();
+        }
+        await grid.whenIdle();
+        const found = wrongAt(grid, to);
+        if (found) wrong.push(found);
+      }
+      expect(wrong).to.deep.equal([]);
+    });
+
+    for (const bars of ['scrollbars over the rows', 'scrollbars that take room'] as const) {
+      for (const [name, props] of LAYOUTS) {
+        for (const wait of ['whenIdle()', 'a frame'] as const) {
+          it(`holds exactly the rows that fit at every height, after ${wait}: ${name}, ${bars}`, async () => {
+            const grid = await mount(
+              {
+                columns: peopleColumns,
+                data: people(600),
+                rowId: 'id',
+                pagination: { pageSize: 'auto' },
+                ...props,
+              },
+              { width: 800, height: 400 },
+            );
+            if (bars === 'scrollbars that take room') {
+              // As on a desktop with classic scrollbars: a page that is too long for a moment
+              // brings a scrollbar, which takes width, and the columns then need one too.
+              const sheet = new CSSStyleSheet();
+              sheet.replaceSync('.viewport::-webkit-scrollbar { width: 15px; height: 15px; }');
+              root(grid).adoptedStyleSheets = [...root(grid).adoptedStyleSheets, sheet];
+              const total = viewport(grid).clientWidth - 8;
+              grid.columns = (
+                (props.columns as typeof peopleColumns | undefined) ?? peopleColumns
+              ).map((col) => ({ ...col, width: total / peopleColumns.length }));
+            }
+            await grid.whenIdle();
+            await frame();
+            await grid.whenIdle();
+            const wrong: string[] = [];
+            const sizes = new Set<number>();
+            for (const height of HEIGHTS) {
+              grid.style.height = `${height}px`;
+              if (wait === 'a frame') await frame();
+              await grid.whenIdle();
+              const found = wrongAt(grid, height);
+              if (found) wrong.push(found);
+              sizes.add((grid.getPage() as { pageSize: number }).pageSize);
+            }
+            expect(wrong).to.deep.equal([]);
+            // The sweep went through many page sizes.
+            expect(sizes.size).to.be.greaterThan(6);
+          });
+        }
+      }
+    }
   });
 });

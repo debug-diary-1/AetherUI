@@ -2644,9 +2644,15 @@ export class AeGrid extends LitElement {
   /**
    * Resolves when pending sorting, filtering and rendering have finished and the DOM shows the
    * current state. That includes the choices of an open dropdown editor whose list is still
-   * being filtered.
+   * being filtered, and the size the grid has now: the rows and the page size that fit a height
+   * that was changed just before the call.
    */
   async whenIdle(): Promise<void> {
+    // The browser reports a new size before it draws the next frame; until then the grid shows
+    // the rows of the old one. A few times at most: a scrollbar that comes and goes with the
+    // last row must not keep this going.
+    let sized = 0;
+    let resized = false;
     do {
       await this.updateComplete;
       if (this._pending) await this._pending;
@@ -2657,7 +2663,10 @@ export class AeGrid extends LitElement {
       // Charts slice: a chart that is being loaded, computed or drawn.
       const charts = this._charts.settled();
       if (charts) await charts;
+      resized = sized < 3 && this._takeSize();
+      if (resized) sized++;
     } while (
+      resized ||
       this._pending ||
       this.isUpdatePending ||
       this._pipeline.calcPending ||
@@ -4331,6 +4340,16 @@ export class AeGrid extends LitElement {
     });
     this._resizeObserver.observe(this._viewport);
     this._measure();
+  }
+
+  /**
+   * Take in the size the grid has now, without waiting for the resize observer, and paint for
+   * it. True when the size had changed. The observer then finds nothing new.
+   */
+  private _takeSize(): boolean {
+    if (!this._renderer || !this.isConnected || !this._measure()) return false;
+    this._paint();
+    return true;
   }
 
   private _measure(): boolean {
