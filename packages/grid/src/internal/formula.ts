@@ -58,8 +58,12 @@ export const ISSUE_MARKERS: Record<FormulaIssueCode, string> = {
   'too-expensive': '#ERROR',
 };
 
-/** What a cell shows when its row could not be computed, by the code the core gives. */
-export const ROW_MARKERS = ['', '#DIV/0!', '#VALUE!', '#NUM!'] as const;
+/**
+ * What a cell shows when its row could not be computed, by the code the core gives. The last
+ * is the row that read a cell in error of another calculated column: the marker a column shows
+ * that reads a column which cannot be computed at all (`depends-on-error`).
+ */
+export const ROW_MARKERS = ['', '#DIV/0!', '#VALUE!', '#NUM!', '#REF!'] as const;
 
 /** Least and most arguments of every function. */
 const FUNCTIONS = new Map<string, readonly [number, number]>([

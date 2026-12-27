@@ -879,8 +879,11 @@ Keywords and function names ignore case. There are no other functions, no proper
 | `#DIV/0!` | Division or remainder by zero (also `0 / 0`). |
 | `#VALUE!` | A value of the wrong kind: text in arithmetic, a text that is not a date, a negative length, a result that does not fit the column's `type`, a text longer than 32,767 characters. |
 | `#NUM!` | The result is not a finite number (overflow, `0 ^ -1`, a root of a negative number). |
+| `#REF!` | The formula read a cell of another calculated column that holds an error. |
 
 An error in one part makes the whole row's result that error. In a number, date or boolean column an error cell is a blank to sorting, the filters, the quick filter and the aggregates. In a text column the marker is the cell's text.
+
+**A reference to a cell in error.** A formula that reads a cell of another calculated column which holds an error (any of the markers above) is in error in that row itself and shows `#REF!`, whatever the types of the two columns and through any number of columns that build on one another: with `ratio` = `[n] / [d]` and `next` = `[ratio] + 1`, a row with `d` 0 shows `#DIV/0!` under `ratio` and `#REF!` under `next`. It is the marker of a column that reads a column which cannot be computed at all ([`depends-on-error`](#limits-and-issues)), but here it is an error of the row: the column has no issue and its other rows are computed. No function turns the error into a value: the language has no function that catches errors, and `ISBLANK`, `COALESCE`, `MIN` and `MAX` do not take the cell for a blank. Only a reference that is not evaluated does not count (the branch of `IF` that is not returned, an argument of `COALESCE` after the one it returns, the right side of `AND` and `OR` when the left side decides), and where a row both reads a cell in error and fails on its own, it shows `#REF!`. Such a cell is an error cell like any other to everything that reads the column: a blank to sorting, the filters, the quick filter, the aggregates, a pivot, the status bar and the charts in a number, date or boolean column (so a sum, an average and a count leave the row out), and the text `#REF!` in a text column and in a copy, an export, find and a key and value detail. Text that merely reads like a marker (a column of the data that holds `"#DIV/0!"`) is a value, not an error.
 
 **Functions in detail.**
 
@@ -3419,6 +3422,7 @@ grid.messages = {
 | `formulaDivisionByZero` | `Division by zero` |
 | `formulaWrongValue` | `A value of the wrong kind for this formula` |
 | `formulaNotANumber` | `The result is not a number that can be shown` |
+| `formulaReadsError` | `A cell this formula reads holds an error` |
 | `formulaIssuesFound` | `{count} calculated columns cannot be computed` |
 | `formulaIssuesFound#one` | `{count} calculated column cannot be computed` |
 | **Charts** | |

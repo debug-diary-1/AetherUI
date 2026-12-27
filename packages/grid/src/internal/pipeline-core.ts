@@ -369,6 +369,15 @@ export interface CoreCalc {
    * bytes than this (see `CoreCalcResult.size`).
    */
   cap?: number;
+  /**
+   * By reference index, for a reference to a calculated column whose rows can be in error: the
+   * codes of its rows, the first for the row `from` (see `CoreCalcResult.codes`). A row whose
+   * code is not 0 cannot be read: the row that reads it is in error itself (code 4). The keys
+   * of such a row say nothing of it (a number is NaN, like a blank; text is the marker the
+   * cell shows), so the codes come with every request, as they are then. Null or absent: no
+   * row of that column is in error.
+   */
+  errs?: Array<ArrayLike<number> | null>;
 }
 
 /** The error a computation ends with when its text results pass `CoreCalc.cap`. */
@@ -377,7 +386,10 @@ export const CALC_TEXT_CAP = 'calc-text-cap';
 export interface CoreCalcResult {
   /** Keys of the column: text, or numbers with NaN for a blank or failed row. */
   data: Float64Array | Array<string | null>;
-  /** Per row why it failed (1 division by zero, 2 wrong kind of value, 3 not finite); null when no row failed. */
+  /**
+   * Per row why it failed (1 division by zero, 2 wrong kind of value, 3 not finite, 4 it read
+   * a row of a calculated column that is in error); null when no row failed.
+   */
   codes: Uint8Array | null;
   /**
    * For a text column, what the results take in memory: a byte for a character of text that
@@ -3124,9 +3136,15 @@ export function pipelineCore(): PipelineCore {
   // once per column; the closures read key columns and are called once per row. Values are
   // numbers, strings, booleans and null (blank). A row that cannot be computed sets `calcError`
   // (1 division by zero, 2 a value of the wrong kind, 3 a number that is not finite) instead of
-  // throwing or allocating.
+  // throwing or allocating. A reference to a row of a calculated column that is in error sets
+  // `calcCarried` as well: that is the error of the row then (4), whatever else goes wrong in
+  // it, so that a row shows the same marker wherever the cell in error is read.
 
   let calcError = 0;
+  let calcCarried = 0;
+  /** While a tree is compiled: the codes of the columns it reads, and the row of the first. */
+  let calcErrs: Array<ArrayLike<number> | null> | undefined;
+  let calcFrom = 0;
   // Written so that a long run of digits is read once: `\d+\.?\d*` can split one in every
   // place, which takes time with the square of its length when the text is not a number.
   const CALC_NUMERIC = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
@@ -3455,21 +3473,32 @@ export function pipelineCore(): PipelineCore {
       const col = cols[node[1] as number];
       if (!col) return invalid;
       const data = col.data as ArrayLike<unknown>;
-      if (col.kind === 's') {
-        return function (i) {
-          const v = data[i];
-          return v === undefined || v === '' ? null : v;
-        };
-      }
-      if (col.type === 'boolean') {
-        return function (i) {
-          const v = data[i] as number;
-          return v !== v ? null : v === 1;
-        };
-      }
+      const read: CalcFn =
+        col.kind === 's'
+          ? function (i) {
+              const v = data[i];
+              return v === undefined || v === '' ? null : v;
+            }
+          : col.type === 'boolean'
+            ? function (i) {
+                const v = data[i] as number;
+                return v !== v ? null : v === 1;
+              }
+            : function (i) {
+                const v = data[i] as number;
+                return v !== v ? null : v;
+              };
+      // A calculated column with rows in error: such a row has no value to read.
+      const errs = calcErrs ? calcErrs[node[1] as number] : null;
+      if (!errs) return read;
+      const from = calcFrom;
       return function (i) {
-        const v = data[i] as number;
-        return v !== v ? null : v;
+        if (errs[i - from]) {
+          calcError = 4;
+          calcCarried = 1;
+          return null;
+        }
+        return read(i);
       };
     }
     if (tag === 'f') {
@@ -3591,7 +3620,10 @@ export function pipelineCore(): PipelineCore {
     const n = to - from;
     const cols: Array<StoredColumn | undefined> = [];
     for (let k = 0; k < spec.deps.length; k++) cols.push(store[spec.deps[k]]);
+    calcErrs = spec.errs;
+    calcFrom = from;
     const run = calcCompile(spec.ast, cols);
+    calcErrs = undefined;
     const type = spec.type;
     const result: CoreCalcResult = { data: [], codes: null };
     const fail = function (i: number) {
@@ -3604,12 +3636,14 @@ export function pipelineCore(): PipelineCore {
       let size = 0;
       for (let i = from; i < to; i++) {
         calcError = 0;
+        calcCarried = 0;
         const v = run(i);
         let text: string | null = null;
         if (calcError === 0 && v !== null) {
           text = calcCapped(calcText(v));
           if (text === '') text = null;
         }
+        if (calcCarried) calcError = 4;
         if (calcError) fail(i);
         else if (text !== null) {
           size += (CALC_WIDE.test(text) ? 2 * text.length : text.length) + CALC_CELL_TEXT;
@@ -3625,6 +3659,7 @@ export function pipelineCore(): PipelineCore {
     const out = new Float64Array(n);
     for (let i = from; i < to; i++) {
       calcError = 0;
+      calcCarried = 0;
       const v = run(i);
       let r = NaN;
       if (calcError === 0 && v !== null && v !== '') {
@@ -3638,6 +3673,7 @@ export function pipelineCore(): PipelineCore {
               : calcNumber(v);
         if (calcError === 0 && r - r !== 0) calcError = 3;
       }
+      if (calcCarried) calcError = 4;
       if (calcError) {
         r = NaN;
         fail(i);

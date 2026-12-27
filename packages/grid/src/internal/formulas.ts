@@ -41,6 +41,7 @@ const ROW_MESSAGES: Record<string, MessageKey> = {
   [ROW_MARKERS[1]]: 'formulaDivisionByZero',
   [ROW_MARKERS[2]]: 'formulaWrongValue',
   [ROW_MARKERS[3]]: 'formulaNotANumber',
+  [ROW_MARKERS[4]]: 'formulaReadsError',
 };
 
 /**
@@ -159,8 +160,11 @@ export function formulasLayer(): FormulasLayer {
           if (whole !== undefined && shown === ISSUE_MARKERS[entry.issue?.code ?? 'big-integer']) {
             description = whole;
           } else if (whole !== undefined && shown.startsWith('#')) description = whole;
-          else if (shown.startsWith('#') && ROW_MESSAGES[shown])
-            description = text(ROW_MESSAGES[shown]);
+          else if (shown.startsWith('#') && ROW_MESSAGES[shown]) {
+            // By the row's own code: text that reads like a marker is a value.
+            const code = (pipeline as Pipeline).calcCode(entry.col, grid.view.sourceAt(row));
+            if (code > 0 && ROW_MARKERS[code] === shown) description = text(ROW_MESSAGES[shown]);
+          }
         }
         // The description is this layer's piece of the attribute; a note keeps its own.
         if (description !== undefined) {

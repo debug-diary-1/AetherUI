@@ -566,6 +566,7 @@ export const DEFAULT_MESSAGES = {
   formulaDivisionByZero: 'Division by zero',
   formulaWrongValue: 'A value of the wrong kind for this formula',
   formulaNotANumber: 'The result is not a number that can be shown',
+  formulaReadsError: 'A cell this formula reads holds an error',
   formulaIssuesFound: '{count} calculated columns cannot be computed',
   'formulaIssuesFound#one': '{count} calculated column cannot be computed',
   // ---- server slice

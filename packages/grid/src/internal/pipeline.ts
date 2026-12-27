@@ -1032,6 +1032,8 @@ export class Pipeline {
     let now = performance.now();
     const started = now;
     const first = fill.filled;
+    // (The codes are the columns' own arrays: nothing writes into them while this runs.)
+    const codes = this.calcDepCodes(entry);
     while (fill.filled < n) {
       if (now >= deadline) return false;
       // Not worth the wait: at the pace measured so far the rest takes several times what is
@@ -1052,6 +1054,7 @@ export class Pipeline {
         rowCount: n,
         from,
         to,
+        errs: codes ? codes.map((rows) => (rows ? rows.subarray(from, to) : null)) : undefined,
       });
       if (Array.isArray(fill.data)) {
         const rows = part.data as Array<string | null>;
@@ -1188,6 +1191,10 @@ export class Pipeline {
         data.length = n;
       } else data = new Float64Array(n);
       let codes: Uint8Array | null = null;
+      // The rows in error of the calculated columns this one reads go with every stretch, as
+      // they are then (a stretch is copied on its way). A write meanwhile computes the column
+      // once more, below.
+      const read = this.calcDepCodes(entry);
       let chars = 0;
       let size = CALC_CHUNK_ROWS;
       let outcome: 'done' | 'again' | 'capped' = 'done';
@@ -1208,6 +1215,7 @@ export class Pipeline {
               from: at,
               to,
               cap: GRID_FORMULA_TEXT - this.calcChars - chars,
+              errs: read ? read.map((rows) => (rows ? rows.slice(at, to) : null)) : undefined,
             } satisfies CoreCalc,
           });
         });
@@ -1311,6 +1319,43 @@ export class Pipeline {
   }
 
   /**
+   * The codes of the rows of the calculated columns a formula reads, by reference index: what
+   * the core needs to know which of the rows it reads are in error (`CoreCalc.errs`). Null for
+   * a column of the data and for a calculated column no row of which is in error.
+   */
+  private calcDepCodes(entry: CalcColumn): Array<Uint8Array | null> | null {
+    let any = false;
+    const codes = entry.deps.map((dep) => {
+      const found =
+        dep.formula === undefined ? null : (this.calcResults.get(dep.id)?.codes ?? null);
+      if (found) any = true;
+      return found;
+    });
+    return any ? codes : null;
+  }
+
+  /**
+   * The code of the error in a row of a calculated column as the row reads now: 0 when it
+   * holds a value, 1 to 4 when the row is in error (`ROW_MARKERS`), and -1 when there is no
+   * value for another reason (the column as a whole cannot be computed, or the row was not
+   * computed). An error is told by this, never by what the cell shows: text can look like a
+   * marker.
+   */
+  calcCode(col: Col, index: number): number {
+    const result = this.calcResults.get(col.id);
+    if (result) {
+      if (result.marker !== null || result.data === null) return -1;
+      return result.codes ? result.codes[index] : 0;
+    }
+    const fill = this.calcFills.get(col.id);
+    if (fill && fill.entry === this.calcById.get(col.id) && index < fill.filled) {
+      return fill.codes ? fill.codes[index] : 0;
+    }
+    const cell = this.calcCache.get(col.id)?.get(index);
+    return cell ? cell.c : -1;
+  }
+
+  /**
    * The value of a cell of a calculated column whose result is not there yet, computed for this
    * row alone and kept until the column is complete: the rows on display do not wait for the
    * whole column. While painting (`calcBudget`) a cell that would take the paint over its time
@@ -1351,6 +1396,7 @@ export class Pipeline {
         // All of them are read before any is handed to the core: reading a calculated column
         // may compute its cell the same way, with the same one-row columns.
         const values: Array<number | string | null> = [];
+        const errs: Array<Uint8Array | null> = [];
         for (const dep of entry.deps) {
           if (this.calcResults.get(dep.id)?.marker) return ISSUE_MARKERS['depends-on-error'];
           if (dep.type === 'number' && this.bigFields.has(dep.field)) {
@@ -1362,6 +1408,11 @@ export class Pipeline {
           if (this.calcSkips !== skips) return undefined;
           if (dep.type === 'number' && toBigInt(value) !== null) return undefined;
           values.push(keyValue(dep.type, value));
+          // A calculated column: whether this row of it is in error, which its value does not
+          // say. Without a value for another reason the column itself cannot be computed.
+          const code = dep.formula === undefined ? 0 : this.calcCode(dep, index);
+          if (code < 0) return ISSUE_MARKERS['depends-on-error'];
+          errs.push(code === 0 ? null : Uint8Array.of(code));
         }
         // Before the plan was held against the bounds (text is being measured, or was just
         // written), a row is computed only if this row, as it is, is within the bound for one.
@@ -1388,7 +1439,13 @@ export class Pipeline {
           }
           deps.push(id);
         }
-        const part = this.local.calc({ ast: entry.ast, deps, type: entry.col.type, rowCount: 1 });
+        const part = this.local.calc({
+          ast: entry.ast,
+          deps,
+          type: entry.col.type,
+          rowCount: 1,
+          errs,
+        });
         for (const id of deps) this.local.drop(id);
         cell = { v: part.data[0], c: part.codes ? part.codes[0] : 0, s: this.calcStamp };
         if (!cells) {
@@ -1470,6 +1527,7 @@ export class Pipeline {
       }
       const n = indices.length;
       const deps: string[] = [];
+      const errs: Array<Uint8Array | null> = [];
       entry.deps.forEach((dep, k) => {
         const id = `calc|rows|${k}`;
         if (dep.type === 'text') {
@@ -1483,9 +1541,28 @@ export class Pipeline {
           }
           this.local.setColumn(id, { kind: 'n', type: dep.type, data });
         }
+        // The rows of a calculated column that are in error, as they are now (the column comes
+        // first in the plan, so it was brought up to date before this one): what was read
+        // above does not say.
+        let codes: Uint8Array | null = null;
+        if (dep.formula !== undefined) {
+          for (let j = 0; j < n; j++) {
+            const code = this.calcCode(dep, indices[j]);
+            if (code === 0) continue;
+            if (!codes) codes = new Uint8Array(n);
+            codes[j] = code < 0 ? 4 : code;
+          }
+        }
+        errs.push(codes);
         deps.push(id);
       });
-      const part = this.local.calc({ ast: entry.ast, deps, type: entry.col.type, rowCount: n });
+      const part = this.local.calc({
+        ast: entry.ast,
+        deps,
+        type: entry.col.type,
+        rowCount: n,
+        errs,
+      });
       for (const id of deps) this.local.drop(id);
       if (part.codes && !result.codes) result.codes = new Uint8Array(source.rowCount);
       const data = result.data as unknown[];
