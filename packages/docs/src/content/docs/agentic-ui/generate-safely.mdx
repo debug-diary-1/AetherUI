@@ -66,6 +66,29 @@ Option lists are checked entry by entry: the `options` of `ae-select` and `ae-au
 
 The schema file expresses most of these rules in standard keywords. The rules that only the validator checks (unique ids, references between ids, regular expressions, `Intl` names, totals over a whole value or document, URL protocols, the policy's allowed components) are listed in the file under `x-validatorOnly`.
 
+## Numbers
+
+Every numeric property has a range. A number outside it is rejected with `limit-exceeded` and a message that names the range; a fraction where a whole number is expected with `invalid-property`.
+
+| Property | Range |
+| --- | --- |
+| `ae-pagination` `siblingCount` | whole number, 0 to 10 |
+| `ae-pagination` `totalPages` | whole number, 0 to 9,007,199,254,740,991 |
+| `ae-pagination` `currentPage` | whole number, 1 to 9,007,199,254,740,991 |
+| `ae-toast` `duration`, `ae-tooltip` `hoverDelay` and `hideDelay` | 0 to 2,147,483,647 milliseconds |
+| `ae-autocomplete` `maxItems` | whole number, 0 to 10,000 |
+| `ae-autocomplete` `minChars` | whole number, 0 to 1,000 |
+| `ae-textarea` `rows` | whole number, 1 to 1,000 |
+| `ae-input` and `ae-textarea` `minlength`, `maxlength` | whole number, 0 to 1,000,000 |
+| `ae-input` `min`, `max` | -1e15 to 1e15 |
+| `ae-input` `step` | greater than 0, at most 1e15 |
+| `ae-progress` `value` | 0 to 1e15 |
+| `ae-progress` `max` | greater than 0, at most 1e15 |
+| `ae-popover` `offset` | -10,000 to 10,000 pixels |
+| `ae-treeview` `indentSize` | 0 to 1,000 pixels |
+
+`<ae-pagination>`, `<ae-toast>` and `<ae-tooltip>` keep to the first four ranges themselves, whoever sets the property, so a document that passes is drawn as written: a pagination draws at most 25 page buttons and gaps. The other ranges are far wider than any use. The numbers inside the grid's structured properties (widths, page sizes, chart categories and so on) have ranges of their own, listed under [Data grids](#data-grids).
+
 ## Ids
 
 An `id` starts with a letter, continues with letters, digits, `_` or `-`, and is unique within the document. The renderer never puts a document's id into the page as it is: every DOM id gets a prefix (`aeui-<n>-`, a new number for each render, returned as `idPrefix`), so a document cannot collide with the host's ids, define a global on `window`, or collide with another render. References between elements of the document (`ariaLabelledBy`, `ariaControls`, the selected tab of `ae-tabs`) are rewritten to match, and actions report the ids the document wrote.
@@ -144,6 +167,7 @@ The grid's structured properties are assigned as properties and checked in depth
 | Cell ranges | 64 |
 | Options of a select editor | 200 |
 | Editor `maxLength` | 10,000 |
+| Editor `step` | greater than 0, at most 1e15 |
 | Editor `pattern` | 256 characters |
 | Lines of a `textarea` editor (`rows`) | 1–20 |
 | Column `flex` | above 0, at most 1,000 |

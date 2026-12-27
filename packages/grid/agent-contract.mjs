@@ -413,7 +413,7 @@ const editor = {
     precision: { type: 'integer', minimum: 0, maximum: limits.maxPrecision },
     min: dateValue,
     max: dateValue,
-    step: { type: 'number', exclusiveMinimum: 0 },
+    step: { type: 'number', exclusiveMinimum: 0, maximum: limits.maxProgressBound },
     rows: { type: 'integer', minimum: 1, maximum: limits.maxEditorRows },
     maxLength: { type: 'integer', minimum: 1, maximum: limits.maxEditorTextLength },
     required: boolean,

@@ -635,6 +635,18 @@ const packageRules = components
     return `- \`<${component.tagName}>\` comes from ${component.package}${register ? `; register it with \`${register}\`` : ''}.${inline}`;
   });
 
+/** The ranges a model meets most often, read from the catalog so that the text follows the contract. */
+const rangeOf = (tagName, name) =>
+  components
+    .find((component) => component.tagName === tagName)
+    ?.properties.find((property) => property.name === name)?.schema;
+const siblingRange = rangeOf('ae-pagination', 'siblingCount');
+const durationRange = rangeOf('ae-toast', 'duration');
+const numericRule =
+  siblingRange && durationRange
+    ? `\`siblingCount\` of \`<ae-pagination>\` is ${siblingRange.minimum} to ${siblingRange.maximum} (the element draws at most ${2 * siblingRange.maximum + 5} page buttons and gaps), and \`duration\` of \`<ae-toast>\` at most ${count(durationRange.maximum)} ms; llms-full.txt lists every range.`
+    : 'llms-full.txt lists every range.';
+
 const llms = `# AetherUI
 
 > Headless, accessible custom elements built with Lit. Register elements explicitly, import one token theme, and use the documented properties and custom events.
@@ -657,6 +669,7 @@ const llms = `# AetherUI
 - In a model-generated document, an \`id\`, a \`slot\`, an action identifier and a key inside a JSON property have at most ${count(documentLimits.maxNameLength)} characters; a text child or text property at most ${count(documentLimits.maxTextLength)} characters; all node text together at most ${count(documentLimits.maxTotalTextLength)} characters; an object at most ${count(documentLimits.maxObjectKeys)} keys. Lengths count characters as JSON Schema does (Unicode code points: an emoji is one character). Properties with a schema of their own (the data of \`<ae-grid>\`, option lists) have their own limits, and all property values of a document together hold at most ${count(documentLimits.maxValues)} strings, numbers, booleans and nulls unless the host raises \`maxValues\`.
 - An \`id\` starts with a letter, continues with letters, digits, \`_\` or \`-\`, and is unique within the document. The renderer puts a prefix in front of it in the page, and rewrites id references between elements of the document to match.
 - Set only the properties and events the catalog lists for a component; anything else is rejected, by the validator and by the JSON schema alone.
+- A numeric property has a range in the schema (\`minimum\`, \`maximum\`, \`integer\` for a count); a number outside it is rejected. ${numericRule}
 ${packageRules.join('\n')}${packageRules.length ? '\n' : ''}`;
 
 const validatorOnlyText = `# Rules only the validator checks

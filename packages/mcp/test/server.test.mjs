@@ -1072,3 +1072,55 @@ test('lists ae-grid in the catalog and schema resources', async () => {
     assert.match(unknown.content[0].text, /ae-grid/);
   });
 });
+
+test('returns the range of a numeric property and refuses a number outside it', async () => {
+  await withClient(async (client) => {
+    const component = await client.callTool({
+      name: 'get_component',
+      arguments: { tagName: 'ae-pagination' },
+    });
+    const range = (name) =>
+      component.structuredContent.component.properties.find((property) => property.name === name)
+        .schema;
+    assert.deepEqual(range('siblingCount'), { type: 'integer', minimum: 0, maximum: 10 });
+    assert.deepEqual(range('totalPages'), {
+      type: 'integer',
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+    assert.deepEqual(range('currentPage'), {
+      type: 'integer',
+      minimum: 1,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
+
+    const pagination = (props) => ({
+      version: '1',
+      root: { component: 'ae-pagination', props: { ariaLabel: 'Pages', ...props } },
+    });
+    const validate = async (document) =>
+      (await client.callTool({ name: 'validate_agent_ui', arguments: { document } }))
+        .structuredContent;
+    assert.equal((await validate(pagination({ totalPages: 90, siblingCount: 10 }))).ok, true);
+
+    const many = await validate(pagination({ totalPages: 2_400_000, siblingCount: 310_000 }));
+    assert.equal(many.ok, false);
+    assert.deepEqual(
+      many.issues.map(({ code, path, message }) => [code, path, message]),
+      [['limit-exceeded', '$.root.props.siblingCount', 'Number must be between 0 and 10.']],
+    );
+    const half = await validate(pagination({ totalPages: 8.5 }));
+    assert.deepEqual(
+      half.issues.map(({ code, path }) => [code, path]),
+      [['invalid-property', '$.root.props.totalPages']],
+    );
+    const long = await validate({
+      version: '1',
+      root: { component: 'ae-toast', props: { message: 'Saved', duration: 2_147_483_648 } },
+    });
+    assert.deepEqual(
+      long.issues.map(({ code, path, message }) => [code, path, message]),
+      [['limit-exceeded', '$.root.props.duration', 'Number must be between 0 and 2147483647.']],
+    );
+  });
+});

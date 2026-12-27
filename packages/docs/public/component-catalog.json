@@ -279,14 +279,24 @@
           "attribute": "max-items",
           "type": "number",
           "default": null,
-          "description": "Maximum number of items to show in dropdown (default 10): a whole number, 0 or more. It only shortens the list of matching options; it never draws more than `options` holds."
+          "description": "Maximum number of items to show in dropdown (default 10): a whole number, 0 or more. It only shortens the list of matching options; it never draws more than `options` holds.",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
         },
         {
           "name": "minChars",
           "attribute": "min-chars",
           "type": "number",
           "default": null,
-          "description": "Minimum characters before showing suggestions"
+          "description": "Minimum characters before showing suggestions",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          }
         },
         {
           "name": "options",
@@ -478,10 +488,20 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
-          "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+          "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
+          "`maxItems` is a whole number from 0 to 10,000 (the most entries `options` holds) and `minChars` a whole number from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
         ],
         "example": null
       }
@@ -1149,7 +1169,16 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
           "`items` is a list of at most 10,000 entries: plain strings, or objects `{ id, label, disabled? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -4190,7 +4219,8 @@
                     },
                     "step": {
                       "type": "number",
-                      "exclusiveMinimum": 0
+                      "exclusiveMinimum": 0,
+                      "maximum": 1000000000000000
                     },
                     "rows": {
                       "type": "integer",
@@ -12564,28 +12594,48 @@
           "attribute": "max",
           "type": "number",
           "default": "undefined",
-          "description": "Maximum value for number inputs"
+          "description": "Maximum value for number inputs",
+          "schema": {
+            "type": "number",
+            "minimum": -1000000000000000,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "maxlength",
           "attribute": "maxlength",
           "type": "number",
           "default": "undefined",
-          "description": "Maximum length for text inputs"
+          "description": "Maximum length for text inputs",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "min",
           "attribute": "min",
           "type": "number",
           "default": "undefined",
-          "description": "Minimum value for number inputs"
+          "description": "Minimum value for number inputs",
+          "schema": {
+            "type": "number",
+            "minimum": -1000000000000000,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "minlength",
           "attribute": "minlength",
           "type": "number",
           "default": "undefined",
-          "description": "Minimum length for text inputs"
+          "description": "Minimum length for text inputs",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "name",
@@ -12632,7 +12682,12 @@
           "attribute": "step",
           "type": "number",
           "default": "undefined",
-          "description": "Step value for number inputs"
+          "description": "Step value for number inputs",
+          "schema": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "type",
@@ -12754,10 +12809,20 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
-          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`)."
+          "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).",
+          "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
         ],
         "example": null
       }
@@ -13061,7 +13126,12 @@
           "attribute": "current-page",
           "type": "number",
           "default": "1",
-          "description": "The current active page (1-indexed). A page outside 1 to `totalPages` is shown as the nearest page that exists; the property keeps the value it was given."
+          "description": "The current active page (1-indexed). A page outside 1 to `totalPages` is shown as the nearest page that exists; the property keeps the value it was given.",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
         },
         {
           "name": "showFirstLast",
@@ -13082,7 +13152,12 @@
           "attribute": "sibling-count",
           "type": "number",
           "default": "1",
-          "description": "Number of page buttons to show on each side of current page: a whole number from 0 to 10. A larger number counts as 10, so the element draws at most 25 page buttons and gaps."
+          "description": "Number of page buttons to show on each side of current page: a whole number from 0 to 10. A larger number counts as 10, so the element draws at most 25 page buttons and gaps.",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          }
         },
         {
           "name": "size",
@@ -13096,7 +13171,12 @@
           "attribute": "total-pages",
           "type": "number",
           "default": "1",
-          "description": "The total number of pages: a whole number from 0 to 9,007,199,254,740,991. Without pages no page button is drawn."
+          "description": "The total number of pages: a whole number from 0 to 9,007,199,254,740,991. Without pages no page button is drawn.",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
         }
       ],
       "events": [
@@ -13129,7 +13209,41 @@
           "description": "The pagination list element"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`siblingCount` is a whole number from 0 to 10: the element shows at most 10 page buttons on each side of the current page, 25 page buttons and gaps in all. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-popover",
@@ -13164,7 +13278,12 @@
           "attribute": "offset",
           "type": "number",
           "default": "8",
-          "description": "Distance in pixels from the trigger"
+          "description": "Distance in pixels from the trigger",
+          "schema": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          }
         },
         {
           "name": "open",
@@ -13224,7 +13343,41 @@
           "description": "The trigger container"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`offset` is a number of pixels from -10,000 to 10,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-progress",
@@ -13266,7 +13419,12 @@
           "attribute": "max",
           "type": "number",
           "default": "100",
-          "description": "The maximum value (default: 100)"
+          "description": "The maximum value (default: 100)",
+          "schema": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "showLabel",
@@ -13294,7 +13452,12 @@
           "attribute": "value",
           "type": "number",
           "default": "0",
-          "description": "The current progress value (0-100)"
+          "description": "The current progress value (0-100)",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          }
         },
         {
           "name": "variant",
@@ -13324,7 +13487,41 @@
           "description": "The progress track/background"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`value` is a number from 0 to 1e15 and `max` a number greater than 0 and at most 1e15; a `value` above `max` shows a full bar. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-radio",
@@ -13684,7 +13881,16 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
           "`options` is a list of at most 10,000 entries: objects `{ value, label, disabled?, selected? }`. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
@@ -14075,14 +14281,24 @@
           "attribute": "maxlength",
           "type": "number",
           "default": "undefined",
-          "description": "Maximum length"
+          "description": "Maximum length",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "minlength",
           "attribute": "minlength",
           "type": "number",
           "default": "undefined",
-          "description": "Minimum length"
+          "description": "Minimum length",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
         },
         {
           "name": "name",
@@ -14124,7 +14340,12 @@
           "attribute": "rows",
           "type": "number",
           "default": "4",
-          "description": "Number of visible text rows"
+          "description": "Number of visible text rows",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
         },
         {
           "name": "showCount",
@@ -14198,7 +14419,41 @@
           "description": "The wrapper around the textarea"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`rows` is a whole number from 1 to 1,000; `minlength` and `maxlength` are whole numbers from 0 to 1,000,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-toast",
@@ -14212,7 +14467,12 @@
           "attribute": "duration",
           "type": "number",
           "default": "5000",
-          "description": "Auto-dismiss duration in milliseconds (0 = sticky). The longest time a browser timer keeps\nis 2,147,483,647 ms (about 24.8 days); a longer duration counts as that."
+          "description": "Auto-dismiss duration in milliseconds (0 = sticky). The longest time a browser timer keeps\nis 2,147,483,647 ms (about 24.8 days); a longer duration counts as that.",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         },
         {
           "name": "message",
@@ -14301,7 +14561,41 @@
           "description": "Main container"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`duration` is a number of milliseconds from 0 (the toast stays until it is closed) to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-tooltip",
@@ -14329,14 +14623,24 @@
           "attribute": "hide-delay",
           "type": "number",
           "default": "100",
-          "description": "Delay in milliseconds before hiding on mouse leave/blur, at most 2,147,483,647"
+          "description": "Delay in milliseconds before hiding on mouse leave/blur, at most 2,147,483,647",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         },
         {
           "name": "hoverDelay",
           "attribute": "hover-delay",
           "type": "number",
           "default": "100",
-          "description": "Delay in milliseconds before showing on hover/focus, at most 2,147,483,647 (the longest time a browser timer keeps)"
+          "description": "Delay in milliseconds before showing on hover/focus, at most 2,147,483,647 (the longest time a browser timer keeps)",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
         },
         {
           "name": "open",
@@ -14406,7 +14710,41 @@
           "description": "The tooltip container"
         }
       ],
-      "cssProperties": []
+      "cssProperties": [],
+      "agent": {
+        "register": null,
+        "eventDetail": null,
+        "defaults": {},
+        "conflicts": [],
+        "requires": [],
+        "hostOnly": {},
+        "notProperties": {},
+        "assignLast": [],
+        "textLimits": [],
+        "columnRules": null,
+        "limits": {
+          "maxOptions": 10000,
+          "maxOptionTextLength": 2000,
+          "maxOptionIdLength": 200,
+          "maxEntryKeys": 1000,
+          "maxTreeDepth": 16,
+          "maxPatternLength": 256,
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
+        },
+        "notes": [
+          "`hoverDelay` and `hideDelay` are numbers of milliseconds from 0 to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+        ],
+        "example": null
+      }
     },
     {
       "tagName": "ae-tree-item",
@@ -15209,7 +15547,12 @@
           "attribute": "indent-size",
           "type": "number",
           "default": "20",
-          "description": "Pixels to indent each depth level"
+          "description": "Pixels to indent each depth level",
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          }
         },
         {
           "name": "label",
@@ -15348,11 +15691,21 @@
           "maxEntryKeys": 1000,
           "maxTreeDepth": 16,
           "maxPatternLength": 256,
-          "maxPatternSubjectLength": 256
+          "maxPatternSubjectLength": 256,
+          "maxSiblingCount": 10,
+          "maxPages": 9007199254740991,
+          "maxDelay": 2147483647,
+          "maxMinChars": 1000,
+          "maxTextLengthBound": 1000000,
+          "maxTextareaRows": 1000,
+          "maxNumber": 1000000000000000,
+          "maxOffset": 10000,
+          "maxIndentSize": 1000
         },
         "notes": [
           "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
-          "A tree has at most 10,000 nodes in all and 16 levels."
+          "A tree has at most 10,000 nodes in all and 16 levels.",
+          "`indentSize` is a number of pixels from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
         ],
         "example": null
       }

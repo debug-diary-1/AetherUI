@@ -20,6 +20,7 @@
 - In a model-generated document, an `id`, a `slot`, an action identifier and a key inside a JSON property have at most 200 characters; a text child or text property at most 20,000 characters; all node text together at most 200,000 characters; an object at most 1,000 keys. Lengths count characters as JSON Schema does (Unicode code points: an emoji is one character). Properties with a schema of their own (the data of `<ae-grid>`, option lists) have their own limits, and all property values of a document together hold at most 250,000 strings, numbers, booleans and nulls unless the host raises `maxValues`.
 - An `id` starts with a letter, continues with letters, digits, `_` or `-`, and is unique within the document. The renderer puts a prefix in front of it in the page, and rewrites id references between elements of the document to match.
 - Set only the properties and events the catalog lists for a component; anything else is rejected, by the validator and by the JSON schema alone.
+- A numeric property has a range in the schema (`minimum`, `maximum`, `integer` for a count); a number outside it is rejected. `siblingCount` of `<ae-pagination>` is 0 to 10 (the element draws at most 25 page buttons and gaps), and `duration` of `<ae-toast>` at most 2,147,483,647 ms; llms-full.txt lists every range.
 - `<ae-grid>` comes from @aetherui-kit/grid; register it with `import '@aetherui-kit/grid/define'`. In model-generated documents it takes at most 200 columns, 5,000 inline rows and 100,000 cell values; llms-full.txt lists every limit.
 
 # Rules only the validator checks
@@ -155,6 +156,7 @@ CSS parts:
 
 In agent documents (`@aetherui-kit/agent`):
 - `options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
+- `maxItems` is a whole number from 0 to 10,000 (the most entries `options` holds) and `minChars` a whole number from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
 
 ## `<ae-badge>`
 
@@ -967,6 +969,7 @@ CSS parts:
 
 In agent documents (`@aetherui-kit/agent`):
 - `pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\s]+@[^@\s]+\.[^@\s]+`, not `.+@.+\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\-` (`[\w.\-]+`, not `[\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).
+- `minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
 
 ## `<ae-menu>`
 
@@ -1123,6 +1126,9 @@ CSS parts:
 - `item`: Each pagination item
 - `list`: The pagination list element
 
+In agent documents (`@aetherui-kit/agent`):
+- `siblingCount` is a whole number from 0 to 10: the element shows at most 10 page buttons on each side of the current page, 25 page buttons and gaps in all. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+
 ## `<ae-popover>`
 
 A popover component for displaying floating content relative to a trigger element.
@@ -1157,6 +1163,9 @@ CSS parts:
 - `popover`: The popover container
 - `trigger`: The trigger container
 
+In agent documents (`@aetherui-kit/agent`):
+- `offset` is a number of pixels from -10,000 to 10,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+
 ## `<ae-progress>`
 
 A progress indicator component for showing task completion or loading states.
@@ -1186,6 +1195,9 @@ CSS parts:
 - `base`: The component's base wrapper
 - `label`: The label text
 - `track`: The progress track/background
+
+In agent documents (`@aetherui-kit/agent`):
+- `value` is a number from 0 to 1e15 and `max` a number greater than 0 and at most 1e15; a `value` above `max` shows a full bar. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
 
 ## `<ae-radio>`
 
@@ -1459,6 +1471,9 @@ CSS parts:
 - `textarea`: The native textarea element
 - `textarea-wrapper`: The wrapper around the textarea
 
+In agent documents (`@aetherui-kit/agent`):
+- `rows` is a whole number from 1 to 1,000; `minlength` and `maxlength` are whole numbers from 0 to 1,000,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+
 ## `<ae-toast>`
 
 AeToast custom element.
@@ -1490,6 +1505,9 @@ CSS parts:
 - `progress`: Animated time remaining bar
 - `toast`: Main container
 
+In agent documents (`@aetherui-kit/agent`):
+- `duration` is a number of milliseconds from 0 (the toast stays until it is closed) to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
+
 ## `<ae-tooltip>`
 
 A lightweight tooltip component that shows contextual information on hover/focus
@@ -1518,6 +1536,9 @@ CSS parts:
 - `arrow`: The tooltip arrow indicator
 - `content`: The tooltip content wrapper
 - `overlay`: The tooltip container
+
+In agent documents (`@aetherui-kit/agent`):
+- `hoverDelay` and `hideDelay` are numbers of milliseconds from 0 to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).
 
 ## `<ae-tree-item>`
 
@@ -1587,3 +1608,4 @@ CSS parts:
 In agent documents (`@aetherui-kit/agent`):
 - `data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.
 - A tree has at most 10,000 nodes in all and 16 levels.
+- `indentSize` is a number of pixels from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`).

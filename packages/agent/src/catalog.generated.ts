@@ -114,12 +114,22 @@ export const componentCatalog = [
       {
         "name": "maxItems",
         "attribute": "max-items",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
       },
       {
         "name": "minChars",
         "attribute": "min-chars",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
       },
       {
         "name": "options",
@@ -3360,7 +3370,8 @@ export const componentCatalog = [
                   },
                   "step": {
                     "type": "number",
-                    "exclusiveMinimum": 0
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000000000
                   },
                   "rows": {
                     "type": "integer",
@@ -10114,22 +10125,42 @@ export const componentCatalog = [
       {
         "name": "max",
         "attribute": "max",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "maxlength",
         "attribute": "maxlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "min",
         "attribute": "min",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "minlength",
         "attribute": "minlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "name",
@@ -10164,7 +10195,12 @@ export const componentCatalog = [
       {
         "name": "step",
         "attribute": "step",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "type",
@@ -10310,7 +10346,12 @@ export const componentCatalog = [
       {
         "name": "currentPage",
         "attribute": "current-page",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
       },
       {
         "name": "showFirstLast",
@@ -10325,7 +10366,12 @@ export const componentCatalog = [
       {
         "name": "siblingCount",
         "attribute": "sibling-count",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
       },
       {
         "name": "size",
@@ -10335,7 +10381,12 @@ export const componentCatalog = [
       {
         "name": "totalPages",
         "attribute": "total-pages",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
       }
     ],
     "events": [
@@ -10366,7 +10417,12 @@ export const componentCatalog = [
       {
         "name": "offset",
         "attribute": "offset",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        }
       },
       {
         "name": "open",
@@ -10421,7 +10477,12 @@ export const componentCatalog = [
       {
         "name": "max",
         "attribute": "max",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "showLabel",
@@ -10441,7 +10502,12 @@ export const componentCatalog = [
       {
         "name": "value",
         "attribute": "value",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000000
+        }
       },
       {
         "name": "variant",
@@ -10815,12 +10881,22 @@ export const componentCatalog = [
       {
         "name": "maxlength",
         "attribute": "maxlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "minlength",
         "attribute": "minlength",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
       },
       {
         "name": "name",
@@ -10850,7 +10926,12 @@ export const componentCatalog = [
       {
         "name": "rows",
         "attribute": "rows",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
       },
       {
         "name": "showCount",
@@ -10888,7 +10969,12 @@ export const componentCatalog = [
       {
         "name": "duration",
         "attribute": "duration",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
       },
       {
         "name": "message",
@@ -10948,12 +11034,22 @@ export const componentCatalog = [
       {
         "name": "hideDelay",
         "attribute": "hide-delay",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
       },
       {
         "name": "hoverDelay",
         "attribute": "hover-delay",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
       },
       {
         "name": "open",
@@ -11714,7 +11810,12 @@ export const componentCatalog = [
       {
         "name": "indentSize",
         "attribute": "indent-size",
-        "type": "number"
+        "type": "number",
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
       },
       {
         "name": "label",

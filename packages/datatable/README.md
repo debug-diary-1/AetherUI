@@ -46,7 +46,9 @@ the rows per page.
 <ae-datatable paginated page-size="25" .data="${tableData}" .columns="${columns}"></ae-datatable>
 ```
 
-`page-size` can be set before or after `data` and is kept when `data` is re-assigned. Changing
+`page-size` is a whole number of rows: a fraction counts as the whole number below it (at least
+1), and a size that is not a positive number shows every row on one page. It can be set before
+or after `data` and is kept when `data` is re-assigned. Changing
 it returns to the first page. The current page is kept when `data` changes and moves to the last
 remaining page if it no longer exists. `ae-datatable-page` fires when a page control is used,
 with `detail.page` and `detail.paginationState` (`page`, `pageSize`, `totalItems`, `totalPages`).

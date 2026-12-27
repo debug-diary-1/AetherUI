@@ -177,7 +177,8 @@ test('core properties that take lists of entries or a pattern have a schema', as
   for (const contract of core) checkAgentContract(contract, 'packages/core/agent-contract.mjs');
   const withSchema = catalog.components.flatMap((component) =>
     component.properties
-      .filter((property) => property.schema)
+      // Numbers have ranges; another test goes through those.
+      .filter((property) => property.schema && !/\bnumber\b/.test(property.type))
       .map((property) => `${component.tagName}.${property.name}`),
   );
   assert.deepEqual(withSchema.sort(), [
@@ -2088,4 +2089,98 @@ test('llms resources tell a model where the grid comes from and what it may inli
   assert.match(section, /at most 8 levels/);
   const example = section.match(/```json\n([\s\S]*?)```/)?.[1];
   assert.deepEqual(JSON.parse(example), gridContract.example);
+});
+
+test('every number a document may set has a range, in the contract and in the published schema', async () => {
+  const catalog = await readJson('../packages/agent/component-catalog.json');
+  const schema = await readJson('../packages/agent/agent-ui.schema.json');
+  const bounded = (entry) =>
+    (Number.isFinite(entry.minimum) || Number.isFinite(entry.exclusiveMinimum)) &&
+    Number.isFinite(entry.maximum);
+  const isNumeric = (entry) => {
+    const types = [entry.type].flat().filter(Boolean);
+    return types.length > 0 && types.every((type) => type === 'number' || type === 'integer');
+  };
+  /** Every schema under `entry` that takes numbers and nothing else, with where it is. */
+  const numbers = (entry, where, found = []) => {
+    if (Array.isArray(entry))
+      entry.forEach((item, index) => numbers(item, `${where}[${index}]`, found));
+    else if (entry !== null && typeof entry === 'object') {
+      if (isNumeric(entry) && entry.enum === undefined && entry.const === undefined)
+        found.push([where, entry]);
+      for (const [key, value] of Object.entries(entry)) {
+        if (key === 'enum' || key === 'required' || key.startsWith('x-')) continue;
+        numbers(value, `${where}.${key}`, found);
+      }
+    }
+    return found;
+  };
+  let properties = 0;
+  let nested = 0;
+  for (const component of catalog.components) {
+    const published = schema.$defs[`${component.tagName}.props`].properties;
+    for (const property of component.properties) {
+      const where = `${component.tagName}.${property.name}`;
+      if (/\bnumber\b/.test(property.type)) {
+        // The type text alone says "a number": the contract has to say which numbers.
+        assert.ok(property.schema, `${where} is a number without a schema in its agent contract`);
+        assert.ok(isNumeric(property.schema), `${where} must take numbers only`);
+        properties += 1;
+      }
+      if (!property.schema) continue;
+      for (const [at, entry] of numbers(property.schema, where)) {
+        assert.ok(bounded(entry), `${at} has no lower or no upper bound`);
+        nested += 1;
+      }
+      // The published schema refuses the same numbers.
+      for (const [at, entry] of numbers(published[property.name], where))
+        assert.ok(bounded(entry), `published ${at} has no lower or no upper bound`);
+      if (isNumeric(property.schema)) {
+        for (const keyword of ['type', 'minimum', 'maximum', 'exclusiveMinimum'])
+          assert.equal(
+            published[property.name][keyword],
+            property.schema[keyword],
+            `${where} ${keyword}`,
+          );
+      }
+    }
+  }
+  assert.equal(properties, 22);
+  assert.ok(nested > 60, `${nested} numeric schemas`);
+});
+
+test('the ranges of the core contract are the ones the elements keep to', async () => {
+  const { limits } = await import('../packages/core/agent-contract.mjs');
+  const source = async (file) =>
+    readFile(new URL(`../packages/core/src/${file}`, import.meta.url), 'utf8');
+  const constant = (text, name) => {
+    const match = text.match(new RegExp(`export const ${name} = ([\\w.]+);`));
+    assert.ok(match, `packages/core/src no longer defines ${name}; update this test`);
+    return match[1] === 'Number.MAX_SAFE_INTEGER'
+      ? Number.MAX_SAFE_INTEGER
+      : Number(match[1].replaceAll('_', ''));
+  };
+  const pages = await source('pagination/pages.ts');
+  assert.equal(limits.maxSiblingCount, constant(pages, 'MAX_SIBLING_COUNT'));
+  assert.equal(limits.maxPages, constant(pages, 'MAX_TOTAL_PAGES'));
+  assert.equal(
+    limits.maxDelay,
+    constant(await source('internal/timer-delay.ts'), 'MAX_TIMER_DELAY'),
+  );
+
+  const catalog = await readJson('../packages/agent/component-catalog.json');
+  const range = (tagName, name) => {
+    const { schema } = catalog.components
+      .find((component) => component.tagName === tagName)
+      .properties.find((property) => property.name === name);
+    return [schema.type, schema.minimum, schema.maximum];
+  };
+  assert.deepEqual(range('ae-pagination', 'siblingCount'), ['integer', 0, limits.maxSiblingCount]);
+  assert.deepEqual(range('ae-pagination', 'totalPages'), ['integer', 0, limits.maxPages]);
+  assert.deepEqual(range('ae-pagination', 'currentPage'), ['integer', 1, limits.maxPages]);
+  assert.deepEqual(range('ae-toast', 'duration'), ['number', 0, limits.maxDelay]);
+  assert.deepEqual(range('ae-tooltip', 'hoverDelay'), ['number', 0, limits.maxDelay]);
+  assert.deepEqual(range('ae-tooltip', 'hideDelay'), ['number', 0, limits.maxDelay]);
+  // A list in a document holds no more entries than this, so a larger limit would do nothing.
+  assert.deepEqual(range('ae-autocomplete', 'maxItems'), ['integer', 0, limits.maxOptions]);
 });

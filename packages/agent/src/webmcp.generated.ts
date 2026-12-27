@@ -1183,10 +1183,14 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "maxItems": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
         },
         "minChars": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         },
         "options": {
           "type": "array",
@@ -4771,7 +4775,8 @@ export const agentUiSchema = {
                   },
                   "step": {
                     "type": "number",
-                    "exclusiveMinimum": 0
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000000000
                   },
                   "rows": {
                     "type": "integer",
@@ -12328,16 +12333,24 @@ export const agentUiSchema = {
           "maxLength": 20000
         },
         "max": {
-          "type": "number"
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
         },
         "maxlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "min": {
-          "type": "number"
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
         },
         "minlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "name": {
           "type": "string",
@@ -12359,7 +12372,9 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "step": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
         },
         "type": {
           "type": "string",
@@ -12585,7 +12600,9 @@ export const agentUiSchema = {
           "maxLength": 20000
         },
         "currentPage": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "showFirstLast": {
           "type": "boolean"
@@ -12594,14 +12611,18 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "siblingCount": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         },
         "size": {
           "type": "string",
           "maxLength": 20000
         },
         "totalPages": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       }
     },
@@ -12633,7 +12654,9 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "offset": {
-          "type": "number"
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
         },
         "open": {
           "type": "boolean"
@@ -12685,7 +12708,9 @@ export const agentUiSchema = {
           "maxLength": 20000
         },
         "max": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
         },
         "showLabel": {
           "type": "boolean"
@@ -12698,7 +12723,9 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "value": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000000
         },
         "variant": {
           "type": "string",
@@ -13086,10 +13113,14 @@ export const agentUiSchema = {
           "maxLength": 20000
         },
         "maxlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "minlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "name": {
           "type": "string",
@@ -13114,7 +13145,9 @@ export const agentUiSchema = {
           ]
         },
         "rows": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         },
         "showCount": {
           "type": "boolean"
@@ -13158,7 +13191,9 @@ export const agentUiSchema = {
       "additionalProperties": false,
       "properties": {
         "duration": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "message": {
           "type": "string",
@@ -13227,10 +13262,14 @@ export const agentUiSchema = {
           "type": "boolean"
         },
         "hideDelay": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "hoverDelay": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "open": {
           "type": "boolean"
@@ -14115,7 +14154,9 @@ export const agentUiSchema = {
           }
         },
         "indentSize": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
         },
         "label": {
           "type": "string",
@@ -14225,7 +14266,8 @@ export const componentGuide = [
       }
     ],
     "notes": [
-      "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object."
+      "`options` is a list of at most 10,000 entries: plain strings, or objects `{ id, text, group?, disabled?, data? }` where `id` is text or a number and `data` holds strings, numbers, booleans or nulls by key. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
+      "`maxItems` is a whole number from 0 to 10,000 (the most entries `options` holds) and `minChars` a whole number from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
     ]
   },
   {
@@ -14414,7 +14456,8 @@ export const componentGuide = [
       }
     ],
     "notes": [
-      "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`)."
+      "`pattern` is a regular expression the browser checks the text against. A document's pattern is screened first (`unsafe-pattern`): at most 256 characters, valid in unicode mode, no backreferences, lookbehind or named groups, and a bounded number of ways to match: no repeated group whose passes can share characters (`(a+)+`, `(a|ab)*`; `[a-z0-9]+(-[a-z0-9]+)*` is fine) and at most two open-ended repetitions that can trade characters with what follows them (`[^@\\s]+@[^@\\s]+\\.[^@\\s]+`, not `.+@.+\\..+`). Browsers compile the pattern with the `v` flag and ignore one that is not valid that way: inside a character class write a hyphen as `\\-` (`[\\w.\\-]+`, not `[\\w.-]+`) and escape `( ) [ ] { } / |`, or the input checks nothing. A class that holds `&&` or `--` is rejected. With a `pattern`, a `value` or `defaultValue` in the document is at most 256 characters (`limit-exceeded`).",
+      "`minlength` and `maxlength` are whole numbers from 0 to 1,000,000; `min` and `max` are numbers from -1e15 to 1e15; `step` is greater than 0 and at most 1e15. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
     ]
   },
   {
@@ -14488,7 +14531,9 @@ export const componentGuide = [
     "tagName": "ae-pagination",
     "description": "A pagination component for navigating through pages of content.",
     "slots": [],
-    "notes": []
+    "notes": [
+      "`siblingCount` is a whole number from 0 to 10: the element shows at most 10 page buttons on each side of the current page, 25 page buttons and gaps in all. `totalPages` is a whole number from 0 to 9,007,199,254,740,991 and `currentPage` from 1 to the same; a `currentPage` beyond `totalPages` is shown as the last page. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+    ]
   },
   {
     "tagName": "ae-popover",
@@ -14503,13 +14548,17 @@ export const componentGuide = [
         "description": "The trigger element"
       }
     ],
-    "notes": []
+    "notes": [
+      "`offset` is a number of pixels from -10,000 to 10,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+    ]
   },
   {
     "tagName": "ae-progress",
     "description": "A progress indicator component for showing task completion or loading states.",
     "slots": [],
-    "notes": []
+    "notes": [
+      "`value` is a number from 0 to 1e15 and `max` a number greater than 0 and at most 1e15; a `value` above `max` shows a full bar. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+    ]
   },
   {
     "tagName": "ae-radio",
@@ -14604,7 +14653,9 @@ export const componentGuide = [
     "tagName": "ae-textarea",
     "description": "A textarea component with support for auto-resize, character counting, and form participation.\nParticipates in native form submission via ElementInternals API.\nEnabled, named textareas submit empty strings.",
     "slots": [],
-    "notes": []
+    "notes": [
+      "`rows` is a whole number from 1 to 1,000; `minlength` and `maxlength` are whole numbers from 0 to 1,000,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+    ]
   },
   {
     "tagName": "ae-toast",
@@ -14619,7 +14670,9 @@ export const componentGuide = [
         "description": "Custom icon"
       }
     ],
-    "notes": []
+    "notes": [
+      "`duration` is a number of milliseconds from 0 (the toast stays until it is closed) to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+    ]
   },
   {
     "tagName": "ae-tooltip",
@@ -14630,7 +14683,9 @@ export const componentGuide = [
         "description": "Default slot for the anchor element that triggers the tooltip"
       }
     ],
-    "notes": []
+    "notes": [
+      "`hoverDelay` and `hideDelay` are numbers of milliseconds from 0 to 2,147,483,647, the longest time a browser timer keeps. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
+    ]
   },
   {
     "tagName": "ae-tree-item",
@@ -14658,7 +14713,8 @@ export const componentGuide = [
     ],
     "notes": [
       "`data` is a list of at most 10,000 entries: nodes `{ id, label, children?, disabled?, icon? }` with `icon` as text. Text is text: a number, null, a list or an object where text is expected is rejected (`invalid-property`). An entry may carry other fields; they hold text, a number, a boolean or null, never a list or an object.",
-      "A tree has at most 10,000 nodes in all and 16 levels."
+      "A tree has at most 10,000 nodes in all and 16 levels.",
+      "`indentSize` is a number of pixels from 0 to 1,000. A number outside its range is rejected (`limit-exceeded`), and a fraction where a whole number is expected is rejected (`invalid-property`)."
     ]
   }
 ] as const;

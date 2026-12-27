@@ -1181,10 +1181,14 @@
           "type": "boolean"
         },
         "maxItems": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
         },
         "minChars": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
         },
         "options": {
           "type": "array",
@@ -4769,7 +4773,8 @@
                   },
                   "step": {
                     "type": "number",
-                    "exclusiveMinimum": 0
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000000000
                   },
                   "rows": {
                     "type": "integer",
@@ -12326,16 +12331,24 @@
           "maxLength": 20000
         },
         "max": {
-          "type": "number"
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
         },
         "maxlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "min": {
-          "type": "number"
+          "type": "number",
+          "minimum": -1000000000000000,
+          "maximum": 1000000000000000
         },
         "minlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "name": {
           "type": "string",
@@ -12357,7 +12370,9 @@
           "type": "boolean"
         },
         "step": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
         },
         "type": {
           "type": "string",
@@ -12583,7 +12598,9 @@
           "maxLength": 20000
         },
         "currentPage": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "showFirstLast": {
           "type": "boolean"
@@ -12592,14 +12609,18 @@
           "type": "boolean"
         },
         "siblingCount": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         },
         "size": {
           "type": "string",
           "maxLength": 20000
         },
         "totalPages": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       }
     },
@@ -12631,7 +12652,9 @@
           "type": "boolean"
         },
         "offset": {
-          "type": "number"
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
         },
         "open": {
           "type": "boolean"
@@ -12683,7 +12706,9 @@
           "maxLength": 20000
         },
         "max": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000000
         },
         "showLabel": {
           "type": "boolean"
@@ -12696,7 +12721,9 @@
           "type": "boolean"
         },
         "value": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000000
         },
         "variant": {
           "type": "string",
@@ -13084,10 +13111,14 @@
           "maxLength": 20000
         },
         "maxlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "minlength": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         },
         "name": {
           "type": "string",
@@ -13112,7 +13143,9 @@
           ]
         },
         "rows": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         },
         "showCount": {
           "type": "boolean"
@@ -13156,7 +13189,9 @@
       "additionalProperties": false,
       "properties": {
         "duration": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "message": {
           "type": "string",
@@ -13225,10 +13260,14 @@
           "type": "boolean"
         },
         "hideDelay": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "hoverDelay": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "open": {
           "type": "boolean"
@@ -14113,7 +14152,9 @@
           }
         },
         "indentSize": {
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
         },
         "label": {
           "type": "string",

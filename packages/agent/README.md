@@ -77,6 +77,29 @@ Component names, event names and property names come from the catalog, so they n
 
 **Bounded work.** An object over the key limit is reported once, without looking at its keys, and a document never produces more than 100 issues. One cost remains for a live JavaScript object: the engine has to list its keys before they can be counted, which takes about 0.3 seconds for a million keys. Text has no such floor. If a document arrives as JSON, pass the text to `validateAgentUiJson`: it scans the text once and rejects an object of more than 1,000 keys, or nesting deeper than 200 levels, in a few milliseconds and without parsing.
 
+## Numbers
+
+Every numeric property has a range, declared with the lists in `packages/core/agent-contract.mjs` (and in `packages/grid/agent-contract.mjs` for the grid, where every number in `columns`, `pagination`, `charts` and the other structured properties has one too). A number outside its range is rejected with `limit-exceeded` and a message that names the range (`Number must be between 0 and 10.`); a fraction where a whole number is expected, and text, `null` or a list where a number is expected, with `invalid-property`.
+
+| Property | Range |
+| --- | --- |
+| `ae-pagination` `siblingCount` | whole number, 0 to 10 |
+| `ae-pagination` `totalPages` | whole number, 0 to 9,007,199,254,740,991 |
+| `ae-pagination` `currentPage` | whole number, 1 to 9,007,199,254,740,991 |
+| `ae-toast` `duration`, `ae-tooltip` `hoverDelay` and `hideDelay` | 0 to 2,147,483,647 milliseconds |
+| `ae-autocomplete` `maxItems` | whole number, 0 to 10,000 |
+| `ae-autocomplete` `minChars` | whole number, 0 to 1,000 |
+| `ae-textarea` `rows` | whole number, 1 to 1,000 |
+| `ae-input` and `ae-textarea` `minlength`, `maxlength` | whole number, 0 to 1,000,000 |
+| `ae-input` `min`, `max` | -1e15 to 1e15 |
+| `ae-input` `step` | greater than 0, at most 1e15 |
+| `ae-progress` `value` | 0 to 1e15 |
+| `ae-progress` `max` | greater than 0, at most 1e15 |
+| `ae-popover` `offset` | -10,000 to 10,000 pixels |
+| `ae-treeview` `indentSize` | 0 to 1,000 pixels |
+
+The first four rows are the ranges the elements keep to themselves, whoever sets the property: `<ae-pagination>` draws at most 10 page buttons on each side of the current page (25 page buttons and gaps in all) and shows a `currentPage` beyond `totalPages` as the last page, and a toast or tooltip timer runs for at most 2,147,483,647 ms, the longest time a browser timer keeps. A document that passes is therefore drawn as written. The other rows are numbers the browser takes as they are (a length, a distance, a bound of a native control); their ranges are far wider than any use and keep out a number that only a mistake produces. `maxItems` ends at 10,000 because `options` holds no more entries than that.
+
 ## Ids
 
 A node `id` starts with a letter and continues with letters, digits, `_` or `-` (`invalid-node` otherwise), and is unique within the document (`duplicate-id`). An id set through a property, such as the `id` of an `ae-tab`, follows the same rules and shares the same namespace; a node sets one or the other, not both.
@@ -163,6 +186,7 @@ Every structured property (`columns`, `data`, `sort`, `filters`, `group`, `range
 | Cell ranges (`ranges`, `view.ranges`) | 64; row indices 0–1,000,000 |
 | Editor `options` | 200 per column; value and label at most 200 characters |
 | Editor `maxLength` | 1–10,000 |
+| Editor `step` | greater than 0, at most 1e15 |
 | Editor `pattern` | 256 characters, screened (see below) |
 | Values in `columns` altogether | 20,000 |
 | Column `flex` | above 0, at most 1,000 |
