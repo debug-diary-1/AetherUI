@@ -418,6 +418,7 @@ function clampSize(value: unknown, fallback: number, what: string): number {
  * @csspart chart-series - The path that draws a whole series in a chart of more than 250 values
  * @csspart chart-legend - The legend of a chart
  * @csspart chart-legend-item - One entry of the legend (a toggle for a series)
+ * @csspart chart-legend-toggle - The button under a legend with more entries than room: it shows all of the legend in the room of the plot
  * @csspart chart-tooltip - The tooltip of the point under the pointer or reached with the keyboard
  * @csspart chart-note - What a chart leaves out (cut lists, values that cannot be drawn)
  * @csspart chart-table-wrap - The scrollable region around the table of a chart's values

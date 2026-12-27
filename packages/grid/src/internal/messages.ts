@@ -602,6 +602,8 @@ export const DEFAULT_MESSAGES = {
   chartDownloadPng: 'PNG',
   chartRemove: 'Remove',
   chartLegend: 'Series',
+  chartLegendAll: 'Show all {count}',
+  chartLegendLess: 'Show the chart',
   chartRole: 'chart',
   chartHint:
     'Arrow keys move between points, Up and Down change the series, Home and End go to the first and last point, Escape leaves the points',

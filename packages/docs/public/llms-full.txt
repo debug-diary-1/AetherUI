@@ -561,6 +561,7 @@ CSS parts:
 - `chart-header`: Title and tools of a chart
 - `chart-legend`: The legend of a chart
 - `chart-legend-item`: One entry of the legend (a toggle for a series)
+- `chart-legend-toggle`: The button under a legend with more entries than room: it shows all of the legend in the room of the plot
 - `chart-mark`: A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 250 values: the one value the pointer or the keyboard is on
 - `chart-note`: What a chart leaves out (cut lists, values that cannot be drawn)
 - `chart-plot`: The focusable plot area of a chart

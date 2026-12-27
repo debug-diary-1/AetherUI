@@ -10872,6 +10872,10 @@
           "description": "One entry of the legend (a toggle for a series)"
         },
         {
+          "name": "chart-legend-toggle",
+          "description": "The button under a legend with more entries than room: it shows all of the legend in the room of the plot"
+        },
+        {
           "name": "chart-mark",
           "description": "A bar, point or slice of a chart; `data-series`, `data-category` and `data-value` name it. In a chart of more than 250 values: the one value the pointer or the keyboard is on"
         },

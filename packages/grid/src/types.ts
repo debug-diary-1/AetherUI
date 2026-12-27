@@ -2541,7 +2541,8 @@ export interface AeGridChart {
    * filter" button, removes it. The chart keeps every category and marks the ones the grid is
    * filtered to; other charts follow the filter like any other. For charts that aggregate rows
    * of the data by a category column (not a pivot chart, a `rows` stretch, `aggregate: 'none'`
-   * or a scatter chart). Default false.
+   * or a scatter chart; there the setting is ignored with one console warning that names the
+   * reason). Default false.
    */
   filterByCategory?: boolean;
 }
