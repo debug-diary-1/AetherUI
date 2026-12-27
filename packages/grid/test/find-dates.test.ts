@@ -672,3 +672,104 @@ describe('ae-grid find over date columns', () => {
     });
   });
 });
+
+describe('ae-grid find: a date writer that is retired while "next" is looking', () => {
+  // One day per row, so every row is a day the search has not seen; the one match is far down.
+  const ROWS = 30_000;
+  const TARGET = 26_000;
+  const data = Array.from({ length: ROWS }, (_, i) => ({
+    id: i,
+    when:
+      i === TARGET
+        ? new Date(Date.UTC(1905, 6, 4, 12))
+        : new Date(Date.UTC(1960, 0, 1, 12) + i * DAY),
+    note: 'x',
+  }));
+  // A format per case: a writer that was retired stays retired, for that format.
+  const columnsOf = (dateStyle: string) => [
+    { id: 'id', type: 'number', width: 90 },
+    { id: 'when', type: 'date', width: 200, format: { kind: 'date', dateStyle } },
+    { id: 'note', width: 90 },
+  ];
+
+  /** Every slice of a walk ends at its first look at the clock: a walk takes many tasks. */
+  function fastClock(): () => void {
+    const real = performance.now;
+    let skew = 0;
+    performance.now = function now(this: Performance) {
+      skew += 10;
+      return real.call(performance) + skew;
+    };
+    return () => {
+      performance.now = real;
+    };
+  }
+
+  /**
+   * From now on the system's clock is an hour off what `Intl` writes: the writer of the
+   * column finds out at the next day it has not seen, and is retired.
+   */
+  function wrongClock(): { asked: () => number; restore: () => void } {
+    const real = Date.prototype.getTimezoneOffset;
+    let asked = 0;
+    Date.prototype.getTimezoneOffset = function offset(this: Date) {
+      asked++;
+      return real.call(this) + 60;
+    };
+    return {
+      asked: () => asked,
+      restore: () => {
+        Date.prototype.getTimezoneOffset = real;
+      },
+    };
+  }
+
+  for (const [name, go, dateStyle, text] of [
+    ['next', (grid: AeGrid) => grid.findNext(), 'medium', 'Jul 4, 1905'],
+    ['previous', (grid: AeGrid) => grid.findPrevious(), 'long', 'July 4, 1905'],
+  ] as const) {
+    it(`goes to the match all the same: ${name}`, async function () {
+      this.timeout(60_000);
+      const grid = await mount(
+        { columns: columnsOf(dateStyle), data, rowId: 'id', locale: 'en-US' },
+        { width: 600, height: 300 },
+      );
+      await grid.whenIdle();
+      grid.focusCell(0, 'id');
+      await grid.whenIdle();
+      const events: AeGridFindEventDetail[] = [];
+      grid.addEventListener('ae-grid-find', (event) =>
+        events.push((event as CustomEvent<AeGridFindEventDetail>).detail),
+      );
+      const restoreClock = fastClock();
+      let clock: ReturnType<typeof wrongClock> | null = null;
+      try {
+        // (Two columns: more cells than are counted in one go.)
+        grid.find = { query: text, columns: ['when', 'note'] };
+        go(grid);
+        // The count and the walk have both begun, and neither is done.
+        expect(events.some((detail) => !detail.searching)).to.equal(false);
+        clock = wrongClock();
+        for (let i = 0; i < 400; i++) {
+          const last = events.at(-1);
+          if (last && !last.searching && last.current) break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+      } finally {
+        restoreClock();
+        clock?.restore();
+      }
+      await grid.whenIdle();
+      // The writer was asked with the wrong clock (and so was retired), and the walk arrived.
+      expect((clock as ReturnType<typeof wrongClock>).asked()).to.be.greaterThan(0);
+      const last = events.at(-1) as AeGridFindEventDetail;
+      expect(last.searching).to.equal(false);
+      expect(last.matchCount).to.equal(1);
+      expect(
+        last.current === null ? 'none' : `${last.current.rowIndex}:${last.current.columnId}`,
+      ).to.equal(`${TARGET}:when`);
+      const active = grid.shadowRoot?.querySelector('[role="gridcell"][tabindex="0"]');
+      expect(active?.textContent).to.equal(text);
+    });
+  }
+});

@@ -907,6 +907,8 @@ export function findPart(): FindPart {
   let currentData: RowSource | null = null;
   /** A "next"/"previous" that is still looking. */
   let seeking: AbortController | null = null;
+  /** What that one was asked: kept so that it can be asked again of a count that starts over. */
+  let sought: { direction: 1 | -1; inclusive: boolean } | null = null;
   let startTimer = 0;
   /** A query typed into the bar whose search has not started yet goes to its first match. */
   let pendingJump = false;
@@ -1188,6 +1190,18 @@ export function findPart(): FindPart {
     scan = null;
     if (seeking) seeking.abort();
     seeking = null;
+    sought = null;
+  }
+
+  /**
+   * A date column's writer was retired (find-dates.ts): the count starts over without it, and
+   * a "next" or "previous" that was still looking looks again in the new count, from where it
+   * was asked (the current match and the active cell have not moved).
+   */
+  function recount(): void {
+    const again = sought;
+    startScan();
+    if (again) seek(again.direction, again.inclusive);
   }
 
   /** Start counting over what the grid shows now. The first slice runs at once. */
@@ -1282,7 +1296,7 @@ export function findPart(): FindPart {
             const matches = tests[ord](source);
             if (s.retired) {
               // (find-dates.ts: never, as far as anyone knows.) Once more, without the writer.
-              startScan();
+              recount();
               return;
             }
             if (matches) {
@@ -1320,6 +1334,7 @@ export function findPart(): FindPart {
     scan = null;
     if (seeking) seeking.abort();
     seeking = null;
+    sought = null;
     startTimer = window.setTimeout(() => {
       startTimer = 0;
       startScan();
@@ -1386,6 +1401,8 @@ export function findPart(): FindPart {
     if (!h || !s || !matcher) return;
     if (seeking) seeking.abort();
     seeking = null;
+    sought = null;
+    const asked = inclusive;
     const count = s.view.rowCount;
     const width = s.cols.length;
     if (count === 0 || width === 0) {
@@ -1435,12 +1452,16 @@ export function findPart(): FindPart {
     // The count is not known (yet), or was cut off: look at the cells themselves, in slices.
     const abort = new AbortController();
     seeking = abort;
+    sought = { direction, inclusive: asked };
     const slicer = new Slicer(abort.signal, SLICE_MS);
     let visited = 0;
     let row = fromRow;
     let cells = 0;
     const end = (found: boolean, atRow = 0, atOrd = 0) => {
-      if (seeking === abort) seeking = null;
+      if (seeking === abort) {
+        seeking = null;
+        sought = null;
+      }
       syncWorking();
       if (found) goTo(s, atRow, atOrd);
       else nothingFound();
@@ -1449,6 +1470,7 @@ export function findPart(): FindPart {
       if (seeking !== abort || host !== h) return;
       if (!fresh(h, s)) {
         seeking = null;
+        sought = null;
         syncWorking();
         return;
       }
@@ -1474,8 +1496,7 @@ export function findPart(): FindPart {
           ) {
             const matches = s.tests[ord](source);
             if (s.retired) {
-              seeking = null;
-              startScan();
+              recount();
               return;
             }
             if (matches) {
@@ -1753,6 +1774,7 @@ export function findPart(): FindPart {
       startTimer = 0;
       if (seeking) seeking.abort();
       seeking = null;
+      sought = null;
       if (scan && !scan.done) {
         scan.abort.abort();
         scan = null;
