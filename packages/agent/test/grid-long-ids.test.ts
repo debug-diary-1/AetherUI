@@ -188,6 +188,30 @@ describe('@aetherui-kit/agent with <ae-grid>: column ids as long as the grid kee
     expect(issues({ ...base, ...note(astral(100)) })).to.deep.equal([]);
   });
 
+  it('does not count the units of a column id the grid generates', () => {
+    // A column of a pivot is named by the grid, with a limit of its own.
+    const generated = `pivot:["${astral(110)}"]:amount:sum`;
+    expect(generated.length).to.be.above(200);
+    const base = {
+      ariaLabel: 'Sheet',
+      columns: [{ id: 'region' }, { id: 'year' }, { id: 'amount', type: 'number' }],
+      data: [{ region: 'North', year: 2024, amount: 5 }],
+      pivot: {
+        rows: [{ column: 'region' }],
+        columns: [{ column: 'year' }],
+        values: [{ column: 'amount', aggregate: 'sum' }],
+      },
+    };
+    expect(issues({ ...base, sort: [{ column: generated, direction: 'asc' }] })).to.deep.equal([]);
+    expect(
+      issues({ ...base, view: { hidden: [generated], columnWidths: { [generated]: 120 } } }),
+    ).to.deep.equal([]);
+    // The same text without the prefix is an id of the document, and counted.
+    expect(issues({ ...base, view: { hidden: [astral(101)] } })).to.include(
+      'limit-exceeded $.root.props.view.hidden[0]',
+    );
+  });
+
   it('keeps ordinary ids of any script', () => {
     for (const id of ['Umsatz (netto)', '売上高', 'x'.repeat(200), 'é'.repeat(200)])
       expect(issues(sheet(4, id)), id.slice(0, 12)).to.deep.equal([]);
