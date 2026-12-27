@@ -1961,7 +1961,7 @@
           "attribute": "current-page",
           "type": "number",
           "default": "1",
-          "description": "The current active page (1-indexed)"
+          "description": "The current active page (1-indexed). A page outside 1 to `totalPages` is shown as the nearest page that exists; the property keeps the value it was given."
         },
         {
           "name": "showFirstLast",
@@ -1982,7 +1982,7 @@
           "attribute": "sibling-count",
           "type": "number",
           "default": "1",
-          "description": "Number of page buttons to show on each side of current page"
+          "description": "Number of page buttons to show on each side of current page: a whole number from 0 to 10. A larger number counts as 10, so the element draws at most 25 page buttons and gaps."
         },
         {
           "name": "size",
@@ -1996,7 +1996,7 @@
           "attribute": "total-pages",
           "type": "number",
           "default": "1",
-          "description": "The total number of pages"
+          "description": "The total number of pages: a whole number from 0 to 9,007,199,254,740,991. Without pages no page button is drawn."
         }
       ],
       "events": [
