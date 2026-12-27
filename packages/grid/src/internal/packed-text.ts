@@ -81,7 +81,8 @@ const RUN = 4;
  * the slow way. (UTF-16 is read from the bytes of a `Uint16Array`, so only where those are low
  * byte first.)
  */
-const narrowDecoder = typeof TextDecoder === 'undefined' ? null : new TextDecoder('windows-1252');
+export const narrowDecoder =
+  typeof TextDecoder === 'undefined' ? null : new TextDecoder('windows-1252');
 const wideDecoder =
   typeof TextDecoder === 'undefined' || new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1
     ? null
