@@ -968,6 +968,8 @@ export class AeGrid extends LitElement {
       this._contentVersion++;
       this.requestUpdate();
     };
+    // A column that was left for when it is read is being computed: the grid is busy.
+    this._pipeline.onCalcStart = () => this.requestUpdate();
     // Advanced filter slice: a change of the advanced filter or the row filter is a filter change.
     this._advanced.onChange = (source) => {
       this._pipelineDirty = true;
