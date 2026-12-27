@@ -326,6 +326,28 @@ export interface AgentUiColumnRules {
     readonly maxRun: number;
     readonly maxWork: number;
     readonly maxTests: number;
+    /**
+     * Which columns the component lays out, so that only those count: a column is left out
+     * when it says so itself (`hiddenKey`) or, in a view (`viewKey`) that lists hidden columns
+     * (`viewHiddenKey`), when that list names it; and when a group of columns (`groupsKey`,
+     * nested under `childrenKey`) that can be folded (`foldableKey`) is listed as folded by
+     * the view (`foldedKey`) and does not keep the column (`showsKey`, or else its first
+     * column in the view's order, `orderKey`). Where one of `everyColumnWhen` is set the
+     * component lays out other columns, and every column counts. Without `shown` every column
+     * counts.
+     */
+    readonly shown?: {
+      readonly hiddenKey: string;
+      readonly viewKey: string;
+      readonly viewHiddenKey: string;
+      readonly orderKey: string;
+      readonly groupsKey: string;
+      readonly childrenKey: string;
+      readonly foldableKey: string;
+      readonly showsKey: string;
+      readonly foldedKey: string;
+      readonly everyColumnWhen: readonly (readonly string[])[];
+    };
   };
   /**
    * Charts, each an object in one of `lists` (a property, or a key of a property). A chart

@@ -570,11 +570,30 @@ export function checkAgentContract(contract, file) {
         ) &&
         counts(spans, ['maxRun', 'maxWork', 'maxTests']) &&
         // The rows of a merged cell are halved from `maxRun`.
-        Number.isInteger(Math.log2(spans.maxRun))
+        Number.isInteger(Math.log2(spans.maxRun)) &&
+        (spans.shown === undefined ||
+          (isObject(spans.shown) &&
+            [
+              'hiddenKey',
+              'viewKey',
+              'viewHiddenKey',
+              'orderKey',
+              'groupsKey',
+              'childrenKey',
+              'foldableKey',
+              'showsKey',
+              'foldedKey',
+            ].every((key) => typeof spans.shown[key] === 'string' && spans.shown[key] !== '') &&
+            declared(spans.shown.viewKey) &&
+            declared(spans.shown.groupsKey) &&
+            Array.isArray(spans.shown.everyColumnWhen) &&
+            spans.shown.everyColumnWhen.every(
+              (path) => names(path) && path.length > 0 && declared(path[0]),
+            )))
       )
     )
       fail(
-        'columnRules.spans must be { rowKey, columnKey, rulesKey, fieldKey, withinKey, maxRun, maxWork, maxTests } with a power of two as maxRun',
+        'columnRules.spans must be { rowKey, columnKey, rulesKey, fieldKey, withinKey, maxRun, maxWork, maxTests } with a power of two as maxRun, and an optional shown: { hiddenKey, viewKey, viewHiddenKey, orderKey, groupsKey, childrenKey, foldableKey, showsKey, foldedKey, everyColumnWhen } that names properties with a schema',
       );
     if (
       charts !== undefined &&

@@ -10060,7 +10060,27 @@ export const componentCatalog = [
         "withinKey": "within",
         "maxRun": 8192,
         "maxWork": 262144,
-        "maxTests": 4096
+        "maxTests": 4096,
+        "shown": {
+          "hiddenKey": "hidden",
+          "viewKey": "view",
+          "viewHiddenKey": "hidden",
+          "orderKey": "columnOrder",
+          "groupsKey": "columnGroups",
+          "childrenKey": "children",
+          "foldableKey": "collapsible",
+          "showsKey": "collapsedShows",
+          "foldedKey": "collapsedColumnGroups",
+          "everyColumnWhen": [
+            [
+              "pivot"
+            ],
+            [
+              "view",
+              "pivot"
+            ]
+          ]
+        }
       },
       "charts": {
         "lists": [

@@ -849,6 +849,18 @@ test("fourth-wave limits for agent documents are the grid's, or lower where a do
     maxRun: limits.maxRowSpanRun,
     maxWork: limits.maxSpanWork,
     maxTests: limits.maxColSpanTests,
+    shown: {
+      hiddenKey: 'hidden',
+      viewKey: 'view',
+      viewHiddenKey: 'hidden',
+      orderKey: 'columnOrder',
+      groupsKey: 'columnGroups',
+      childrenKey: 'children',
+      foldableKey: 'collapsible',
+      showsKey: 'collapsedShows',
+      foldedKey: 'collapsedColumnGroups',
+      everyColumnWhen: [['pivot'], ['view', 'pivot']],
+    },
   });
   // The grid never reaches its limit of values compared per row inside the column limit, so
   // the validator has no rule for it. Raise the column limit and this says to add one.
