@@ -84,6 +84,75 @@ function deflateAvailable(): boolean {
   }
 }
 
+interface DeflateStream {
+  writable: WritableStream<Uint8Array>;
+  readable: ReadableStream<Uint8Array>;
+}
+type DeflateConstructor = new (format: 'deflate-raw') => DeflateStream;
+
+/** What a compressor makes of one chunk; `after` runs when the chunk is written. */
+async function deflated(
+  Deflate: DeflateConstructor,
+  chunk: Uint8Array,
+  after?: () => void,
+): Promise<Uint8Array> {
+  const stream = new Deflate('deflate-raw');
+  const reader = stream.readable.getReader();
+  const out: number[] = [];
+  const read = (async () => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      for (const byte of value) out.push(byte);
+    }
+  })();
+  const writer = stream.writable.getWriter();
+  await writer.write(chunk);
+  after?.();
+  await writer.close();
+  await read;
+  return Uint8Array.from(out);
+}
+
+const PROBE = 16384;
+const probed = new WeakMap<DeflateConstructor, Promise<boolean>>();
+
+/**
+ * Whether a compressor has read a chunk by the time `write()` is done, so that the chunk's
+ * buffer may be filled again. The browser's own does. What a page put in its place (a
+ * polyfill, a wrapper) may keep the chunk and read it later, and nothing about such a function
+ * says which it is: the source text of a bound function or of a proxy reads `[native code]`
+ * like the browser's. So it is tried, once for every compressor: a chunk is written and then
+ * overwritten, and the result has to be what the same chunk gives when it is left alone. A
+ * compressor that fails the trial, or fails in it, gets buffers of its own.
+ */
+function readsAtOnce(Deflate: DeflateConstructor): Promise<boolean> {
+  let known = probed.get(Deflate);
+  if (!known) {
+    known = (async () => {
+      // Bytes that do not repeat, so that the result depends on every one of them.
+      const fill = (bytes: Uint8Array, seed: number): Uint8Array => {
+        let state = seed;
+        for (let i = 0; i < bytes.length; i++) {
+          state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+          bytes[i] = state >>> 24;
+        }
+        return bytes;
+      };
+      const chunk = fill(new Uint8Array(PROBE), 1);
+      const changed = await deflated(Deflate, chunk, () => fill(chunk, 2));
+      const plain = await deflated(Deflate, fill(new Uint8Array(PROBE), 1));
+      return (
+        plain.length > 0 &&
+        plain.length === changed.length &&
+        plain.every((byte, at) => byte === changed[at])
+      );
+    })().catch(() => false);
+    probed.set(Deflate, known);
+  }
+  return known;
+}
+
 /** One file of the archive, written in pieces. */
 class ZipFile {
   private crc = 0xffffffff;
@@ -101,10 +170,7 @@ class ZipFile {
     compress: boolean,
   ) {
     if (!compress) return;
-    const stream = new CompressionStream('deflate-raw') as unknown as {
-      writable: WritableStream<Uint8Array>;
-      readable: ReadableStream<Uint8Array>;
-    };
+    const stream = new (zip.Deflate as DeflateConstructor)('deflate-raw');
     this.writer = stream.writable.getWriter();
     const reader = stream.readable.getReader();
     this.reader = reader;
@@ -139,10 +205,11 @@ class ZipFile {
    * Whether the bytes given to `write()` have been read when it is done, so that the caller
    * may use their buffer again: a stored file copies them, and the browser's own compressor
    * deflates a chunk when it is written. Anything that stands in for the compressor (a
-   * polyfill, a wrapper) may keep the chunk for later, and is given buffers of its own.
+   * polyfill, a wrapper) may keep the chunk for later, and is given buffers of its own: the
+   * compressor is tried (`readsAtOnce()`), and one that was not tried counts as keeping them.
    */
   get takesBytes(): boolean {
-    return !this.writer || this.zip.nativeDeflate;
+    return !this.writer || this.zip.deflateReadsAtOnce;
   }
 
   /** Append bytes. Await the result: a compressed file applies backpressure. */
@@ -182,9 +249,15 @@ export class ZipWriter {
   private readonly time: number;
   private readonly date: number;
   readonly canDeflate = deflateAvailable();
-  /** The compressor is the browser's own, not something a page put in its place. */
-  readonly nativeDeflate =
-    this.canDeflate && /\[native code\]/.test(Function.prototype.toString.call(CompressionStream));
+  /** The compressor every file of this archive is made with. */
+  readonly Deflate: DeflateConstructor | null = this.canDeflate
+    ? (CompressionStream as unknown as DeflateConstructor)
+    : null;
+  /**
+   * The compressor has read a chunk when `write()` is done: shown by `checkDeflate()`, and
+   * false until then.
+   */
+  deflateReadsAtOnce = false;
   /** The file begun last. */
   private open: ZipFile | null = null;
 
@@ -194,6 +267,11 @@ export class ZipWriter {
       ((Math.max(1980, now.getFullYear()) - 1980) << 9) |
       ((now.getMonth() + 1) << 5) |
       now.getDate();
+  }
+
+  /** Find out whether buffers given to the compressor may be filled again (`readsAtOnce`). */
+  async checkDeflate(): Promise<void> {
+    if (this.Deflate) this.deflateReadsAtOnce = await readsAtOnce(this.Deflate);
   }
 
   /** Bytes in the archive so far. */
@@ -610,6 +688,7 @@ export class XlsxWriter implements RowSink {
    * stored in a typed array of numbers are not read at all.
    */
   async prepare(slicer: Slicer, maxRows = Infinity): Promise<void> {
+    if (this.options.compress) await this.zip.checkDeflate();
     if (!this.options.raw) return;
     const { snapshot, styles } = this;
     const open = new Map<Block, Col[]>();

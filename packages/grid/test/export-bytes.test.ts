@@ -246,7 +246,14 @@ describe('<ae-grid> export: the bytes of a file', function () {
   // has read a chunk by then, as the browser's own has. These keep every chunk until the file
   // is closed: what they then read must still be what was written. The second is the first
   // behind `bind()`, whose source text reads `[native code]` like the browser's.
-  for (const [name, wrap] of [['a class', (late: typeof CompressionStream) => late]] as const) {
+  for (const [name, wrap] of [
+    ['a class', (late: typeof CompressionStream) => late],
+    ['a bound function', (late: typeof CompressionStream) => late.bind(null)],
+    [
+      'a proxy',
+      (late: typeof CompressionStream) => new Proxy(late, {}) as typeof CompressionStream,
+    ],
+  ] as const) {
     it(`Excel through a compressor that a page put in place and that reads its chunks later: ${name}`, async () => {
       const Real = window.CompressionStream;
       let kept = 0;
