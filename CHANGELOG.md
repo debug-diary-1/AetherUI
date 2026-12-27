@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `agent-ui.schema.json` closes the `props` and `actions` of every component, so a JSON Schema validator alone rejects unknown properties, unknown or non-action events, reserved ids, conflicting properties and over-long text.
 - `ae-datatable` keeps its current page when `data` or `columns` is re-assigned and moves to the last remaining page when that page no longer exists, including after filtering. It used to return to the first page.
 - `@aetherui-kit/datatable` no longer lists the `virtualization` keyword, and its README no longer describes server-side data processing or `striped` and `bordered` attributes, none of which exist. `ColumnDef.frozen` is marked deprecated because it was never implemented.
+- `ae-grid`: find over date columns no longer formats every date. A query that could occur in a date took about a second per date column at 1,000,000 rows; the text of a date is now put together from the texts of its day and its time of day, which are formatted once. The counts are unchanged. (#247)
 
 ### Fixed
 - `ae-grid`: exporting a million rows to CSV or Excel no longer blocks the page at any point. The file used to be put together in one step at the end (about 1.5 s for a CSV of 437 MB, 0.1 s for a workbook), and full garbage collections interrupted a long Excel export; the bytes are now handed to the browser while they are written, buffers are used again, and the page holds some megabytes of the file instead of all of it. The files are the same, byte for byte.

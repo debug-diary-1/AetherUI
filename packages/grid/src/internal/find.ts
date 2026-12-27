@@ -13,6 +13,8 @@ import { announce } from './announce.js';
 import { showsItsText } from './cell-render.js';
 import { Slicer } from './chunked.js';
 import type { CellRef, Col, GridHost, RowSource, RowView } from './contracts.js';
+import { dateWriter, DateWriterRetired, isoEpoch } from './find-dates.js';
+import type { DateWriter } from './find-dates.js';
 import { toEpoch } from './format.js';
 import { h as make, openPopup } from './popup.js';
 import type { Popup } from './popup.js';
@@ -157,6 +159,12 @@ interface GridElement extends HTMLElement {
   readonly scrollElement: HTMLElement | null;
 }
 
+/** Whether the cell of a row (by source index) matches; `ready` does what its first call would. */
+interface CellTest {
+  (source: number): boolean;
+  ready?: () => void;
+}
+
 /** One walk over the view that counts the matching cells. */
 interface Scan {
   view: RowView;
@@ -175,7 +183,12 @@ interface Scan {
    */
   waiting: boolean;
   /** Per column of `cols`: whether the cell of a row (by source index) matches. */
-  tests: Array<(source: number) => boolean>;
+  tests: CellTest[];
+  /**
+   * A date column's writer turned out not to write what the grid shows (find-dates.ts): what
+   * was counted with it is not trusted, and the count starts over without it.
+   */
+  retired: boolean;
   abort: AbortController;
 }
 
@@ -253,17 +266,15 @@ const DATE_RUN_TRUSTED = 4;
 
 function longestDigitRun(text: string): number {
   let best = 0;
-  let run = 0;
-  for (const char of text) {
-    if (DIGIT.test(char)) {
-      run++;
-      if (run > best) best = run;
-    } else {
-      run = 0;
-    }
+  for (const found of text.matchAll(DIGITS)) {
+    // Counted in characters: the digits of some scripts are two code units each.
+    let run = 0;
+    for (const _digit of found[0]) run++;
+    if (run > best) best = run;
   }
   return best;
 }
+const DIGITS = /\p{Nd}+/gu;
 const DIGIT = /^\p{Nd}$/u;
 
 /**
@@ -352,14 +363,21 @@ const showsDates = (col: Col): boolean =>
  * The texts of the sample dates of a format in a locale, one per line; null when they answer
  * for nothing. Kept, since they are some thousands of dates to format: once per format.
  */
-const dateTexts = new Map<string, string | null>();
+const dateTexts = new Map<string, DateSamples | null>();
 
-function sampleDates(h: GridHost, col: Col): string | null {
+/** The sample texts of a format, the characters they are made of, and their longest run of digits. */
+interface DateSamples {
+  text: string;
+  alphabet: string;
+  run: number;
+}
+
+function sampleDates(h: GridHost, col: Col, writer: DateWriter | null): DateSamples | null {
   const format = col.format;
   const key = JSON.stringify([h.locale ?? null, format ?? col.type]);
   const known = dateTexts.get(key);
   if (known !== undefined) return known;
-  let text: string | null = null;
+  let samples: DateSamples | null = null;
   // The name of a time zone is a word that changed over the years, and another calendar than
   // the Gregorian has months and eras that one year does not show.
   const zoned =
@@ -369,14 +387,19 @@ function sampleDates(h: GridHost, col: Col): string | null {
     (format.timeStyle === 'full' || format.timeStyle === 'long');
   if (!zoned && calendarOf(h.locale) === 'gregory') {
     const seen = new Set<string>();
-    for (const sample of DATE_SAMPLES) seen.add(h.format(sample, col));
-    text = [...seen].join('\n');
+    // (Put together from days and times formatted once where that can be done: thirteen
+    // thousand dates formatted one by one are a long task.)
+    for (const sample of DATE_SAMPLES) seen.add(writer?.text(sample) ?? h.format(sample, col));
+    const text = [...seen].join('\n');
     // Digits that are letters (a numbering system written with words) run into the names.
-    if (countDigits(text.slice(0, 200)) < 3) text = null;
+    if (countDigits(text.slice(0, 200)) >= 3) {
+      // (Looked through once per format, not once per query: they are a third of a megabyte.)
+      samples = { text, alphabet: [...new Set(text)].join(''), run: longestDigitRun(text) };
+    }
   }
   if (dateTexts.size >= 24) dateTexts.clear();
-  dateTexts.set(key, text);
-  return text;
+  dateTexts.set(key, samples);
+  return samples;
 }
 
 function countDigits(text: string): number {
@@ -394,27 +417,199 @@ const LETTERS = /[\p{L}\p{M}]+/gu;
  * of a date, and each of its words must be in a word of a date ("Nassau" is in no month and no
  * day of the week, "mar" is in March).
  */
-function datesCanMatch(h: GridHost, col: Col, spec: Spec): boolean {
-  const samples = sampleDates(h, col);
+function datesCanMatch(h: GridHost, col: Col, spec: Spec, writer: DateWriter | null): boolean {
+  const samples = sampleDates(h, col, writer);
   if (samples === null) return true;
-  if (!withinAlphabet(samples, spec) || !digitRunsFit(samples, spec, DATE_RUN_TRUSTED)) {
-    return false;
-  }
+  // A character is in the texts when it is one of their characters, compared one to one.
+  if (!withinAlphabet(samples.alphabet, spec)) return false;
+  const asked = longestDigitRun(spec.query);
+  if (asked >= 2 && samples.run <= DATE_RUN_TRUSTED && asked > samples.run) return false;
   for (const word of spec.query.match(LETTERS) ?? []) {
     if (spec.matchCase) {
-      if (!samples.includes(word)) return false;
+      if (!samples.text.includes(word)) return false;
       continue;
     }
     let found: boolean;
     try {
       // The same comparison as the matcher's.
-      found = new RegExp(word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'iu').test(samples);
+      found = new RegExp(word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'iu').test(samples.text);
     } catch {
       return true;
     }
     if (!found) return false;
   }
   return true;
+}
+
+/** A format equal to the one `CellFormatter` writes the dates of a column with, and its writer. */
+function writerOf(h: GridHost, col: Col): DateWriter | null {
+  const format = col.format;
+  const options: Intl.DateTimeFormatOptions = {};
+  if (format && format.kind === 'date') {
+    if (format.dateStyle) options.dateStyle = format.dateStyle;
+    if (format.timeStyle) options.timeStyle = format.timeStyle;
+    if (!format.dateStyle && !format.timeStyle) options.dateStyle = 'medium';
+    if (format.timeZone) options.timeZone = format.timeZone;
+  } else options.dateStyle = 'medium';
+  try {
+    // (Whether it is equal is not taken on trust: the writer holds every text against the grid's.)
+    return dateWriter(h, col, new Intl.DateTimeFormat(h.locale, options), !!options.timeZone);
+  } catch {
+    return null;
+  }
+}
+
+const escapeLiteral = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+/**
+ * The ways a match can lie across the two blocks of a text: for each cut of the query in two,
+ * whether a block ends with the first piece and whether a block starts with the second, compared
+ * as the matcher compares. Null when the matcher's comparison cannot be cut like that (whole
+ * cell, a query of more than 31 pieces, a pattern that cannot be built).
+ *
+ * Why a cut is enough. With `matchCase` the matcher is `includes`: an occurrence that starts in
+ * the first block and ends in the second is cut by the end of the first block after some
+ * `k` code units. Otherwise the matcher is the escaped query as a pattern with the flags `iu`:
+ * a sequence of single characters, each of which consumes exactly one code point of the text
+ * (case folding under `u` maps code points to code points), so a match across the blocks is
+ * cut between two of the query's code points, the blocks being well-formed strings.
+ */
+function cuts(spec: Spec): {
+  ends: Array<(text: string) => boolean>;
+  starts: Array<(text: string) => boolean>;
+} | null {
+  if (spec.wholeCell) return null;
+  const ends: Array<(text: string) => boolean> = [];
+  const starts: Array<(text: string) => boolean> = [];
+  const query = spec.query;
+  if (spec.matchCase) {
+    if (query.length > 31) return null;
+    for (let k = 1; k < query.length; k++) {
+      const head = query.slice(0, k);
+      const tail = query.slice(k);
+      ends.push((text) => text.endsWith(head));
+      starts.push((text) => text.startsWith(tail));
+    }
+    return { ends, starts };
+  }
+  const points = [...query];
+  if (points.length > 31) return null;
+  try {
+    // The matcher's own pattern: when it cannot be built the matcher compares another way.
+    new RegExp(escapeLiteral(query), 'iu');
+    for (let k = 1; k < points.length; k++) {
+      const head = new RegExp(`(?:${escapeLiteral(points.slice(0, k).join(''))})$`, 'iu');
+      const tail = new RegExp(`^(?:${escapeLiteral(points.slice(k).join(''))})`, 'iu');
+      ends.push((text) => head.test(text));
+      starts.push((text) => tail.test(text));
+    }
+  } catch {
+    return null;
+  }
+  return { ends, starts };
+}
+
+/** Not looked at yet, in the stores below. Answers are -1 (a match) or bits from 0 up. */
+const UNSEEN = -2;
+/** Days kept in an array around the first day seen (some 179 years); others in a map. */
+const DAY_WINDOW = 65_536;
+
+/** What a scan knows per day, or per time of day: a number per key, `UNSEEN` at first. */
+interface Seen {
+  get(key: number): number;
+  set(key: number, value: number): void;
+}
+
+/** Per time of day: there are at most 86,400 of them. */
+function seenTimes(): Seen {
+  const slots = new Int32Array(86_400).fill(UNSEEN);
+  return {
+    get: (key) => slots[key],
+    set(key, value) {
+      slots[key] = value;
+    },
+  };
+}
+
+/** Per day: an array for the days around the first one, a map for the rest. */
+function seenDays(): Seen {
+  const slots = new Int32Array(DAY_WINDOW).fill(UNSEEN);
+  const far = new Map<number, number>();
+  let base = Number.NaN;
+  return {
+    get(key) {
+      const at = key - base;
+      if (at >= 0 && at < DAY_WINDOW) return slots[at];
+      return far.get(key) ?? UNSEEN;
+    },
+    set(key, value) {
+      if (base !== base) base = key - DAY_WINDOW / 2;
+      const at = key - base;
+      if (at >= 0 && at < DAY_WINDOW) slots[at] = value;
+      else far.set(key, value);
+    },
+  };
+}
+
+/**
+ * Whether the text of a moment matches, from the texts of its day and its time (find-dates.ts):
+ * a day or a time that was seen before in this scan is not looked at again. Undefined when the
+ * writer cannot answer for the moment.
+ */
+function dateTest(
+  writer: DateWriter,
+  matcher: Matcher,
+  spec: Spec,
+): (epoch: number) => boolean | undefined {
+  const order = writer.order;
+  if (order === 'D' || order === 'T') {
+    const ofDay = order === 'D';
+    const seen = ofDay ? seenDays() : seenTimes();
+    return (epoch) => {
+      if (!writer.locate(epoch)) return undefined;
+      const key = ofDay ? writer.day : writer.time;
+      let result = seen.get(key);
+      if (result === UNSEEN) {
+        const blocks = ofDay ? writer.dateBlocks(epoch) : writer.timeBlocks(epoch);
+        result = matcher.test(blocks[0]) ? -1 : 0;
+        seen.set(key, result);
+      }
+      return result === -1;
+    };
+  }
+  const cut = order === 'DT' || order === 'TD' ? cuts(spec) : null;
+  if (!cut) {
+    return (epoch) => {
+      const text = writer.text(epoch);
+      return text === undefined ? undefined : matcher.test(text);
+    };
+  }
+  // Per day and per time: -1 when its block holds a match; else, as bits, the cuts of the
+  // query whose first piece the first block ends with, or whose second piece the second
+  // block starts with. The text matches when a block does, or when both have a cut in common.
+  const dayFirst = order === 'DT';
+  const days = seenDays();
+  const times = seenTimes();
+  const bits = (text: string, tests: Array<(text: string) => boolean>): number => {
+    if (matcher.test(text)) return -1;
+    let mask = 0;
+    for (let k = 0; k < tests.length; k++) if (tests[k](text)) mask |= 1 << k;
+    return mask;
+  };
+  return (epoch) => {
+    if (!writer.locate(epoch)) return undefined;
+    let day = days.get(writer.day);
+    if (day === UNSEEN) {
+      day = bits(writer.dateBlocks(epoch)[0], dayFirst ? cut.ends : cut.starts);
+      days.set(writer.day, day);
+    }
+    let time = times.get(writer.time);
+    if (time === UNSEEN) {
+      time = bits(writer.timeBlocks(epoch)[0], dayFirst ? cut.starts : cut.ends);
+      times.set(writer.time, time);
+    }
+    return day === -1 || time === -1 || (day & time) !== 0;
+  };
 }
 
 /**
@@ -424,8 +619,14 @@ function datesCanMatch(h: GridHost, col: Col, spec: Spec): boolean {
  * cannot match any number or any date, numbers and dates are not formatted at all. Every other
  * cell is asked for the text it displays.
  */
-function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Spec) {
-  return cols.map((col): ((source: number) => boolean) => {
+function cellTests(
+  h: GridHost,
+  cols: readonly Col[],
+  matcher: Matcher,
+  spec: Spec,
+  retired: () => void,
+) {
+  return cols.map((col): CellTest => {
     const general = (source: number): boolean => {
       const text = h.displayText(source, col);
       return text !== '' && matcher.test(text);
@@ -433,7 +634,23 @@ function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Sp
     // A renderer may show another field or a name of its own; text needs no formatting.
     if (!showsItsText(col) || col.special || col.type === 'text') return general;
     const numbers = col.type === 'number' && !numbersCanMatch(h, col, spec);
-    const noDates = showsDates(col) && !datesCanMatch(h, col, spec);
+    // Dates: put together from the texts of days and times where that can be done exactly.
+    // Made ready when the column is first looked at (`ready`), not all columns in one task.
+    let noDates = false;
+    let written: ((epoch: number) => boolean | undefined) | null = null;
+    let waiting = showsDates(col);
+    const ready = (): void => {
+      waiting = false;
+      let writer = writerOf(h, col);
+      try {
+        noDates = !datesCanMatch(h, col, spec, writer);
+      } catch (error) {
+        if (!(error instanceof DateWriterRetired)) throw error;
+        writer = null;
+        noDates = !datesCanMatch(h, col, spec, null);
+      }
+      written = writer ? dateTest(writer, matcher, spec) : null;
+    };
     let memo: Map<unknown, boolean> | null = new Map();
     let dates: Map<number, boolean> | null = new Map();
     let lookups = 0;
@@ -441,13 +658,26 @@ function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Sp
     // 0 and -0 are one key of a map, and not one text.
     let zero: boolean | undefined;
     let negativeZero: boolean | undefined;
-    return (source) => {
+    const test: CellTest = (source) => {
+      if (waiting) ready();
       const value = h.value(source, col);
       if (value === null || value === undefined) return false;
-      if (noDates) {
-        // What `CellFormatter.text` writes as a date; anything else is shown as it is.
-        const epoch = toEpoch(value);
-        if (epoch >= DATE_RULE_MIN && epoch <= DATE_RULE_MAX) return false;
+      if (noDates || written) {
+        // What `CellFormatter.text` writes as a date; anything else is shown as it is. (The
+        // time value `toEpoch` gives: a text in the form of JSON dates is read without `Date`.)
+        const epoch =
+          typeof value === 'string' ? (isoEpoch(value) ?? toEpoch(value)) : toEpoch(value);
+        if (noDates && epoch >= DATE_RULE_MIN && epoch <= DATE_RULE_MAX) return false;
+        if (written && epoch === epoch) {
+          try {
+            const result = written(epoch);
+            if (result !== undefined) return result;
+          } catch (error) {
+            if (!(error instanceof DateWriterRetired)) throw error;
+            written = null;
+            retired();
+          }
+        }
       }
       if (typeof value === 'number') {
         if (numbers) return false;
@@ -477,6 +707,8 @@ function cellTests(h: GridHost, cols: readonly Col[], matcher: Matcher, spec: Sp
       }
       return result;
     };
+    if (waiting) test.ready = ready;
+    return test;
   });
 }
 
@@ -817,9 +1049,12 @@ export function findPart(): FindPart {
       done: false,
       waiting: false,
       tests: [],
+      retired: false,
       abort: new AbortController(),
     };
-    s.tests = cellTests(h, s.cols, matcher, spec as Spec);
+    s.tests = cellTests(h, s.cols, matcher, spec as Spec, () => {
+      s.retired = true;
+    });
     scan = s;
     // Calculated columns are still being computed: their cells are counted when they are all
     // there (the grid paints again then, with a new content version, which starts the count).
@@ -857,11 +1092,21 @@ export function findPart(): FindPart {
       syncWorking();
       report(true, true);
     };
+    let readied = 0;
     const work = (): void => {
       if (scan !== s || host !== h) return;
       if (!fresh(h, s)) {
         // The rows changed under the walk: `afterPaint` starts another.
         return;
+      }
+      // The columns are made ready one by one, each with a look at the clock: the samples of
+      // a date format are some milliseconds of work, and a grid may have many formats.
+      while (readied < width) {
+        tests[readied++].ready?.();
+        if (!instant && readied < width && slicer.due) {
+          slicer.pause().then(work, () => {});
+          return;
+        }
       }
       for (; row < count; row++) {
         if (spans) {
@@ -872,7 +1117,13 @@ export function findPart(): FindPart {
         const source = s.view.sourceAt(row);
         if (source >= 0) {
           for (let ord = 0; ord < width; ord++) {
-            if (tests[ord](source)) {
+            const matches = tests[ord](source);
+            if (s.retired) {
+              // (find-dates.ts: never, as far as anyone knows.) Once more, without the writer.
+              startScan();
+              return;
+            }
+            if (matches) {
               if (s.rows.length >= MAX_FIND_MATCHES) {
                 s.capped = true;
                 finish();
@@ -1059,7 +1310,13 @@ export function findPart(): FindPart {
             direction > 0 ? ord <= high : ord >= low;
             ord += direction
           ) {
-            if (s.tests[ord](source)) {
+            const matches = s.tests[ord](source);
+            if (s.retired) {
+              seeking = null;
+              startScan();
+              return;
+            }
+            if (matches) {
               end(true, row, ord);
               return;
             }
